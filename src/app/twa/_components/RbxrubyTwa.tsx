@@ -184,7 +184,7 @@ export function RbxrubyCard({ token }: { token: string }) {
       </div>
 
       {data.active.map((a) => (
-        <div key={a.orderId} style={{ display: "flex", alignItems: "center", gap: 10, padding: 12, borderRadius: 12, border: `1px solid ${C.blue}` }}>
+        <div key={a.orderId} role="button" tabIndex={0} onClick={() => openOrder(a.code)} onKeyDown={(e) => { if (e.key === "Enter") openOrder(a.code); }} style={{ display: "flex", alignItems: "center", gap: 10, padding: 12, borderRadius: 12, border: `1px solid ${C.blue}`, cursor: "pointer" }}>
           <span className="rbx-spin" aria-hidden="true" />
           <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
             <b>{a.code} · {num(a.amount)} R$</b>
@@ -199,8 +199,8 @@ export function RbxrubyCard({ token }: { token: string }) {
       {data.feed.length > 0 && (
         <div style={{ display: "flex", flexDirection: "column", borderRadius: 12, background: "rgba(255,255,255,0.04)" }}>
           {data.feed.slice(0, 5).map((f, i) => (
-            <div key={`${f.orderId}:${f.at}`} className={fresh.has(`${f.orderId}:${f.at}`) ? "rbx-drop" : undefined}
-              style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 12px", borderTop: i ? "1px solid rgba(255,255,255,0.06)" : 0 }}>
+            <div key={`${f.orderId}:${f.at}`} className={fresh.has(`${f.orderId}:${f.at}`) ? "rbx-drop" : undefined} role="button" tabIndex={0} onClick={() => openOrder(f.code)} onKeyDown={(e) => { if (e.key === "Enter") openOrder(f.code); }}
+              style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 12px", borderTop: i ? "1px solid rgba(255,255,255,0.06)" : 0, cursor: "pointer" }}>
               <span className={fresh.has(`${f.orderId}:${f.at}`) ? "rbx-pop" : undefined}
                 style={{ width: 28, height: 28, borderRadius: "50%", flex: "none", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800,
                   background: f.ok ? "rgba(48,209,88,0.18)" : "rgba(255,69,58,0.18)", color: f.ok ? C.green : C.red }}>{f.ok ? "✓" : "!"}</span>
@@ -324,6 +324,29 @@ export function RbxrubyCard({ token }: { token: string }) {
   );
 }
 
+/** Открыть карточку заказа в «Заказах» (TwaApp слушает `twa:open-order`), шторку — закрыть. */
+function openOrder(code: string) {
+  haptic.select();
+  window.dispatchEvent(new Event("rbxruby:close"));
+  window.dispatchEvent(new CustomEvent("twa:open-order", { detail: { code } }));
+}
+
+/** Экран «Автовыкуп» в нижнем меню (вместо «Доставки», 29.11.2026). */
+export function RbxrubyScreen({ token }: { token: string }) {
+  const [data, setData] = useState<RbxrubyOverviewView | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const load = () => fetch(API, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null)).then((x) => { if (alive && x) setData(x); }).catch(() => {});
+    load();
+    const t = setInterval(load, 15_000);
+    return () => { alive = false; clearInterval(t); };
+  }, [token]);
+  if (!data) return <div style={{ padding: 16, color: C.textSecondary }}>Загружаю автовыкуп…</div>;
+  if (!data.configured) return <div style={{ padding: 16, color: C.textSecondary }}>RBXRUBY не настроен.</div>;
+  return <div style={{ paddingTop: 8 }}><DockSheetTabs token={token} data={data} /></div>;
+}
+
 /* ── Шторка пульта: вкладки Обзор · Рынок · Заказы (29.11.2026) ─────────── */
 
 function DockSheetTabs({ token, data }: { token: string; data: RbxrubyOverviewView }) {
@@ -342,7 +365,11 @@ function DockSheetTabs({ token, data }: { token: string; data: RbxrubyOverviewVi
       {tab === "overview" && <RbxrubyCard token={token} />}
       {tab === "market" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          <span style={{ fontSize: 14, color: C.textSecondary }}>Стакан продавцов · потолок {data.settings.maxRate}</span>
+          <span style={{ fontSize: 14, color: C.textSecondary }}>Стакан продавцов · наш потолок {data.settings.maxRate}</span>
+          <span style={{ fontSize: 13, color: C.textTertiary }}>
+            RBXRUBY показывает продавцов только до макс. курса из вашего кабинета у них. Чтобы видеть весь рынок,
+            поднимите там макс. курс (например, до 6) — выкупать дороже нашего потолка бот всё равно не будет.
+          </span>
           {data.offers.map((o) => {
             const within = o.rate <= data.settings.maxRate + 1e-9;
             const useful = o.maxOne >= data.minUsefulPass;
@@ -373,13 +400,13 @@ function DockSheetTabs({ token, data }: { token: string; data: RbxrubyOverviewVi
       {tab === "orders" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           {data.active.map((a) => (
-            <div key={a.orderId} style={{ display: "flex", alignItems: "center", gap: 10, padding: 12, borderRadius: 14, border: `1px solid ${C.blue}` }}>
+            <div key={a.orderId} role="button" tabIndex={0} onClick={() => openOrder(a.code)} onKeyDown={(e) => { if (e.key === "Enter") openOrder(a.code); }} style={{ display: "flex", alignItems: "center", gap: 10, padding: 12, borderRadius: 14, border: `1px solid ${C.blue}`, cursor: "pointer" }}>
               <span className="rbx-spin" aria-hidden="true" />
               <span style={{ display: "flex", flexDirection: "column" }}><b>{a.code} · {num(a.amount)} R$</b><span style={{ fontSize: 14, color: C.textSecondary }}>ищет продавца с {hhmm(a.at)}</span></span>
             </div>
           ))}
           {data.feed.map((f) => (
-            <div key={`${f.orderId}:${f.at}`} style={{ padding: 12, borderRadius: 14, background: "rgba(255,255,255,0.05)", display: "flex", flexDirection: "column", gap: 4 }}>
+            <div key={`${f.orderId}:${f.at}`} role="button" tabIndex={0} onClick={() => openOrder(f.code)} onKeyDown={(e) => { if (e.key === "Enter") openOrder(f.code); }} style={{ padding: 12, borderRadius: 14, background: "rgba(255,255,255,0.05)", display: "flex", flexDirection: "column", gap: 4, cursor: "pointer" }}>
               <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
                 <b style={{ fontFamily: "ui-monospace, monospace" }}>{f.code}{f.ext ? ` – ${f.ext}` : ""}</b>
                 <span style={{ color: f.ok ? C.green : C.red, fontSize: 14, fontWeight: 600 }}>{f.ok ? "Доставлен" : "Вернулся"}</span>
@@ -471,8 +498,10 @@ export function RbxrubyDockTwa({ token }: { token: string }) {
   // Виджет на главной открывает эту же шторку.
   useEffect(() => {
     const onOpen = () => setOpen(true);
+    const onClose = () => setOpen(false);
     window.addEventListener("rbxruby:open", onOpen);
-    return () => window.removeEventListener("rbxruby:open", onOpen);
+    window.addEventListener("rbxruby:close", onClose);
+    return () => { window.removeEventListener("rbxruby:open", onOpen); window.removeEventListener("rbxruby:close", onClose); };
   }, []);
   // Вспышка пульта, когда выкупился новый заказ.
   const lastDone = useRef<string | null>(null);

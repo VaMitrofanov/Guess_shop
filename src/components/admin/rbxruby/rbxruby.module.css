@@ -202,3 +202,6 @@
 .tlAt { color: #8e8e97; font-variant-numeric: tabular-nums; }
 .ok { color: #40d47e; }
 .bad { color: #ff8f85; }
+
+.rowLink { color: inherit; text-decoration: none; cursor: pointer; transition: background .15s ease; }
+.rowLink:hover { background: rgba(125, 156, 255, .1); }

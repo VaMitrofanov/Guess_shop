@@ -1,8 +1,8 @@
 "use client";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import dynamic from "next/dynamic";
 import BottomNav, { type QuickAction } from "./BottomNav";
-import { RbxrubyDockTwa } from "./RbxrubyTwa";
+import { RbxrubyDockTwa, RbxrubyScreen } from "./RbxrubyTwa";
 import { Search as SearchIcon } from "lucide-react";
 import { ToastHost } from "./Toast";
 import { C } from "./theme";
@@ -70,13 +70,14 @@ export type OrdersCommand =
   | { kind: "export" }
   | { kind: "focus-search" };
 
-type Screen = "dashboard" | "orders" | "wb" | "delivery" | "account" | "settings" | "system" | "economics" | "risks";
+type Screen = "dashboard" | "orders" | "wb" | "delivery" | "account" | "settings" | "system" | "economics" | "risks" | "rbxruby";
 
 const SCREEN_TITLES: Record<Screen, string> = {
   dashboard:  "Сегодня",
   orders:     "Заказы",
   wb:         "Wildberries",
   delivery:   "WB Доставка",
+  rbxruby:    "Автовыкуп",
   account:    "Антон",
   settings:   "Настройки",
   system:     "Система",
@@ -355,6 +356,17 @@ export default function TwaApp() {
     return () => clearInterval(iv);
   }, [auth, token, refreshBadge]);
 
+  // Заказ из RBXRUBY (лента, «в работе», заказы площадки) — открыть его карточку (29.11.2026).
+  const ordersCommandRef = useRef<(d: OrdersCommand) => void>(() => {});
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const code = (e as CustomEvent<{ code?: string }>).detail?.code;
+      if (code) ordersCommandRef.current({ kind: "query", query: code });
+    };
+    window.addEventListener("twa:open-order", onOpen);
+    return () => window.removeEventListener("twa:open-order", onOpen);
+  }, []);
+
   if (auth === "loading") {
     // Skeleton matches the post-auth chrome (title bar + content + bottom nav)
     // so the visual transition to the real Orders screen is a fade-in,
@@ -413,6 +425,7 @@ export default function TwaApp() {
     if (detail.kind === "focus-search") setOrdersFocusPreload(true);
     setScreen("orders");
   }
+  ordersCommandRef.current = ordersCommand;
   function runQuick(action: QuickAction) {
     switch (action.kind) {
       case "create": ordersCommand({ kind: "create", mode: action.mode }); break;
@@ -487,13 +500,14 @@ export default function TwaApp() {
         {screen === "orders"     && <OrdersScreen   {...sp} onActionDone={refreshBadge} initialQuery={orderQueryPreload} initialTab={ordersTabPreload} initialCreate={ordersCreatePreload} initialExport={ordersExportPreload} initialFocusSearch={ordersFocusPreload} onInitialQueryConsumed={() => { setOrderQueryPreload(""); setOrdersTabPreload(""); setOrdersCreatePreload(null); setOrdersExportPreload(false); setOrdersFocusPreload(false); }} onOpenDelivery={(q) => { setDeliveryQueryPreload(q); setDeliveryFocusPreload(null); setScreen("delivery"); }} />}
         {screen === "wb"         && <WbScreen       key={wbTabPreload} {...sp} initialTab={wbTabPreload} />}
         {screen === "delivery"   && <WbDeliveryScreen {...sp} initialFocus={deliveryFocusPreload} initialQuery={deliveryQueryPreload} />}
+        {screen === "rbxruby"    && <RbxrubyScreen {...sp} />}
         {screen === "account"    && <AccountScreen  {...sp} onOpenErrors={() => { setOrdersTabPreload("ERROR"); setScreen("orders"); }} />}
         {screen === "settings"   && <SettingsScreen  {...sp} onNavigate={(s) => setScreen(s as Screen)} />}
         {screen === "system"     && <SystemScreen    {...sp} />}
         {screen === "economics"  && <EconomicsScreen {...sp} />}
       </div>
 
-      <RbxrubyDockTwa token={token!} />
+      {screen !== "rbxruby" && <RbxrubyDockTwa token={token!} />}
       <BottomNav active={screen} onChange={(next) => {
         // «Риски» с 19.11.2026 — срез «Разобрать» в «Заказах».
         if (next === "risks") { setOrderQueryPreload(""); setOrdersTabPreload("SIGNALS"); setScreen("orders"); return; }

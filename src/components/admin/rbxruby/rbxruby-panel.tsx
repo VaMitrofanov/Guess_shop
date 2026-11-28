@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { cn } from "@/lib/utils";
 import {
   LANES, LANE_LABEL, NOMINALS, RATE_PRESETS, RBXRUBY_MODE_LABEL,
@@ -178,13 +179,13 @@ export default function RbxrubyPanel({ onToast, onChanged }: { onToast: (text: s
       <div className={styles.work}>
         <div className={styles.blockTitle}>Сейчас в работе</div>
         {data.active.length > 0 ? data.active.map((a) => (
-          <div key={a.orderId} className={styles.activeRow}>
+          <Link key={a.orderId} href={`/admin/orders?q=${encodeURIComponent(a.code)}`} className={cn(styles.activeRow, styles.rowLink)}>
             <span className={styles.spinner} aria-hidden="true" />
             <b className={styles.code}>{a.code}</b>
             <span>{num(a.amount)} R$ · пасс {num(a.pass)}</span>
             <span className={styles.hint}>ищет продавца с {hhmm(a.at)}</span>
             <div className={styles.progress}><div /></div>
-          </div>
+          </Link>
         )) : (
           <div className={styles.idle}>
             {data.next.length ? `Следующие: ${data.next.map(nextLine).join(", ")}` : live ? "Подходящих заказов сейчас нет" : "Пусто"}
@@ -195,14 +196,14 @@ export default function RbxrubyPanel({ onToast, onChanged }: { onToast: (text: s
         <div className={styles.blockTitle}>Лента выкупов</div>
         {data.feed.length === 0 && <div className={styles.idle}>Пока ничего</div>}
         {data.feed.map((f) => (
-          <div key={`${f.orderId}:${f.at}`} className={cn(styles.feedRow, fresh.has(`${f.orderId}:${f.at}`) && styles.drop)}>
+          <Link key={`${f.orderId}:${f.at}`} href={`/admin/orders?q=${encodeURIComponent(f.code)}`} className={cn(styles.feedRow, styles.rowLink, fresh.has(`${f.orderId}:${f.at}`) && styles.drop)}>
             <span className={styles.hint}>{hhmm(f.at)}</span>
             <b className={styles.code} title="Код ВБ – номер у RBXRUBY">{f.code}{f.ext ? ` – ${f.ext}` : ""}</b>
             <span>{num(f.amount)} R$</span>
             <span className={styles.hint}>{f.nick ? `@${f.nick} · ` : ""}{f.ok ? (f.seller ? `продавец ${f.seller}` : "") : f.why}</span>
             <b>{f.ok ? `${fmtUsd(f.usd)}${f.rate ? ` · ${f.rate}` : ""}` : ""}</b>
             <span className={cn(styles.pill, f.ok ? styles.pillOk : styles.pillBad)}>{f.ok ? "✓ выкуплен" : "вернулся"}</span>
-          </div>
+          </Link>
         ))}
       </div>
 
@@ -286,6 +287,7 @@ export default function RbxrubyPanel({ onToast, onChanged }: { onToast: (text: s
             </tbody>
           </table>
           <div className={styles.chart}>
+            <div className={styles.hint}>RBXRUBY отдаёт продавцов только до макс. курса из вашего кабинета у них. Весь рынок — поднимите там макс. курс; бот дороже нашего потолка не купит.</div>
             <div className={styles.label}>Сток ≤ {data.maxRate} за сутки (R$)</div>
             {data.history.length > 1 ? (
               <svg viewBox="0 0 320 80" width="100%" height="80" role="img" aria-label="График стока RBXRUBY за сутки">

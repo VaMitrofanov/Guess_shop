@@ -23,14 +23,16 @@ import BottomSheet from "./BottomSheet";
 import { haptic } from "./haptics";
 import { C } from "./theme";
 
-type Screen = "dashboard" | "orders" | "wb" | "delivery" | "account" | "settings" | "system" | "economics" | "risks";
+type Screen = "dashboard" | "orders" | "wb" | "delivery" | "account" | "settings" | "system" | "economics" | "risks" | "rbxruby";
 
 const LEFT_TABS = [
   { id: "dashboard" as const, label: "Сегодня", Icon: Sun },
   { id: "orders" as const, label: "Заказы", Icon: ClipboardList },
 ];
 const RIGHT_TABS = [
-  { id: "delivery" as const, label: "Доставка", Icon: Truck },
+  // 29.11.2026: «Доставка» WB нужна реже — её место занял «Автовыкуп» (RBXRUBY);
+  // доставка открывается с главной.
+  { id: "rbxruby" as const, label: "Автовыкуп", Icon: Zap },
 ];
 
 /** Что умеет центральная «＋». Обработчик — в TwaApp: он знает экраны. */
@@ -88,7 +90,7 @@ export default function BottomNav({
     onChange(screen);
   }
 
-  function renderTab({ id, label, Icon }: { id: "dashboard" | "orders" | "delivery"; label: string; Icon: typeof Sun }) {
+  function renderTab({ id, label, Icon }: { id: "dashboard" | "orders" | "delivery" | "rbxruby"; label: string; Icon: typeof Sun }) {
     const selected = active === id;
     /* Счётчик доставок — на «Доставке». До 20.10 он висел на «Ещё». */
     const badge = id === "orders" ? ordersBadge : id === "delivery" ? dbsBadge : 0;
