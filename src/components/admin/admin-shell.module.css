@@ -766,7 +766,8 @@
   .mobileBottomNav {
     position: fixed; right: 8px; bottom: 8px; left: 8px; z-index: 60;
     min-height: calc(64px + env(safe-area-inset-bottom));
-    display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); align-items: start;
+    /* 5: Обзор · Заказы · Выкуп · Автовыкуп · Ещё (29.11.2026). */
+    display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); align-items: start;
     padding: 5px 5px env(safe-area-inset-bottom);
     border: 1px solid rgba(255,255,255,.12); border-radius: 20px;
     background: rgba(20,20,25,.93); box-shadow: 0 18px 55px rgba(0,0,0,.48);
@@ -777,7 +778,7 @@
     border: 0; border-radius: 15px; color: #a3a3ae; background: transparent; font: inherit; cursor: pointer;
   }
   .mobileBottomLink svg { width: 21px; height: 21px; }
-  .mobileBottomLink span { font-size: 13.5px; font-weight: 720; }
+  .mobileBottomLink span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 720; }
   .mobileBottomLinkActive { color: #ded8ff; background: rgba(139,114,255,.18); }
   .mobileMoreBackdrop { display: flex; }
 
@@ -825,7 +826,7 @@
   .ghostButton { justify-content: center; }
   .buyButton { min-height: 44px; }
   .buyPanel {
-    position: fixed; right: 12px; bottom: calc(82px + env(safe-area-inset-bottom)); left: 12px; z-index: 55;
+    position: fixed; right: 12px; bottom: calc(82px + env(safe-area-inset-bottom) + var(--rbx-dock, 0px)); left: 12px; z-index: 55;
     max-height: min(54dvh, 490px); overflow-y: auto; box-shadow: 0 20px 70px rgba(0,0,0,.58);
     background: rgba(24,24,29,.98);
   }
