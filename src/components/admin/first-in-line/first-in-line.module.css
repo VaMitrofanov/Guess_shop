@@ -86,10 +86,10 @@
 .row {
   position: relative;
   display: grid;
-  grid-template-columns: 190px minmax(0, 1fr) 84px 58px 76px 34px;
+  grid-template-columns: 190px minmax(0, 1fr) 84px 58px auto 76px 34px;
   grid-template-areas:
-    "who note amount age copy tick"
-    "who facts facts facts facts facts";
+    "who note amount age rbx copy tick"
+    "who facts facts facts facts facts facts";
   align-items: center;
   gap: 2px 8px;
   padding: 6px 6px 6px 14px;
@@ -113,6 +113,7 @@
 .nick { color: #c6c6ce; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .facts { grid-area: facts; display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 12.5px; font-weight: 600; color: #85858f; padding-left: 7px; }
 .note, .noteInput, .undoBox { grid-area: note; }
+.rbx { grid-area: rbx; display: flex; justify-content: flex-end; min-width: 0; }
 .note {
   min-width: 0; min-height: 26px; padding: 3px 7px; border: 1px solid transparent; border-radius: 7px;
   color: #c9c9d2; background: transparent; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -162,6 +163,7 @@
     grid-template-areas:
       "who age copy tick"
       "note note note note"
+      "rbx rbx rbx rbx"
       "facts facts facts facts";
   }
   .amount { display: none; }

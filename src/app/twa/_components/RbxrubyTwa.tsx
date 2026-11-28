@@ -321,6 +321,131 @@ export function RbxrubyCard({ token }: { token: string }) {
   );
 }
 
+/* ── Пульт над нижним меню (вариант C, 29.11.2026) ──────────────────────── */
+
+/**
+ * Тонкая полоса над нижним меню на всех экранах: ●, курс, баланс, сегодня, экономия,
+ * «в работе», вкл/пауза. Нажатие — шторка с полной карточкой (раздел «Автовыкуп»).
+ */
+export function RbxrubyDockTwa({ token }: { token: string }) {
+  const [data, setData] = useState<RbxrubyOverviewView | null>(null);
+  const [open, setOpen] = useState(false);
+  const [arm, setArm] = useState(false);
+  const load = useCallback(() => {
+    fetch(API, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null)).then((d) => d && setData(d)).catch(() => {});
+  }, [token]);
+  useEffect(() => {
+    load();
+    const t = setInterval(load, 15_000);
+    return () => clearInterval(t);
+  }, [load]);
+  useEffect(() => {
+    if (!arm) return;
+    const t = setTimeout(() => setArm(false), 4000);
+    return () => clearTimeout(t);
+  }, [arm]);
+
+  if (!data || !data.configured) return null;
+  const live = data.mode === "on" && !data.envOff;
+  const toggle = async () => {
+    const mode = live ? "off" : "on";
+    if (mode === "on" && !arm) { haptic.impact("medium"); setArm(true); return; }
+    setArm(false);
+    const r = await post(token, { action: "mode", mode });
+    haptic.notify(r.ok ? (mode === "on" ? "success" : "warning") : "error");
+    if (r.overview) setData(r.overview);
+  };
+
+  return (
+    <div style={{ flex: "0 0 auto", padding: "6px 12px 0", position: "relative", zIndex: 21 }}>
+      <style>{CSS}</style>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 8px 8px 14px", borderRadius: 16, background: "rgba(28,28,30,0.96)", border: "1px solid rgba(255,255,255,0.1)" }}>
+        <button type="button" onClick={() => { haptic.select(); setOpen(true); }} aria-label="Открыть автовыкуп RBXRUBY"
+          style={{ display: "flex", alignItems: "center", gap: 10, flex: 1, minWidth: 0, font: "inherit", background: "transparent", border: 0, color: C.textPrimary, textAlign: "left", padding: 0 }}>
+          {live ? <span className="rbx-live" aria-hidden="true" /> : <span style={{ width: 9, height: 9, borderRadius: "50%", background: C.textTertiary, flex: "none" }} />}
+          <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
+            <b style={{ fontSize: 15 }}>RBXRUBY · {live ? "авто" : data.mode === "dry" ? "тест" : "пауза"} · до {data.settings.maxRate}</b>
+            <span style={{ fontSize: 13, color: C.textSecondary, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+              {data.active.length ? `в работе ${data.active.length} · ` : ""}{fmtUsd(data.balance)} · сегодня {num(data.today.robux)} R$ · −${data.today.saved.toFixed(2)}
+            </span>
+          </span>
+        </button>
+        {!data.envOff && (
+          <button type="button" className={arm ? "rbx-arm" : undefined} onClick={() => void toggle()}
+            style={{ font: "inherit", fontSize: 15, fontWeight: 700, minHeight: 44, padding: "0 14px", borderRadius: 12, border: 0, flex: "none",
+              background: live ? C.red : arm ? C.orange : C.blue, color: arm ? "#111" : "#fff" }}>
+            {live ? "Пауза" : arm ? "Ещё раз" : "Вкл"}
+          </button>
+        )}
+      </div>
+      <BottomSheet open={open} onClose={() => setOpen(false)} ariaLabel="Автовыкуп RBXRUBY">
+        <div style={{ padding: "0 12px 20px" }}>
+          <RbxrubyCard token={token} />
+        </div>
+      </BottomSheet>
+    </div>
+  );
+}
+
+/* ── «Первым делом»: полоса и кнопка в строке (29.11.2026) ───────────────── */
+
+export const RBX_GLOW_CSS = `
+@keyframes rbxGlowT{0%,100%{box-shadow:inset 0 0 0 1px rgba(10,132,255,.35)}50%{box-shadow:inset 0 0 0 1px rgba(10,132,255,.7),0 0 14px rgba(10,132,255,.22)}}
+.rbx-glow{background:linear-gradient(90deg,rgba(10,132,255,.13),rgba(10,132,255,.03))!important;animation:rbxGlowT 3.2s ease-in-out infinite;border-radius:14px}
+`;
+
+export function RbxrubyStripTwa({ plan, total, busy, onRate, onBuy }: {
+  plan: import("@/lib/rbxruby-view").RbxrubyPlanView | null;
+  total: number;
+  busy: boolean;
+  onRate: (rate: number) => void;
+  onBuy: () => void;
+}) {
+  if (!plan) return null;
+  const chips = plan.rates.filter((r) => r.rate <= 4).slice(0, 5);
+  return (
+    <div style={{ borderRadius: 14, background: "rgba(10,132,255,0.14)", border: "1px solid rgba(10,132,255,0.4)", padding: 12, display: "flex", flexDirection: "column", gap: 10, margin: "8px 0" }}>
+      <style>{CSS + RBX_GLOW_CSS}</style>
+      <span style={{ fontSize: 14, color: "#9fb4ea" }}>Через RBXRUBY сейчас</span>
+      <span style={{ fontSize: 21, fontWeight: 800 }}>{plan.can.count} из {total} · ${plan.can.usd.toFixed(2)}</span>
+      <div style={{ display: "flex", gap: 6 }}>
+        {chips.map((r) => {
+          const on = Math.abs(r.rate - plan.rate) < 0.01;
+          return (
+            <button key={r.rate} type="button" onClick={() => { haptic.select(); onRate(r.rate); }}
+              style={{ flex: 1, font: "inherit", fontSize: 14, fontWeight: 600, minHeight: 40, borderRadius: 10, border: 0,
+                background: on ? C.blue : "rgba(255,255,255,0.08)", color: on ? "#fff" : r.maxOne >= 715 ? C.textPrimary : C.textTertiary }}>
+              {r.rate}
+            </button>
+          );
+        })}
+      </div>
+      <button type="button" disabled={busy || plan.can.count === 0} onClick={() => { haptic.impact("medium"); onBuy(); }}
+        style={{ font: "inherit", fontSize: 17, fontWeight: 800, minHeight: 52, borderRadius: 14, border: 0,
+          background: plan.can.count ? C.blue : "rgba(255,255,255,0.08)", color: plan.can.count ? "#fff" : C.textSecondary }}>
+        {busy ? "Отправляем…" : plan.can.count ? `Выкупить ${plan.can.count} · $${plan.can.usd.toFixed(2)}` : `Нет продавца ≤ ${plan.rate}`}
+      </button>
+    </div>
+  );
+}
+
+export function RbxrubyRowTwa({ row, sending, onBuy }: {
+  row?: import("@/lib/rbxruby-view").RbxrubyPlanView["rows"][string];
+  sending: boolean;
+  onBuy: () => void;
+}) {
+  if (!row) return null;
+  if (sending) return <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, color: C.blue, padding: "4px 0" }}><span className="rbx-spin" aria-hidden="true" />ищем продавца…</div>;
+  if (row.usd == null) return row.why && row.why !== "не «К выкупу»" ? <div style={{ fontSize: 14, color: C.orange, padding: "2px 0" }}>RBXRUBY: {row.why}</div> : null;
+  return (
+    <button type="button" onClick={() => { haptic.impact("light"); onBuy(); }}
+      style={{ font: "inherit", fontSize: 15, fontWeight: 700, minHeight: 44, borderRadius: 12, border: 0, background: C.blue, color: "#fff", width: "100%" }}>
+      RBXRUBY · ${row.usd.toFixed(2)}{row.why ? ` · ${row.why}` : ""}
+    </button>
+  );
+}
+
 export function RbxrubyOrderSection({ token, orderId, onChanged }: { token: string; orderId: string; onChanged?: () => void }) {
   const [data, setData] = useState<RbxrubyOrderView | null>(null);
   const [busy, setBusy] = useState(false);

@@ -9,6 +9,8 @@ import { toast } from "./Toast";
 import { copyText } from "./clipboard";
 import ConfirmBuyoutSheet from "./ConfirmBuyoutSheet";
 import { rbxrubyBadge } from "@/lib/rbxruby-view";
+import { useRbxrubyPlan } from "@/lib/use-rbxruby-plan";
+import { RbxrubyRowTwa, RbxrubyStripTwa } from "./RbxrubyTwa";
 import type { Tone } from "@/lib/order-presentation";
 import type { FirstInLine, FirstInLineOrder } from "@/types/first-in-line";
 import {
@@ -104,6 +106,20 @@ export default function FirstInLineBlock({
      чего ещё не проверяли; не ответил Roblox — `null`, строка просто без флага. */
   const rows = data?.rows ?? [];
   const rowKey = rows.map(row => row.id).join(",");
+  // 🤖 RBXRUBY: что можно закрыть прямо сейчас (29.11.2026).
+  const rbx = useRbxrubyPlan(rows.map(row => row.id), "/api/twa/rbxruby", { Authorization: `Bearer ${token}` });
+  const [rbxBusy, setRbxBusy] = useState(false);
+  const buyRbx = useCallback(async (ids: string[], label: string) => {
+    if (!ids.length) return;
+    setRbxBusy(true);
+    const r = await rbx.buy(ids);
+    setRbxBusy(false);
+    if (r.error) { haptic.notify("error"); toast(`RBXRUBY: ${r.error}`, "error"); return; }
+    const fail = r.failed.map(f => `${f.code ?? "?"}: ${f.message}`).join("; ");
+    haptic.notify(r.sent ? "success" : "error");
+    toast(`RBXRUBY · ${label}: отправлено ${r.sent}${fail ? ` · не ушли — ${fail}` : ""}`, r.sent ? "success" : "error");
+    if (r.sent) onChanged?.();
+  }, [rbx, onChanged]);
   useEffect(() => {
     const need = rows.filter(row => row.gamepassIds.length > 0 && !(row.id in live)).map(row => row.id);
     if (need.length === 0) return;
@@ -269,6 +285,14 @@ export default function FirstInLineBlock({
         })}
       </div>
 
+      <RbxrubyStripTwa
+        plan={rbx.plan}
+        total={visible.length}
+        busy={rbxBusy}
+        onRate={rate => void rbx.setRate(rate)}
+        onBuy={() => void buyRbx(rbx.buyable(visible.map(row => row.id)), "первым делом")}
+      />
+
       {stops.length > 0 && filter === "all" && (
         <div className="twa-first-stop" role="note">
           <div className="twa-first-stop-h">
@@ -299,6 +323,15 @@ export default function FirstInLineBlock({
                 <Copy size={12} />ID
               </button>
             )}
+            {(() => {
+              const ids = rbx.buyable(groupRows.map(row => row.id));
+              return ids.length > 1 ? (
+                <button type="button" className="twa-first-gh-copy twa-press-sm" disabled={rbxBusy}
+                  style={{ color: C.blue }} onClick={() => void buyRbx(ids, group.title.toLowerCase())}>
+                  RBXRUBY · {ids.length} · ${rbx.sum(ids).toFixed(2)}
+                </button>
+              ) : null;
+            })()}
           </div>
           {groupRows.map(order => {
             const ready = firstReadiness(order, order.gamepassIds.length > 0 ? (order.id in live ? live[order.id] : undefined) : undefined);
@@ -308,7 +341,7 @@ export default function FirstInLineBlock({
             const deadline = pending[order.id];
             const left = deadline ? Math.max(1, Math.ceil((deadline - now) / 1000)) : 0;
             return (
-              <div key={order.id} className={`twa-first-row is-${order.reason}${busy.has(order.id) ? " is-busy" : ""}`}
+              <div key={order.id} className={`twa-first-row is-${order.reason}${busy.has(order.id) ? " is-busy" : ""}${rbx.plan?.rows[order.id]?.usd != null ? " rbx-glow" : ""}`}
                 style={{ ["--stripe" as string]: TONE[group.tone] }}>
                 <button type="button" className="twa-first-open twa-press-sm" onClick={() => { haptic.select(); onOpenOrder?.(order.wbCode); }}>
                   <span className="twa-first-main">
@@ -329,6 +362,10 @@ export default function FirstInLineBlock({
                     {(() => { const b = rbxrubyBadge(order.rbxruby); return b ? <span style={{ color: TONE[b.tone], fontWeight: 600 }}>{b.text}</span> : null; })()}
                     {meta && <span>{meta}</span>}
                   </div>
+                )}
+                {!deadline && (
+                  <RbxrubyRowTwa row={rbx.plan?.rows[order.id]} sending={rbx.sending.has(order.id)}
+                    onBuy={() => void buyRbx([order.id], order.wbCode)} />
                 )}
                 {deadline ? (
                   <div className="twa-first-tools">

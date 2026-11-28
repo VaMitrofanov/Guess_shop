@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import AdminSidebar from "@/components/admin/sidebar";
+import RbxrubyDock from "@/components/admin/rbxruby/rbxruby-dock";
 import styles from "@/components/admin/admin-shell.module.css";
 import { resolveAdminFromSession } from "@/lib/admin-access";
 
@@ -15,6 +16,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       <AdminSidebar user={{ name: admin.displayName, via: admin.via }} />
       <main className={styles.main}>
         {children}
+        <RbxrubyDock />
       </main>
     </div>
   );

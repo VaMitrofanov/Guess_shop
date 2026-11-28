@@ -24,6 +24,7 @@ import {
   Users,
   Wallet,
   X,
+  Zap,
 } from "lucide-react";
 import { signOut } from "next-auth/react";
 import { cn } from "@/lib/utils";
@@ -33,6 +34,7 @@ const PRIMARY_NAV = [
   { href: "/admin", icon: LayoutDashboard, label: "Обзор" },
   { href: "/admin/orders", icon: ShoppingCart, label: "Заказы" },
   { href: "/admin/buyout", icon: ShoppingBasket, label: "Выкуп" },
+  { href: "/admin/rbxruby", icon: Zap, label: "Автовыкуп" },
 ];
 
 const SECONDARY_NAV = [

@@ -2,6 +2,7 @@
 import { useState, useEffect, useCallback } from "react";
 import dynamic from "next/dynamic";
 import BottomNav, { type QuickAction } from "./BottomNav";
+import { RbxrubyDockTwa } from "./RbxrubyTwa";
 import { Search as SearchIcon } from "lucide-react";
 import { ToastHost } from "./Toast";
 import { C } from "./theme";
@@ -492,6 +493,7 @@ export default function TwaApp() {
         {screen === "economics"  && <EconomicsScreen {...sp} />}
       </div>
 
+      <RbxrubyDockTwa token={token!} />
       <BottomNav active={screen} onChange={(next) => {
         // «Риски» с 19.11.2026 — срез «Разобрать» в «Заказах».
         if (next === "risks") { setOrderQueryPreload(""); setOrdersTabPreload("SIGNALS"); setScreen("orders"); return; }

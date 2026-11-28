@@ -7,7 +7,9 @@ import {
   rbxrubyOverview,
   rbxrubyStates,
   rbxrubyTimeline,
+  rbxrubyPlan,
   runRbxrubyTick,
+  sendManyToRbxruby,
   saveRbxrubySettings,
   sendToRbxrubyNow,
   setRbxrubyExcluded,
@@ -46,6 +48,18 @@ export async function POST(req: NextRequest) {
       // «Включить» — проход сразу, а не через минуту до тика бота.
       if (body.mode === "on") after(() => runRbxrubyTick().then(() => undefined).catch(() => undefined));
       return NextResponse.json({ ok: true, overview: await rbxrubyOverview() });
+    }
+    case "plan": {
+      const ids = Array.isArray((body as { orderIds?: unknown }).orderIds) ? ((body as { orderIds: unknown[] }).orderIds.map(String)) : [];
+      const rate = Number((body as { rate?: unknown }).rate) || undefined;
+      return NextResponse.json(await rbxrubyPlan(ids, rate), { headers: noStore });
+    }
+    case "send-many": {
+      const ids = Array.isArray((body as { orderIds?: unknown }).orderIds) ? ((body as { orderIds: unknown[] }).orderIds.map(String)) : [];
+      if (!ids.length) return NextResponse.json({ error: "orderIds required" }, { status: 400 });
+      const r = await sendManyToRbxruby(ids, by);
+      const sent = r.results.filter((x) => x.ok).length;
+      return NextResponse.json({ ok: sent > 0, sent, ...r }, { status: r.error ? 409 : 200 });
     }
     case "settings": {
       const s = await saveRbxrubySettings((body as { settings?: Record<string, unknown> }).settings ?? {}, by);

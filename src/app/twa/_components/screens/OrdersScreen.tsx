@@ -23,7 +23,7 @@ import { parseGamepassRef, parseGamepassRefs } from "@/lib/gamepass-id";
 import { isUnpaidDirect } from "@/lib/buyout-queue";
 import { gamepassToolsFor, type GamepassToolId } from "@/lib/gamepass-tools";
 import FirstInLineBlock from "../FirstInLineBlock";
-import { RbxrubyCard, RbxrubyOrderSection } from "../RbxrubyTwa";
+import { RbxrubyOrderSection } from "../RbxrubyTwa";
 import {
   canRebuy,
   orderBadge as sharedOrderBadge,
@@ -4946,7 +4946,6 @@ export default function OrdersScreen({
             местом в ленте. Перечитывается, когда в ленте меняется статус или ⚡. */}
         {filter === "BUYOUT" && !query && (
           <div style={{ padding: "10px 16px 0", display: "flex", flexDirection: "column", gap: 10 }}>
-            <RbxrubyCard token={token} />
             <FirstInLineBlock
               token={token}
               refreshSignal={firstSignal}

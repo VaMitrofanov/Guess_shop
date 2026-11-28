@@ -23,6 +23,9 @@ import {
 } from "@/lib/first-in-line-view";
 import { cn } from "@/lib/utils";
 import { rbxrubyBadge } from "@/lib/rbxruby-view";
+import { useRbxrubyPlan } from "@/lib/use-rbxruby-plan";
+import { RbxrubyRowAction, RbxrubyStrip, rbxRowGlow } from "@/components/admin/rbxruby/rbxruby-first";
+import rbxStyles from "@/components/admin/rbxruby/rbxruby.module.css";
 import styles from "./first-in-line.module.css";
 
 /* ─────────────────────────────────────────────────────────────────────────────
@@ -110,6 +113,19 @@ export default function FirstInLinePanel({
 
   const rows = data?.rows ?? [];
   const rowKey = rows.map(row => row.id).join(",");
+  // 🤖 RBXRUBY: что из этих заказов можно закрыть прямо сейчас и за сколько (29.11.2026).
+  const rbx = useRbxrubyPlan(rows.map(row => row.id), "/api/admin/rbxruby");
+  const [rbxBusy, setRbxBusy] = useState(false);
+  const buyRbx = useCallback(async (ids: string[], label: string) => {
+    if (!ids.length) return;
+    setRbxBusy(true);
+    const r = await rbx.buy(ids);
+    setRbxBusy(false);
+    if (r.error) { onToast(`RBXRUBY: ${r.error}`, true); return; }
+    const fail = r.failed.map(f => `${f.code ?? "?"}: ${f.message}`).join("; ");
+    onToast(`RBXRUBY · ${label}: отправлено ${r.sent}${fail ? ` · не ушли — ${fail}` : ""}`, r.sent === 0);
+    if (r.sent) onChanged?.();
+  }, [rbx, onToast, onChanged]);
   useEffect(() => {
     const need = rows.filter(row => row.gamepassIds.length > 0 && !(row.id in live)).map(row => row.id);
     if (need.length === 0) return;
@@ -230,6 +246,14 @@ export default function FirstInLinePanel({
         </button>
       </div>
 
+      <RbxrubyStrip
+        plan={rbx.plan}
+        total={visible.length}
+        busy={rbxBusy}
+        onRate={rate => void rbx.setRate(rate)}
+        onBuy={() => void buyRbx(rbx.buyable(visible.map(row => row.id)), "первым делом")}
+      />
+
       {stops.length > 0 && filter === "all" && (
         <div className={styles.stop} role="note">
           <div className={styles.stopHead}>🛑 Просят отмену — не выкупать <b>{data.stopTotal ?? stops.length}</b>
@@ -254,6 +278,15 @@ export default function FirstInLinePanel({
             {groups.length > 1 && (
               <button type="button" className={styles.ghCopy} onClick={() => copyIds(groupRows, group.title.toLowerCase())}>⧉ ID</button>
             )}
+            {(() => {
+              const ids = rbx.buyable(groupRows.map(row => row.id));
+              return ids.length > 0 ? (
+                <button type="button" className={rbxStyles.groupBuy} disabled={rbxBusy}
+                  onClick={() => void buyRbx(ids, group.title.toLowerCase())}>
+                  закрыть через RBXRUBY · {ids.length} · ${rbx.sum(ids).toFixed(2)}
+                </button>
+              ) : null;
+            })()}
           </div>
           {groupRows.map(order => {
             const ready = firstReadiness(order, order.gamepassIds.length > 0 ? (order.id in live ? live[order.id] : undefined) : undefined);
@@ -263,7 +296,7 @@ export default function FirstInLinePanel({
             const deadline = pending[order.id];
             const left = deadline ? Math.max(1, Math.ceil((deadline - now) / 1000)) : 0;
             return (
-              <div key={order.id} className={cn(styles.row, STRIPE_CLASS[order.reason], busy.has(order.id) && styles.rowBusy)}>
+              <div key={order.id} className={cn(styles.row, STRIPE_CLASS[order.reason], busy.has(order.id) && styles.rowBusy, rbx.plan?.rows[order.id]?.usd != null && rbxRowGlow)}>
                 <div className={styles.who}>
                   {onOpenOrder ? (
                     <button type="button" className={styles.code} onClick={() => onOpenOrder(order)}>{order.wbCode}</button>
@@ -314,6 +347,13 @@ export default function FirstInLinePanel({
                 <span className={styles.amount} title={`${num(order.gross)} грязными → ${num(order.amount)} R$ клиенту`}>{num(order.gross)} R$</span>
                 <span className={cn(styles.age, TONE_CLASS[ageTone(basis)])}
                   title={order.reason === "rebuy" ? "Ждёт с создания заказа" : "В очереди"}>{fmtAge(basis)}</span>
+                <span className={styles.rbx}>
+                  <RbxrubyRowAction
+                    row={rbx.plan?.rows[order.id]}
+                    sending={rbx.sending.has(order.id)}
+                    onBuy={() => void buyRbx([order.id], order.wbCode)}
+                  />
+                </span>
                 <button
                   type="button"
                   className={styles.copy}

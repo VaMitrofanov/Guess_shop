@@ -47,6 +47,13 @@ export type RbxrubyOverviewView = {
   fit: { fit: number; total: number } | null;
 };
 
+export type RbxrubyPlanView = {
+  rate: number;
+  rows: Record<string, { usd: number | null; rate: number | null; why: string | null; pass: number }>;
+  can: { count: number; robux: number; usd: number };
+  rates: Array<{ rate: number; robux: number; maxOne: number }>;
+};
+
 export type RbxrubyLaneView = "pinned" | "rebuy" | "direct" | "rush" | "asks" | "queue";
 export type RbxrubySettingsView = {
   maxRate: number; lanes: RbxrubyLaneView[]; nominals: number[]; perTick: number; dailyUsd: number; minAgeHours: number; by?: string; at?: string;
