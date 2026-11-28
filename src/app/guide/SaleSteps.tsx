@@ -38,6 +38,19 @@ export default function SaleSteps({ amount }: { amount: number }) {
 
       <SaleScreens />
 
+      {/* 🔓 Открытая игра (29.11.2026): автовыкуп работает только с открытой — без сроков. */}
+      <div className="wbi-ok" style={{ marginTop: 12 }}>
+        <b>Совет: сделай игру открытой — так выкуп пройдёт быстрее.</b>
+        <ol className="wbi-ol" style={{ marginTop: 8 }}>
+          <li>В Creator Hub (create.roblox.com) открой <span className="wbi-pill">Creations</span> и нажми на свою игру.</li>
+          <li>
+            <span className="wbi-pill">Configure</span> → <span className="wbi-pill">Basic Info</span> → в поле{" "}
+            <b>Privacy</b> выбери <span className="wbi-pill">Public</span> → <b>Save</b>.
+          </li>
+          <li>Если Roblox попросит анкету (<b>Questionnaire</b>) — ответь «нет» на все вопросы и сохрани.</li>
+        </ol>
+      </div>
+
       <div className="wbi-ok" style={{ marginTop: 12 }}>
         <b>Сохранил?</b> Вернись в бота и пришли ссылку на геймпасс — проверим и выкупим.
       </div>

@@ -36,6 +36,7 @@ import { applyPaQuickPlan, dumpPaQuickReplies, syncPaQuickReplies } from "./pa-q
 import { runWbChatAiSweep } from "../shared/wb-chat-ai";
 import { startPaDigest, startSilentWeekly } from "./pa-group";
 import { rbxrubyTick } from "../shared/codes-bot-api";
+import { runGameOpenSweep } from "../shared/game-open-sweep";
 
 
 const expectedPrice = (amount: number) => Math.ceil(amount / 0.7);
@@ -293,6 +294,20 @@ export function startAutoWorkers(bot: Telegraf): void {
   };
   setTimeout(chatAi, 150_000);
   setInterval(chatAi, 60 * 1000);
+
+  // 🔓 Скрытая игра мешает автовыкупу (29.11.2026): открыть ключом, иначе один раз
+  // объяснить покупателю, как открыть. Только после повторной проверки у Roblox.
+  const gameOpen = () => runGameOpenSweep(db, {
+    sendBuyer: async (user, text) => {
+      if (user.tgId) return Boolean(await tgSend(user.tgId, escapeHtml(text), { parse_mode: "HTML" }));
+      if (user.vkId) return Boolean(await vkSend(user.vkId, text));
+      return false;
+    },
+  })
+    .then((r) => { if (r.opened || r.nudged) console.log(`[game-open] проверено ${r.checked}, открыто ключом ${r.opened}, написали ${r.nudged}`); })
+    .catch((e) => console.error("[game-open] tick:", e instanceof Error ? e.message : e));
+  setTimeout(gameOpen, 420_000);
+  setInterval(gameOpen, 15 * 60 * 1000);
 
   // 🤖 Автовыкуп через RBXRUBY (28.11.2026): вся логика на Web, тут только тик.
   // Режим RBXRUBY_MODE=off|dry|on задаётся у Web; off — Web отвечает сразу.

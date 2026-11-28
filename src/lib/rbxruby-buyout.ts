@@ -525,7 +525,7 @@ async function prepare(c: Candidate, usable: Stock, money: number): Promise<Prep
   return { ok: true, pass, reserve };
 }
 
-const MISS_TTL_MS = 6 * 3600_000;
+const MISS_TTL_MS = 30 * 60_000; // 29.11: покупатель открыл игру — подхватываем быстро
 const passMiss = new Map<string, { at: number; reason: string }>();
 
 async function submit(c: Candidate, pass: Extract<PassCheck, { ok: true }>, actor: string, attempt = 1): Promise<boolean> {
