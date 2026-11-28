@@ -277,8 +277,31 @@ type PassCheck =
   | { ok: false; reason: string };
 
 /** Пасс живой, на продаже, цена = номиналу, и площадка видит его у владельца. */
-/** Плейс, на котором висит пасс: мостом по нику, затем по публичным играм владельца. */
+/** Корневой плейс вселенной (игры) — публичный эндпоинт Roblox, отвечает и по скрытым. */
+async function rootPlaceOf(universeId: string): Promise<number | null> {
+  try {
+    const res = await fetch(`https://games.roblox.com/v1/games?universeIds=${encodeURIComponent(universeId)}`, { signal: AbortSignal.timeout(8000), cache: "no-store" });
+    if (!res.ok) return null;
+    const d = (await res.json()) as { data?: Array<{ rootPlaceId?: number }> };
+    return d.data?.[0]?.rootPlaceId ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Плейс, на котором висит пасс: по ключу (аудит) → мостом по нику → публичные игры владельца. */
 async function findPassPlace(owner: string, gamepassId: string): Promise<number | null> {
+  // 0. Пасс создали мы по ключу покупателя — игра записана в аудите (universeId),
+  //    плейс берём по ней: работает и для скрытых игр, которых нет в поиске.
+  const created = await prisma.orderEvent.findFirst({
+    where: { type: "AUDIT_GAMEPASS_AUTOCREATED", payload: { path: ["gamepassId"], equals: gamepassId } },
+    select: { payload: true },
+  }).catch(() => null);
+  const universeId = (created?.payload as { universeId?: string } | undefined)?.universeId;
+  if (universeId) {
+    const place = await rootPlaceOf(universeId);
+    if (place) return place;
+  }
   const viaNick = await bridgeSearchGamepasses(owner).catch(() => null);
   const hit = viaNick?.gamepasses.find((p) => String(p.gamepassId) === gamepassId && p.placeId);
   if (hit) return hit.placeId;
@@ -306,10 +329,10 @@ async function checkPass(c: Candidate): Promise<PassCheck> {
     const u = await getRobloxUserById(String(details.creatorId)).catch(() => null);
     owner = u?.name ?? null;
   }
-  if (!owner) return { ok: false, reason: "не знаем ник владельца" };
+  if (!owner) return { ok: false, reason: "Roblox не отдал ник владельца пасса — выкупить руками" };
   // Плейс: мост по id пасса → поиск пассов по нику (мост) → публичные игры владельца.
   if (!placeId) placeId = await findPassPlace(owner, c.gamepassId);
-  if (!placeId) return { ok: false, reason: "не нашли плейс пасса (игра скрыта?)" };
+  if (!placeId) return { ok: false, reason: "игра покупателя скрыта — RBXRUBY не видит пасс, выкупить руками" };
   try {
     const list = await rbxrubyListPasses(owner, placeId);
     const hit = list.passes.find((p) => String(p.passId) === c.gamepassId);
@@ -479,12 +502,12 @@ async function prepare(c: Candidate, usable: Stock, money: number): Promise<Prep
   // Пасс, у которого недавно не нашли плейс/ник, не проверяем заново каждую минуту:
   // эти проверки ходят в Roblox десятки секунд и задерживали весь проход.
   const miss = passMiss.get(c.gamepassId);
-  if (miss && Date.now() - miss.at < MISS_TTL_MS) return { ok: false, reason: `${miss.reason} (проверим снова позже)` };
+  if (miss && Date.now() - miss.at < MISS_TTL_MS) return { ok: false, reason: miss.reason };
   const guard = await assertOrderBuyable(prisma, c.id);
   if (guard.held) return { ok: false, reason: guard.reason };
   const pass = await checkPass(c);
   if (!pass.ok) {
-    if (/плейс|ник владельца|не видит пасс/.test(pass.reason)) passMiss.set(c.gamepassId, { at: Date.now(), reason: pass.reason });
+    if (/скрыта|ник владельца|не видит пасс/.test(pass.reason)) passMiss.set(c.gamepassId, { at: Date.now(), reason: pass.reason });
     return { ok: false, reason: pass.reason };
   }
   // Пасс покупает ОДИН продавец ≤ нашего курса. Берём ёмкость из `usable` и списываем её:
@@ -1058,7 +1081,7 @@ export async function rbxrubyPlan(orderIds: string[], rateOverride?: number): Pr
       partNote = ` (часть ${part.position + 1}/${part.count})`;
     }
     const miss = passMiss.get(gp);
-    if (miss && Date.now() - miss.at < MISS_TTL_MS) { no(/плейс/.test(miss.reason) ? "игра скрыта — руками" : miss.reason); continue; }
+    if (miss && Date.now() - miss.at < MISS_TTL_MS) { no(/скрыта/.test(miss.reason) ? "игра скрыта — руками" : /ник/.test(miss.reason) ? "нет ника владельца — руками" : miss.reason); continue; }
     const row = caps.filter((r) => r.maxInstantOrder >= pass).sort((a, b) => a.rate - b.rate)[0];
     if (!row) { no(`нет продавца ≤ ${rate}`); continue; }
     row.maxInstantOrder -= pass;

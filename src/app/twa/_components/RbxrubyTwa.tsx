@@ -617,7 +617,7 @@ export function RbxrubyRowTwa({ row, sending, onBuy }: {
 export function RbxrubyOrderSection({ token, orderId, onChanged }: { token: string; orderId: string; onChanged?: () => void }) {
   const [data, setData] = useState<RbxrubyOrderView | null>(null);
   const [busy, setBusy] = useState(false);
-  const [arm, setArm] = useState(false);
+  const [arm, setArm] = useState<false | "send" | "include">(false);
   const load = useCallback(() => {
     fetch(`${API}?orderId=${encodeURIComponent(orderId)}`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null)).then((d) => d && setData(d)).catch(() => {});
@@ -630,7 +630,7 @@ export function RbxrubyOrderSection({ token, orderId, onChanged }: { token: stri
   }, [data?.state?.state, load]);
 
   const act = async (action: "send" | "cancel" | "exclude" | "include") => {
-    if (action === "send" && !arm) { haptic.impact("medium"); setArm(true); setTimeout(() => setArm(false), 4000); return; }
+    if ((action === "send" || action === "include") && arm !== action) { haptic.impact("medium"); setArm(action); setTimeout(() => setArm(false), 4000); return; }
     setArm(false);
     haptic.select();
     setBusy(true);
@@ -659,13 +659,13 @@ export function RbxrubyOrderSection({ token, orderId, onChanged }: { token: stri
       ))}
       <div style={{ display: "flex", gap: 8 }}>
         {st !== "open" && st !== "done" && (
-          <button type="button" className={arm ? "rbx-arm" : undefined} style={{ ...btn(true), ...(arm ? { background: C.orange, color: "#111" } : {}) }} disabled={busy} onClick={() => act("send")}>
-            {arm ? "Ещё раз — отправить" : "В RBXRUBY"}
+          <button type="button" className={arm === "send" ? "rbx-arm" : undefined} style={{ ...btn(true), ...(arm === "send" ? { background: C.orange, color: "#111" } : {}) }} disabled={busy} onClick={() => act("send")}>
+            {arm === "send" ? "Не выкуплен руками? Ещё раз" : "В RBXRUBY"}
           </button>
         )}
         {st === "open" && <button type="button" style={btn(false, true)} disabled={busy} onClick={() => act("cancel")}>Отменить у RBXRUBY</button>}
         {st !== "open" && st !== "done" && (st === "excluded"
-          ? <button type="button" style={btn(false)} disabled={busy} onClick={() => act("include")}>Снова можно</button>
+          ? <button type="button" className={arm === "include" ? "rbx-arm" : undefined} style={{ ...btn(false), ...(arm === "include" ? { background: C.orange, color: "#111" } : {}) }} disabled={busy} onClick={() => act("include")}>{arm === "include" ? "Не выкуплен руками? Ещё раз" : "Снова можно"}</button>
           : <button type="button" style={btn(false)} disabled={busy} onClick={() => act("exclude")}>Не отдавать</button>)}
       </div>
     </div>

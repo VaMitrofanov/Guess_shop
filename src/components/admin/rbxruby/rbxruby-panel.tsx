@@ -307,7 +307,7 @@ export default function RbxrubyPanel({ onToast, onChanged }: { onToast: (text: s
 export function RbxrubyOrderBox({ orderId, onToast, onChanged }: { orderId: string; onToast: (text: string, error?: boolean) => void; onChanged?: () => void }) {
   const [data, setData] = useState<RbxrubyOrderView | null>(null);
   const [busy, setBusy] = useState(false);
-  const [arm, setArm] = useState(false);
+  const [arm, setArm] = useState<false | "send" | "include">(false);
   const load = useCallback(() => {
     fetch(`${API}?orderId=${encodeURIComponent(orderId)}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((d) => d && setData(d)).catch(() => {});
   }, [orderId]);
@@ -319,7 +319,9 @@ export function RbxrubyOrderBox({ orderId, onToast, onChanged }: { orderId: stri
   }, [data?.state?.state, load]);
 
   const act = async (action: "send" | "cancel" | "exclude" | "include") => {
-    if (action === "send" && !arm) { setArm(true); setTimeout(() => setArm(false), 4000); return; }
+    // Отправка и «снова можно» — вторым нажатием: 29.11 заказ, выкупленный руками без
+    // «Выкуплено», после «снова можно» ушёл в RBXRUBY повторно (DIR-7B12C5C6).
+    if ((action === "send" || action === "include") && arm !== action) { setArm(action); setTimeout(() => setArm(false), 4000); return; }
     setArm(false);
     setBusy(true);
     const r = await post({ action, orderId });
@@ -350,13 +352,13 @@ export function RbxrubyOrderBox({ orderId, onToast, onChanged }: { orderId: stri
       )}
       <div className={styles.btns}>
         {st !== "open" && st !== "done" && (
-          <button type="button" className={cn(styles.btn, styles.primary, arm && styles.armed)} disabled={busy} onClick={() => act("send")}>
-            {arm ? "Нажмите ещё раз — отправить" : "Отправить в RBXRUBY сейчас"}
+          <button type="button" className={cn(styles.btn, styles.primary, arm === "send" && styles.armed)} disabled={busy} onClick={() => act("send")}>
+            {arm === "send" ? "Точно не выкуплен руками? Ещё раз — отправить" : "Отправить в RBXRUBY сейчас"}
           </button>
         )}
         {st === "open" && <button type="button" className={cn(styles.btn, styles.danger)} disabled={busy} onClick={() => act("cancel")}>Отменить у RBXRUBY</button>}
         {st !== "open" && st !== "done" && (st === "excluded"
-          ? <button type="button" className={styles.btn} disabled={busy} onClick={() => act("include")}>Снова можно в RBXRUBY</button>
+          ? <button type="button" className={cn(styles.btn, arm === "include" && styles.armed)} disabled={busy} onClick={() => act("include")}>{arm === "include" ? "Точно не выкуплен руками? Ещё раз" : "Снова можно в RBXRUBY"}</button>
           : <button type="button" className={styles.btn} disabled={busy} onClick={() => act("exclude")}>Не отдавать в RBXRUBY</button>)}
       </div>
     </div>
