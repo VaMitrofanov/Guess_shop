@@ -749,7 +749,7 @@ export type RbxrubyOverview = {
   minUsefulPass: number;
   settings: RbxrubySettings;
   nextTickAt: string | null;
-  feed: Array<{ at: string; orderId: string; code: string; amount: number; ok: boolean; usd: number; rate: number | null; seller: string | null; why: string | null }>;
+  feed: Array<{ at: string; orderId: string; code: string; amount: number; ok: boolean; usd: number; rate: number | null; seller: string | null; why: string | null; ext: string | null; nick: string | null }>;
   active: Array<{ at: string; orderId: string; code: string; amount: number; pass: number }>;
   today: { robux: number; usd: number; saved: number; savingsBase: number };
   fit: { fit: number; total: number } | null;
@@ -787,11 +787,13 @@ export async function rbxrubyOverview(): Promise<RbxrubyOverview> {
     .filter((e) => e.type === RBXRUBY_RESULT)
     .slice(0, 12)
     .map((e) => {
-      const p = e.payload as { status?: string; price?: number; rate?: number; buyerRobloxUsername?: string; error?: { message?: string } | null };
+      const p = e.payload as { uuid?: string; robloxUsername?: string; status?: string; price?: number; rate?: number; buyerRobloxUsername?: string; error?: { message?: string } | null };
       return {
         at: e.createdAt.toISOString(), orderId: e.order.id, code: e.order.wbCode, amount: e.order.amount,
         ok: p.status === "Completed", usd: Number(p.price) || 0, rate: Number(p.rate) || null,
         seller: p.buyerRobloxUsername ?? null, why: p.status === "Completed" ? null : p.error?.message ?? p.status ?? null,
+        // Номер, который RBXRUBY показывает у себя в списке (первые 8 символов uuid), и ник получателя.
+        ext: p.uuid ? p.uuid.slice(0, 8) : null, nick: p.robloxUsername ?? null,
       };
     });
   const active = recent

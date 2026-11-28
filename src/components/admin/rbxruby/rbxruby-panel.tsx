@@ -197,9 +197,9 @@ export default function RbxrubyPanel({ onToast, onChanged }: { onToast: (text: s
         {data.feed.map((f) => (
           <div key={`${f.orderId}:${f.at}`} className={cn(styles.feedRow, fresh.has(`${f.orderId}:${f.at}`) && styles.drop)}>
             <span className={styles.hint}>{hhmm(f.at)}</span>
-            <b className={styles.code}>{f.code}</b>
+            <b className={styles.code} title="Код ВБ – номер у RBXRUBY">{f.code}{f.ext ? ` – ${f.ext}` : ""}</b>
             <span>{num(f.amount)} R$</span>
-            <span className={styles.hint}>{f.ok ? (f.seller ? `продавец ${f.seller}` : "") : f.why}</span>
+            <span className={styles.hint}>{f.nick ? `@${f.nick} · ` : ""}{f.ok ? (f.seller ? `продавец ${f.seller}` : "") : f.why}</span>
             <b>{f.ok ? `${fmtUsd(f.usd)}${f.rate ? ` · ${f.rate}` : ""}` : ""}</b>
             <span className={cn(styles.pill, f.ok ? styles.pillOk : styles.pillBad)}>{f.ok ? "✓ выкуплен" : "вернулся"}</span>
           </div>

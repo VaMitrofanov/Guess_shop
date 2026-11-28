@@ -41,7 +41,7 @@ export type RbxrubyOverviewView = {
   minUsefulPass: number;
   settings: RbxrubySettingsView;
   nextTickAt: string | null;
-  feed: Array<{ at: string; orderId: string; code: string; amount: number; ok: boolean; usd: number; rate: number | null; seller: string | null; why: string | null }>;
+  feed: Array<{ at: string; orderId: string; code: string; amount: number; ok: boolean; usd: number; rate: number | null; seller: string | null; why: string | null; ext: string | null; nick: string | null }>;
   active: Array<{ at: string; orderId: string; code: string; amount: number; pass: number }>;
   today: { robux: number; usd: number; saved: number; savingsBase: number };
   fit: { fit: number; total: number } | null;

@@ -202,7 +202,7 @@ export function RbxrubyCard({ token }: { token: string }) {
                 style={{ width: 28, height: 28, borderRadius: "50%", flex: "none", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800,
                   background: f.ok ? "rgba(48,209,88,0.18)" : "rgba(255,69,58,0.18)", color: f.ok ? C.green : C.red }}>{f.ok ? "✓" : "!"}</span>
               <div style={{ display: "flex", flexDirection: "column", gap: 2, flexGrow: 1, minWidth: 0 }}>
-                <span style={{ fontWeight: 600 }}>{f.code} · {num(f.amount)} R$</span>
+                <span style={{ fontWeight: 600 }}>{f.code}{f.ext ? ` – ${f.ext}` : ""} · {num(f.amount)} R$</span>
                 <span style={{ fontSize: 14, color: C.textSecondary, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                   {f.ok ? `${fmtUsd(f.usd)}${f.rate ? ` · ${f.rate}` : ""}${f.seller ? ` · ${f.seller}` : ""}` : f.why}
                 </span>

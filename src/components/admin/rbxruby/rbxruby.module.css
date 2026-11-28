@@ -82,7 +82,7 @@
 .progress { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; overflow: hidden; }
 .progress > div { width: 40%; height: 2px; background: #7d9cff; animation: rbxSlide 1.4s ease-in-out infinite; }
 .feedRow {
-  display: grid; grid-template-columns: 48px 100px 80px minmax(0, 1fr) 120px 100px; gap: 10px; align-items: center;
+  display: grid; grid-template-columns: 48px 190px 80px minmax(0, 1fr) 120px 100px; gap: 10px; align-items: center;
   padding: 8px 10px; border-radius: 10px; background: rgba(255, 255, 255, .03);
 }
 @media (max-width: 900px) { .feedRow { grid-template-columns: 44px 90px 70px minmax(0, 1fr); } .feedRow > :nth-child(4) { display: none; } }
