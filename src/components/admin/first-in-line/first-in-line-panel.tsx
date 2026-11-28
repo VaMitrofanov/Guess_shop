@@ -218,10 +218,10 @@ export default function FirstInLinePanel({
   const pick = (next: FirstFilter) => setFilter(prev => (prev === next ? "all" : next));
 
   return (
-    <section className={styles.first} aria-label="Выкупать первым делом">
+    <section className={styles.first} aria-label="Приоритет выкупа">
       <div className={styles.head}>
-        <span className={styles.title}>Первым делом</span>
-        <span className={styles.counts} role="tablist" aria-label="Фильтр «Первым делом»">
+        <span className={styles.title}>Приоритет</span>
+        <span className={styles.counts} role="tablist" aria-label="Фильтр «Приоритет»">
           <button type="button" role="tab" aria-selected={filter === "all"}
             className={cn(styles.cnt, styles.cntAll, filter === "all" && styles.cntOn)} onClick={() => pick("all")}>
             Все {data.total}
@@ -241,7 +241,7 @@ export default function FirstInLinePanel({
         <span className={styles.spacer} />
         <span className={styles.sum}><b>{num(gross)}</b> R$ грязными</span>
         <button type="button" className={styles.copyAll} disabled={allIds === 0}
-          onClick={() => copyIds(pack, "первым делом")} title="Скопировать ID геймпассов всей пачки (кроме снятых с продажи)">
+          onClick={() => copyIds(pack, "приоритет")} title="Скопировать ID геймпассов всей пачки (кроме снятых с продажи)">
           ⧉ ID · {allIds}
         </button>
       </div>
@@ -251,7 +251,7 @@ export default function FirstInLinePanel({
         total={visible.length}
         busy={rbxBusy}
         onRate={rate => void rbx.setRate(rate)}
-        onBuy={() => void buyRbx(rbx.buyable(visible.map(row => row.id)), "первым делом")}
+        onBuy={() => void buyRbx(rbx.buyable(visible.map(row => row.id)), "приоритет")}
       />
 
       {stops.length > 0 && filter === "all" && (

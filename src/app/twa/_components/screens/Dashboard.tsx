@@ -18,6 +18,7 @@ import type { PendingCodeOrders } from "@/lib/code-orders-pending";
 import type { FirstInLine } from "@/types/first-in-line";
 import type { VkNeedsHuman } from "@/types/vk-needs-human";
 import FirstInLineBlock from "../FirstInLineBlock";
+import { RbxrubyDirectTwa, RbxrubyWidgetTwa } from "../RbxrubyTwa";
 import BuyoutFocus from "../BuyoutFocus";
 import type { OverviewDiff, OverviewFeedRow } from "@/types/admin-overview";
 import type { WbDeliveryQueueSnapshot } from "@/types/wb-delivery";
@@ -293,17 +294,24 @@ export default function Dashboard({
           <em>{fil && fil.direct > 0 ? `${fil.direct} к выкупу` : "прямых нет"}</em>
         </header>
         {directRows.map(row => (
-          <button key={row.id} type="button" className="twa-prio-row twa-press-sm" onClick={() => { haptic.select(); onOpenOrders?.(row.wbCode); }}>
-            <span>
-              <strong>{row.robloxUsername ?? "ник не указан"} · {robux(row.amount)} R$</strong>
-              <small>{row.wbCode} · ждёт {fmtAge(row.since)}{row.gamepassIds.length === 0 ? " · пасса нет" : ""}</small>
-            </span>
-            <ChevronRight size={18} />
-          </button>
+          <div key={row.id}>
+            <button type="button" className="twa-prio-row twa-press-sm" onClick={() => { haptic.select(); onOpenOrders?.(row.wbCode); }}>
+              <span>
+                <strong>{row.robloxUsername ?? "ник не указан"} · {robux(row.amount)} R$</strong>
+                <small>{row.wbCode} · ждёт {fmtAge(row.since)}{row.gamepassIds.length === 0 ? " · пасса нет" : ""}</small>
+              </span>
+              <ChevronRight size={18} />
+            </button>
+            {/* 🤖 Прямые закрываем быстрее — RBXRUBY прямо отсюда (29.11.2026). */}
+            <RbxrubyDirectTwa token={token} orderId={row.id} code={row.wbCode} onDone={() => void load()} />
+          </div>
         ))}
       </section>
 
-      {/* ── 2. ⚡ Первым делом — наше избранное ──────────────────────────── */}
+      {/* 🤖 Автовыкуп — быстрый вход: тап открывает шторку пульта (29.11.2026). */}
+      <RbxrubyWidgetTwa token={token} />
+
+      {/* ── 2. Приоритет (бывш. «Первым делом», 29.11.2026) ───────────────── */}
       <FirstInLineBlock
         token={token}
         initial={firstNoDirect}
@@ -327,8 +335,8 @@ export default function Dashboard({
           <div className="twa-wb-balance" style={{
             gridColumn: "span 2",
             background: `linear-gradient(160deg, ${C.accent}38, rgba(41,34,57,0.85) 62%)`,
-            border: `1px solid ${C.accent}4d`, borderRadius: 20, padding: "14px 16px",
-            display: "flex", flexDirection: "column", gap: 8,
+            border: `1px solid ${C.accent}4d`, borderRadius: 18, padding: "10px 14px",
+            display: "flex", flexDirection: "column", gap: 4,
           }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
               <span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 15, fontWeight: 600, color: "#d9ccff" }}>
@@ -337,7 +345,7 @@ export default function Dashboard({
               <span style={{ fontSize: 13, color: C.textSecondary }}>{fmtAge(data.wbBalance.at)} назад</span>
             </div>
             <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
-              <strong style={{ fontSize: 32, fontWeight: 700, letterSpacing: -0.4, color: C.textPrimary }}>
+              <strong style={{ fontSize: 24, fontWeight: 700, letterSpacing: -0.4, color: C.textPrimary }}>
                 {Math.round(data.wbBalance.current).toLocaleString("ru-RU")}
               </strong>
               <span style={{ fontSize: 20, fontWeight: 600, color: C.textSecondary }}>₽</span>

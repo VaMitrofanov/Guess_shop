@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import RbxrubyPanel from "./rbxruby-panel";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
@@ -18,6 +19,10 @@ export default function RbxrubyDock() {
   const path = usePathname();
   const [data, setData] = useState<RbxrubyOverviewView | null>(null);
   const [arm, setArm] = useState(false);
+  const [open, setOpen] = useState(false);
+  const [flash, setFlash] = useState(false);
+  const [note, setNote] = useState<{ text: string; error?: boolean } | null>(null);
+  const lastDone = useRef<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const load = useCallback(() => {
     fetch(API, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((d) => d && setData(d)).catch(() => {});
@@ -47,6 +52,25 @@ export default function RbxrubyDock() {
     return () => clearTimeout(t);
   }, [arm]);
 
+  // Вспышка, когда выкупился новый заказ (лента пополнилась успешным итогом).
+  useEffect(() => {
+    const top = data?.feed.find((f) => f.ok);
+    const key = top ? `${top.orderId}:${top.at}` : null;
+    if (lastDone.current && key && key !== lastDone.current) {
+      setFlash(true);
+      const t = setTimeout(() => setFlash(false), 1600);
+      lastDone.current = key;
+      return () => clearTimeout(t);
+    }
+    lastDone.current = key;
+  }, [data]);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+
   if (!data || !data.configured || path?.startsWith("/admin/rbxruby")) return null;
   const live = data.mode === "on" && !data.envOff;
   const left = secondsTo(data.nextTickAt, now);
@@ -63,7 +87,18 @@ export default function RbxrubyDock() {
   return (
     <>
       <div className={styles.dockSpacer} aria-hidden="true" />
-      <div className={styles.dock} role="region" aria-label="Пульт RBXRUBY" data-rbx-dock="">
+      {open && (
+        <div className={styles.drawer} role="dialog" aria-label="Автовыкуп RBXRUBY подробно">
+          <div className={styles.drawerHead}>
+            <b>Автовыкуп · RBXRUBY</b>
+            <Link className={styles.dockLink} href="/admin/rbxruby" onClick={() => setOpen(false)}>Во весь экран ↗</Link>
+            <button type="button" className={styles.btn} onClick={() => setOpen(false)}>Свернуть ▾</button>
+          </div>
+          {note && <div className={note.error ? styles.bad : styles.ok} role="status">{note.text}</div>}
+          <RbxrubyPanel onToast={(text, error) => { setNote({ text, error }); setTimeout(() => setNote(null), 5000); }} onChanged={load} />
+        </div>
+      )}
+      <div className={cn(styles.dock, flash && styles.dockFlash)} role="region" aria-label="Пульт RBXRUBY" data-rbx-dock="">
         {live && <span className={styles.liveDot} aria-hidden="true" />}
         <b>RBXRUBY</b>
         <span className={cn(styles.mode, live ? styles.modeOn : data.mode === "dry" ? styles.modeDry : styles.modeOff)}>
@@ -74,7 +109,9 @@ export default function RbxrubyDock() {
           {fmtUsd(data.balance)} · сегодня {data.today.robux.toLocaleString("ru-RU")} R$ · <span className={styles.ok}>−${data.today.saved.toFixed(2)}</span>
         </span>
         {live && data.active.length === 0 && <span className={cn(styles.dockMuted, styles.dockHideMobile)}>проход через {left ?? "—"} с</span>}
-        <Link className={styles.dockLink} href="/admin/rbxruby">Автовыкуп →</Link>
+        <button type="button" className={cn(styles.dockLink, styles.dockMore)} onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+          {open ? "Свернуть ▾" : "Подробнее ▴"}
+        </button>
         {!data.envOff && (
           <button type="button" onClick={() => void toggle()}
             className={cn(styles.btn, live ? styles.danger : styles.primary, arm && styles.armed)}>

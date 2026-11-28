@@ -70,7 +70,8 @@ describe("мобильный контракт Control Center", () => {
      ними работать. На телефоне она поднята над нижней навигацией. */
   it("не прячет панель пачки ни под нижнюю навигацию, ни за край ленты", () => {
     expect(ordersCss).toMatch(/\.bulk \{[\s\S]*?position: fixed/);
-    expect(ordersCss).toMatch(/bottom: calc\(70px \+ env\(safe-area-inset-bottom\)\)/);
+    // + высота пульта RBXRUBY (29.11.2026): панель пачки встаёт над ним.
+    expect(ordersCss).toMatch(/bottom: calc\(70px \+ env\(safe-area-inset-bottom\)( \+ var\(--rbx-dock, 0px\))?\)/);
     expect(ordersCss).toMatch(/\.toast \{[\s\S]*?position: fixed/);
   });
 

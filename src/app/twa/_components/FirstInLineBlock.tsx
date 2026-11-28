@@ -254,19 +254,19 @@ export default function FirstInLineBlock({
   return (
     <section className="twa-first">
       <div className="twa-first-head">
-        <span>Первым делом</span>
+        <span>Приоритет</span>
         <em>{robux(gross)} R$ грязными</em>
         <button
           type="button"
           className="twa-first-copy-all twa-press-sm"
-          onClick={() => copyIds(filter === "all" ? visible : shownRows, "первым делом")}
+          onClick={() => copyIds(filter === "all" ? visible : shownRows, "приоритет")}
           disabled={allIds === 0}
           aria-label="Скопировать ID геймпассов всей пачки"
         >
           <Copy size={13} />ID · {allIds}
         </button>
       </div>
-      <div className="twa-first-counts" role="tablist" aria-label="Фильтр «Первым делом»">
+      <div className="twa-first-counts" role="tablist" aria-label="Фильтр «Приоритет»">
         <button type="button" role="tab" aria-selected={filter === "all"}
           className={`twa-first-cnt twa-press-sm${filter === "all" ? " is-on" : ""}`} onClick={() => pick("all")}>
           Все {data.total}
@@ -290,7 +290,7 @@ export default function FirstInLineBlock({
         total={visible.length}
         busy={rbxBusy}
         onRate={rate => void rbx.setRate(rate)}
-        onBuy={() => void buyRbx(rbx.buyable(visible.map(row => row.id)), "первым делом")}
+        onBuy={() => void buyRbx(rbx.buyable(visible.map(row => row.id)), "приоритет")}
       />
 
       {stops.length > 0 && filter === "all" && (

@@ -5,6 +5,7 @@ import { C } from "./theme";
 import { haptic } from "./haptics";
 import { toast } from "./Toast";
 import BottomSheet from "./BottomSheet";
+import { useRbxrubyPlan } from "@/lib/use-rbxruby-plan";
 import {
   LANES, LANE_LABEL, NOMINALS, RATE_PRESETS, RBXRUBY_MODE_LABEL,
   availableAt, fmtUsd, hhmm, nextLine, secondsTo, stockSpark,
@@ -29,6 +30,8 @@ const CSS = `
 .rbx-pop{animation:rbxPop .45s cubic-bezier(.2,.8,.2,1) both}
 .rbx-spin{width:16px;height:16px;border-radius:50%;border:2px solid rgba(10,132,255,.3);border-top-color:${C.blue};animation:rbxSpin .9s linear infinite;flex:none}
 .rbx-arm{animation:rbxArm .8s infinite}
+@keyframes rbxFlash{0%{box-shadow:0 0 0 0 rgba(48,209,88,.7)}100%{box-shadow:0 0 0 14px rgba(48,209,88,0)}}
+.rbx-flash{animation:rbxFlash 1.4s ease-out;border-color:rgba(48,209,88,.7)!important}
 `;
 
 async function post(token: string, body: Record<string, unknown>) {
@@ -321,6 +324,126 @@ export function RbxrubyCard({ token }: { token: string }) {
   );
 }
 
+/* ── Шторка пульта: вкладки Обзор · Рынок · Заказы (29.11.2026) ─────────── */
+
+function DockSheetTabs({ token, data }: { token: string; data: RbxrubyOverviewView }) {
+  const [tab, setTab] = useState<"overview" | "market" | "orders">("overview");
+  const tabs = [["overview", "Обзор и настройки"], ["market", "Рынок"], ["orders", "Заказы RBXRUBY"]] as const;
+  const max = Math.max(1, ...data.offers.map((o) => o.robux));
+  return (
+    <div style={{ padding: "0 12px 20px", display: "flex", flexDirection: "column", gap: 12, color: C.textPrimary }}>
+      <div style={{ display: "flex", gap: 6, overflowX: "auto" }}>
+        {tabs.map(([id, label]) => (
+          <button key={id} type="button" onClick={() => { haptic.select(); setTab(id); }}
+            style={{ font: "inherit", fontSize: 14, fontWeight: 600, minHeight: 38, padding: "0 12px", borderRadius: 999, border: 0, whiteSpace: "nowrap",
+              background: tab === id ? C.blue : "rgba(255,255,255,0.08)", color: tab === id ? "#fff" : C.textPrimary }}>{label}</button>
+        ))}
+      </div>
+      {tab === "overview" && <RbxrubyCard token={token} />}
+      {tab === "market" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <span style={{ fontSize: 14, color: C.textSecondary }}>Стакан продавцов · потолок {data.settings.maxRate}</span>
+          {data.offers.map((o) => {
+            const within = o.rate <= data.settings.maxRate + 1e-9;
+            const useful = o.maxOne >= data.minUsefulPass;
+            return (
+              <div key={o.rate} style={{ display: "grid", gridTemplateColumns: "38px 1fr 64px", gap: 8, alignItems: "center", padding: "8px 10px", borderRadius: 12,
+                background: within ? "rgba(48,209,88,0.06)" : "transparent" }}>
+                <b style={{ color: within ? C.textPrimary : C.textSecondary }}>{o.rate}</b>
+                <span style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  <span style={{ height: 10, borderRadius: 5, background: "rgba(255,255,255,0.07)", overflow: "hidden" }}>
+                    <span style={{ display: "block", height: 10, borderRadius: 5, width: `${Math.max(3, (o.robux / max) * 100)}%`,
+                      background: useful ? (within ? C.green : C.blue) : "rgba(255,255,255,0.2)", transition: "width .6s ease" }} />
+                  </span>
+                  <span style={{ fontSize: 13, color: useful ? (within ? C.green : "#64a8ff") : C.textTertiary }}>
+                    {useful ? `один берёт до ${num(o.maxOne)}` : "мелочь"}{o.sellers ? ` · ${o.sellers} прод.` : ""}
+                  </span>
+                </span>
+                <span style={{ textAlign: "right", fontSize: 14 }}>{k(o.robux)}</span>
+              </div>
+            );
+          })}
+          {data.history.length > 1 && (
+            <svg viewBox="0 0 320 70" width="100%" height="70" role="img" aria-label="Сток за сутки">
+              <path d={stockSpark(data.history, 320, 66)} fill="none" stroke={C.accent} strokeWidth="2" transform="translate(0,2)" />
+            </svg>
+          )}
+        </div>
+      )}
+      {tab === "orders" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          {data.active.map((a) => (
+            <div key={a.orderId} style={{ display: "flex", alignItems: "center", gap: 10, padding: 12, borderRadius: 14, border: `1px solid ${C.blue}` }}>
+              <span className="rbx-spin" aria-hidden="true" />
+              <span style={{ display: "flex", flexDirection: "column" }}><b>{a.code} · {num(a.amount)} R$</b><span style={{ fontSize: 14, color: C.textSecondary }}>ищет продавца с {hhmm(a.at)}</span></span>
+            </div>
+          ))}
+          {data.feed.map((f) => (
+            <div key={`${f.orderId}:${f.at}`} style={{ padding: 12, borderRadius: 14, background: "rgba(255,255,255,0.05)", display: "flex", flexDirection: "column", gap: 4 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                <b style={{ fontFamily: "ui-monospace, monospace" }}>{f.code}{f.ext ? ` – ${f.ext}` : ""}</b>
+                <span style={{ color: f.ok ? C.green : C.red, fontSize: 14, fontWeight: 600 }}>{f.ok ? "Доставлен" : "Вернулся"}</span>
+              </div>
+              <span style={{ fontSize: 14, color: C.textSecondary }}>
+                {hhmm(f.at)} · {num(f.amount)} R${f.nick ? ` · @${f.nick}` : ""}{f.ok ? ` · ${fmtUsd(f.usd)}${f.rate ? ` по ${f.rate}` : ""}${f.seller ? ` · ${f.seller}` : ""}` : f.why ? ` · ${f.why}` : ""}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ── Виджет главной и кнопка у прямых (29.11.2026) ───────────────────────── */
+
+/** Главная: карточка «Автовыкуп» — тап открывает шторку пульта (событие `rbxruby:open`). */
+export function RbxrubyWidgetTwa({ token }: { token: string }) {
+  const [d, setD] = useState<RbxrubyOverviewView | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const load = () => fetch(API, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null)).then((x) => { if (alive && x) setD(x); }).catch(() => {});
+    load();
+    const t = setInterval(load, 20_000);
+    return () => { alive = false; clearInterval(t); };
+  }, [token]);
+  if (!d || !d.configured) return null;
+  const live = d.mode === "on" && !d.envOff;
+  return (
+    <button type="button" className="twa-press-sm" onClick={() => { haptic.select(); window.dispatchEvent(new Event("rbxruby:open")); }}
+      style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", font: "inherit", textAlign: "left", color: C.textPrimary,
+        padding: "12px 14px", borderRadius: 18, border: "1px solid #1f5a37", background: "linear-gradient(160deg,#0f2a1c,#111a15)" }}>
+      <style>{CSS}</style>
+      {live ? <span className="rbx-live" aria-hidden="true" /> : <span style={{ width: 9, height: 9, borderRadius: "50%", background: C.textTertiary }} />}
+      <span style={{ flex: 1, display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+        <b style={{ fontSize: 16 }}>Автовыкуп · {live ? "вкл" : d.mode === "dry" ? "тест" : "пауза"} · до {d.settings.maxRate}</b>
+        <span style={{ fontSize: 14, color: "#7fd8a3", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+          сегодня {num(d.today.robux)} R$ · −${d.today.saved.toFixed(2)} · {fmtUsd(d.balance)}{d.active.length ? ` · в работе ${d.active.length}` : ""}
+        </span>
+      </span>
+      <span style={{ fontSize: 22, color: "#7fd8a3" }} aria-hidden="true">›</span>
+    </button>
+  );
+}
+
+/** Прямой заказ на главной: «RBXRUBY · $X» под строкой. */
+export function RbxrubyDirectTwa({ token, orderId, code, onDone }: { token: string; orderId: string; code: string; onDone: () => void }) {
+  const rbx = useRbxrubyPlan([orderId], API, { Authorization: `Bearer ${token}` });
+  const row = rbx.plan?.rows[orderId];
+  if (!row || (row.usd == null && (!row.why || row.why === "не «К выкупу»"))) return null;
+  return (
+    <div style={{ padding: "0 0 8px" }}>
+      <RbxrubyRowTwa row={row} sending={rbx.sending.has(orderId)} onBuy={async () => {
+        const r = await rbx.buy([orderId]);
+        haptic.notify(r.sent ? "success" : "error");
+        toast(r.error ? `RBXRUBY: ${r.error}` : r.sent ? `RBXRUBY: ${code} отправлен` : `RBXRUBY: ${r.failed[0]?.message ?? "не ушёл"}`, r.sent ? "success" : "error");
+        if (r.sent) onDone();
+      }} />
+    </div>
+  );
+}
+
 /* ── Пульт над нижним меню (вариант C, 29.11.2026) ──────────────────────── */
 
 /**
@@ -345,6 +468,27 @@ export function RbxrubyDockTwa({ token }: { token: string }) {
     const t = setTimeout(() => setArm(false), 4000);
     return () => clearTimeout(t);
   }, [arm]);
+  // Виджет на главной открывает эту же шторку.
+  useEffect(() => {
+    const onOpen = () => setOpen(true);
+    window.addEventListener("rbxruby:open", onOpen);
+    return () => window.removeEventListener("rbxruby:open", onOpen);
+  }, []);
+  // Вспышка пульта, когда выкупился новый заказ.
+  const lastDone = useRef<string | null>(null);
+  const [flash, setFlash] = useState(false);
+  useEffect(() => {
+    const top = data?.feed.find((f) => f.ok);
+    const key = top ? `${top.orderId}:${top.at}` : null;
+    if (lastDone.current && key && key !== lastDone.current) {
+      setFlash(true);
+      haptic.notify("success");
+      const t = setTimeout(() => setFlash(false), 1600);
+      lastDone.current = key;
+      return () => clearTimeout(t);
+    }
+    lastDone.current = key;
+  }, [data]);
 
   if (!data || !data.configured) return null;
   const live = data.mode === "on" && !data.envOff;
@@ -360,7 +504,7 @@ export function RbxrubyDockTwa({ token }: { token: string }) {
   return (
     <div style={{ flex: "0 0 auto", padding: "6px 12px 0", position: "relative", zIndex: 21 }}>
       <style>{CSS}</style>
-      <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 8px 8px 14px", borderRadius: 16, background: "rgba(28,28,30,0.96)", border: "1px solid rgba(255,255,255,0.1)" }}>
+      <div className={flash ? "rbx-flash" : undefined} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 8px 8px 14px", borderRadius: 16, background: "rgba(28,28,30,0.96)", border: "1px solid rgba(255,255,255,0.1)" }}>
         <button type="button" onClick={() => { haptic.select(); setOpen(true); }} aria-label="Открыть автовыкуп RBXRUBY"
           style={{ display: "flex", alignItems: "center", gap: 10, flex: 1, minWidth: 0, font: "inherit", background: "transparent", border: 0, color: C.textPrimary, textAlign: "left", padding: 0 }}>
           {live ? <span className="rbx-live" aria-hidden="true" /> : <span style={{ width: 9, height: 9, borderRadius: "50%", background: C.textTertiary, flex: "none" }} />}
@@ -380,9 +524,7 @@ export function RbxrubyDockTwa({ token }: { token: string }) {
         )}
       </div>
       <BottomSheet open={open} onClose={() => setOpen(false)} ariaLabel="Автовыкуп RBXRUBY">
-        <div style={{ padding: "0 12px 20px" }}>
-          <RbxrubyCard token={token} />
-        </div>
+        <DockSheetTabs token={token} data={data} />
       </BottomSheet>
     </div>
   );

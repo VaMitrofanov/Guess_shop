@@ -3,12 +3,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
-  ArrowUpRight,
   Check,
   ChevronRight,
   ClipboardCopy,
-  Clock3,
-  Plus,
   RefreshCw,
   Snowflake,
   Ticket,
@@ -19,7 +16,7 @@ import { fmtAge, ageTone, type Tone } from "@/lib/order-presentation";
 import type { AdminOverview, OverviewFeedRow, OverviewQueueOrder } from "@/types/admin-overview";
 import FirstInLinePanel from "@/components/admin/first-in-line/first-in-line-panel";
 import styles from "./overview.module.css";
-import WbMoney from "./wb-money";
+import { BuyoutTotal, RbxrubyWidget, WbWidget, RbxDirectAction } from "./home-widgets";
 import { cn } from "@/lib/utils";
 
 /* ─────────────────────────────────────────────────────────────────────────────
@@ -272,7 +269,6 @@ export default function OverviewScreen({
   const errors = data.slices.slices.ERROR;
   const link = data.slices.slices.AWAITING_LINK;
   const dbs = data.dbs;
-  const heroTone = TONE_CLASS[ageTone(buyout.age.oldestAt)];
   // Ход за нами и незакрытая доставка — две разные работы, но обе наши.
   const dbsPending = dbs ? (dbs.needsUs > 0 ? dbs.needsUs : dbs.unclosed) : 0;
   const dbsOldest = dbs ? (dbs.needsUs > 0 ? dbs.needsUsOldestAt : dbs.unclosedOldestAt) : null;
@@ -382,56 +378,32 @@ export default function OverviewScreen({
                 <strong>{row.robloxUsername ?? "ник не указан"} · {num(row.amount)} R$</strong>
                 <small>{row.wbCode} · ждёт {fmtAge(row.since)}{row.gamepassIds.length === 0 ? " · пасса нет" : ""}</small>
               </span>
+              <RbxDirectAction orderId={row.id} code={row.wbCode} onToast={showToast} onDone={() => void refresh(true)} />
             </Link>
           ))}
         </section>
+        {/* Виджеты (29.11.2026): автовыкуп, кабинет WB, «к выкупу всего» — бывший герой. */}
+        <RbxrubyWidget />
+        <WbWidget />
+        <BuyoutTotal
+          gross={buyout.gross}
+          clean={buyout.clean}
+          orders={buyout.orders}
+          oldest={buyout.orders > 0 ? `старейший ${fmtAge(buyout.age.oldestAt)}` : null}
+          overdue={buyout.age.overdue}
+          hot={hot}
+        />
       </div>
 
-      {/* ── 1.5. ⚡ Первым делом ────────────────────────────────────────────
-          Перевыкупы, поднятые руками и прямые — группами. Тот же компонент
-          стоит над лентой «Выкупить»; пусто — блока нет вовсе. */}
+      {/* ── 1. Приоритет (бывш. «Первым делом», 29.11.2026) ─────────────────
+          Поднятые, не дошло, «ебут мозги», спрашивают — группами, с выкупом через
+          RBXRUBY прямо здесь. Тот же компонент стоит над лентой «Выкупить». */}
       <FirstInLinePanel
         initial={firstNoDirect}
         queueHref="/admin/orders?slice=BUYOUT"
         onChanged={() => void refresh(true)}
         onToast={showToast}
       />
-
-      {/* 💰 Баланс кабинета WB и ↩ возвраты — над робуксами (27.11.2026). */}
-      <WbMoney />
-
-      {/* ── 1. Ответ: сколько робуксов тратим прямо сейчас ─────────────────── */}
-      <section className={styles.hero} aria-label="Очередь выкупа">
-        <div className={styles.heroFig}>
-          <strong className={styles.num}>
-            {num(buyout.gross)}<small>R$ грязными</small>
-          </strong>
-          <span>спишется с выкупных аккаунтов · <b>{num(buyout.clean)} R$</b> уйдёт клиентам</span>
-        </div>
-
-        <div className={styles.heroRule} aria-hidden="true" />
-
-        <div className={styles.heroSide}>
-          <div className={styles.heroCount}>
-            {num(buyout.orders)}<small>{plural(buyout.orders, "заказ", "заказа", "заказов")} в очереди</small>
-          </div>
-          {buyout.orders > 0 && (
-            <div className={cn(styles.ageChip, hot && styles.ageChipHot, heroTone)}>
-              <Clock3 size={15} aria-hidden="true" />
-              старейший {fmtAge(buyout.age.oldestAt)}
-              {buyout.age.oldestCode && <small>· {buyout.age.oldestCode}</small>}
-              {buyout.age.overdue > 0 && <small>· {buyout.age.overdue} просрочено</small>}
-            </div>
-          )}
-        </div>
-
-        <div className={styles.heroActs}>
-          <Link className={cn(styles.btn, styles.btnPrimary)} href="/admin/orders?slice=BUYOUT">
-            Разобрать очередь <ArrowUpRight size={15} aria-hidden="true" />
-          </Link>
-          <Link className={styles.btn} href="/admin/buyout"><Plus size={15} aria-hidden="true" /> Выкуп</Link>
-        </div>
-      </section>
 
       {/* ── 2. Дорожки работы ──────────────────────────────────────────────── */}
       <div className={styles.sectionHead}><h2>Дорожки</h2></div>
