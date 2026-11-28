@@ -26,6 +26,24 @@
 .proof { margin-top:24px; display:flex; align-items:center; gap:12px; min-height:44px; }
 .proof > span:last-child { display:flex; flex-direction:column; gap:1px; min-width:0; }
 .proof b { font-size:15px; }
+/* Сообщества под отзывами WB (29.11.2026): TG крупно, ВК — тихой ссылкой. */
+@keyframes tgShine { from { background-position:-220px 0; } to { background-position:420px 0; } }
+.community { margin-top:14px; display:flex; flex-wrap:wrap; align-items:center; gap:10px 16px; }
+.tgCard { display:flex; align-items:center; gap:12px; padding:10px 14px 10px 10px; border-radius:16px; color:#fff; text-decoration:none;
+  background:linear-gradient(110deg, rgba(42,171,238,.22) 0%, rgba(42,171,238,.10) 45%, rgba(120,200,255,.28) 50%, rgba(42,171,238,.10) 55%, rgba(42,171,238,.16) 100%);
+  background-size:640px 100%; animation:tgShine 4.5s linear infinite; border:1px solid rgba(42,171,238,.45);
+  transition:transform .15s ease, box-shadow .2s ease; min-height:44px; }
+.tgCard:hover { transform:translateY(-1px); box-shadow:0 8px 26px rgba(42,171,238,.25); }
+.tgIcon { width:36px; height:36px; border-radius:50%; display:grid; place-items:center; background:#2aabee; color:#fff; flex:none; }
+.tgText { display:flex; flex-direction:column; gap:1px; min-width:0; }
+.tgText b { font-size:15px; }
+.tgText small { font-size:13px; color:rgba(255,255,255,.72); }
+.tgGo { margin-left:4px; font-size:18px; color:#7fd0ff; transition:transform .15s ease; }
+.tgCard:hover .tgGo { transform:translateX(3px); }
+.vkLink { display:inline-flex; align-items:center; gap:8px; font-size:14px; color:rgba(255,255,255,.65); text-decoration:none; min-height:44px; }
+.vkLink:hover { color:#fff; }
+.vkBadge { width:26px; height:26px; border-radius:8px; display:grid; place-items:center; background:#0077ff; color:#fff; font-size:12px; font-weight:800; }
+@media (prefers-reduced-motion: reduce) { .tgCard { animation:none; } }
 .proof small { color:var(--rb-muted); font-size:13.5px; font-weight:600; }
 .wbBadge { flex:0 0 auto; padding:6px 9px; border-radius:10px; background:#cb11ab; color:#fff; font-size:12px; font-weight:900; letter-spacing:.02em; }
 

@@ -126,7 +126,10 @@ export function HeroPulse({ initial }: PulseProps = {}) {
 export function HeroProof({ initial }: PulseProps = {}) {
   const pulse = usePulse(initial);
   const reviews = pulse ? floorTens(pulse.reviewsTotal) : 0;
+  const tg = pulse?.community?.tg ?? { href: "https://t.me/Roblox_Bank_Tg", members: null };
+  const vk = pulse?.community?.vk ?? { href: "https://vk.com/bankroblox", members: null };
   return (
+    <>
     <div className={styles.proof}>
       <span className={styles.wbBadge} aria-hidden="true">WB</span>
       <span>
@@ -134,6 +137,24 @@ export function HeroProof({ initial }: PulseProps = {}) {
         <small>{pulse ? `${pulse.totals.orders.toLocaleString("ru-RU")} ${plural(pulse.totals.orders, ["выдача", "выдачи", "выдач"])} за всё время, включая Wildberries` : " "}</small>
       </span>
     </div>
+    {/* Сообщества (29.11.2026): Telegram — главный (крупно), ВК — скромной ссылкой. */}
+    <div className={styles.community}>
+      <a className={styles.tgCard} href={tg.href} target="_blank" rel="noopener noreferrer">
+        <span className={styles.tgIcon} aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><path d="M21.9 4.6 18.7 19.7c-.2 1.1-.9 1.4-1.8.9l-4.9-3.6-2.4 2.3c-.3.3-.5.5-1 .5l.4-5 9.1-8.2c.4-.4-.1-.6-.6-.2L6.2 13.5l-4.8-1.5c-1-.3-1.1-1 .2-1.5L20.4 3.3c.9-.3 1.7.2 1.5 1.3z" /></svg>
+        </span>
+        <span className={styles.tgText}>
+          <b>Наш Telegram-канал</b>
+          <small>{tg.members ? `${floorTens(tg.members).toLocaleString("ru-RU")}+ подписчиков · ` : ""}новости, розыгрыши, живые выдачи</small>
+        </span>
+        <span className={styles.tgGo} aria-hidden="true">→</span>
+      </a>
+      <a className={styles.vkLink} href={vk.href} target="_blank" rel="noopener noreferrer">
+        <span className={styles.vkBadge} aria-hidden="true">VK</span>
+        группа ВКонтакте{vk.members ? ` · ${floorTens(vk.members).toLocaleString("ru-RU")}+` : ""}
+      </a>
+    </div>
+    </>
   );
 }
 

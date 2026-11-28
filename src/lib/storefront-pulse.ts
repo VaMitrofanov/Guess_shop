@@ -33,6 +33,8 @@ export type StorefrontPulse = {
   reviewsTotal: number;
   /** Страница отзывов товара на WB (по самому свежему отобранному отзыву). */
   wbReviewsUrl: string | null;
+  /** Наши сообщества (29.11.2026): доп. доверие на первом экране. Telegram — главный. */
+  community: { tg: { href: string; members: number | null }; vk: { href: string; members: number | null } };
   generatedAt: string;
 };
 
@@ -137,7 +139,33 @@ async function computePulse(now: Date): Promise<StorefrontPulse> {
     reviews: reviews.map((review) => ({ id: review.id, name: review.authorName, text: review.text, date: review.wbCreatedAt.toISOString() })),
     reviewsTotal,
     wbReviewsUrl: reviews.find((review) => review.nmId)?.nmId ? `https://www.wildberries.ru/catalog/${reviews.find((review) => review.nmId)!.nmId}/feedbacks` : null,
+    community: await loadCommunity(),
     generatedAt: now.toISOString(),
   };
   return value;
+}
+
+
+/** Подписчики TG-канала и группы ВК (кэш 5 мин в admin-audience); не дождались — без чисел. */
+async function loadCommunity(): Promise<StorefrontPulse["community"]> {
+  const fallback: StorefrontPulse["community"] = {
+    tg: { href: "https://t.me/Roblox_Bank_Tg", members: null },
+    vk: { href: "https://vk.com/bankroblox", members: null },
+  };
+  try {
+    const snap = await Promise.race([
+      // Лениво: модуль server-only, витрине он нужен только ради двух чисел.
+      import("@/lib/admin-audience").then((m) => m.getCommunityAudienceSnapshot()),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 2500)),
+    ]);
+    if (!snap) return fallback;
+    const tg = snap.communities.find((c) => c.platform === "TG");
+    const vk = snap.communities.find((c) => c.platform === "VK");
+    return {
+      tg: { href: tg?.href ?? fallback.tg.href, members: tg?.members ?? null },
+      vk: { href: vk?.href ?? fallback.vk.href, members: vk?.members ?? null },
+    };
+  } catch {
+    return fallback;
+  }
 }
