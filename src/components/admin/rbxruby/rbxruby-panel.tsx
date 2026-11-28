@@ -209,7 +209,7 @@ export default function RbxrubyPanel({ onToast, onChanged }: { onToast: (text: s
       <details className={styles.offers}>
         <summary>
           Что выкупать · до {s.maxRate} · {s.lanes.length === LANES.length ? "все группы" : `${s.lanes.length} групп`} ·{" "}
-          {s.nominals.length ? s.nominals.join("/") + " R$" : "все номиналы"} · {s.perTick} за проход
+          {s.nominals.length ? s.nominals.join("/") + " R$" : "все номиналы"} · по {s.perTick} в минуту
           {s.by ? ` · ${s.by}` : ""}
         </summary>
         <div className={styles.settings}>
@@ -247,7 +247,7 @@ export default function RbxrubyPanel({ onToast, onChanged }: { onToast: (text: s
           </div>
           <div className={styles.setGrid}>
             <label className={styles.setRow}>
-              <span className={styles.label}>За проход</span>
+              <span className={styles.label}>Заказов за раз (раз в минуту)</span>
               <input className={styles.input} type="number" min={1} max={10} value={s.perTick} onChange={(e) => saveSettings({ perTick: Number(e.target.value) })} />
             </label>
             <label className={styles.setRow}>

@@ -53,6 +53,38 @@ export function RbxrubyStrip({
       <button type="button" className={cn(styles.btn, styles.primary, styles.stripBuy)} disabled={busy || plan.can.count === 0} onClick={onBuy}>
         {busy ? "Отправляем…" : plan.can.count ? `Выкупить ${plan.can.count} · $${plan.can.usd.toFixed(2)}` : `Нет продавца ≤ ${plan.rate}`}
       </button>
+      <RbxrubyMarket plan={plan} onRate={onRate} />
+    </div>
+  );
+}
+
+/**
+ * «Что сейчас на RBXRUBY» — столбики по курсам: длина = сколько R$ на курсе, яркость —
+ * берёт ли один продавец хотя бы пасс на 715. Клик по курсу — выбрать его потолком.
+ */
+export function RbxrubyMarket({ plan, onRate }: { plan: RbxrubyPlanView; onRate: (rate: number) => void }) {
+  const rows = plan.rates.filter((r) => r.rate <= 4.5);
+  if (!rows.length) return <div className={styles.market}><span className={styles.stripLabel}>На RBXRUBY сейчас пусто</span></div>;
+  const max = Math.max(...rows.map((r) => r.robux));
+  return (
+    <div className={styles.market} aria-label="Предложения RBXRUBY по курсам">
+      <span className={styles.stripLabel}>Сейчас на RBXRUBY · клик — выбрать курс</span>
+      {rows.map((r) => {
+        const on = r.rate <= plan.rate + 1e-9;
+        const useful = r.maxOne >= 715;
+        return (
+          <button key={r.rate} type="button" className={cn(styles.mRow, on && styles.mOn)} onClick={() => onRate(r.rate)}>
+            <b>{r.rate}</b>
+            <span className={styles.mTrack}>
+              <span className={cn(styles.mBar, useful ? styles.mBarUseful : styles.mBarWeak)} style={{ width: `${Math.max(3, (r.robux / max) * 100)}%` }} />
+            </span>
+            <span>{num(r.robux)} R$</span>
+            <span className={useful ? styles.ok : styles.dockMuted}>
+              {useful ? `один берёт до ${num(r.maxOne)}` : `мелочь, до ${num(r.maxOne)}`}
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 }

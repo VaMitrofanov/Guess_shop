@@ -166,7 +166,7 @@ export function RbxrubyCard({ token }: { token: string }) {
         {tag(`до ${s.maxRate.toFixed(1)}`)}
         {tag(s.lanes.length === LANES.length ? "все группы" : `${s.lanes.length} групп`)}
         {tag(s.nominals.length ? `${s.nominals.join("/")} R$` : "все номиналы")}
-        {tag(`${s.perTick} за проход`)}
+        {tag(`по ${s.perTick} в минуту`)}
       </div>
       {live && <div style={{ fontSize: 14, color: C.textSecondary }}>следующий проход через {left ?? "—"} с</div>}
 
@@ -271,7 +271,7 @@ export function RbxrubyCard({ token }: { token: string }) {
           </div>
 
           {([
-            ["За проход", "perTick", 1, 1, 10],
+            ["Заказов за раз (раз в минуту)", "perTick", 1, 1, 10],
             ["Тратить в сутки до, $", "dailyUsd", 5, 5, 1000],
             ["Заказы старше, ч (0 — любые)", "minAgeHours", 6, 0, 168],
           ] as const).map(([label, key, step, lo, hi]) => (
@@ -426,6 +426,32 @@ export function RbxrubyStripTwa({ plan, total, busy, onRate, onBuy }: {
           background: plan.can.count ? C.blue : "rgba(255,255,255,0.08)", color: plan.can.count ? "#fff" : C.textSecondary }}>
         {busy ? "Отправляем…" : plan.can.count ? `Выкупить ${plan.can.count} · $${plan.can.usd.toFixed(2)}` : `Нет продавца ≤ ${plan.rate}`}
       </button>
+      {plan.rates.length > 0 && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 6, paddingTop: 6, borderTop: "1px solid rgba(10,132,255,0.25)" }}>
+          <span style={{ fontSize: 14, color: "#9fb4ea" }}>Сейчас на RBXRUBY</span>
+          {(() => {
+            const rows = plan.rates.filter((r) => r.rate <= 4.5);
+            const max = Math.max(...rows.map((r) => r.robux), 1);
+            return rows.map((r) => {
+              const on = r.rate <= plan.rate + 1e-9;
+              const useful = r.maxOne >= 715;
+              return (
+                <button key={r.rate} type="button" onClick={() => { haptic.select(); onRate(r.rate); }}
+                  style={{ display: "grid", gridTemplateColumns: "34px 1fr 64px", gap: 8, alignItems: "center", font: "inherit", fontSize: 14,
+                    background: "transparent", border: 0, padding: "4px 0", color: on ? C.textPrimary : C.textSecondary, textAlign: "left" }}>
+                  <b>{r.rate}</b>
+                  <span style={{ height: 10, borderRadius: 5, background: "rgba(255,255,255,0.07)", overflow: "hidden" }}>
+                    <span style={{ display: "block", height: 10, borderRadius: 5, width: `${Math.max(3, (r.robux / max) * 100)}%`,
+                      background: useful ? (on ? C.green : C.blue) : "rgba(255,255,255,0.2)" }} />
+                  </span>
+                  <span style={{ textAlign: "right", color: useful ? C.textPrimary : C.textTertiary }}>{k(r.robux)}</span>
+                </button>
+              );
+            });
+          })()}
+          <span style={{ fontSize: 13, color: C.textTertiary }}>яркие — один продавец берёт пасс от 715 R$; нажмите курс, чтобы выбрать</span>
+        </div>
+      )}
     </div>
   );
 }
