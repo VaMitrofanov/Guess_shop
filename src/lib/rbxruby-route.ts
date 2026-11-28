@@ -1,12 +1,13 @@
 import "server-only";
 
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { requireAdmin } from "@/lib/admin-access";
 import {
   cancelAtRbxruby,
   rbxrubyOverview,
   rbxrubyStates,
   rbxrubyTimeline,
+  runRbxrubyTick,
   saveRbxrubySettings,
   sendToRbxrubyNow,
   setRbxrubyExcluded,
@@ -42,6 +43,8 @@ export async function POST(req: NextRequest) {
     case "mode": {
       if (body.mode !== "on" && body.mode !== "dry" && body.mode !== "off") return NextResponse.json({ error: "bad mode" }, { status: 400 });
       await setRbxrubyMode(body.mode, by);
+      // «Включить» — проход сразу, а не через минуту до тика бота.
+      if (body.mode === "on") after(() => runRbxrubyTick().then(() => undefined).catch(() => undefined));
       return NextResponse.json({ ok: true, overview: await rbxrubyOverview() });
     }
     case "settings": {

@@ -301,7 +301,17 @@ export type TickReport = {
   error?: string;
 };
 
-export async function runRbxrubyTick(): Promise<TickReport> {
+/**
+ * Один проход за раз: тик бота и «Включить» в админке (проход сразу, без ожидания
+ * минуты) не должны отправлять параллельно — продавцов делим один раз.
+ */
+let tickInFlight: Promise<TickReport> | null = null;
+export function runRbxrubyTick(): Promise<TickReport> {
+  if (!tickInFlight) tickInFlight = runTickOnce().finally(() => { tickInFlight = null; });
+  return tickInFlight;
+}
+
+async function runTickOnce(): Promise<TickReport> {
   const mode = await rbxrubyMode();
   await loadRbxrubySettings().catch(() => {});
   const report: TickReport = { mode, submitted: [], wouldSubmit: [], skipped: [], synced: 0, completed: [], failed: [] };
@@ -323,7 +333,8 @@ export async function runRbxrubyTick(): Promise<TickReport> {
     const [balance, stock] = await Promise.all([rbxrubyBalance(), rbxrubyDetailedStock()]);
     report.balance = balance;
     lastStock = stock.map((r) => ({ rate: r.rate, totalRobuxAmount: r.totalRobuxAmount, maxInstantOrder: r.maxInstantOrder, accountsCount: r.accountsCount }));
-    const usable = usableStock(lastStock);
+    // Копия: `prepare` списывает с неё ёмкость продавцов по мере отправки.
+    const usable = usableStock(lastStock).map((r) => ({ ...r }));
     report.bestRate = usable.length ? Math.min(...usable.map((r) => r.rate)) : null;
     if (mode !== "off" && usable.length) {
       const since = new Date(Date.now() - 24 * 3600_000);
@@ -431,17 +442,34 @@ type Prepared =
 
 /** Все проверки перед отправкой одного заказа (их же проходит кнопка «Отправить сейчас»). */
 async function prepare(c: Candidate, usable: Stock, money: number): Promise<Prepared> {
+  // Пасс, у которого недавно не нашли плейс/ник, не проверяем заново каждую минуту:
+  // эти проверки ходят в Roblox десятки секунд и задерживали весь проход.
+  const miss = passMiss.get(c.gamepassId);
+  if (miss && Date.now() - miss.at < MISS_TTL_MS) return { ok: false, reason: `${miss.reason} (проверим снова позже)` };
   const guard = await assertOrderBuyable(prisma, c.id);
   if (guard.held) return { ok: false, reason: guard.reason };
   const pass = await checkPass(c);
-  if (!pass.ok) return { ok: false, reason: pass.reason };
-  // Пасс покупает ОДИН продавец: без такого заказ повиснет в Pending с резервом.
-  const instant = Math.max(0, ...usable.map((r) => r.maxInstantOrder));
-  if (instant < pass.passPrice) return { ok: false, reason: `нет продавца на ${pass.passPrice} R$ (макс. ${instant})` };
+  if (!pass.ok) {
+    if (/плейс|ник владельца|не видит пасс/.test(pass.reason)) passMiss.set(c.gamepassId, { at: Date.now(), reason: pass.reason });
+    return { ok: false, reason: pass.reason };
+  }
+  // Пасс покупает ОДИН продавец ≤ нашего курса. Берём ёмкость из `usable` и списываем её:
+  // второй пасс в том же проходе не уйдёт, если тот же продавец его уже не потянет —
+  // иначе RBXRUBY отдаст его продавцу дороже (до курса из кабинета).
+  const row = usable.filter((r) => r.maxInstantOrder >= pass.passPrice).sort((a, b) => a.rate - b.rate)[0];
+  if (!row) {
+    const instant = Math.max(0, ...usable.map((r) => r.maxInstantOrder));
+    return { ok: false, reason: `нет продавца ≤ ${maxRate()} на ${pass.passPrice} R$ (макс. ${instant})` };
+  }
   const reserve = rbxrubyReserveUsd(pass.passPrice, maxRate());
   if (reserve > money) return { ok: false, reason: `баланс $${money} < $${reserve}`, stop: true };
+  row.maxInstantOrder -= pass.passPrice;
+  row.totalRobuxAmount -= pass.passPrice;
   return { ok: true, pass, reserve };
 }
+
+const MISS_TTL_MS = 6 * 3600_000;
+const passMiss = new Map<string, { at: number; reason: string }>();
 
 async function submit(c: Candidate, pass: Extract<PassCheck, { ok: true }>, actor: string, attempt = 1): Promise<boolean> {
   const extId = rbxrubyOrderId(c.wbCode, attempt);
