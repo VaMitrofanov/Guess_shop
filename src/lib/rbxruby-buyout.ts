@@ -396,6 +396,23 @@ async function runTickOnce(): Promise<TickReport> {
     report.error = `sync: ${e instanceof Error ? e.message : e}`;
   }
 
+  // 1б. Заказ заморозили, пока RBXRUBY его выкупал (гейт отзыва, «деньги ушли»,
+  //     заморозка из бота) — отменяем у площадки. Заморозка из TWA отменяет сама,
+  //     эта ветка ловит остальные пути (29.11.2026, единая экосистема).
+  try {
+    const open = await prisma.wbOrder.findMany({
+      where: { status: "IN_PROGRESS", heldAt: { not: null }, events: { some: { type: RBXRUBY_SUBMIT, createdAt: { gte: new Date(Date.now() - 7 * 86400_000) } } } },
+      select: { id: true }, take: 10,
+    });
+    for (const o of open) {
+      if (!(await rbxrubyBusyMessage(o.id))) continue;
+      const c = await cancelAtRbxruby(o.id, "заморозка");
+      if (!c.ok) report.error = `${report.error ? report.error + "; " : ""}hold-cancel ${o.id}: ${c.message}`;
+    }
+  } catch (e) {
+    report.error = `${report.error ? report.error + "; " : ""}hold-cancel: ${e instanceof Error ? e.message : e}`;
+  }
+
   // 2. Новые.
   try {
     const [balance, stock] = await Promise.all([rbxrubyBalance(), rbxrubyDetailedStock()]);

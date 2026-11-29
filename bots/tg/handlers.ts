@@ -82,6 +82,7 @@ import { clearGamepassFails, reportGamepassFail, type GamepassFailReason } from 
 import { heldOrderBuyerText, isOrderHeld } from "../shared/held-order-notice";
 import { PARKED_KEY_LINE, parkRobloxKey } from "../shared/parked-key";
 import { createChangeNickWindow, nickChangeAllowedFor, nickChangeTooLateText } from "../shared/change-nick-window";
+import { RBXRUBY_BUSY_TEXT, lockManualBuyBot, rbxrubyOpenFor } from "../shared/rbxruby-guard";
 import { classifyBuyerInput, errText, recordBuyerDeadEnd, STRAY_KEY_STATUSES, type BuyerStepClient, type StrayKeyDb } from "../shared/buyer-step";
 import { escapeReviewReason, normalizeCustomReviewReason, REVIEW_REJECT_REASONS, reviewRejectReasonText } from "../shared/review-reject";
 
@@ -6359,6 +6360,9 @@ export function registerCallbacks(bot: Telegraf): void {
       try {
         const order = await db.wbOrder.findUnique({ where: { id: orderId } });
         if (!order) { await ctx.answerCbQuery("⚠️ Заказ не найден").catch(() => {}); return; }
+        // 🤖 Скрипт — тот же ручной выкуп: у RBXRUBY — стоп, иначе бронь на 10 мин.
+        const scriptBusy = await lockManualBuyBot(db, orderId, `TG ${adminId}`);
+        if (scriptBusy) { await ctx.answerCbQuery("🤖 Выкупает RBXRUBY").catch(() => {}); await ctx.reply(scriptBusy); return; }
 
         const gpMatch = order.gamepassUrl?.match(/game-pass(?:es)?\/(\d+)/);
         if (!gpMatch) { await ctx.answerCbQuery("⚠️ Нет ссылки на геймпасс").catch(() => {}); return; }
@@ -6455,6 +6459,13 @@ export function registerCallbacks(bot: Telegraf): void {
         if (hold.held) {
           await ctx.answerCbQuery("❄️ Заказ заморожен").catch(() => {});
           await ctx.reply(hold.message);
+          return;
+        }
+        // 🤖 Заказ у RBXRUBY — донором не покупаем; иначе бронь от RBXRUBY на 10 мин.
+        const rbxBusy = await lockManualBuyBot(db, orderId, `TG ${adminId}`);
+        if (rbxBusy) {
+          await ctx.answerCbQuery("🤖 Выкупает RBXRUBY").catch(() => {});
+          await ctx.reply(rbxBusy);
           return;
         }
 
@@ -6586,6 +6597,11 @@ export function registerCallbacks(bot: Telegraf): void {
         if (okHold.held) {
           await ctx.answerCbQuery("❄️ Заказ заморожен").catch(() => {});
           await ctx.reply(okHold.message);
+          return;
+        }
+        if (await rbxrubyOpenFor(db, orderId)) {
+          await ctx.answerCbQuery("🤖 Выкупает RBXRUBY").catch(() => {});
+          await ctx.reply(RBXRUBY_BUSY_TEXT);
           return;
         }
         // Snapshot purchase rate at fulfillment time
