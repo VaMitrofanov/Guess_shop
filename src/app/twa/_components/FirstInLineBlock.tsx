@@ -27,6 +27,7 @@ import {
   type FirstFilter,
   type FirstLive,
 } from "@/lib/first-in-line-view";
+import { SECTION_COLORS } from "@/lib/section-colors";
 
 /* ─────────────────────────────────────────────────────────────────────────────
    ⚡ «Первым делом» в TWA — один компонент на Главную и на «Выкупы».
@@ -277,7 +278,7 @@ export default function FirstInLineBlock({
             <button key={group.id} type="button" role="tab" aria-selected={filter === group.id}
               aria-label={`${group.title}: ${n}`} disabled={n === 0}
               className={`twa-first-cnt twa-press-sm${n === 0 ? " is-off" : ""}${filter === group.id ? " is-on" : ""}`}
-              style={n ? { color: TONE[group.tone], background: `${TONE[group.tone]}${filter === group.id ? "3d" : "24"}` } : undefined}
+              style={n ? { color: SECTION_COLORS[group.id].accent, background: `${SECTION_COLORS[group.id].accent}${filter === group.id ? "3d" : "24"}` } : undefined}
               onClick={() => pick(group.id)}>
               {group.icon} {n}
             </button>
@@ -313,7 +314,7 @@ export default function FirstInLineBlock({
 
       {groups.map(({ group, rows: groupRows, hidden }) => (
         <div key={group.id} className={`twa-first-group is-${group.id}`}>
-          <div className="twa-first-gh" style={{ color: TONE[group.tone] }}>
+          <div className="twa-first-gh" style={{ color: SECTION_COLORS[group.id].accent }}>
             <span>{group.icon} {group.title}</span>
             <b>{firstGroupTotal(data, group.id) || groupRows.length}</b>
             <small>{group.hint}</small>
@@ -342,7 +343,7 @@ export default function FirstInLineBlock({
             const left = deadline ? Math.max(1, Math.ceil((deadline - now) / 1000)) : 0;
             return (
               <div key={order.id} className={`twa-first-row is-${order.reason}${busy.has(order.id) ? " is-busy" : ""}${rbx.plan?.rows[order.id]?.usd != null ? " rbx-glow" : ""}`}
-                style={{ ["--stripe" as string]: TONE[group.tone] }}>
+                style={{ ["--stripe" as string]: SECTION_COLORS[group.id].accent }}>
                 <button type="button" className="twa-first-open twa-press-sm" onClick={() => { haptic.select(); onOpenOrder?.(order.wbCode); }}>
                   <span className="twa-first-main">
                     <strong>{order.wbCode}</strong>
@@ -436,7 +437,7 @@ export default function FirstInLineBlock({
             );
           })}
           {hidden > 0 && (filter === "all" ? (
-            <button type="button" className="twa-first-group-more twa-press-sm" style={{ color: TONE[group.tone] }}
+            <button type="button" className="twa-first-group-more twa-press-sm" style={{ color: SECTION_COLORS[group.id].accent }}
               onClick={() => pick(group.id)}>
               Ещё {hidden} · {group.title.toLowerCase()} →
             </button>

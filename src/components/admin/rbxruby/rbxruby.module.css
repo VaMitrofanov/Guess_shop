@@ -5,9 +5,10 @@
   grid-template-columns: minmax(220px, 1.3fr) repeat(4, minmax(0, 1fr));
   gap: 14px;
   padding: 14px 16px;
-  border: 1px solid rgba(125, 156, 255, .28);
+  /* цвет раздела rbxruby — src/lib/section-colors.ts */
+  border: 1px solid #1f3a2a;
   border-radius: 14px;
-  background: linear-gradient(180deg, rgba(125, 156, 255, .08), rgba(125, 156, 255, .02));
+  background: #0f1a14;
   font-size: 13.5px;
 }
 @media (max-width: 1100px) {

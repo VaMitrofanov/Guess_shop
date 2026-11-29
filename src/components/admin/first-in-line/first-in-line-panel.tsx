@@ -27,6 +27,7 @@ import { useRbxrubyPlan } from "@/lib/use-rbxruby-plan";
 import { RbxrubyRowAction, RbxrubyStrip, rbxRowGlow } from "@/components/admin/rbxruby/rbxruby-first";
 import rbxStyles from "@/components/admin/rbxruby/rbxruby.module.css";
 import styles from "./first-in-line.module.css";
+import { SECTION_COLORS } from "@/lib/section-colors";
 
 /* ─────────────────────────────────────────────────────────────────────────────
    ⚡ «Первым делом» на сайте — один компонент на «Обзор» и на «Выкупить».
@@ -271,7 +272,7 @@ export default function FirstInLinePanel({
 
       {groups.map(({ group, rows: groupRows, hidden }) => (
         <div key={group.id} className={cn(styles.group, GROUP_CLASS[group.id])}>
-          <div className={cn(styles.gh, TONE_CLASS[group.tone])}>
+          <div className={styles.gh} style={{ color: SECTION_COLORS[group.id].accent }}>
             <span>{group.icon} {group.title}</span>
             <b>{firstGroupTotal(data, group.id) || groupRows.length}</b>
             <small>{group.hint}</small>
@@ -307,7 +308,7 @@ export default function FirstInLinePanel({
                 </div>
                 <div className={styles.facts}>
                   {order.rush && (
-                    <span className={cn(styles.heat, order.reason === "rush" ? styles.tonePurple : styles.toneMuted)} title={firstRushLine(order.rush, now)}>
+                    <span className={cn(styles.heat, order.reason !== "rush" && styles.toneMuted)} style={order.reason === "rush" ? { color: SECTION_COLORS.rush.accent } : undefined} title={firstRushLine(order.rush, now)}>
                       {firstRushLine(order.rush, now)}
                     </span>
                   )}
@@ -377,7 +378,7 @@ export default function FirstInLinePanel({
             );
           })}
           {hidden > 0 && (filter === "all" ? (
-            <button type="button" className={cn(styles.groupMore, TONE_CLASS[group.tone])} onClick={() => pick(group.id)}>
+            <button type="button" className={styles.groupMore} style={{ color: SECTION_COLORS[group.id].accent }} onClick={() => pick(group.id)}>
               Ещё {hidden} · {group.title.toLowerCase()} →
             </button>
           ) : (

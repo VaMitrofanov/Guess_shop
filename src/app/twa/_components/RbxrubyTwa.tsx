@@ -11,6 +11,7 @@ import {
   ageLabel, availableAt, fmtUsd, hhmm, nextLine, secondsTo, stockSpark,
   type RbxrubyOverviewView, type RbxrubyOrderView, type RbxrubySettingsView,
 } from "@/lib/rbxruby-view";
+import { SECTION_COLORS } from "@/lib/section-colors";
 
 /* 🤖 RBXRUBY в TWA (28.11.2026): живая карточка, лента, настройки шторкой, блок в карточке заказа.
    Подтверждение — вторым нажатием: window.confirm в Telegram WebView молча отвечает «нет». */
@@ -153,10 +154,10 @@ export function RbxrubyCard({ token }: { token: string }) {
   const tag = (t: string) => <span style={{ fontSize: 13, padding: "5px 10px", borderRadius: 999, background: "rgba(255,255,255,0.08)" }}>{t}</span>;
 
   return (
-    <section style={{ background: C.card, borderRadius: 16, padding: 16, display: "flex", flexDirection: "column", gap: 12, color: C.textPrimary }}>
+    <section style={{ background: SECTION_COLORS.rbxruby.bg, border: `1px solid ${SECTION_COLORS.rbxruby.border}`, borderRadius: 16, padding: 16, display: "flex", flexDirection: "column", gap: 12, color: C.textPrimary }}>
       <style>{CSS}</style>
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-        <span style={{ fontSize: 17, fontWeight: 700 }}>RBXRUBY</span>
+        <span style={{ fontSize: 17, fontWeight: 700, color: SECTION_COLORS.rbxruby.accent }}>RBXRUBY</span>
         {live && <span className="rbx-live" aria-hidden="true" />}
         <span style={{ fontSize: 13, fontWeight: 600, padding: "3px 8px", borderRadius: 999, background: "rgba(255,255,255,0.08)", color: modeColor }}>
           {data.envOff ? "ВЫКЛ" : RBXRUBY_MODE_LABEL[data.mode]}

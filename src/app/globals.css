@@ -2353,14 +2353,14 @@ html.twa-route-active [contenteditable="true"] {
    Коды и прямые — свои цветные блоки наверху, чтобы их нельзя было спутать с
    обычными заказами. Пусто — блок сжимается до заголовка. */
 .twa-prio { display: flex; flex-direction: column; gap: 4px; padding: 13px 15px; border-radius: 18px; }
-.twa-prio.is-codes { background: #2e2408; color: #ffe27a; }
-.twa-prio.is-direct { background: #0b2140; color: #8cc4ff; }
+.twa-prio.is-codes { background: #1c1509; border: 1px solid #4a3414; color: #fdba74; } /* цвета разделов — src/lib/section-colors.ts */
+.twa-prio.is-direct { background: #0e1424; border: 1px solid #22335a; color: #9db2ff; }
 .twa-prio > header { display: flex; align-items: center; gap: 10px; min-height: 30px; }
 .twa-prio > header > b { flex: 1; font-size: 17px; font-weight: 750; }
 .twa-prio > header > em { font-style: normal; font-size: 14px; font-weight: 600; opacity: .9; text-align: right; }
 .twa-prio-ic { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; flex: 0 0 auto; }
-.twa-prio.is-codes .twa-prio-ic { background: #ffd60a; color: #000; }
-.twa-prio.is-direct .twa-prio-ic { background: #0a84ff; color: #fff; }
+.twa-prio.is-codes .twa-prio-ic { background: #3a2810; color: #fdba74; }
+.twa-prio.is-direct .twa-prio-ic { background: #14254a; color: #9db2ff; }
 .twa-prio-row {
   display: flex; align-items: center; gap: 12px; width: 100%; margin-top: 6px; padding: 10px 0 0;
   border: 0; border-top: 1px solid rgba(255,255,255,.08); background: transparent; color: inherit;

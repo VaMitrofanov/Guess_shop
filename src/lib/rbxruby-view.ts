@@ -86,7 +86,7 @@ export type RbxrubySettingsView = {
   maxRate: number; lanes: RbxrubyLaneView[]; nominals: number[]; perTick: number; dailyUsd: number; minAgeHours: number; by?: string; at?: string;
 };
 export const LANE_LABEL: Record<RbxrubyLaneView, string> = {
-  pinned: "Поднятые", rebuy: "Не дошло", direct: "Прямые", rush: "Ебут мозги", asks: "Спрашивают", queue: "Остальные",
+  pinned: "Поднятые", rebuy: "Выкупить снова", direct: "Прямые", rush: "Ебут мозги", asks: "Спрашивают", queue: "Остальные",
 };
 export const LANES: RbxrubyLaneView[] = ["pinned", "rebuy", "direct", "rush", "asks", "queue"];
 export const NOMINALS = [100, 200, 500, 800, 1000, 1500];

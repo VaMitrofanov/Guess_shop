@@ -32,7 +32,7 @@ interface FirstGroupMeta {
  */
 export const FIRST_GROUPS: readonly FirstGroupMeta[] = [
   { id: "pinned", icon: "⚡", title: "Подняты вручную", hint: "выкупать первым", tone: "yellow" },
-  { id: "rebuy", icon: "🔁", title: "Не дошло", hint: "покупатель не получил", tone: "pink" },
+  { id: "rebuy", icon: "🔁", title: "Выкупить снова", hint: "отмечен выкупленным, но робуксы не дошли", tone: "pink" },
   { id: "direct", icon: "💳", title: "Прямые", hint: "оплачены напрямую", tone: "blue" },
   { id: "rush", icon: "🤬", title: "Ебут мозги", hint: "ноют, наезжают, пишут без конца", tone: "purple" },
   { id: "asks", icon: "💬", title: "Спрашивают", hint: "писали спокойно", tone: "muted" },

@@ -29,12 +29,13 @@ import {
 import { signOut } from "next-auth/react";
 import { cn } from "@/lib/utils";
 import styles from "./admin-shell.module.css";
+import { SECTION_COLORS } from "@/lib/section-colors";
 
 const PRIMARY_NAV = [
   { href: "/admin", icon: LayoutDashboard, label: "Обзор" },
   { href: "/admin/orders", icon: ShoppingCart, label: "Заказы" },
   { href: "/admin/buyout", icon: ShoppingBasket, label: "Выкуп" },
-  { href: "/admin/rbxruby", icon: Zap, label: "Автовыкуп" },
+  { href: "/admin/rbxruby", icon: Zap, label: "Автовыкуп", color: SECTION_COLORS.rbxruby.accent },
 ];
 
 const SECONDARY_NAV = [
@@ -110,7 +111,7 @@ export default function AdminSidebar({ user }: { user: { name?: string | null; v
         <GlobalOrderSearch className={styles.searchButton} />
         <div className={styles.sectionLabel}>Управление</div>
         <nav className={styles.nav} aria-label="Разделы админки">
-          {NAV.map(({ href, icon: Icon, label }) => {
+          {NAV.map(({ href, icon: Icon, label, ...rest }) => {
             const active = isActive(pathname, href);
             return (
               <Link
@@ -119,7 +120,7 @@ export default function AdminSidebar({ user }: { user: { name?: string | null; v
                 aria-current={active ? "page" : undefined}
                 className={cn(styles.navLink, active && styles.navLinkActive)}
               >
-                <Icon aria-hidden="true" />
+                <Icon aria-hidden="true" style={"color" in rest && rest.color ? { color: rest.color as string } : undefined} />
                 {label}
                 {href === "/admin/risks" && risksOpen > 0 && (
                   <span className={styles.navBadge} aria-label={`${risksOpen} открыто`}>{risksOpen > 99 ? "99+" : risksOpen}</span>
@@ -160,7 +161,7 @@ export default function AdminSidebar({ user }: { user: { name?: string | null; v
       </header>
 
       <nav className={styles.mobileBottomNav} aria-label="Основная навигация">
-        {PRIMARY_NAV.map(({ href, icon: Icon, label }) => {
+        {PRIMARY_NAV.map(({ href, icon: Icon, label, ...rest }) => {
           const active = isActive(pathname, href);
           return (
             <Link
@@ -169,7 +170,7 @@ export default function AdminSidebar({ user }: { user: { name?: string | null; v
               aria-current={active ? "page" : undefined}
               className={cn(styles.mobileBottomLink, active && styles.mobileBottomLinkActive)}
             >
-              <Icon aria-hidden="true" />
+              <Icon aria-hidden="true" style={"color" in rest && rest.color ? { color: rest.color as string } : undefined} />
               <span>{label}</span>
             </Link>
           );
@@ -199,7 +200,7 @@ export default function AdminSidebar({ user }: { user: { name?: string | null; v
               <button ref={closeButtonRef} type="button" onClick={closeMore} aria-label="Закрыть меню"><X /></button>
             </div>
             <nav className={styles.mobileMoreGrid} aria-label="Дополнительные разделы">
-              {SECONDARY_NAV.map(({ href, icon: Icon, label }) => {
+              {SECONDARY_NAV.map(({ href, icon: Icon, label, ...rest }) => {
                 const active = isActive(pathname, href);
                 return (
                   <Link
@@ -209,7 +210,7 @@ export default function AdminSidebar({ user }: { user: { name?: string | null; v
                     aria-current={active ? "page" : undefined}
                     className={cn(styles.mobileMoreLink, active && styles.mobileMoreLinkActive)}
                   >
-                    <Icon aria-hidden="true" />
+                    <Icon aria-hidden="true" style={"color" in rest && rest.color ? { color: rest.color as string } : undefined} />
                     <span>{label}</span>
                   </Link>
                 );

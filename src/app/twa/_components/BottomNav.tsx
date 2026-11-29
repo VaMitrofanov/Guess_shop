@@ -22,6 +22,7 @@ import {
 import BottomSheet from "./BottomSheet";
 import { haptic } from "./haptics";
 import { C } from "./theme";
+import { SECTION_COLORS } from "@/lib/section-colors";
 
 type Screen = "dashboard" | "orders" | "wb" | "delivery" | "account" | "settings" | "system" | "economics" | "risks" | "rbxruby";
 
@@ -103,7 +104,7 @@ export default function BottomNav({
         onClick={() => navigate(id)}
       >
         <span className="twa-tab-icon">
-          <Icon size={21} strokeWidth={selected ? 2.2 : 1.8} />
+          <Icon size={21} strokeWidth={selected ? 2.2 : 1.8} style={id === "rbxruby" ? { color: SECTION_COLORS.rbxruby.accent } : undefined} />
           {badge > 0 && <b style={{ background: id === "delivery" ? C.accent : C.red }}>{badge > 99 ? "99+" : badge}</b>}
         </span>
         <span>{label}</span>
