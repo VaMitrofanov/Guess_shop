@@ -2,6 +2,7 @@ import "server-only";
 
 import { prisma } from "@/lib/prisma";
 import { assertOrderBuyable } from "@/lib/order-hold";
+import { auditReasonKey } from "@/lib/rbxruby-view";
 import { loadFirstInLine } from "@/lib/first-in-line";
 import { bridgeConfigured, bridgeGamepassById, bridgeSearchGamepasses } from "@/lib/roblox-bridge";
 import { getGamepassDetails, getRobloxUserById, getUniverseGamepasses, getUserGames } from "@/lib/roblox";
@@ -226,7 +227,7 @@ async function nextSplitPart(orderId: string): Promise<{ id: string; position: n
  * на их сайте тех, кто ебёт мозг»): поднятые руками → не дошло → прямые →
  * «Ебут мозги» (по тону и числу сообщений) → «Спрашивают» → остальные по возрасту.
  */
-async function loadCandidates(limit: number): Promise<Array<Candidate & { lane: string }>> {
+async function loadCandidates(limit: number, opts: { all?: boolean } = {}): Promise<Array<Candidate & { lane: string }>> {
   const [rows, first] = await Promise.all([
     prisma.wbOrder.findMany({
       where: {
@@ -244,7 +245,7 @@ async function loadCandidates(limit: number): Promise<Array<Candidate & { lane: 
         ],
       },
       orderBy: [{ priorityAt: { sort: "desc", nulls: "last" } }, { isDirectOrder: "desc" }, { createdAt: "asc" }],
-      take: 300,
+      take: opts.all ? 1000 : 300,
       select: { id: true, wbCode: true, amount: true, gamepassId: true, status: true, createdAt: true, _count: { select: { splitGamepasses: true } } },
     }),
     loadFirstInLine().catch(() => null),
@@ -253,9 +254,9 @@ async function loadCandidates(limit: number): Promise<Array<Candidate & { lane: 
   first?.rows.forEach((r, i) => rank.set(r.id, { i, lane: r.reason }));
   const ageCut = Date.now() - cfg.minAgeHours * 3600_000;
   const ordered = rows
-    .filter((r) => cfg.nominals.length === 0 || cfg.nominals.includes(r.amount))
-    .filter((r) => cfg.minAgeHours === 0 || r.createdAt.getTime() <= ageCut)
-    .filter((r) => (cfg.lanes as string[]).includes(rank.get(r.id)?.lane ?? "queue"))
+    .filter((r) => opts.all || cfg.nominals.length === 0 || cfg.nominals.includes(r.amount))
+    .filter((r) => opts.all || cfg.minAgeHours === 0 || r.createdAt.getTime() <= ageCut)
+    .filter((r) => opts.all || (cfg.lanes as string[]).includes(rank.get(r.id)?.lane ?? "queue"))
     .map((r, idx) => ({ r, idx, i: rank.get(r.id)?.i ?? Number.MAX_SAFE_INTEGER }))
     .sort((a, b) => a.i - b.i || a.idx - b.idx);
   const out: Array<Candidate & { lane: string }> = [];
@@ -432,6 +433,7 @@ async function runTickOnce(): Promise<TickReport> {
   const now = new Date().toISOString();
   const extra = report.balance != null ? await stockHistoryPatch(lastStock, now).catch(() => ({})) : {};
   await writeMeta({ snapshot: { at: now, balance: report.balance ?? null, stock: lastStock, report: rest }, ...extra }).catch(() => {});
+  void runRbxrubyAudit().catch(() => null); // раз в 30 мин, в фоне — тик не ждёт
   return report;
 }
 
@@ -814,6 +816,114 @@ export async function rbxrubyTimeline(orderId: string): Promise<Array<{ at: stri
   });
 }
 
+
+/* ── Проверка всей очереди (29.11.2026) ────────────────────────────────────
+   Владелец: «сколько в теории мы можем выкупить через RBXRUBY». Тик смотрит
+   только голову очереди и встаёт на первом же «нет продавца», поэтому большая
+   часть заказов не проверялась никогда. Раз в 30 минут в фоне прогоняем КАЖДЫЙ
+   заказ «К выкупу» (без настроек групп/номиналов/возраста и без стока) через те
+   же проверки, что перед отправкой: заморозка, пасс, цена, ник, плейс, RBXRUBY
+   видит пасс. Итог — свой порядок выкупа и причины, почему остальные нельзя.
+   Отдельный stream: тик переписывает `rbxruby` целиком и затёр бы итог. */
+
+const AUDIT_STREAM = "rbxruby-audit";
+const AUDIT_EVERY_MS = 30 * 60_000;
+
+export type RbxrubyAuditRow = {
+  id: string; code: string; amount: number; lane: string; ageH: number;
+  ok: boolean; why: string | null;
+  /** Пассов осталось купить, R$ (у разбитого — все невыкупленные части). */
+  pass: number;
+  /** Оценка по нашему потолку курса. */
+  usd: number;
+};
+export type RbxrubyAudit = {
+  at: string; ms: number; rate: number; total: number;
+  ready: { count: number; robux: number; pass: number; usd: number };
+  reasons: Array<{ why: string; count: number; robux: number }>;
+  rows: RbxrubyAuditRow[];
+};
+
+export async function readRbxrubyAudit(): Promise<RbxrubyAudit | null> {
+  const row = await prisma.wbSyncCursor.findUnique({ where: { stream: AUDIT_STREAM } }).catch(() => null);
+  return (row?.metadata ?? null) as RbxrubyAudit | null;
+}
+
+let auditInFlight: Promise<RbxrubyAudit | null> | null = null;
+/** Не чаще раза в 30 минут (force — сразу), один проход за раз. */
+export function runRbxrubyAudit(force = false): Promise<RbxrubyAudit | null> {
+  if (!auditInFlight) {
+    auditInFlight = (async () => {
+      if (!rbxrubyKey() || !bridgeConfigured()) return null;
+      const last = await readRbxrubyAudit();
+      if (!force && last?.at && Date.now() - new Date(last.at).getTime() < AUDIT_EVERY_MS) return last;
+      return auditOnce();
+    })().finally(() => { auditInFlight = null; });
+  }
+  return auditInFlight;
+}
+
+async function auditOnce(): Promise<RbxrubyAudit> {
+  const t0 = Date.now();
+  await loadRbxrubySettings().catch(() => {});
+  const rate = maxRate();
+  const cands = await loadCandidates(1000, { all: true });
+  const ids = cands.map((c) => c.id);
+  const [orders, parts] = await Promise.all([
+    prisma.wbOrder.findMany({ where: { id: { in: ids } }, select: { id: true, amount: true, createdAt: true } }),
+    prisma.wbOrderGamepass.findMany({ where: { orderId: { in: ids }, purchasedAt: null }, select: { orderId: true, amount: true } }),
+  ]);
+  const byId = new Map(orders.map((o) => [o.id, o]));
+  const left = new Map<string, number>();
+  for (const p of parts) left.set(p.orderId, (left.get(p.orderId) ?? 0) + expectedPassPrice(p.amount));
+  const rows: RbxrubyAuditRow[] = [];
+  for (const c of cands) {
+    const o = byId.get(c.id);
+    const amount = o?.amount ?? c.amount;
+    const pass = left.get(c.id) ?? expectedPassPrice(c.amount);
+    const base = { id: c.id, code: c.wbCode, amount, lane: c.lane, ageH: o ? Math.round((Date.now() - o.createdAt.getTime()) / 3600_000) : 0, pass, usd: Math.round((pass / 1000) * rate * 100) / 100 };
+    let why: string | null = null;
+    const miss = passMiss.get(c.gamepassId);
+    if (miss && Date.now() - miss.at < MISS_TTL_MS) why = miss.reason;
+    else {
+      const guard = await assertOrderBuyable(prisma, c.id).catch(() => ({ held: false as const, reason: "" }));
+      if (guard.held) why = guard.reason || "заморожен";
+      else {
+        const check = await checkPass(c).catch((e) => ({ ok: false as const, reason: String(e) }));
+        if (!check.ok) {
+          why = check.reason;
+          if (/скрыта|ник владельца|не видит пасс/.test(why)) passMiss.set(c.gamepassId, { at: Date.now(), reason: why });
+        }
+      }
+    }
+    rows.push({ ...base, ok: !why, why });
+  }
+  // Свой порядок: годные — в порядке «Первым делом» (как берёт тик), за ними остальные.
+  const ok = rows.filter((r) => r.ok);
+  const bad = rows.filter((r) => !r.ok);
+  const reasons = new Map<string, { count: number; robux: number }>();
+  for (const r of bad) {
+    const k = auditReasonKey(r.why ?? "");
+    const v = reasons.get(k) ?? { count: 0, robux: 0 };
+    v.count++; v.robux += r.amount;
+    reasons.set(k, v);
+  }
+  const audit: RbxrubyAudit = {
+    at: new Date().toISOString(), ms: Date.now() - t0, rate, total: rows.length,
+    ready: {
+      count: ok.length,
+      robux: ok.reduce((s, r) => s + r.amount, 0),
+      pass: ok.reduce((s, r) => s + r.pass, 0),
+      usd: Math.round(ok.reduce((s, r) => s + r.usd, 0) * 100) / 100,
+    },
+    reasons: [...reasons].map(([why, v]) => ({ why, ...v })).sort((a, b) => b.count - a.count),
+    rows: [...ok, ...bad],
+  };
+  const metadata = JSON.parse(JSON.stringify(audit));
+  await prisma.wbSyncCursor.upsert({ where: { stream: AUDIT_STREAM }, create: { stream: AUDIT_STREAM, metadata }, update: { metadata } }).catch(() => {});
+  return audit;
+}
+
 export type RbxrubyOverview = {
   configured: boolean;
   mode: RbxrubyMode;
@@ -839,6 +949,10 @@ export type RbxrubyOverview = {
   active: Array<{ at: string; orderId: string; code: string; amount: number; pass: number }>;
   today: { robux: number; usd: number; saved: number; savingsBase: number };
   fit: { fit: number; total: number } | null;
+  /** Проверка всей очереди: сколько в теории можно выкупить. */
+  audit: RbxrubyAudit | null;
+  /** Всё время: с первого выкупа. */
+  total: { completed: number; failed: number; usd: number; robux: number; avgRate: number | null; since: string | null };
 };
 
 export async function rbxrubyOverview(): Promise<RbxrubyOverview> {
@@ -931,6 +1045,22 @@ export async function rbxrubyOverview(): Promise<RbxrubyOverview> {
       savingsBase: SAVINGS_BASE,
     },
     fit: await countFitting().catch(() => null),
+    audit: await readRbxrubyAudit(),
+    total: await totalStats().catch(() => ({ completed: 0, failed: 0, usd: 0, robux: 0, avgRate: null, since: null })),
+  };
+}
+
+/** Итог за всё время — по событиям итога (их немного: одно на выкуп). */
+async function totalStats(): Promise<RbxrubyOverview["total"]> {
+  const res = await prisma.orderEvent.findMany({ where: { type: RBXRUBY_RESULT }, orderBy: { createdAt: "asc" }, select: { payload: true, createdAt: true } });
+  const done = res.filter((e) => (e.payload as { status?: string }).status === "Completed");
+  const usd = done.reduce((s, e) => s + (Number((e.payload as { price?: number }).price) || 0), 0);
+  const robux = done.reduce((s, e) => s + (Number((e.payload as { robuxAmount?: number }).robuxAmount) || 0), 0);
+  return {
+    completed: done.length, failed: res.length - done.length,
+    usd: Math.round(usd * 100) / 100, robux,
+    avgRate: robux > 0 ? Math.round((usd / robux) * 1000 * 100) / 100 : null,
+    since: res[0]?.createdAt.toISOString() ?? null,
   };
 }
 

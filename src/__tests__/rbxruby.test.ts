@@ -25,3 +25,13 @@ describe("RBXRUBY", () => {
     expect(rbxrubyOrderId("2LNBMZS", 2)).toBe("rb-2LNBMZS-2");
   });
 });
+
+describe("auditReasonKey — причины проверки очереди группируются без чисел", () => {
+  it("сводит похожие причины в одну", async () => {
+    const { auditReasonKey } = await import("@/lib/rbxruby-view");
+    expect(auditReasonKey("цена пасса 700 R$, нужна 715")).toBe("цена пасса не та");
+    expect(auditReasonKey("RBXRUBY видит цену 714 R$")).toBe("цена пасса не та");
+    expect(auditReasonKey("игра покупателя скрыта — RBXRUBY не видит пасс, выкупить руками")).toBe("игра скрыта");
+    expect(auditReasonKey("Roblox не отдал ник владельца пасса — выкупить руками")).toBe("Roblox не отдал ник владельца");
+  });
+});

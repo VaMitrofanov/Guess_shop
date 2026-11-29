@@ -45,7 +45,34 @@ export type RbxrubyOverviewView = {
   active: Array<{ at: string; orderId: string; code: string; amount: number; pass: number }>;
   today: { robux: number; usd: number; saved: number; savingsBase: number };
   fit: { fit: number; total: number } | null;
+  audit: RbxrubyAuditView | null;
+  total: { completed: number; failed: number; usd: number; robux: number; avgRate: number | null; since: string | null };
 };
+
+/** Проверка всей очереди (29.11.2026) — повторяет `RbxrubyAudit`. */
+export type RbxrubyAuditView = {
+  at: string; ms: number; rate: number; total: number;
+  ready: { count: number; robux: number; pass: number; usd: number };
+  reasons: Array<{ why: string; count: number; robux: number }>;
+  rows: Array<{ id: string; code: string; amount: number; lane: string; ageH: number; ok: boolean; why: string | null; pass: number; usd: number }>;
+};
+
+/** Причина без чисел — чтобы сгруппировать («цена пасса 700 R$, нужна 715» → «цена пасса не та»). */
+export function auditReasonKey(why: string): string {
+  if (/скрыта/.test(why)) return "игра скрыта";
+  if (/ник владельца/.test(why)) return "Roblox не отдал ник владельца";
+  if (/цена|видит цену/.test(why)) return "цена пасса не та";
+  if (/не на продаже/.test(why)) return "пасс не на продаже";
+  if (/не отдал пасс/.test(why)) return "Roblox не отдал пасс";
+  if (/не видит пасс/.test(why)) return "RBXRUBY не видит пасс";
+  if (/заморож|пометк|отзыв|деньги/i.test(why)) return "заморожен / под проверкой";
+  return why.replace(/\d[\d\s.,]*/g, "N").slice(0, 60);
+}
+
+/** «3 ч» / «2 дн» — возраст заказа в строке проверки. */
+export function ageLabel(h: number): string {
+  return h < 48 ? `${h} ч` : `${Math.round(h / 24)} дн`;
+}
 
 export type RbxrubyPlanView = {
   rate: number;

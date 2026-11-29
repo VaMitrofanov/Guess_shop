@@ -8,7 +8,7 @@ import BottomSheet from "./BottomSheet";
 import { useRbxrubyPlan } from "@/lib/use-rbxruby-plan";
 import {
   LANES, LANE_LABEL, NOMINALS, RATE_PRESETS, RBXRUBY_MODE_LABEL,
-  availableAt, fmtUsd, hhmm, nextLine, secondsTo, stockSpark,
+  ageLabel, availableAt, fmtUsd, hhmm, nextLine, secondsTo, stockSpark,
   type RbxrubyOverviewView, type RbxrubyOrderView, type RbxrubySettingsView,
 } from "@/lib/rbxruby-view";
 
@@ -79,6 +79,7 @@ export function RbxrubyCard({ token }: { token: string }) {
   const [arm, setArm] = useState(false);
   const [sheet, setSheet] = useState(false);
   const [offersOpen, setOffersOpen] = useState(false);
+  const [auditOpen, setAuditOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [fresh, setFresh] = useState<Set<string>>(new Set());
   const seen = useRef<Set<string> | null>(null);
@@ -182,6 +183,40 @@ export function RbxrubyCard({ token }: { token: string }) {
         Баланс {fmtUsd(data.balance)} · сток ≤{s.maxRate.toFixed(1)}: {k(at.robux)}
         {data.fit ? ` · подходят ${data.fit.fit} из ${data.fit.total}` : ""}
       </div>
+      {data.total.completed > 0 && (
+        <div style={{ fontSize: 14, color: C.textSecondary }}>
+          Всего {data.total.completed} выкупов · {num(data.total.robux)} R$ · {fmtUsd(data.total.usd)}{data.total.avgRate ? ` · курс ${data.total.avgRate}` : ""}
+        </div>
+      )}
+
+      {data.audit && (
+        <button type="button" onClick={() => { haptic.select(); setAuditOpen((v) => !v); }}
+          style={{ font: "inherit", textAlign: "left", minHeight: 44, padding: "10px 12px", borderRadius: 12, border: 0, background: "rgba(255,255,255,0.06)", color: C.textPrimary, display: "flex", flexDirection: "column", gap: 2 }}>
+          <span style={{ fontSize: 15, fontWeight: 700 }}>В теории можно: {data.audit.ready.count} из {data.audit.total}</span>
+          <span style={{ fontSize: 14, color: C.textSecondary }}>{num(data.audit.ready.robux)} R$ · ≈{fmtUsd(data.audit.ready.usd)} по {data.audit.rate} · {hhmm(data.audit.at)}</span>
+        </button>
+      )}
+      {data.audit && auditOpen && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          {data.audit.reasons.map((r) => (
+            <div key={r.why} style={{ fontSize: 14, color: C.textSecondary }}><b style={{ color: C.textPrimary }}>{r.count}</b> · {r.why} · {num(r.robux)} R$</div>
+          ))}
+          <div style={{ display: "flex", flexDirection: "column", borderRadius: 12, background: "rgba(255,255,255,0.04)" }}>
+            {data.audit.rows.map((r, i) => (
+              <div key={r.id} role="button" tabIndex={0} onClick={() => openOrder(r.code)} onKeyDown={(e) => { if (e.key === "Enter") openOrder(r.code); }}
+                style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderTop: i ? "1px solid rgba(255,255,255,0.06)" : 0, cursor: "pointer", opacity: r.ok ? 1 : 0.6 }}>
+                <span style={{ width: 28, fontSize: 14, color: C.textTertiary, fontVariantNumeric: "tabular-nums" }}>{r.ok ? i + 1 : "—"}</span>
+                <div style={{ display: "flex", flexDirection: "column", gap: 2, flexGrow: 1, minWidth: 0 }}>
+                  <span style={{ fontWeight: 600 }}>{r.code} · {num(r.amount)} R$</span>
+                  <span style={{ fontSize: 14, color: r.ok ? C.textSecondary : C.orange, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {r.ok ? `${LANE_LABEL[r.lane as keyof typeof LANE_LABEL] ?? r.lane} · ждёт ${ageLabel(r.ageH)} · ${fmtUsd(r.usd)}` : r.why}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {data.active.map((a) => (
         <div key={a.orderId} role="button" tabIndex={0} onClick={() => openOrder(a.code)} onKeyDown={(e) => { if (e.key === "Enter") openOrder(a.code); }} style={{ display: "flex", alignItems: "center", gap: 10, padding: 12, borderRadius: 12, border: `1px solid ${C.blue}`, cursor: "pointer" }}>

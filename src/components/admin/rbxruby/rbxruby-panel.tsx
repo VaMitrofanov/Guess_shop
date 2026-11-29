@@ -5,7 +5,7 @@ import Link from "next/link";
 import { cn } from "@/lib/utils";
 import {
   LANES, LANE_LABEL, NOMINALS, RATE_PRESETS, RBXRUBY_MODE_LABEL,
-  availableAt, fmtUsd, hhmm, nextLine, secondsTo, stockSpark,
+  ageLabel, availableAt, fmtUsd, hhmm, nextLine, secondsTo, stockSpark,
   type RbxrubyOverviewView, type RbxrubyOrderView, type RbxrubySettingsView,
 } from "@/lib/rbxruby-view";
 import styles from "./rbxruby.module.css";
@@ -153,7 +153,7 @@ export default function RbxrubyPanel({ onToast, onChanged }: { onToast: (text: s
       <div className={styles.stat}>
         <span className={styles.label}>Потрачено</span>
         <span className={styles.value}>${todayUsd.toFixed(2)}</span>
-        <span className={styles.hint}>лимит ${s.dailyUsd} в сутки{data.week.avgRate ? ` · неделя ${fmtUsd(data.week.usd)}, курс ${data.week.avgRate}` : ""}</span>
+        <span className={styles.hint}>лимит ${s.dailyUsd} в сутки{data.week.avgRate ? ` · неделя ${fmtUsd(data.week.usd)}, курс ${data.week.avgRate}` : ""}{data.total.completed ? ` · всего ${data.total.completed} шт., ${fmtUsd(data.total.usd)}` : ""}</span>
       </div>
       <div className={cn(styles.stat, styles.statGood)}>
         <span className={styles.label}>Сэкономили против {data.today.savingsBase}</span>
@@ -262,6 +262,41 @@ export default function RbxrubyPanel({ onToast, onChanged }: { onToast: (text: s
           </div>
         </div>
       </details>
+
+      {data.audit && (
+        <details className={styles.offers}>
+          <summary>
+            В теории можно выкупить · {data.audit.ready.count} из {data.audit.total} · {num(data.audit.ready.robux)} R$ · ≈{fmtUsd(data.audit.ready.usd)} по {data.audit.rate}
+            {` · ${hhmm(data.audit.at)}`}
+          </summary>
+          <div className={styles.offersBody}>
+            <table className={styles.table}>
+              <thead><tr><th>#</th><th>Код</th><th>R$</th><th>Группа</th><th>Ждёт</th><th>Пасс</th><th>$ / почему нет</th></tr></thead>
+              <tbody>
+                {data.audit.rows.map((r, i) => (
+                  <tr key={r.id} className={r.ok ? undefined : styles.dim}>
+                    <td>{r.ok ? i + 1 : ""}</td>
+                    <td><Link href={`/admin/orders?q=${encodeURIComponent(r.code)}`}>{r.code}</Link></td>
+                    <td>{num(r.amount)}</td>
+                    <td>{LANE_LABEL[r.lane as keyof typeof LANE_LABEL] ?? r.lane}</td>
+                    <td>{ageLabel(r.ageH)}</td>
+                    <td>{num(r.pass)}</td>
+                    <td>{r.ok ? fmtUsd(r.usd) : r.why}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div className={styles.chart}>
+              <div className={styles.label}>Почему нельзя</div>
+              {data.audit.reasons.length === 0 && <div className={styles.hint}>Все заказы проходят.</div>}
+              {data.audit.reasons.map((r) => (
+                <div key={r.why} className={styles.hint}><b>{r.count}</b> · {r.why} · {num(r.robux)} R$</div>
+              ))}
+              <div className={styles.hint}>Без стока и настроек групп/номиналов. Порядок — как берёт автовыкуп. Проверка раз в 30 мин.</div>
+            </div>
+          </div>
+        </details>
+      )}
 
       <details className={styles.offers}>
         <summary>

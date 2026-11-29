@@ -1,7 +1,7 @@
 /* ─────────────────────────────────────────────────────────────────────────────
    Учитель воркера (28.11.2026). Владелец: «построй идеальный вариант
    самообучения». Отвечает быстрая модель (Haiku/Sonnet), учит — умная (Opus),
-   раз в сутки, ночью, и только с ✅ владельца.
+   раз в неделю, ночью, и только с ✅ владельца.
 
    1. Сверка. Решения воркера за сутки (`AiSupportLog`) сводим с ответами
       операторов на тот же вопрос (библиотека `ai-examples`, её пополняет сбор).
@@ -13,7 +13,7 @@
    3. Экзамен. Накопленные случаи (до 200) прогоняем воркером дважды — со
       старыми правилами и с предложенными; Opus оценивает оба ответа против
       ответа оператора. Хуже — предложения уходят без кнопки «принять».
-   4. Чистка шпаргалки. Каждую ночь Opus смотрит очередные 150 пар библиотеки:
+   4. Чистка шпаргалки. За каждый разбор Opus смотрит очередные 150 пар библиотеки:
       устаревшие/плохие — вон (и в чёрный список, сбор их не вернёт),
       образцовые — `gold`, они выше в подборе.
    5. Карточка в «Сводки» беседы PA: итог, доля совпадений за 7 дней, каждое
@@ -39,6 +39,8 @@ const MSK = 3 * 3_600_000;
 const EXAM_KEEP = 200;
 const EXAM_RUN = 12;
 const CURATE_BATCH = 150;
+/** Как часто учитель разбирает (и за сколько дней берёт случаи). */
+export const TEACH_EVERY_DAYS = 7;
 export const RULES_CAP = 60;
 
 export interface TeachCase {
@@ -246,12 +248,13 @@ export async function runTeacher(bot: Telegraf, opts: { force?: boolean } = {}):
   if (!process.env.ANTHROPIC_API_KEY?.trim()) return null;
   const meta = await readMeta();
   const today = mskDay();
-  if (!opts.force && meta.day === today) return null;
+  // Раз в неделю (29.11.2026, владелец: «каждый день дорого»): 7 дней с прошлого разбора.
+  if (!opts.force && meta.day && Date.parse(today) - Date.parse(meta.day) < TEACH_EVERY_DAYS * 86_400_000) return null;
   meta.day = today;
   await writeMeta(meta);
   console.log("[ai-teacher] старт разбора");
 
-  const since = new Date(Date.now() - 24 * 3_600_000);
+  const since = new Date(Date.now() - TEACH_EVERY_DAYS * 24 * 3_600_000);
   const logs = await db.aiSupportLog.findMany({
     where: { createdAt: { gte: new Date(since.getTime() - 24 * 3_600_000) }, action: { in: ["reply", "escalate"] } },
     select: { channel: true, action: true, question: true, answer: true, summary: true, createdAt: true },
@@ -381,7 +384,7 @@ export function registerAiTeacher(bot: Telegraf): void {
       .catch((e) => console.error("[ai-teacher]", e instanceof Error ? e.message : e));
   });
 
-  // Ночью: после 05:00 МСК, раз в сутки (до утренней сводки в 09:00).
+  // Ночью: после 05:00 МСК, раз в TEACH_EVERY_DAYS дней (до утренней сводки в 09:00).
   const tick = () => {
     if (new Date(Date.now() + MSK).getUTCHours() < 5) return;
     void runTeacher(bot)
