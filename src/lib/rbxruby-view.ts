@@ -52,6 +52,7 @@ export type RbxrubyOverviewView = {
   hidden: { count: number; robux: number; nudged: number } | null;
   total: { completed: number; failed: number; usd: number; robux: number; avgRate: number | null; since: string | null };
   waiting?: { count: number; minPass: number | null; codes: string[] };
+  blocked?: string | null;
 };
 
 /**

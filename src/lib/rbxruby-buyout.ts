@@ -1,6 +1,7 @@
 import "server-only";
 
 import { prisma } from "@/lib/prisma";
+import { openFlags } from "../../bots/shared/order-flags";
 import { assertOrderBuyable } from "@/lib/order-hold";
 import { auditReasonKey } from "@/lib/rbxruby-view";
 import { loadFirstInLine } from "@/lib/first-in-line";
@@ -71,6 +72,8 @@ type CursorMeta = {
   history?: StockPoint[];
   /** Последний пуш «появился продавец» — не чаще раза в час. */
   sellerAlert?: { at: string; maxInstant: number };
+  /** Последний пуш «продавец есть, а автовыкуп стоит (лимит/баланс)» — не чаще раза в час. */
+  stopAlert?: { at: string; why: string };
   settings?: RbxrubySettings;
 };
 export type RbxrubySnapshot = {
@@ -208,6 +211,8 @@ type Candidate = {
   part?: { id: string; position: number; count: number };
   /** Номер попытки (повтор после ошибки RBXRUBY — новый extId `rb-<код>-2`). */
   attempt?: number;
+  /** Пометка, из-за которой автоматом не берём (возврат, отмена…) — заказ виден в «Руками». */
+  blockedWhy?: string;
 };
 
 /**
@@ -268,6 +273,24 @@ export function retryDecision(
  * на их сайте тех, кто ебёт мозг»): поднятые руками → не дошло → прямые →
  * «Ебут мозги» (по тону и числу сообщений) → «Спрашивают» → остальные по возрасту.
  */
+/* 🏷 Пометки (29.11.2026). Раньше любая пометка (`flaggedAt`) выкидывала заказ из
+   автовыкупа целиком — и из вида RBXRUBY тоже. «Висит» (STALE) — это НАША задержка:
+   самые старые заказы автовыкуп так и не брал. Теперь не берём только по пометкам про
+   деньги/решение человека; такие заказы видны в «Руками» с причиной. */
+const RBX_BLOCKING_FLAGS: Partial<Record<string, string>> = {
+  CLAIM: "открыта заявка на возврат WB — решает человек",
+  PARTIAL_REFUND: "частичный возврат — решает человек",
+  CANCEL_ASK: "покупатель просит отмену — решает человек",
+  WATCH: "под наблюдением — решает человек",
+};
+export function rbxrubyBlockingFlag(order: { flags?: unknown }): string | null {
+  for (const f of openFlags(order)) {
+    const why = RBX_BLOCKING_FLAGS[f.kind];
+    if (why) return why;
+  }
+  return null;
+}
+
 async function loadCandidates(limit: number, opts: { all?: boolean } = {}): Promise<Array<Candidate & { lane: string }>> {
   const [rows, first] = await Promise.all([
     prisma.wbOrder.findMany({
@@ -275,7 +298,6 @@ async function loadCandidates(limit: number, opts: { all?: boolean } = {}): Prom
         isTest: false,
         status: "PENDING",
         heldAt: null,
-        flaggedAt: null,
         gamepassId: { not: null },
         NOT: { isDirectOrder: true, paidAt: null },
         AND: [
@@ -290,7 +312,7 @@ async function loadCandidates(limit: number, opts: { all?: boolean } = {}): Prom
       },
       orderBy: [{ priorityAt: { sort: "desc", nulls: "last" } }, { isDirectOrder: "desc" }, { createdAt: "asc" }],
       take: opts.all ? 1000 : 300,
-      select: { id: true, wbCode: true, amount: true, gamepassId: true, status: true, createdAt: true, _count: { select: { splitGamepasses: true } } },
+      select: { id: true, wbCode: true, amount: true, gamepassId: true, status: true, createdAt: true, flags: true, _count: { select: { splitGamepasses: true } } },
     }),
     loadFirstInLine().catch(() => null),
   ]);
@@ -313,12 +335,13 @@ async function loadCandidates(limit: number, opts: { all?: boolean } = {}): Prom
   for (const { r } of ordered) {
     if (out.length >= limit) break;
     const lane = rank.get(r.id)?.lane ?? "queue";
+    const blockedWhy = rbxrubyBlockingFlag(r);
     if (r._count.splitGamepasses > 0) {
       const part = await nextSplitPart(r.id);
-      if (part) out.push({ id: r.id, wbCode: r.wbCode, amount: part.amount, gamepassId: part.gamepassId, status: String(r.status), lane, part: { id: part.id, position: part.position, count: part.count }, attempt: part.attempt });
+      if (part) out.push({ id: r.id, wbCode: r.wbCode, amount: part.amount, gamepassId: part.gamepassId, status: String(r.status), lane, part: { id: part.id, position: part.position, count: part.count }, attempt: part.attempt, ...(blockedWhy ? { blockedWhy } : {}) });
     } else if (r.gamepassId) {
       const d = retryDecision(evBy.get(r.id) ?? [], null);
-      if (d.ok) out.push({ id: r.id, wbCode: r.wbCode, amount: r.amount, gamepassId: r.gamepassId, status: String(r.status), lane, attempt: d.attempt });
+      if (d.ok) out.push({ id: r.id, wbCode: r.wbCode, amount: r.amount, gamepassId: r.gamepassId, status: String(r.status), lane, attempt: d.attempt, ...(blockedWhy ? { blockedWhy } : {}) });
     }
   }
   return out;
@@ -365,6 +388,9 @@ async function findPassPlace(owner: string, gamepassId: string): Promise<number 
   return null;
 }
 
+/** На сколько R$ пасс может быть дороже нужного (переплата покупателю, не недодача). */
+const PASS_PRICE_OVER = 2;
+
 async function checkPass(c: Candidate): Promise<PassCheck> {
   if (!bridgeConfigured()) return { ok: false, reason: "мост Roblox не настроен" };
   const gp = await bridgeGamepassById(c.gamepassId);
@@ -373,7 +399,10 @@ async function checkPass(c: Candidate): Promise<PassCheck> {
   if (!details) return { ok: false, reason: "Roblox не отдал пасс" };
   if (details.isActive === false) return { ok: false, reason: "пасс не на продаже" };
   const need = expectedPassPrice(c.amount);
-  if (Number(details.price) !== need) return { ok: false, reason: `цена пасса ${details.price} R$, нужна ${need}` };
+  // Пасс на 1–2 R$ дороже — покупатель получит на 1–2 R$ больше, это не повод отдавать
+  // заказ «руками» (NW9C3RT: 1430 вместо 1429, 29.11.2026). Дешевле — нельзя: недодадим.
+  const priceOk = (p: number) => p >= need && p <= need + PASS_PRICE_OVER;
+  if (!priceOk(Number(details.price))) return { ok: false, reason: `цена пасса ${details.price} R$, нужна ${need}` };
   // Ник: мост → product-info → профиль по id владельца.
   let owner = details.creatorName ?? gp?.pass?.sellerName ?? null;
   if (!owner) owner = (await getGamepassDetails(c.gamepassId).catch(() => null))?.creatorName ?? null;
@@ -389,7 +418,7 @@ async function checkPass(c: Candidate): Promise<PassCheck> {
     const list = await rbxrubyListPasses(owner, placeId);
     const hit = list.passes.find((p) => String(p.passId) === c.gamepassId);
     if (!hit) return { ok: false, reason: "RBXRUBY не видит пасс на плейсе" };
-    if (hit.passPrice !== need) return { ok: false, reason: `RBXRUBY видит цену ${hit.passPrice} R$` };
+    if (!priceOk(hit.passPrice)) return { ok: false, reason: `RBXRUBY видит цену ${hit.passPrice} R$` };
     return { ok: true, placeId: list.placeId || placeId, owner: list.robloxUsername || owner, passPrice: hit.passPrice };
   } catch (e) {
     const msg = e instanceof RbxrubyError ? `${e.status} ${e.message}` : String(e);
@@ -476,8 +505,8 @@ async function runTickOnce(): Promise<TickReport> {
       for (const c of await loadCandidates(Math.max(60, maxPerTick() * 30))) {
         if (report.submitted.length + report.wouldSubmit.length >= maxPerTick()) break;
         const miss = passMiss.get(c.gamepassId);
-        if (!(miss && Date.now() - miss.at < MISS_TTL_MS)) {
-          if (fresh >= MAX_FRESH_CHECKS) break;
+        if (!c.blockedWhy && !(miss && Date.now() - miss.at < MISS_TTL_MS)) {
+          if (fresh >= Math.max(MAX_FRESH_CHECKS, maxPerTick() * 2)) break;
           fresh += 1;
         }
         const prep = await prepare(c, usable, money);
@@ -550,6 +579,23 @@ async function stockHistoryPatch(stock: Stock, now: string): Promise<Partial<Cur
     })).catch(() => {});
     patch.sellerAlert = { at: now, maxInstant: point.maxInstant };
   }
+  /* ⛔ Продавец есть, а автовыкуп стоит (29.11.2026): 12:14–13:40 UTC продавец брал до
+     10 000 R$, а тик молчал — упёрся в суточный лимит $50, и заметили это только
+     потому, что владелец начал отправлять руками. Теперь — пуш, раз в час. */
+  const stop = stopReasonOf(meta.snapshot?.report?.skipped);
+  const lastStop = meta.stopAlert ? new Date(meta.stopAlert.at).getTime() : 0;
+  if (stop && point.maxInstant >= need && Date.now() - lastStop > 3600_000) {
+    await alert("buyout", formatAdminNotice({
+      marker: "urgent", zone: "ВЫКУП", title: "RBXRUBY стоит, хотя продавец есть",
+      lines: [
+        `Причина: <b>${esc(stop)}</b>`,
+        `Продавец до <b>${num0(point.maxInstant)} R$</b> · всего ≤${maxRate()}: ${num0(point.usable)} R$`,
+        /лимит/.test(stop) ? "Поднимите «Тратить в сутки до, $» в пульте RBXRUBY." : "Пополните баланс RBXRUBY.",
+      ],
+      next: null,
+    })).catch(() => {});
+    patch.stopAlert = { at: now, why: stop };
+  }
   return patch;
 }
 const num0 = (n: number) => n.toLocaleString("ru-RU");
@@ -581,6 +627,7 @@ type Prepared =
 
 /** Все проверки перед отправкой одного заказа (их же проходит кнопка «Отправить сейчас»). */
 async function prepare(c: Candidate, usable: Stock, money: number): Promise<Prepared> {
+  if (c.blockedWhy) return { ok: false, reason: c.blockedWhy };
   // Пасс, у которого недавно не нашли плейс/ник, не проверяем заново каждую минуту:
   // эти проверки ходят в Roblox десятки секунд и задерживали весь проход.
   const miss = passMiss.get(c.gamepassId);
@@ -965,7 +1012,46 @@ export type RbxrubyAudit = {
 
 export async function readRbxrubyAudit(): Promise<RbxrubyAudit | null> {
   const row = await prisma.wbSyncCursor.findUnique({ where: { stream: AUDIT_STREAM } }).catch(() => null);
-  return (row?.metadata ?? null) as RbxrubyAudit | null;
+  const audit = (row?.metadata ?? null) as RbxrubyAudit | null;
+  return audit ? await freshAudit(audit).catch(() => audit) : null;
+}
+
+/**
+ * 🔄 Проверка очереди считается раз в 30 мин, а выкупают чаще: владелец 29.11.2026
+ * отправил 9 заказов руками — и выкупленные ещё до получаса висели в «Очереди
+ * RBXRUBY». При показе выкидываем строки, которые уже не «К выкупу» или сейчас у
+ * RBXRUBY, и пересчитываем итоги.
+ */
+export async function freshAudit(audit: RbxrubyAudit): Promise<RbxrubyAudit> {
+  const ids = audit.rows.map((r) => r.id);
+  if (!ids.length) return audit;
+  const [live, states] = await Promise.all([
+    prisma.wbOrder.findMany({ where: { id: { in: ids } }, select: { id: true, status: true, heldAt: true } }),
+    rbxrubyStates(ids).catch(() => ({} as Record<string, RbxrubyOrderState>)),
+  ]);
+  const pending = new Set(live.filter((o) => o.status === "PENDING" && !o.heldAt).map((o) => o.id));
+  const rows = audit.rows.filter((r) => pending.has(r.id) && states[r.id]?.state !== "open" && states[r.id]?.state !== "manual");
+  if (rows.length === audit.rows.length) return audit;
+  const ok = rows.filter((r) => r.ok);
+  const reasons = new Map<string, { count: number; robux: number }>();
+  for (const r of rows.filter((x) => !x.ok)) {
+    const k = auditReasonKey(r.why ?? "");
+    const v = reasons.get(k) ?? { count: 0, robux: 0 };
+    v.count++; v.robux += r.amount;
+    reasons.set(k, v);
+  }
+  return {
+    ...audit,
+    total: rows.length,
+    ready: {
+      count: ok.length,
+      robux: ok.reduce((s, r) => s + r.amount, 0),
+      pass: ok.reduce((s, r) => s + r.pass, 0),
+      usd: Math.round(ok.reduce((s, r) => s + r.usd, 0) * 100) / 100,
+    },
+    reasons: [...reasons].map(([why, v]) => ({ why, ...v })).sort((a, b) => b.count - a.count),
+    rows,
+  };
 }
 
 let auditInFlight: Promise<RbxrubyAudit | null> | null = null;
@@ -1076,9 +1162,17 @@ export type RbxrubyOverview = {
   total: { completed: number; failed: number; usd: number; robux: number; avgRate: number | null; since: string | null };
   /** Заказы, которые ждут продавца: пасс больше, чем берёт один продавец (29.11.2026). */
   waiting: { count: number; minPass: number | null; codes: string[] };
+  /** Автовыкуп стоит из-за наших ограничений (лимит $ в сутки, баланс) — показать крупно. */
+  blocked: string | null;
 };
 
 /** «нет продавца ≤ 3.3 на 286 R$ (макс. 83)» из пропусков тика → кто ждёт продавца и на какой пасс. */
+/** Тик остановился не из-за рынка, а из-за наших ограничений: суточный лимит $ или баланс. */
+export function stopReasonOf(skipped: Array<{ code: string; reason: string }> | undefined): string | null {
+  const hit = (skipped ?? []).find((s) => /^лимит \$|^баланс \$|^дневной потолок/.test(s.reason));
+  return hit ? hit.reason : null;
+}
+
 export function waitingForSeller(skipped: Array<{ code: string; reason: string }> | undefined): { count: number; minPass: number | null; codes: string[] } {
   const rows = (skipped ?? [])
     .map((s) => ({ code: s.code, pass: Number(/нет продавца[^\d]*[\d.]+ на (\d+) R\$/.exec(s.reason)?.[1] ?? NaN) }))
@@ -1163,6 +1257,7 @@ export async function rbxrubyOverview(): Promise<RbxrubyOverview> {
     history: meta.history ?? [],
     minUsefulPass: MIN_USEFUL_PASS,
     waiting: waitingForSeller(snap?.report?.skipped),
+    blocked: stopReasonOf(snap?.report?.skipped),
     settings,
     nextTickAt: snap?.at ? new Date(new Date(snap.at).getTime() + 60_000).toISOString() : null,
     feed,

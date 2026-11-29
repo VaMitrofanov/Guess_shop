@@ -207,6 +207,12 @@ export default function RbxrubyPanel({ onToast, onChanged }: { onToast: (text: s
         ))}
       </div>
 
+      {data.blocked && (
+        <div role="alert" className={styles.hint} style={{ color: "#ff8a80", fontWeight: 650, fontSize: 15 }}>
+          ⛔ Автовыкуп стоит: {data.blocked}. {/лимит|потолок/.test(data.blocked) ? "Поднимите «Тратить в сутки до» в настройках ниже." : "Пополните баланс RBXRUBY."}
+        </div>
+      )}
+
       <details className={styles.offers}>
         <summary>
           Что выкупать · до {s.maxRate} · {s.lanes.length === LANES.length ? "все группы" : `${s.lanes.length} групп`} ·{" "}

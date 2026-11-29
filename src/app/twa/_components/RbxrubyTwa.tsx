@@ -406,6 +406,11 @@ function DockSheetTabs({ token, data }: { token: string; data: RbxrubyOverviewVi
   const max = Math.max(1, ...data.offers.map((o) => o.robux));
   return (
     <div style={{ padding: "0 12px 20px", display: "flex", flexDirection: "column", gap: 12, color: C.textPrimary }}>
+      {data.blocked && (
+        <div role="alert" style={{ padding: "10px 12px", borderRadius: 12, background: "rgba(255,69,58,0.14)", color: "#ff8a80", fontSize: 15, fontWeight: 650 }}>
+          ⛔ Автовыкуп стоит: {data.blocked}. {/лимит|потолок/.test(data.blocked) ? "Поднимите «Тратить в сутки до» в «Обзоре и настройках»." : "Пополните баланс RBXRUBY."}
+        </div>
+      )}
       <div style={{ display: "flex", gap: 6, overflowX: "auto" }}>
         {tabs.map(([id, label]) => (
           <button key={id} type="button" onClick={() => { haptic.select(); setTab(id); }}
