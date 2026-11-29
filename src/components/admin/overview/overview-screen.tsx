@@ -6,7 +6,6 @@ import {
   Check,
   ChevronRight,
   ClipboardCopy,
-  RefreshCw,
   Snowflake,
   Ticket,
   TriangleAlert,
@@ -16,7 +15,8 @@ import { fmtAge, ageTone, type Tone } from "@/lib/order-presentation";
 import type { AdminOverview, OverviewFeedRow, OverviewQueueOrder } from "@/types/admin-overview";
 import FirstInLinePanel from "@/components/admin/first-in-line/first-in-line-panel";
 import styles from "./overview.module.css";
-import { BuyoutTotal, RbxrubyWidget, WbWidget, RbxDirectAction } from "./home-widgets";
+import { WbWidget, RbxDirectAction } from "./home-widgets";
+import HomeV3 from "./home-v3";
 import { cn } from "@/lib/utils";
 
 /* ─────────────────────────────────────────────────────────────────────────────
@@ -98,16 +98,6 @@ function dueLabel(iso: string): string {
   return diff >= 0 ? `через ${body}` : `${body} назад`;
 }
 
-function moscowNow(iso: string) {
-  return new Intl.DateTimeFormat("ru-RU", {
-    timeZone: "Europe/Moscow",
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(iso));
-}
 
 async function post(payload: Record<string, unknown>): Promise<{ ok: boolean; error?: string }> {
   try {
@@ -145,7 +135,7 @@ export default function OverviewScreen({
    *  обновления: иначе строка остаётся кликабельной и её жмут второй раз. */
   const [bought, setBought] = useState<Set<string>>(new Set());
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
+  const [, setRefreshing] = useState(false);
 
   /** 🎟 Какой код выдаём из блока «Коды» и что введено. */
   const [issuing, setIssuing] = useState<{ id: string; value: string } | null>(null);
@@ -304,107 +294,77 @@ export default function OverviewScreen({
   // Прямые — в своём блоке наверху; «Первым делом» их не повторяет.
   const fil = data.firstInLine ?? null;
   const directRows = fil?.rows.filter((row) => row.reason === "direct") ?? [];
-  const firstNoDirect = fil ? {
-    ...fil,
-    rows: fil.rows.filter((row) => row.reason !== "direct"),
-    total: Math.max(0, fil.total - fil.direct),
-    direct: 0,
-    gross: Math.max(0, fil.gross - directRows.reduce((sum, row) => sum + row.gross, 0)),
-  } : null;
 
   return (
     <div className={styles.screen}>
-      <div className={styles.head}>
-        <h1>Обзор</h1>
-        <span aria-hidden="true">·</span>
-        <b>{moscowNow(data.now)} МСК</b>
-        <span>·</span>
-        <span>смена: {adminName}</span>
-        <span className={styles.spacer} />
-        <button
-          type="button"
-          className={cn(styles.refresh, refreshing && styles.spinning)}
-          onClick={() => void refresh()}
-          disabled={refreshing}
-        >
-          <RefreshCw size={14} aria-hidden="true" /> Обновить
-        </button>
-      </div>
-
-      {/* ── 0. Коды и Прямые — всегда наверху, своими цветами (16.11.2026) ──
-          Владелец: «коды и прямые — всегда в приоритете, отдельно в красивых
-          блоках, чтобы не спутать с обычными заказами». Прямые поэтому не
-          повторяются в «Первым делом». */}
-      <div className={styles.prioGrid}>
-        <section className={cn(styles.prio, styles.prioCodes)} aria-label="Коды">
-          <header>
-            <span className={styles.prioIc}><Ticket size={17} aria-hidden="true" /></span>
-            <b>Коды</b>
-            <em>
-              {data.codeOrders && data.codeOrders.toIssueTotal > 0 ? `${data.codeOrders.toIssueTotal} выдать` : "выдавать нечего"}
-              {data.codeOrders && data.codeOrders.awaitingPayment > 0 ? ` · ${data.codeOrders.awaitingPayment} ждут оплату` : ""}
-            </em>
-          </header>
-          {data.codeOrders?.toIssue.map((code) => (
-            <div key={code.publicId} className={styles.prioRow}>
-              <span>
-                <strong>{code.publicId} · {num(code.denomination)} R$</strong>
-                <small>оплачен {code.paidAt ? `${fmtAge(code.paidAt)} назад` : "—"} · {code.channel === "SITE" ? "сайт" : code.channel}{code.gift ? " · подарок" : ""}</small>
-              </span>
-              {/* 🎟 Выдача прямо отсюда (16.11.2026): то же ядро, что у бота. */}
-              {issuing?.id === code.publicId ? (
-                <form className={styles.prioIssue} onSubmit={(event) => { event.preventDefault(); void issueCode(code.publicId); }}>
-                  <input autoFocus value={issuing.value} disabled={issueBusy} spellCheck={false}
-                    onChange={(event) => setIssuing({ id: code.publicId, value: event.target.value })}
-                    placeholder={`Код на ${num(code.denomination)} R$`} aria-label={`Код для ${code.publicId}`} />
-                  <button type="submit" disabled={issueBusy || issuing.value.trim().length < 6}>{issueBusy ? "…" : "Выдать"}</button>
-                  <button type="button" className={styles.prioGhost} disabled={issueBusy} onClick={() => setIssuing(null)}>Отмена</button>
-                </form>
-              ) : (
-                <button type="button" onClick={() => setIssuing({ id: code.publicId, value: "" })}>Выдать код</button>
-              )}
-            </div>
-          ))}
-        </section>
-        <section className={cn(styles.prio, styles.prioDirect)} aria-label="Прямые заказы">
-          <header>
-            <span className={styles.prioIc}><Zap size={17} aria-hidden="true" /></span>
-            <b>Прямые</b>
-            <em>{directRows.length > 0 ? `${data.firstInLine?.direct ?? directRows.length} к выкупу` : "прямых нет"}</em>
-          </header>
-          {directRows.map((row) => (
-            <Link key={row.id} className={styles.prioRow} href={`/admin/orders?q=${encodeURIComponent(row.wbCode)}`}>
-              <span>
-                <strong>{row.robloxUsername ?? "ник не указан"} · {num(row.amount)} R$</strong>
-                <small>{row.wbCode} · ждёт {fmtAge(row.since)}{row.gamepassIds.length === 0 ? " · пасса нет" : ""}</small>
-              </span>
-              <RbxDirectAction orderId={row.id} code={row.wbCode} onToast={showToast} onDone={() => void refresh(true)} />
-            </Link>
-          ))}
-        </section>
-        {/* Виджеты (29.11.2026): автовыкуп, кабинет WB, «к выкупу всего» — бывший герой. */}
-        <RbxrubyWidget />
-        <WbWidget />
-        <BuyoutTotal
-          gross={buyout.gross}
-          clean={buyout.clean}
-          orders={buyout.orders}
-          oldest={buyout.orders > 0 ? `старейший ${fmtAge(buyout.age.oldestAt)}` : null}
-          overdue={buyout.age.overdue}
-          hot={hot}
-        />
-      </div>
-
-      {/* ── 1. Приоритет (бывш. «Первым делом», 29.11.2026) ─────────────────
-          Поднятые, не дошло, «ебут мозги», спрашивают — группами, с выкупом через
-          RBXRUBY прямо здесь. Тот же компонент стоит над лентой «Выкупить». */}
-      <FirstInLinePanel
-        initial={firstNoDirect}
-        queueHref="/admin/orders?slice=BUYOUT"
-        onChanged={() => void refresh(true)}
+      {/* ── Главная «Сейчас», версия 3 мокапа (29.11.2026) ────────────────────
+          Полосы разделов → клик открывает полный раздел прямо здесь. Старые
+          блоки (дорожки, «пока вас не было», система, витрина) — в «Ещё». */}
+      <HomeV3
+        first={fil}
+        codes={data.codeOrders}
+        awaitingPass={{ orders: link.orders, stale: link.stale }}
         onToast={showToast}
-      />
-
+        onChanged={() => void refresh(true)}
+        renderSection={(open, filter) => open === "codes" ? (
+          <section className={cn(styles.prio, styles.prioCodes)} aria-label="Коды">
+            <header>
+              <span className={styles.prioIc}><Ticket size={17} aria-hidden="true" /></span>
+              <b>Коды</b>
+              <em>
+                {data.codeOrders && data.codeOrders.toIssueTotal > 0 ? `${data.codeOrders.toIssueTotal} выдать` : "выдавать нечего"}
+                {data.codeOrders && data.codeOrders.awaitingPayment > 0 ? ` · ${data.codeOrders.awaitingPayment} ждут оплату` : ""}
+              </em>
+            </header>
+            {data.codeOrders?.toIssue.map((code) => (
+              <div key={code.publicId} className={styles.prioRow}>
+                <span>
+                  <strong>{code.publicId} · {num(code.denomination)} R$</strong>
+                  <small>оплачен {code.paidAt ? `${fmtAge(code.paidAt)} назад` : "—"} · {code.channel === "SITE" ? "сайт" : code.channel}{code.gift ? " · подарок" : ""}</small>
+                </span>
+                {/* 🎟 Выдача прямо отсюда (16.11.2026): то же ядро, что у бота. */}
+                {issuing?.id === code.publicId ? (
+                  <form className={styles.prioIssue} onSubmit={(event) => { event.preventDefault(); void issueCode(code.publicId); }}>
+                    <input autoFocus value={issuing.value} disabled={issueBusy} spellCheck={false}
+                      onChange={(event) => setIssuing({ id: code.publicId, value: event.target.value })}
+                      placeholder={`Код на ${num(code.denomination)} R$`} aria-label={`Код для ${code.publicId}`} />
+                    <button type="submit" disabled={issueBusy || issuing.value.trim().length < 6}>{issueBusy ? "…" : "Выдать"}</button>
+                    <button type="button" className={styles.prioGhost} disabled={issueBusy} onClick={() => setIssuing(null)}>Отмена</button>
+                  </form>
+                ) : (
+                  <button type="button" onClick={() => setIssuing({ id: code.publicId, value: "" })}>Выдать код</button>
+                )}
+              </div>
+            ))}
+          </section>
+        ) : open === "direct" ? (
+          <section className={cn(styles.prio, styles.prioDirect)} aria-label="Прямые заказы">
+            <header>
+              <span className={styles.prioIc}><Zap size={17} aria-hidden="true" /></span>
+              <b>Прямые</b>
+              <em>{directRows.length > 0 ? `${data.firstInLine?.direct ?? directRows.length} к выкупу` : "прямых нет"}</em>
+            </header>
+            {directRows.map((row) => (
+              <Link key={row.id} className={styles.prioRow} href={`/admin/orders?q=${encodeURIComponent(row.wbCode)}`}>
+                <span>
+                  <strong>{row.robloxUsername ?? "ник не указан"} · {num(row.amount)} R$</strong>
+                  <small>{row.wbCode} · ждёт {fmtAge(row.since)}{row.gamepassIds.length === 0 ? " · пасса нет" : ""}</small>
+                </span>
+                <RbxDirectAction orderId={row.id} code={row.wbCode} onToast={showToast} onDone={() => void refresh(true)} />
+              </Link>
+            ))}
+          </section>
+        ) : filter ? (
+          <FirstInLinePanel
+            initial={fil}
+            filter={filter}
+            queueHref="/admin/orders?slice=BUYOUT"
+            onChanged={() => void refresh(true)}
+            onToast={showToast}
+          />
+        ) : null}
+        more={[
+          { id: "lanes", label: "Очередь по дорожкам", node: (<>
       {/* ── 2. Дорожки работы ──────────────────────────────────────────────── */}
       <div className={styles.sectionHead}><h2>Дорожки</h2></div>
       <div className={styles.lanes}>
@@ -691,14 +651,13 @@ export default function OverviewScreen({
         </div>
       )}
 
-      {/* ── 3. Пока вас не было ────────────────────────────────────────────── */}
-      <DiffPanel data={data} firstVisit={firstVisit} liveAgeSeconds={liveAge} onRefresh={() => void refresh()} />
-
-      {/* ── 4. Тихая строка ────────────────────────────────────────────────── */}
-      <HealthStrip health={data.health} />
-
-      {/* ── 5. Витрина ─────────────────────────────────────────────────────── */}
-      <Showcase showcase={data.showcase} />
+          </>) },
+          { id: "away", label: "Пока вас не было", node: <DiffPanel data={data} firstVisit={firstVisit} liveAgeSeconds={liveAge} onRefresh={() => void refresh()} /> },
+          { id: "wb", label: "Кабинет WB", node: <WbWidget /> },
+          { id: "health", label: "Система", node: <HealthStrip health={data.health} /> },
+          { id: "shop", label: "Витрина", node: <Showcase showcase={data.showcase} /> },
+        ]}
+      />
 
       {toast && (
         <div className={cn(styles.toast, toast.error && styles.toastError)} role="status">

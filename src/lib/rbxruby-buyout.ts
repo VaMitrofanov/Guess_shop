@@ -951,6 +951,8 @@ export type RbxrubyOverview = {
   fit: { fit: number; total: number } | null;
   /** Проверка всей очереди: сколько в теории можно выкупить. */
   audit: RbxrubyAudit | null;
+  /** Скрытые игры из проверки очереди: сколько, на сколько R$ и скольким покупателям уже написали. */
+  hidden: { count: number; robux: number; nudged: number } | null;
   /** Всё время: с первого выкупа. */
   total: { completed: number; failed: number; usd: number; robux: number; avgRate: number | null; since: string | null };
 };
@@ -1045,9 +1047,22 @@ export async function rbxrubyOverview(): Promise<RbxrubyOverview> {
       savingsBase: SAVINGS_BASE,
     },
     fit: await countFitting().catch(() => null),
-    audit: await readRbxrubyAudit(),
+    ...(await (async () => {
+      const audit = await readRbxrubyAudit();
+      return { audit, hidden: await hiddenStats(audit).catch(() => null) };
+    })()),
     total: await totalStats().catch(() => ({ completed: 0, failed: 0, usd: 0, robux: 0, avgRate: null, since: null })),
   };
+}
+
+/** Скрытые игры: строки проверки очереди с причиной «скрыта» + сколько уже получили подсказку. */
+async function hiddenStats(audit: RbxrubyAudit | null): Promise<RbxrubyOverview["hidden"]> {
+  if (!audit) return null;
+  const rows = audit.rows.filter((r) => !r.ok && /скрыта/.test(r.why ?? ""));
+  const nudged = rows.length
+    ? (await prisma.orderEvent.findMany({ where: { orderId: { in: rows.map((r) => r.id) }, type: "GAME_OPEN_NUDGE" }, select: { orderId: true }, distinct: ["orderId"] })).length
+    : 0;
+  return { count: rows.length, robux: rows.reduce((s, r) => s + r.amount, 0), nudged };
 }
 
 /** Итог за всё время — по событиям итога (их немного: одно на выкуп). */

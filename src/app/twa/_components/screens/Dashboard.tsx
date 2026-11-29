@@ -18,7 +18,8 @@ import type { PendingCodeOrders } from "@/lib/code-orders-pending";
 import type { FirstInLine } from "@/types/first-in-line";
 import type { VkNeedsHuman } from "@/types/vk-needs-human";
 import FirstInLineBlock from "../FirstInLineBlock";
-import { RbxrubyDirectTwa, RbxrubyWidgetTwa } from "../RbxrubyTwa";
+import { RbxrubyDirectTwa } from "../RbxrubyTwa";
+import HomeV3Twa from "../HomeV3Twa";
 import BuyoutFocus from "../BuyoutFocus";
 import type { OverviewDiff, OverviewFeedRow } from "@/types/admin-overview";
 import type { WbDeliveryQueueSnapshot } from "@/types/wb-delivery";
@@ -220,13 +221,6 @@ export default function Dashboard({
      «не дошло». */
   const fil = data.firstInLine;
   const directRows = fil?.rows.filter(row => row.reason === "direct") ?? [];
-  const firstNoDirect: FirstInLine | null = fil ? {
-    ...fil,
-    rows: fil.rows.filter(row => row.reason !== "direct"),
-    total: Math.max(0, fil.total - fil.direct),
-    direct: 0,
-    gross: Math.max(0, fil.gross - directRows.reduce((sum, row) => sum + row.gross, 0)),
-  } : null;
   const codeOrders = data.codeOrders;
 
   function openOrders(tab: OrdersTab) {
@@ -244,7 +238,19 @@ export default function Dashboard({
         </div>
       )}
 
-      {/* ── 1. Коды и Прямые: всегда наверху, своими цветами ──────────────── */}
+      {/* ── Главная «Сейчас», версия 3 мокапа (29.11.2026): поиск → автовыкуп с
+          расчётом по цене → «Сделать» → «В фоне». Тап по полосе открывает раздел. */}
+      <HomeV3Twa
+        token={token}
+        first={fil}
+        codes={codeOrders}
+        wbClaims={data.openClaims?.total ?? null}
+        awaitingPass={{ orders: awaitingLink.total, stale: awaitingLink.stale }}
+        onSearch={q => onOpenOrders?.(q)}
+        onOpenWbClaims={() => onOpenOrders?.(data.openClaims?.rows[0]?.code)}
+        onOpenAwaiting={() => openOrders(awaitingLink.stale > 0 ? "STALE_LINK" : "AWAITING_LINK")}
+        onChanged={() => void load()}
+        renderSection={(open, filter) => open === "codes" ? (
       <section className="twa-prio is-codes" aria-label="Коды">
         <header>
           <span className="twa-prio-ic"><Ticket size={17} /></span>
@@ -286,7 +292,7 @@ export default function Dashboard({
           </div>
         ))}
       </section>
-
+        ) : open === "direct" ? (
       <section className="twa-prio is-direct" aria-label="Прямые заказы">
         <header>
           <span className="twa-prio-ic"><Zap size={17} /></span>
@@ -307,17 +313,16 @@ export default function Dashboard({
           </div>
         ))}
       </section>
-
-      {/* 🤖 Автовыкуп — быстрый вход: тап открывает шторку пульта (29.11.2026). */}
-      <RbxrubyWidgetTwa token={token} />
-
-      {/* ── 2. Приоритет (бывш. «Первым делом», 29.11.2026) ───────────────── */}
-      <FirstInLineBlock
-        token={token}
-        initial={firstNoDirect}
-        onOpenOrder={code => onOpenOrders?.(code)}
-        onOpenQueue={() => onOpenOrders?.(undefined, "BUYOUT")}
-        onChanged={() => void load()}
+        ) : filter ? (
+          <FirstInLineBlock
+            token={token}
+            initial={fil}
+            filter={filter}
+            onOpenOrder={code => onOpenOrders?.(code)}
+            onOpenQueue={() => onOpenOrders?.(undefined, "BUYOUT")}
+            onChanged={() => void load()}
+          />
+        ) : null}
       />
 
       {/* ── 3. Ориентир: всё открытое — числами ─────────────────────────── */}

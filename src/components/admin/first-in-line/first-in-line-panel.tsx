@@ -73,8 +73,10 @@ async function post(payload: Record<string, unknown>, keepalive = false): Promis
 }
 
 export default function FirstInLinePanel({
-  initial, refreshSignal, onOpenOrder, queueHref, onChanged, onToast,
+  initial, refreshSignal, onOpenOrder, queueHref, onChanged, onToast, filter: filterProp,
 }: {
+  /** Открыть сразу одну группу (главная, клик по полосе раздела, 29.11.2026). */
+  filter?: FirstFilter;
   /** Данные пришли со страницей («Обзор»). Без них панель грузит себя сама. */
   initial?: FirstInLine | null;
   /** Меняется — панель перечитывает себя (действие в ленте «Выкупить»). */
@@ -99,7 +101,12 @@ export default function FirstInLinePanel({
   const [now, setNow] = useState(() => Date.now());
   const [noteEdit, setNoteEdit] = useState<{ id: string; value: string } | null>(null);
   const [noteSaving, setNoteSaving] = useState<string | null>(null);
-  const [filter, setFilter] = useState<FirstFilter>("all");
+  const [filter, setFilter] = useState<FirstFilter>(filterProp ?? "all");
+  const [seenFilter, setSeenFilter] = useState(filterProp);
+  if (filterProp !== seenFilter) {
+    setSeenFilter(filterProp);
+    setFilter(filterProp ?? "all");
+  }
   const timers = useRef(new Map<string, { timer: number; order: FirstInLineOrder }>());
 
   useEffect(() => {

@@ -46,6 +46,7 @@ export type RbxrubyOverviewView = {
   today: { robux: number; usd: number; saved: number; savingsBase: number };
   fit: { fit: number; total: number } | null;
   audit: RbxrubyAuditView | null;
+  hidden: { count: number; robux: number; nudged: number } | null;
   total: { completed: number; failed: number; usd: number; robux: number; avgRate: number | null; since: string | null };
 };
 
