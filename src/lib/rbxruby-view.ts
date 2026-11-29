@@ -53,7 +53,82 @@ export type RbxrubyOverviewView = {
   total: { completed: number; failed: number; usd: number; robux: number; avgRate: number | null; since: string | null };
   waiting?: { count: number; minPass: number | null; codes: string[] };
   blocked?: string | null;
+  /** Только у `GET ?view=board` — раздел «Автовыкуп» (29.11.2026). */
+  board?: RbxrubyBoardView;
 };
+
+/* ── Раздел «Автовыкуп» (29.11.2026): повторяет `RbxrubyBoard` без server-only ── */
+
+export type RbxrubyBoardPlanView =
+  | { kind: "ok"; rate: number; usd: number; good: boolean; autoWhy: string | null; funded: boolean }
+  | { kind: "wait"; need: number; alt: number | null; altUsd: number | null }
+  | { kind: "manual"; why: string }
+  | { kind: "busy"; why: string };
+
+export type RbxrubyBoardCardView = {
+  id: string; code: string; amount: number; pass: number; lane: string; nick: string | null; ageH: number;
+  priority: boolean; part: string | null;
+  rush: { count: number; lastAt: string; quote: string | null; via: string; tone: string | null } | null;
+  plan: RbxrubyBoardPlanView;
+};
+
+export type RbxrubyBoardView = {
+  at: string;
+  rate: number; goodRate: number; catchBelow: number; catcher: boolean; savingsBase: number;
+  hot: RbxrubyBoardCardView[]; pinned: RbxrubyBoardCardView[]; queue: RbxrubyBoardCardView[];
+  waiting: RbxrubyBoardCardView[]; manual: RbxrubyBoardCardView[];
+  good: { best: number | null; count: number; usd: number; saved: number; ids: string[] };
+  fire: { count: number; usd: number; ids: string[] };
+  ready: { count: number; robux: number; usd: number };
+  noms: Array<{ amount: number; pass: number; rate: number | null; usd: number | null; alt: number | null; queue: number }>;
+  sellers: Array<{ name: string; n: number; robux: number; usd: number; rate: number | null }>;
+  caughtToday: number;
+  budget: {
+    balance: number | null; dayLeft: number; money: number; limitBy: "balance" | "day";
+    covers: { count: number; robux: number; usd: number };
+    leftover: number;
+    short: Array<{ id: string; code: string; amount: number; reserve: number; lane: string }>;
+    needAll: number;
+    nextImportant: { code: string; amount: number; lack: number } | null;
+  };
+};
+
+/** Подпись группы заказа в разделе: «Ебут мозги», «Прямой»… */
+export function laneLabel(lane: string): string {
+  return (LANE_LABEL as Record<string, string>)[lane] ?? "Остальные";
+}
+
+/** Сколько раз писал: «5 раз», «2 раза». */
+export function timesLabel(n: number): string {
+  const m = n % 10, mm = n % 100;
+  return `${n} ${m >= 2 && m <= 4 && (mm < 12 || mm > 14) ? "раза" : "раз"}`;
+}
+
+/** «12 мин», «3 ч», «2 дн» назад — от ISO. */
+export function agoLabel(iso: string, now = Date.now()): string {
+  const min = Math.max(0, Math.round((now - new Date(iso).getTime()) / 60_000));
+  if (min < 60) return `${min} мин`;
+  const h = Math.round(min / 60);
+  return h < 48 ? `${h} ч` : `${Math.round(h / 24)} дн`;
+}
+
+/** Самый крупный номинал, чей пасс целиком берёт продавец с ёмкостью `maxOne`. */
+export function biggestNominalFor(maxOne: number): number | null {
+  return [...NOMINALS].reverse().find((n) => Math.ceil(n / 0.7) <= maxOne) ?? null;
+}
+
+/** Строка плана заказа: «уйдёт по 2.9 · $2.07» / «ждёт продавца…» / причина. */
+export function boardPlanText(c: RbxrubyBoardCardView, ceiling: number): string {
+  const p = c.plan;
+  if (p.kind === "ok") return `уйдёт по ${p.rate} · ${fmtUsd(p.usd)}${p.funded ? "" : " · не хватает денег"}${p.autoWhy ? ` · сам не возьмёт: ${p.autoWhy}` : ""}`;
+  if (p.kind === "wait") return `нет продавца на ${p.need.toLocaleString("ru-RU")} R$ по ≤ ${ceiling}${p.alt ? ` — есть по ${p.alt}` : ""}`;
+  if (p.kind === "busy") return p.why;
+  return `только руками: ${p.why}`;
+}
+
+/** Метки пасса номиналов на шкале стакана (0…3200 R$). */
+export const MARKET_SCALE = 3200;
+export const MARKET_TICKS = [500, 800, 1000, 1500].map((n) => ({ n, at: Math.ceil(n / 0.7) / 3200 }));
 
 /**
  * Строка над стаканом (29.11.2026, владелец: «588 — что это за число?»).
@@ -104,7 +179,10 @@ export type RbxrubyPlanView = {
 
 export type RbxrubyLaneView = "pinned" | "rebuy" | "direct" | "rush" | "asks" | "queue";
 export type RbxrubySettingsView = {
-  maxRate: number; lanes: RbxrubyLaneView[]; nominals: number[]; perTick: number; dailyUsd: number; minAgeHours: number; by?: string; at?: string;
+  maxRate: number; lanes: RbxrubyLaneView[]; nominals: number[]; perTick: number; dailyUsd: number; minAgeHours: number;
+  /** 🎯 Ловец курса: продавец дешевле `board.catchBelow` — выкупать сразу (29.11.2026). */
+  catcher?: boolean;
+  by?: string; at?: string;
 };
 export const LANE_LABEL: Record<RbxrubyLaneView, string> = {
   pinned: "Поднятые", rebuy: "Выкупить снова", direct: "Прямые", rush: "Ебут мозги", asks: "Спрашивают", queue: "Остальные",

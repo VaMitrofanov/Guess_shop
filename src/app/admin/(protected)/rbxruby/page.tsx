@@ -3,7 +3,7 @@ import styles from "@/components/admin/admin-shell.module.css";
 
 export const dynamic = "force-dynamic";
 
-/** Раздел «Автовыкуп» (RBXRUBY, 29.11.2026): деньги, лента, «в работе», правила, рынок. */
+/** Раздел «Автовыкуп» (RBXRUBY, 29.11.2026): «Выкупить сейчас» (ноют + выгодный курс), очередь, рынок, деньги. */
 export default function AdminRbxrubyPage() {
   return (
     <div className={styles.page}>
@@ -11,7 +11,7 @@ export default function AdminRbxrubyPage() {
         <div>
           <span className={styles.eyebrow}>RBXRUBY</span>
           <h1>Автовыкуп</h1>
-          <p>Площадка выкупает пассы покупателей у своих продавцов. Здесь — баланс, лента выкупов, что в работе, правила и рынок.</p>
+          <p>Сначала — кто ноет и что выгодно по курсу. Ниже очередь (поднятые уходят первыми), продавцы и деньги.</p>
         </div>
       </header>
       <RbxrubyPage />

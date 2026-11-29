@@ -133,6 +133,12 @@ export type RbxrubySettings = {
   dailyUsd: number;
   /** Не трогать заказы моложе N часов (0 — любые). */
   minAgeHours: number;
+  /**
+   * 🎯 Ловец курса (29.11.2026, владелец: «курс ниже 3 — надо выкупать, уведы потом»):
+   * продавец дешевле `RBXRUBY_CATCH_BELOW` — под него сразу уходит всё, что он
+   * потянет, сверх «за проход» и мимо групп/номиналов/возраста. Деньги — те же лимиты.
+   */
+  catcher: boolean;
   by?: string;
   at?: string;
 };
@@ -145,8 +151,17 @@ export function defaultRbxrubySettings(): RbxrubySettings {
     perTick: num("RBXRUBY_MAX_PER_TICK", 2),
     dailyUsd: num("RBXRUBY_DAILY_USD", 50),
     minAgeHours: 0,
+    catcher: process.env.RBXRUBY_CATCHER?.trim() !== "0",
   };
 }
+
+/** «Выгодно» — курс не выше этого (владелец 29.11.2026: «выгодно это 4 и меньше»). */
+export const RBXRUBY_GOOD_RATE = num("RBXRUBY_GOOD_RATE", 4);
+/** Ловец курса берёт продавцов СТРОГО дешевле этого курса («ниже 3»). */
+export const RBXRUBY_CATCH_BELOW = num("RBXRUBY_CATCH_BELOW", 3);
+/** Сколько заказов ловец отправляет за проход и сколько свежих проверок пасса делает. */
+const CATCH_MAX_PER_TICK = 15;
+const CATCH_MAX_CHECKS = 12;
 
 /** Привести присланное из админки к допустимому. */
 export function normalizeRbxrubySettings(input: Partial<RbxrubySettings>, base = defaultRbxrubySettings()): RbxrubySettings {
@@ -161,6 +176,7 @@ export function normalizeRbxrubySettings(input: Partial<RbxrubySettings>, base =
     perTick: Math.round(clamp(input.perTick, 1, 10, base.perTick)),
     dailyUsd: Math.round(clamp(input.dailyUsd, 1, 1000, base.dailyUsd)),
     minAgeHours: Math.round(clamp(input.minAgeHours, 0, 168, base.minAgeHours)),
+    catcher: typeof input.catcher === "boolean" ? input.catcher : base.catcher,
   };
 }
 
@@ -291,7 +307,28 @@ export function rbxrubyBlockingFlag(order: { flags?: unknown }): string | null {
   return null;
 }
 
-async function loadCandidates(limit: number, opts: { all?: boolean } = {}): Promise<Array<Candidate & { lane: string }>> {
+/** Почему правила (группы/номиналы/возраст) не пускают заказ в автовыкуп; null — пускают. */
+function settingsWhy(r: { amount: number; createdAt: Date }, lane: string): string | null {
+  if (cfg.nominals.length > 0 && !cfg.nominals.includes(r.amount)) return `номинал ${r.amount} R$ выключен в правилах`;
+  if (cfg.minAgeHours > 0 && r.createdAt.getTime() > Date.now() - cfg.minAgeHours * 3600_000) return `моложе ${cfg.minAgeHours} ч — по правилам ждёт`;
+  if (!(cfg.lanes as string[]).includes(lane)) return "группа выключена в правилах";
+  return null;
+}
+
+type FirstLine = Awaited<ReturnType<typeof loadFirstInLine>>;
+type LoadedCandidate = Candidate & {
+  lane: string;
+  /** Номинал всего заказа (у части разбитого `amount` — номинал части). */
+  orderAmount: number;
+  createdAt: Date;
+  robloxUsername: string | null;
+  /** ⚡ Поднят руками («Поднять» = `priorityAt`). */
+  priority: boolean;
+  /** Правила не пускают в автовыкуп (только при `all`): руками отправить можно. */
+  settingsWhy: string | null;
+};
+
+async function loadCandidates(limit: number, opts: { all?: boolean; first?: FirstLine | null } = {}): Promise<LoadedCandidate[]> {
   const [rows, first] = await Promise.all([
     prisma.wbOrder.findMany({
       where: {
@@ -312,17 +349,15 @@ async function loadCandidates(limit: number, opts: { all?: boolean } = {}): Prom
       },
       orderBy: [{ priorityAt: { sort: "desc", nulls: "last" } }, { isDirectOrder: "desc" }, { createdAt: "asc" }],
       take: opts.all ? 1000 : 300,
-      select: { id: true, wbCode: true, amount: true, gamepassId: true, status: true, createdAt: true, flags: true, _count: { select: { splitGamepasses: true } } },
+      select: { id: true, wbCode: true, amount: true, gamepassId: true, status: true, createdAt: true, flags: true, robloxUsername: true, priorityAt: true, _count: { select: { splitGamepasses: true } } },
     }),
-    loadFirstInLine().catch(() => null),
+    opts.first !== undefined ? Promise.resolve(opts.first) : loadFirstInLine().catch(() => null),
   ]);
   const rank = new Map<string, { i: number; lane: string }>();
   first?.rows.forEach((r, i) => rank.set(r.id, { i, lane: r.reason }));
-  const ageCut = Date.now() - cfg.minAgeHours * 3600_000;
+  const laneOf = (id: string) => rank.get(id)?.lane ?? "queue";
   const ordered = rows
-    .filter((r) => opts.all || cfg.nominals.length === 0 || cfg.nominals.includes(r.amount))
-    .filter((r) => opts.all || cfg.minAgeHours === 0 || r.createdAt.getTime() <= ageCut)
-    .filter((r) => opts.all || (cfg.lanes as string[]).includes(rank.get(r.id)?.lane ?? "queue"))
+    .filter((r) => opts.all || settingsWhy(r, laneOf(r.id)) === null)
     .map((r, idx) => ({ r, idx, i: rank.get(r.id)?.i ?? Number.MAX_SAFE_INTEGER }))
     .sort((a, b) => a.i - b.i || a.idx - b.idx);
   const plain = ordered.filter(({ r }) => r._count.splitGamepasses === 0).map(({ r }) => r.id);
@@ -331,17 +366,18 @@ async function loadCandidates(limit: number, opts: { all?: boolean } = {}): Prom
     : [];
   const evBy = new Map<string, RbxEv[]>();
   for (const e of evs) evBy.set(e.orderId, [...(evBy.get(e.orderId) ?? []), e]);
-  const out: Array<Candidate & { lane: string }> = [];
+  const out: LoadedCandidate[] = [];
   for (const { r } of ordered) {
     if (out.length >= limit) break;
-    const lane = rank.get(r.id)?.lane ?? "queue";
+    const lane = laneOf(r.id);
     const blockedWhy = rbxrubyBlockingFlag(r);
+    const extra = { lane, orderAmount: r.amount, createdAt: r.createdAt, robloxUsername: r.robloxUsername, priority: Boolean(r.priorityAt), settingsWhy: settingsWhy(r, lane), ...(blockedWhy ? { blockedWhy } : {}) };
     if (r._count.splitGamepasses > 0) {
       const part = await nextSplitPart(r.id);
-      if (part) out.push({ id: r.id, wbCode: r.wbCode, amount: part.amount, gamepassId: part.gamepassId, status: String(r.status), lane, part: { id: part.id, position: part.position, count: part.count }, attempt: part.attempt, ...(blockedWhy ? { blockedWhy } : {}) });
+      if (part) out.push({ id: r.id, wbCode: r.wbCode, amount: part.amount, gamepassId: part.gamepassId, status: String(r.status), part: { id: part.id, position: part.position, count: part.count }, attempt: part.attempt, ...extra });
     } else if (r.gamepassId) {
       const d = retryDecision(evBy.get(r.id) ?? [], null);
-      if (d.ok) out.push({ id: r.id, wbCode: r.wbCode, amount: r.amount, gamepassId: r.gamepassId, status: String(r.status), lane, attempt: d.attempt, ...(blockedWhy ? { blockedWhy } : {}) });
+      if (d.ok) out.push({ id: r.id, wbCode: r.wbCode, amount: r.amount, gamepassId: r.gamepassId, status: String(r.status), attempt: d.attempt, ...extra });
     }
   }
   return out;
@@ -436,6 +472,12 @@ export type TickReport = {
   synced: number;
   completed: string[];
   failed: string[];
+  /** Отправил ловец курса (коды), 29.11.2026. */
+  caught?: string[];
+  /** Сколько заказов пропущено из-за денег (баланс / лимит $ / потолок R$) — проход шёл дальше. */
+  moneyShort?: number;
+  /** Не ушло ничего, потому что не хватило денег, — причина для плашки и пуша; иначе null. */
+  stopped?: string | null;
   error?: string;
 };
 
@@ -502,8 +544,21 @@ async function runTickOnce(): Promise<TickReport> {
       // игры — до выкупаемых заказов тик не доходил никогда (29.11.2026). Отказы
       // из кэша бесплатны; свежих проверок в Roblox — не больше 8 за проход.
       let fresh = 0;
+      // 💰 Деньги делим по приоритету, но не встаём (29.11.2026, владелец: «чтобы не
+      // оставался огромный баланс и выкупалось максимальное количество заказов, но с
+      // соблюдением приоритетов»). Раньше проход останавливался на первом пассе, на
+      // который не хватило баланса или суточного лимита, и деньги лежали. Теперь такой
+      // пасс пропускаем, остаток уходит на следующие по порядку, что влезают; после
+      // пополнения дорогой снова первый в очереди — порядок никто не обгоняет.
+      let moneyShort = 0;
+      let moneyWhy: string | null = null;
+      const short = (why: string, code: string) => { report.skipped.push({ code, reason: why }); moneyShort++; moneyWhy ??= why; };
       for (const c of await loadCandidates(Math.max(60, maxPerTick() * 30))) {
         if (report.submitted.length + report.wouldSubmit.length >= maxPerTick()) break;
+        // Деньги — до похода в Roblox: пасс, на который точно не хватит, не проверяем.
+        const est = rbxrubyReserveUsd(expectedPassPrice(c.amount), maxRate());
+        const shortWhy = moneyShortWhy(est, expectedPassPrice(c.amount), money, spentUsd, spentRobux);
+        if (shortWhy) { short(shortWhy, c.wbCode); continue; }
         const miss = passMiss.get(c.gamepassId);
         if (!c.blockedWhy && !(miss && Date.now() - miss.at < MISS_TTL_MS)) {
           if (fresh >= Math.max(MAX_FRESH_CHECKS, maxPerTick() * 2)) break;
@@ -511,12 +566,12 @@ async function runTickOnce(): Promise<TickReport> {
         }
         const prep = await prepare(c, usable, money);
         if (!prep.ok) {
-          report.skipped.push({ code: c.wbCode, reason: prep.reason });
-          if (prep.stop) break;
+          if (prep.stop) short(prep.reason, c.wbCode);
+          else report.skipped.push({ code: c.wbCode, reason: prep.reason });
           continue;
         }
-        if (spentRobux + prep.pass.passPrice > dailyRobuxCap()) { report.skipped.push({ code: c.wbCode, reason: "дневной потолок R$" }); break; }
-        if (spentUsd + prep.reserve > cfg.dailyUsd) { report.skipped.push({ code: c.wbCode, reason: `лимит $${cfg.dailyUsd} в сутки` }); break; }
+        const after = moneyShortWhy(prep.reserve, prep.pass.passPrice, money, spentUsd, spentRobux);
+        if (after) { short(after, c.wbCode); continue; }
 
         if (mode === "dry") {
           report.wouldSubmit.push(`[${c.lane}] ${c.wbCode} ${prep.pass.passPrice}R$ ~$${prep.reserve} @${prep.pass.owner}/${prep.pass.placeId}`);
@@ -529,6 +584,60 @@ async function runTickOnce(): Promise<TickReport> {
         money -= prep.reserve;
         spentRobux += prep.pass.passPrice;
         spentUsd += prep.reserve;
+      }
+
+      // Стоим из-за денег, только если не ушло НИЧЕГО, а пропуски по деньгам были.
+      report.moneyShort = moneyShort;
+      report.stopped = report.submitted.length + report.wouldSubmit.length === 0 && moneyShort > 0 ? moneyWhy : null;
+
+      // 🎯 Ловец курса (29.11.2026, владелец: «курс ниже 3 — надо выкупать, уведы потом»).
+      // Под продавца дешевле CATCH_BELOW отправляем всё, что он потянет, сверх «за проход»
+      // и мимо групп/номиналов/возраста. Пауза, рубильник, лимит $ и баланс — как у всех.
+      const cheap = usable.filter((r) => r.rate < RBXRUBY_CATCH_BELOW - 1e-9);
+      if (mode === "on" && cfg.catcher && cheap.some((r) => r.maxInstantOrder >= 143)) {
+        const seen = new Set([...report.submitted, ...report.failed, ...report.skipped.map((x) => x.code)]);
+        const caught: Array<{ code: string; amount: number; pass: number; reserve: number }> = [];
+        let checks = 0;
+        let stopWhy: string | null = null;
+        for (const c of await loadCandidates(400, { all: true })) {
+          if (caught.length >= CATCH_MAX_PER_TICK) break;
+          if (seen.has(c.wbCode)) continue;
+          // Не влезает ни к одному дешёвому продавцу — даже не ходим в Roblox.
+          if (!cheap.some((r) => r.maxInstantOrder >= expectedPassPrice(c.amount))) continue;
+          const miss = passMiss.get(c.gamepassId);
+          if (!c.blockedWhy && !(miss && Date.now() - miss.at < MISS_TTL_MS)) {
+            if (checks >= CATCH_MAX_CHECKS) break;
+            checks += 1;
+          }
+          const est = moneyShortWhy(rbxrubyReserveUsd(expectedPassPrice(c.amount), maxRate()), expectedPassPrice(c.amount), money, spentUsd, spentRobux);
+          if (est) { stopWhy ??= est; continue; }
+          const prep = await prepare(c, cheap, money, RBXRUBY_CATCH_BELOW);
+          if (!prep.ok) {
+            if (prep.stop) stopWhy ??= prep.reason;
+            continue;
+          }
+          const after = moneyShortWhy(prep.reserve, prep.pass.passPrice, money, spentUsd, spentRobux);
+          if (after) { stopWhy ??= after; continue; }
+          if (!(await submit(c, prep.pass, "catcher", c.attempt ?? 1))) { report.failed.push(c.wbCode); continue; }
+          report.submitted.push(c.wbCode);
+          caught.push({ code: c.wbCode, amount: c.amount, pass: prep.pass.passPrice, reserve: prep.reserve });
+          money -= prep.reserve;
+          spentRobux += prep.pass.passPrice;
+          spentUsd += prep.reserve;
+        }
+        report.caught = caught.map((x) => x.code);
+        if (caught.length) {
+          const best = Math.min(...cheap.map((r) => r.rate));
+          await alert("buyout", formatAdminNotice({
+            marker: "progress", zone: "ВЫКУП", title: `Ловец курса: курс ${best} — отправил ${caught.length}`,
+            lines: [
+              caught.slice(0, 10).map((x) => `<code>${esc(x.code)}</code> ${num0(x.amount)} R$`).join(" · ") + (caught.length > 10 ? ` · ещё ${caught.length - 10}` : ""),
+              `Пассов на ${num0(caught.reduce((s, x) => s + x.pass, 0))} R$ · резерв ≈ $${(Math.round(caught.reduce((s, x) => s + x.reserve, 0) * 100) / 100).toFixed(2)}`,
+              stopWhy ? `Не на всё хватило: ${esc(stopWhy)}` : null,
+            ],
+            next: "Выкупленные закроются сами и уйдут покупателям.",
+          })).catch(() => {});
+        }
       }
     }
   } catch (e) {
@@ -582,7 +691,7 @@ async function stockHistoryPatch(stock: Stock, now: string): Promise<Partial<Cur
   /* ⛔ Продавец есть, а автовыкуп стоит (29.11.2026): 12:14–13:40 UTC продавец брал до
      10 000 R$, а тик молчал — упёрся в суточный лимит $50, и заметили это только
      потому, что владелец начал отправлять руками. Теперь — пуш, раз в час. */
-  const stop = stopReasonOf(meta.snapshot?.report?.skipped);
+  const stop = stopReasonOf(meta.snapshot?.report);
   const lastStop = meta.stopAlert ? new Date(meta.stopAlert.at).getTime() : 0;
   if (stop && point.maxInstant >= need && Date.now() - lastStop > 3600_000) {
     await alert("buyout", formatAdminNotice({
@@ -626,7 +735,7 @@ type Prepared =
   | { ok: false; reason: string; stop?: boolean };
 
 /** Все проверки перед отправкой одного заказа (их же проходит кнопка «Отправить сейчас»). */
-async function prepare(c: Candidate, usable: Stock, money: number): Promise<Prepared> {
+async function prepare(c: Candidate, usable: Stock, money: number, ceiling = maxRate()): Promise<Prepared> {
   if (c.blockedWhy) return { ok: false, reason: c.blockedWhy };
   // Пасс, у которого недавно не нашли плейс/ник, не проверяем заново каждую минуту:
   // эти проверки ходят в Roblox десятки секунд и задерживали весь проход.
@@ -645,9 +754,10 @@ async function prepare(c: Candidate, usable: Stock, money: number): Promise<Prep
   const row = usable.filter((r) => r.maxInstantOrder >= pass.passPrice).sort((a, b) => a.rate - b.rate)[0];
   if (!row) {
     const instant = Math.max(0, ...usable.map((r) => r.maxInstantOrder));
-    return { ok: false, reason: `нет продавца ≤ ${maxRate()} на ${pass.passPrice} R$ (макс. ${instant})` };
+    return { ok: false, reason: `нет продавца ≤ ${ceiling} на ${pass.passPrice} R$ (макс. ${instant})` };
   }
-  const reserve = rbxrubyReserveUsd(pass.passPrice, maxRate());
+  // Резерв считает площадка по курсу кабинета; для проверки баланса берём больший из потолков.
+  const reserve = rbxrubyReserveUsd(pass.passPrice, Math.max(maxRate(), ceiling));
   if (reserve > money) return { ok: false, reason: `баланс $${money} < $${reserve}`, stop: true };
   row.maxInstantOrder -= pass.passPrice;
   row.totalRobuxAmount -= pass.passPrice;
@@ -971,7 +1081,8 @@ export async function rbxrubyTimeline(orderId: string): Promise<Array<{ at: stri
     const at = e.createdAt.toISOString();
     if (e.type === RBXRUBY_SUBMIT) {
       const price = Number(p.passPrice) || 0;
-      return { at, tone: "muted" as const, text: `Отправлен · ${p.extId} · ${price} R$ · резерв $${rbxrubyReserveUsd(price, maxRate())}${p.actor && p.actor !== "worker" ? ` · ${p.actor}` : ""}` };
+      const who = p.actor === "catcher" ? " · ловец курса" : p.actor && p.actor !== "worker" ? ` · ${p.actor}` : "";
+      return { at, tone: "muted" as const, text: `Отправлен · ${p.extId} · ${price} R$ · резерв $${rbxrubyReserveUsd(price, maxRate())}${who}` };
     }
     if (e.type === RBXRUBY_EXCLUDE) return { at, tone: "muted" as const, text: `Не отдавать в RBXRUBY${p.by ? ` · ${p.by}` : ""}` };
     if (p.status === "Completed") {
@@ -1166,11 +1277,23 @@ export type RbxrubyOverview = {
   blocked: string | null;
 };
 
-/** «нет продавца ≤ 3.3 на 286 R$ (макс. 83)» из пропусков тика → кто ждёт продавца и на какой пасс. */
-/** Тик остановился не из-за рынка, а из-за наших ограничений: суточный лимит $ или баланс. */
-export function stopReasonOf(skipped: Array<{ code: string; reason: string }> | undefined): string | null {
-  const hit = (skipped ?? []).find((s) => /^лимит \$|^баланс \$|^дневной потолок/.test(s.reason));
+/**
+ * Тик стоит не из-за рынка, а из-за наших ограничений (суточный лимит $, баланс).
+ * С 29.11.2026 проход пропускает дорогие пассы и идёт дальше, поэтому «стоит» —
+ * только когда не ушло ничего (`stopped`). Снимок до выкатки — по пропускам.
+ */
+export function stopReasonOf(report: { skipped?: Array<{ code: string; reason: string }>; stopped?: string | null } | undefined): string | null {
+  if (report && "stopped" in report) return report.stopped ?? null;
+  const hit = (report?.skipped ?? []).find((s) => /^лимит \$|^баланс \$|^дневной потолок/.test(s.reason));
   return hit ? hit.reason : null;
+}
+
+/** Почему этот пасс не по деньгам сейчас (баланс / лимит $ в сутки / потолок R$); null — по деньгам проходит. */
+function moneyShortWhy(reserve: number, passPrice: number, money: number, spentUsd: number, spentRobux: number): string | null {
+  if (reserve > money) return `баланс $${Math.round(money * 100) / 100} < $${reserve}`;
+  if (spentUsd + reserve > cfg.dailyUsd) return `лимит $${cfg.dailyUsd} в сутки`;
+  if (spentRobux + passPrice > dailyRobuxCap()) return "дневной потолок R$";
+  return null;
 }
 
 export function waitingForSeller(skipped: Array<{ code: string; reason: string }> | undefined): { count: number; minPass: number | null; codes: string[] } {
@@ -1257,7 +1380,7 @@ export async function rbxrubyOverview(): Promise<RbxrubyOverview> {
     history: meta.history ?? [],
     minUsefulPass: MIN_USEFUL_PASS,
     waiting: waitingForSeller(snap?.report?.skipped),
-    blocked: stopReasonOf(snap?.report?.skipped),
+    blocked: stopReasonOf(snap?.report),
     settings,
     nextTickAt: snap?.at ? new Date(new Date(snap.at).getTime() + 60_000).toISOString() : null,
     feed,
@@ -1338,26 +1461,29 @@ export async function sendToRbxrubyNow(orderId: string, by: string): Promise<{ o
  * раз и делится между заказами пачки — один продавец не получит два пасса, которые
  * не потянет (иначе площадка отдаст второй дороже, до курса из кабинета).
  */
-export async function sendManyToRbxruby(orderIds: string[], by: string): Promise<{
+export async function sendManyToRbxruby(orderIds: string[], by: string, opts: { rate?: number } = {}): Promise<{
   results: Array<{ orderId: string; code?: string; ok: boolean; message: string }>;
   error?: string;
 }> {
   if (!rbxrubyKey()) return { results: [], error: "RBXRUBY не настроен" };
   if (process.env.RBXRUBY_MODE?.trim().toLowerCase() === "off") return { results: [], error: "RBXRUBY выключен рубильником" };
   await loadRbxrubySettings();
+  // Свой потолок на эту отправку: «Купить дороже: по 3.8» у заказа, который ждёт продавца,
+  // или «по ≤ 4» у кнопки выгодного курса (29.11.2026). Кабинет площадки всё равно сильнее.
+  const ceiling = opts.rate && Number.isFinite(opts.rate) ? Math.min(6, Math.max(1, Math.round(opts.rate * 10) / 10)) : maxRate();
   const [balance, stock] = await Promise.all([rbxrubyBalance(), rbxrubyDetailedStock()]);
-  const usable = usableStock(stock.map((r) => ({ ...r })));
+  const usable = stock.map((r) => ({ ...r })).filter((r) => r.rate <= ceiling + 1e-9 && r.totalRobuxAmount > 0);
   let money = balance;
   const results: Array<{ orderId: string; code?: string; ok: boolean; message: string }> = [];
   for (const id of orderIds.slice(0, 30)) {
-    const r = await sendOne(id, by, usable, money);
+    const r = await sendOne(id, by, usable, money, ceiling);
     if (r.ok && r.reserve) money -= r.reserve;
     results.push({ orderId: id, code: r.code, ok: r.ok, message: r.message });
   }
   return { results };
 }
 
-async function sendOne(orderId: string, by: string, usable: Stock, money: number): Promise<{ ok: boolean; message: string; code?: string; reserve?: number }> {
+async function sendOne(orderId: string, by: string, usable: Stock, money: number, ceiling = maxRate()): Promise<{ ok: boolean; message: string; code?: string; reserve?: number }> {
   const o = await prisma.wbOrder.findUnique({
     where: { id: orderId },
     select: { id: true, wbCode: true, amount: true, gamepassId: true, status: true, isDirectOrder: true, paidAt: true, heldAt: true, _count: { select: { splitGamepasses: true } } },
@@ -1381,7 +1507,7 @@ async function sendOne(orderId: string, by: string, usable: Stock, money: number
     c = { ...c, amount: next.amount, gamepassId: next.gamepassId, part: { id: next.id, position: next.position, count: parts.length } };
     attempt = prior.filter((p) => (p.payload as { partId?: string }).partId === next.id).length + 1;
   }
-  const prep = await prepare(c, usable, money);
+  const prep = await prepare(c, usable, money, ceiling);
   if (!prep.ok) return { ok: false, code: o.wbCode, message: prep.reason };
   await setRbxrubyExcluded(orderId, false, by);
   const ok = await submit(c, prep.pass, `admin:${by}`, attempt);
@@ -1469,6 +1595,271 @@ export async function rbxrubyPlan(orderIds: string[], rateOverride?: number): Pr
     rates: [...stock].sort((a, b) => a.rate - b.rate).filter((r) => r.totalRobuxAmount >= 50)
       .map((r) => ({ rate: r.rate, robux: r.totalRobuxAmount, maxOne: r.maxInstantOrder })),
   };
+}
+
+/* ── Раздел «Автовыкуп»: «Выкупить сейчас» + очередь (29.11.2026) ─────────────
+   Владелец: «максимально удобный и наглядный выкуп тех, кто ноет, и тех ГП, которые
+   надо выкупать сейчас — из-за нытья или из-за хорошего курса». Расчёт — по снимку
+   стока последнего тика, в порядке автовыкупа (как `rbxrubyPlan`); пасс и плейс
+   проверяются при отправке, а причины «руками» — из проверки очереди (раз в 30 мин). */
+
+export type RbxrubyBoardPlan =
+  /** Уйдёт: продавец ≤ потолка берёт пасс целиком. `autoWhy` — правила не пускают в автовыкуп сам. */
+  | { kind: "ok"; rate: number; usd: number; good: boolean; autoWhy: string | null; funded: boolean }
+  /** Пасс больше, чем берёт один продавец ≤ потолка; `alt` — ближайший курс выше, где берут. */
+  | { kind: "wait"; need: number; alt: number | null; altUsd: number | null }
+  /** RBXRUBY не возьмёт: причина (скрытая игра, цена пасса, пометка…). */
+  | { kind: "manual"; why: string }
+  /** Уже выкупается: у RBXRUBY или у админа. */
+  | { kind: "busy"; why: string };
+
+export type RbxrubyBoardCard = {
+  id: string; code: string; amount: number; pass: number; lane: string; nick: string | null; ageH: number;
+  priority: boolean; part: string | null;
+  rush: { count: number; lastAt: string; quote: string | null; via: string; tone: string | null } | null;
+  plan: RbxrubyBoardPlan;
+};
+
+export type RbxrubyBoard = {
+  at: string;
+  rate: number; goodRate: number; catchBelow: number; catcher: boolean; savingsBase: number;
+  /** «Ебут мозги» и «Спрашивают» в порядке «Первым делом». */
+  hot: RbxrubyBoardCard[];
+  /** ⚡ Поднятые — уходят первыми, в порядке подъёма. */
+  pinned: RbxrubyBoardCard[];
+  /** Остальные годные — в порядке автовыкупа. */
+  queue: RbxrubyBoardCard[];
+  waiting: RbxrubyBoardCard[];
+  manual: RbxrubyBoardCard[];
+  /** Годные по курсу ≤ «выгодно». */
+  good: { best: number | null; count: number; usd: number; saved: number; ids: string[] };
+  /** «Выкупить всё горящее»: ноют + выгодный курс. */
+  fire: { count: number; usd: number; ids: string[] };
+  ready: { count: number; robux: number; usd: number };
+  noms: Array<{ amount: number; pass: number; rate: number | null; usd: number | null; alt: number | null; queue: number }>;
+  /** Кто выкупал у нас за сутки (аккаунты продавцов RBXRUBY). */
+  sellers: Array<{ name: string; n: number; robux: number; usd: number; rate: number | null }>;
+  caughtToday: number;
+  /**
+   * 💰 Деньги по очереди (29.11.2026): тот же расчёт, что у тика, — по приоритету, дорогой
+   * пасс, на который не хватает, пропускается, остаток идёт следующим. По резерву
+   * (столько площадка спишет при отправке; разница с ценой продавца вернётся).
+   */
+  budget: {
+    balance: number | null; dayLeft: number; money: number; limitBy: "balance" | "day";
+    covers: { count: number; robux: number; usd: number };
+    leftover: number;
+    /** Годные, на которые сейчас не хватает, — по порядку. */
+    short: Array<{ id: string; code: string; amount: number; reserve: number; lane: string }>;
+    /** Докинуть, чтобы ушли все годные. */
+    needAll: number;
+    /** Первый важный (поднятый / ноют / прямой / не дошло), на который не хватает, и сколько докинуть. */
+    nextImportant: { code: string; amount: number; lack: number } | null;
+  };
+};
+
+const round2 = (v: number) => Math.round(v * 100) / 100;
+
+/**
+ * 💰 Деньги по приоритету (29.11.2026): идём по порядку очереди; на что хватает —
+ * берём, дорогое пропускаем, остаток — следующим. Так не лежит баланс, а порядок
+ * никто не обгоняет: пропущенный пасс купить было нельзя, после пополнения он первый.
+ * Это же правило у тика (`moneyShortWhy` + continue).
+ */
+export function fundByPriority<T extends { id: string; amount: number; reserve: number }>(items: T[], money: number): {
+  funded: Set<string>; short: T[]; left: number; covers: { count: number; robux: number; usd: number };
+} {
+  let left = Math.max(0, money);
+  const funded = new Set<string>();
+  const short: T[] = [];
+  const covers = { count: 0, robux: 0, usd: 0 };
+  for (const it of items) {
+    if (it.reserve <= left + 1e-9) {
+      left -= it.reserve;
+      funded.add(it.id);
+      covers.count++; covers.robux += it.amount; covers.usd += it.reserve;
+    } else short.push(it);
+  }
+  return { funded, short, left: Math.max(0, left), covers };
+}
+
+let boardCache: { at: number; data: RbxrubyBoard } | null = null;
+
+export async function rbxrubyBoard(opts: { fresh?: boolean } = {}): Promise<RbxrubyBoard> {
+  if (!opts.fresh && boardCache && Date.now() - boardCache.at < 4000) return boardCache.data;
+  await loadRbxrubySettings();
+  const ceiling = maxRate();
+  const now = Date.now();
+  const first = await loadFirstInLine().catch(() => null);
+  const [meta, cands, auditRow, dayEvents] = await Promise.all([
+    readMeta(),
+    loadCandidates(1000, { all: true, first }),
+    prisma.wbSyncCursor.findUnique({ where: { stream: AUDIT_STREAM } }).catch(() => null),
+    prisma.orderEvent.findMany({
+      where: { type: { in: [RBXRUBY_SUBMIT, RBXRUBY_RESULT] }, createdAt: { gte: new Date(now - 86400_000) } },
+      select: { type: true, payload: true },
+    }),
+  ]);
+  const audit = (auditRow?.metadata ?? null) as RbxrubyAudit | null;
+  const auditWhy = new Map<string, string>();
+  if (audit?.at && now - new Date(audit.at).getTime() < 2 * 3600_000) for (const r of audit.rows) if (!r.ok && r.why) auditWhy.set(r.id, r.why);
+
+  const stock = (meta.snapshot?.stock ?? []).filter((r) => r.totalRobuxAmount > 0).sort((a, b) => a.rate - b.rate);
+  const caps = stock.filter((r) => r.rate <= ceiling + 1e-9).map((r) => ({ ...r }));
+  const firstById = new Map((first?.rows ?? []).map((r) => [r.id, r]));
+  const rushOf = (id: string): RbxrubyBoardCard["rush"] => {
+    const r = firstById.get(id)?.rush;
+    return r ? { count: r.count, lastAt: r.lastAt, quote: r.quote, via: r.via, tone: r.tone ?? null } : null;
+  };
+  const planFor = (amount: number, why: string | null, autoWhy: string | null): RbxrubyBoardPlan => {
+    if (why) return { kind: "manual", why };
+    const pass = expectedPassPrice(amount);
+    const row = caps.find((r) => r.maxInstantOrder >= pass);
+    if (row) {
+      row.maxInstantOrder -= pass;
+      row.totalRobuxAmount -= pass;
+      return { kind: "ok", rate: row.rate, usd: round2((pass / 1000) * row.rate), good: row.rate <= RBXRUBY_GOOD_RATE + 1e-9, autoWhy, funded: true };
+    }
+    const alt = stock.find((r) => r.rate > ceiling + 1e-9 && r.maxInstantOrder >= pass) ?? null;
+    return { kind: "wait", need: pass, alt: alt?.rate ?? null, altUsd: alt ? round2((pass / 1000) * alt.rate) : null };
+  };
+
+  // Заказы, которые автовыкуп вправе взять, — в его порядке; продавцов делим по этому порядку.
+  const cards = new Map<string, RbxrubyBoardCard>();
+  for (const c of cands) {
+    const miss = passMiss.get(c.gamepassId);
+    const why = c.blockedWhy ?? (miss && now - miss.at < MISS_TTL_MS ? miss.reason : null) ?? auditWhy.get(c.id) ?? null;
+    cards.set(c.id, {
+      id: c.id, code: c.wbCode, amount: c.orderAmount, pass: expectedPassPrice(c.amount), lane: c.lane, nick: c.robloxUsername,
+      ageH: Math.max(0, Math.round((now - c.createdAt.getTime()) / 3600_000)),
+      priority: c.priority, part: c.part ? `часть ${c.part.position + 1}/${c.part.count}` : null,
+      rush: rushOf(c.id), plan: planFor(c.amount, why, c.settingsWhy),
+    });
+  }
+
+  // Строки «Первым делом», которых нет среди кандидатов (у RBXRUBY, у админа, «не отдавать»…).
+  const extraRows = (first?.rows ?? []).filter((r) => !cards.has(r.id) && (r.reason === "rush" || r.reason === "asks" || r.reason === "pinned"));
+  const states = extraRows.length ? await rbxrubyStates(extraRows.map((r) => r.id)).catch(() => ({} as Record<string, RbxrubyOrderState>)) : {};
+  for (const r of extraRows) {
+    const st = states[r.id];
+    const plan: RbxrubyBoardPlan = st?.state === "open" ? { kind: "busy", why: "у RBXRUBY — ищет продавца" }
+      : st?.state === "manual" ? { kind: "busy", why: `выкупает ${st.by ?? "админ"}` }
+      : r.status === "IN_PROGRESS" ? { kind: "busy", why: "в работе у админа" }
+      : st?.state === "excluded" ? { kind: "manual", why: "стоит «не отдавать в RBXRUBY»" }
+      : st?.state === "failed" ? { kind: "manual", why: st.why }
+      : !r.gamepassId ? { kind: "manual", why: "нет пасса" }
+      : { kind: "manual", why: "RBXRUBY сейчас не возьмёт" };
+    cards.set(r.id, {
+      id: r.id, code: r.wbCode, amount: r.amount, pass: Math.ceil(r.amount / 0.7), lane: r.reason, nick: r.robloxUsername,
+      ageH: Math.max(0, Math.round((now - new Date(r.createdAt).getTime()) / 3600_000)),
+      priority: Boolean(r.priorityAt), part: null, rush: rushOf(r.id), plan,
+    });
+  }
+
+  const candIds = cands.map((c) => c.id);
+  const inQueue = candIds.map((id) => cards.get(id)!);
+  const hot = (first?.rows ?? []).filter((r) => r.reason === "rush" || r.reason === "asks").map((r) => cards.get(r.id)).filter((c): c is RbxrubyBoardCard => Boolean(c));
+  const pinned = [
+    ...inQueue.filter((c) => c.priority),
+    ...extraRows.filter((r) => r.priorityAt).map((r) => cards.get(r.id)!),
+  ];
+  const rest = inQueue.filter((c) => !c.priority);
+  const okCards = inQueue.filter((c) => c.plan.kind === "ok");
+  const goodCards = okCards.filter((c) => c.plan.kind === "ok" && c.plan.good);
+  const usdOf = (c: RbxrubyBoardCard) => (c.plan.kind === "ok" ? c.plan.usd : 0);
+  const fireIds: string[] = [];
+  for (const c of [...hot.filter((h) => h.plan.kind === "ok"), ...goodCards]) if (!fireIds.includes(c.id)) fireIds.push(c.id);
+
+  const noms = RBXRUBY_NOMINALS.map((amount) => {
+    const pass = expectedPassPrice(amount);
+    const best = stock.find((r) => r.rate <= ceiling + 1e-9 && r.maxInstantOrder >= pass);
+    const alt = stock.find((r) => r.rate > ceiling + 1e-9 && r.maxInstantOrder >= pass);
+    return {
+      amount, pass, rate: best?.rate ?? null, usd: best ? round2((pass / 1000) * best.rate) : null, alt: alt?.rate ?? null,
+      queue: inQueue.filter((c) => c.amount === amount && c.plan.kind !== "manual").length,
+    };
+  });
+
+  // 💰 Деньги — как в тике: по порядку, дорогой пропускаем, остаток — следующим.
+  const balance = meta.snapshot?.balance ?? null;
+  const dayLeft = Math.max(0, round2(cfg.dailyUsd - (await spentUsd24h().catch(() => 0))));
+  const money = Math.max(0, Math.min(balance ?? 0, dayLeft));
+  const fund = fundByPriority(okCards.map((c) => ({ id: c.id, code: c.code, amount: c.amount, lane: c.lane, reserve: rbxrubyReserveUsd(c.pass, maxRate()) })), money);
+  for (const c of okCards) if (c.plan.kind === "ok" && !fund.funded.has(c.id)) c.plan.funded = false;
+  const left = fund.left;
+  const funded = fund.covers;
+  const shortList = fund.short;
+  const important = shortList.find((x) => x.lane !== "queue");
+  const budget: RbxrubyBoard["budget"] = {
+    balance, dayLeft, money: round2(money), limitBy: (balance ?? 0) <= dayLeft ? "balance" : "day",
+    covers: { count: funded.count, robux: funded.robux, usd: round2(funded.usd) },
+    leftover: round2(left),
+    short: shortList.slice(0, 12),
+    needAll: round2(Math.max(0, shortList.reduce((sum, x) => sum + x.reserve, 0) - left)),
+    nextImportant: important ? { code: important.code, amount: important.amount, lack: round2(Math.max(0, important.reserve - left)) } : null,
+  };
+
+  const bySeller = new Map<string, { n: number; robux: number; usd: number }>();
+  let caughtToday = 0;
+  for (const e of dayEvents) {
+    const p = e.payload as { status?: string; buyerRobloxUsername?: string; robuxAmount?: number; price?: number; actor?: string };
+    if (e.type === RBXRUBY_SUBMIT) { if (p.actor === "catcher") caughtToday++; continue; }
+    if (p.status !== "Completed" || !p.buyerRobloxUsername) continue;
+    const v = bySeller.get(p.buyerRobloxUsername) ?? { n: 0, robux: 0, usd: 0 };
+    v.n++; v.robux += Number(p.robuxAmount) || 0; v.usd += Number(p.price) || 0;
+    bySeller.set(p.buyerRobloxUsername, v);
+  }
+
+  const data: RbxrubyBoard = {
+    at: new Date().toISOString(),
+    rate: ceiling, goodRate: RBXRUBY_GOOD_RATE, catchBelow: RBXRUBY_CATCH_BELOW, catcher: cfg.catcher, savingsBase: SAVINGS_BASE,
+    hot, pinned,
+    queue: rest.filter((c) => c.plan.kind === "ok"),
+    waiting: rest.filter((c) => c.plan.kind === "wait"),
+    manual: rest.filter((c) => c.plan.kind === "manual"),
+    good: {
+      best: goodCards.length ? Math.min(...goodCards.map((c) => (c.plan.kind === "ok" ? c.plan.rate : 99))) : null,
+      count: goodCards.length,
+      usd: round2(goodCards.reduce((s, c) => s + usdOf(c), 0)),
+      saved: round2(goodCards.reduce((s, c) => s + (c.plan.kind === "ok" ? Math.max(0, (c.pass / 1000) * (SAVINGS_BASE - c.plan.rate)) : 0), 0)),
+      ids: goodCards.map((c) => c.id),
+    },
+    fire: { count: fireIds.length, usd: round2(fireIds.reduce((s, id) => s + usdOf(cards.get(id)!), 0)), ids: fireIds },
+    ready: { count: okCards.length, robux: okCards.reduce((s, c) => s + c.amount, 0), usd: round2(okCards.reduce((s, c) => s + usdOf(c), 0)) },
+    noms,
+    sellers: [...bySeller].map(([name, v]) => ({ name, n: v.n, robux: v.robux, usd: round2(v.usd), rate: v.robux > 0 ? Math.round((v.usd / v.robux) * 1000 * 100) / 100 : null }))
+      .sort((a, b) => b.n - a.n || b.robux - a.robux).slice(0, 8),
+    caughtToday,
+    budget,
+  };
+  boardCache = { at: Date.now(), data };
+  return data;
+}
+
+/** Сбросить кэш раздела после действия — следующий запрос посчитает заново. */
+export function invalidateRbxrubyBoard(): void {
+  boardCache = null;
+}
+
+/**
+ * ⚡ Порядок поднятых (29.11.2026): «Первым» в разделе = «Поднять» (`priorityAt`),
+ * а среди поднятых первым идёт поднятый последним. Новый порядок — заново
+ * расставленные метки: первый в списке получает самую свежую. Трогаем только
+ * то, что уже поднято и стоит в очереди.
+ */
+export async function reorderRaised(orderIds: string[]): Promise<number> {
+  const ids = [...new Set(orderIds.map(String))].slice(0, 50);
+  const base = Date.now();
+  let n = 0;
+  for (const [i, id] of ids.entries()) {
+    const r = await prisma.wbOrder.updateMany({
+      where: { id, priorityAt: { not: null }, heldAt: null, status: { in: ["PENDING", "IN_PROGRESS", "ERROR", "AWAITING_GAMEPASS"] } },
+      data: { priorityAt: new Date(base - i * 1000) },
+    });
+    n += r.count;
+  }
+  invalidateRbxrubyBoard();
+  return n;
 }
 
 /** «Отменить у RBXRUBY»: площадка позволяет только Queued/Error. */

@@ -117,7 +117,6 @@ export default function RbxrubyPanel({ onToast, onChanged }: { onToast: (text: s
   const live = data.mode === "on" && !data.envOff;
   const modeCls = live ? styles.modeOn : data.mode === "dry" ? styles.modeDry : styles.modeOff;
   const left = secondsTo(data.nextTickAt, now);
-  const at = availableAt(data.offers, s.maxRate);
   const startBalance = (data.balance ?? 0) + data.today.usd;
 
   return (
@@ -139,7 +138,6 @@ export default function RbxrubyPanel({ onToast, onChanged }: { onToast: (text: s
                 {arm ? "Нажмите ещё раз — включить" : "Включить выкуп"}
               </button>
             )}
-            {data.mode !== "dry" && <button type="button" className={styles.btn} disabled={busy} onClick={() => setMode("dry")}>Тест</button>}
             {data.mode !== "off" && <button type="button" className={cn(styles.btn, live && styles.danger)} disabled={busy} onClick={() => setMode("off")}>Пауза</button>}
           </div>
         )}
@@ -219,54 +217,7 @@ export default function RbxrubyPanel({ onToast, onChanged }: { onToast: (text: s
           {s.nominals.length ? s.nominals.join("/") + " R$" : "все номиналы"} · по {s.perTick} в минуту
           {s.by ? ` · ${s.by}` : ""}
         </summary>
-        <div className={styles.settings}>
-          <div className={styles.setRow}>
-            <span className={styles.label}>Макс. курс, $ за 1000 R$</span>
-            <div className={styles.rateRow}>
-              <button type="button" className={styles.btn} onClick={() => saveSettings({ maxRate: Math.round((s.maxRate - 0.1) * 10) / 10 })} aria-label="Курс меньше">−</button>
-              <b className={styles.rate}>{s.maxRate.toFixed(1)}</b>
-              <button type="button" className={styles.btn} onClick={() => saveSettings({ maxRate: Math.round((s.maxRate + 0.1) * 10) / 10 })} aria-label="Курс больше">+</button>
-              {RATE_PRESETS.map((v) => (
-                <button key={v} type="button" className={cn(styles.chip, Math.abs(v - s.maxRate) < 0.01 && styles.chipOn)} onClick={() => saveSettings({ maxRate: v })}>{v}</button>
-              ))}
-            </div>
-            <span className={styles.hint}>
-              {at.robux ? `по этому курсу сейчас ${num(at.robux)} R$, один продавец до ${num(at.maxOne)} · пасс 715 ≤ ${fmtUsd((715 / 1000) * s.maxRate)}` : "по этому курсу продавцов сейчас нет — заказы будут ждать"}
-            </span>
-          </div>
-          <div className={styles.setRow}>
-            <span className={styles.label}>Группы</span>
-            <div className={styles.chips}>
-              {LANES.map((l) => (
-                <button key={l} type="button" className={cn(styles.chip, s.lanes.includes(l) && styles.chipOn)}
-                  onClick={() => saveSettings({ lanes: s.lanes.includes(l) ? s.lanes.filter((x) => x !== l) : [...s.lanes, l] })}>{LANE_LABEL[l]}</button>
-              ))}
-            </div>
-          </div>
-          <div className={styles.setRow}>
-            <span className={styles.label}>Номиналы (ничего не выбрано — все)</span>
-            <div className={styles.chips}>
-              {NOMINALS.map((n) => (
-                <button key={n} type="button" className={cn(styles.chip, s.nominals.includes(n) && styles.chipOn)}
-                  onClick={() => saveSettings({ nominals: s.nominals.includes(n) ? s.nominals.filter((x) => x !== n) : [...s.nominals, n] })}>{num(n)} R$</button>
-              ))}
-            </div>
-          </div>
-          <div className={styles.setGrid}>
-            <label className={styles.setRow}>
-              <span className={styles.label}>Заказов за раз (раз в минуту)</span>
-              <input className={styles.input} type="number" min={1} max={10} value={s.perTick} onChange={(e) => saveSettings({ perTick: Number(e.target.value) })} />
-            </label>
-            <label className={styles.setRow}>
-              <span className={styles.label}>Тратить в сутки до, $</span>
-              <input className={styles.input} type="number" min={1} max={1000} value={s.dailyUsd} onChange={(e) => saveSettings({ dailyUsd: Number(e.target.value) })} />
-            </label>
-            <label className={styles.setRow}>
-              <span className={styles.label}>Заказы старше, ч (0 — любые)</span>
-              <input className={styles.input} type="number" min={0} max={168} value={s.minAgeHours} onChange={(e) => saveSettings({ minAgeHours: Number(e.target.value) })} />
-            </label>
-          </div>
-        </div>
+        <RbxrubySettingsForm data={data} save={saveSettings} onDry={data.mode !== "dry" ? () => void setMode("dry") : undefined} />
       </details>
 
       {data.audit && (
@@ -346,6 +297,80 @@ export default function RbxrubyPanel({ onToast, onChanged }: { onToast: (text: s
       </details>
       {data.lastError && <div className={styles.err}>Последняя ошибка: {data.lastError}</div>}
     </section>
+  );
+}
+
+/**
+ * Правила автовыкупа — одна форма для плашки и раздела «Автовыкуп» (29.11.2026):
+ * потолок курса, группы, номиналы, «за раз», лимит в сутки, возраст, ловец курса,
+ * пробный прогон (бывший «Тест»: проходит очередь и пишет, что купил бы, без денег).
+ */
+export function RbxrubySettingsForm({ data, save, onDry }: {
+  data: Pick<RbxrubyOverviewView, "settings" | "offers">;
+  save: (patch: Partial<RbxrubySettingsView>) => void | Promise<void>;
+  onDry?: () => void;
+}) {
+  const s = data.settings;
+  const at = availableAt(data.offers, s.maxRate);
+  return (
+    <div className={styles.settings}>
+      <div className={styles.setRow}>
+        <span className={styles.label}>Макс. курс, $ за 1000 R$</span>
+        <div className={styles.rateRow}>
+          <button type="button" className={styles.btn} onClick={() => save({ maxRate: Math.round((s.maxRate - 0.1) * 10) / 10 })} aria-label="Курс меньше">−</button>
+          <b className={styles.rate}>{s.maxRate.toFixed(1)}</b>
+          <button type="button" className={styles.btn} onClick={() => save({ maxRate: Math.round((s.maxRate + 0.1) * 10) / 10 })} aria-label="Курс больше">+</button>
+          {RATE_PRESETS.map((v) => (
+            <button key={v} type="button" className={cn(styles.chip, Math.abs(v - s.maxRate) < 0.01 && styles.chipOn)} onClick={() => save({ maxRate: v })}>{v}</button>
+          ))}
+        </div>
+        <span className={styles.hint}>
+          {at.robux ? `по этому курсу сейчас ${num(at.robux)} R$, один продавец до ${num(at.maxOne)} · пасс 715 ≤ ${fmtUsd((715 / 1000) * s.maxRate)}` : "по этому курсу продавцов сейчас нет — заказы будут ждать"}
+        </span>
+      </div>
+      <div className={styles.setRow}>
+        <span className={styles.label}>Группы</span>
+        <div className={styles.chips}>
+          {LANES.map((l) => (
+            <button key={l} type="button" className={cn(styles.chip, s.lanes.includes(l) && styles.chipOn)}
+              onClick={() => save({ lanes: s.lanes.includes(l) ? s.lanes.filter((x) => x !== l) : [...s.lanes, l] })}>{LANE_LABEL[l]}</button>
+          ))}
+        </div>
+      </div>
+      <div className={styles.setRow}>
+        <span className={styles.label}>Номиналы (ничего не выбрано — все)</span>
+        <div className={styles.chips}>
+          {NOMINALS.map((n) => (
+            <button key={n} type="button" className={cn(styles.chip, s.nominals.includes(n) && styles.chipOn)}
+              onClick={() => save({ nominals: s.nominals.includes(n) ? s.nominals.filter((x) => x !== n) : [...s.nominals, n] })}>{num(n)} R$</button>
+          ))}
+        </div>
+      </div>
+      <div className={styles.setGrid}>
+        <label className={styles.setRow}>
+          <span className={styles.label}>Заказов за раз (раз в минуту)</span>
+          <input className={styles.input} type="number" min={1} max={10} value={s.perTick} onChange={(e) => save({ perTick: Number(e.target.value) })} />
+        </label>
+        <label className={styles.setRow}>
+          <span className={styles.label}>Тратить в сутки до, $</span>
+          <input className={styles.input} type="number" min={1} max={1000} value={s.dailyUsd} onChange={(e) => save({ dailyUsd: Number(e.target.value) })} />
+        </label>
+        <label className={styles.setRow}>
+          <span className={styles.label}>Заказы старше, ч (0 — любые)</span>
+          <input className={styles.input} type="number" min={0} max={168} value={s.minAgeHours} onChange={(e) => save({ minAgeHours: Number(e.target.value) })} />
+        </label>
+      </div>
+      <label className={styles.setRow} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+        <input type="checkbox" checked={s.catcher !== false} onChange={(e) => save({ catcher: e.target.checked })} style={{ width: 18, height: 18 }} />
+        <span>Ловец курса: продавец дешевле 3 — выкупать под него сразу всё, что потянет, сверх «за раз»; итог — в «Уведы»</span>
+      </label>
+      {onDry && (
+        <div className={styles.setRow}>
+      <button type="button" className={styles.btn} style={{ alignSelf: "flex-start" }} onClick={onDry}>Пробный прогон без денег</button>
+      <span className={styles.hint}>Раз в минуту проходит очередь и пишет, что купил бы, — ничего не покупает. Пока включён, автовыкуп не выкупает.</span>
+        </div>
+      )}
+    </div>
   );
 }
 

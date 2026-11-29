@@ -192,6 +192,9 @@ export async function loadFirstInLine(): Promise<FirstInLine> {
   indexed.sort((a, b) => {
     const g = GROUP_RANK[a.reason] - GROUP_RANK[b.reason];
     if (g !== 0) return g;
+    // ⚡ Среди поднятых первым — поднятый последним (порядок «Первыми» в «Автовыкупе»
+    // переставляет именно метки), даже если заказ ещё и перевыкуп (29.11.2026).
+    if (a.reason === "pinned") return (b.row.priorityAt?.getTime() ?? 0) - (a.row.priorityAt?.getTime() ?? 0) || a.index - b.index;
     if (a.reason === "rush" || a.reason === "asks") {
       const na = nags.get(a.row.id);
       const nb = nags.get(b.row.id);
