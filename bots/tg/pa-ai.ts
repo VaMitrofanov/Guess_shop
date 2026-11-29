@@ -58,6 +58,8 @@ export type PaTopic = "support" | "test" | "digest" | "assistant" | "ideas" | "u
 type Channels = Partial<Record<SupportChannelKey, SupportAiMode>>;
 export type PaSettings = { chatId: number | null; mode: PaAiMode; topics: Partial<Record<PaTopic, number>>; digestDay?: string; channels: Channels; rules: string[]; loadedAt: number };
 let settings: PaSettings = { chatId: null, mode: "dry", topics: {}, channels: {}, rules: [], loadedAt: 0 };
+/** Чат → когда последний раз звали человека, потому что ИИ не ответил. */
+const aiSilentNotified = new Map<number, number>();
 let outOfMoneyNotified = 0;
 
 export function rememberTurn(chatId: number, role: Turn["role"], text: string) {
@@ -238,7 +240,31 @@ export async function handleWithAi(bot: Telegraf, m: PaIncoming): Promise<boolea
     }
     return false;
   }
-  if (!raw) return false;
+  if (!raw) {
+    // 29.11.2026 (N2FGRLC): модель не ответила (ошибка, лимит, пустой запрос) —
+    // раньше выход был молчаливым: ни журнала, ни карточки, а шаблон на ник
+    // ничего не отвечает → покупатель в тишине. Теперь — человеку.
+    const k = m.chatId;
+    if (Date.now() - (aiSilentNotified.get(k) ?? 0) > 30 * 60_000) {
+      aiSilentNotified.set(k, Date.now());
+      if (aiSilentNotified.size > 2000) aiSilentNotified.delete(aiSilentNotified.keys().next().value as number);
+      const o = orders[0];
+      void aiLogRecord(db, {
+        channel: "tg_pa", action: "escalate", mode: mode as "on" | "dry", category: "other",
+        peerKey: `tg:${m.chatId}`, orderCode: o?.wbCode ?? null, question: text, answer: null,
+        summary: "ИИ не дал ответа (ошибка модели/лимит) — передано человеку", tone: null,
+      });
+      await card(bot, [
+        `🆘 <b>ИИ не ответил — ответьте сами</b>`,
+        `👤 <b>${escapeHtml(m.fromName)}</b>${m.username ? ` @${escapeHtml(m.username)}` : ""}`,
+        o ? `📦 ${o.wbCode} · ${o.amount} R$ · ${o.status}` : "📦 заказов в базе нет",
+        "",
+        `💬 «${escapeHtml(text.slice(0, 600))}»`,
+      ].join("\n"));
+    }
+    console.warn(`[pa-ai] модель не дала решения для чата ${m.chatId} — карточка человеку`);
+    return false;
+  }
   const d = guardDecision(raw, text, "tg_pa", {
     greeted: (history.get(m.chatId) ?? []).some((t) => t.role === "assistant"),
     refundViaWb: refundGoesToWb(orders, codeOrders),
