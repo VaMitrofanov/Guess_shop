@@ -39,6 +39,7 @@ import { closeAiCards, manualMode, manualRow, sendAiEscalationCard } from "./wb-
 import { mskTime } from "./notify-format";
 import { searchGamepassesByNick, type GamepassSearchOutcome } from "./gamepass-search";
 import { passPriceFor } from "./wb-question-templates";
+import { redirectWbBuyerToBot } from "./wb-chat-key";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = any;
@@ -57,6 +58,8 @@ export function wbChatTextForAi(text: string | null | undefined, nmId?: number |
   if (t.length < 2) return false;
   if (/\d{3}\s?\d{3}/.test(t) && t.replace(/\D/g, "").length >= 5 && t.length < 20) return false;
   if (findGamepassRefsInChatText(t, nmId).length) return false;
+  // Ключ в чате WB разбирает синк (`wb-chat-key.ts`) и отвечает сам (29.11.2026).
+  if (t.includes("[ключ скрыт]")) return false;
   return true;
 }
 
@@ -158,7 +161,7 @@ const norm = (t: string) => t.replace(/\s+/g, " ").trim().slice(0, 60).toLowerCa
 /** Автотексты, которые шлёт не человек: синк, заглушка, уведомления о выкупе. */
 export function isAutoSellerText(text: string): boolean {
   return isHoldingText(text)
-    || /^(Здравствуйте! Для успешного получения|Спасибо, код доставки получен|Ваш заказ выполнен|Код вашего заказа)/.test(text.trim());
+    || /^(Здравствуйте! Для успешного получения|Спасибо, код доставки получен|Ваш заказ выполнен|Код вашего заказа|🔑 )/.test(text.trim());
 }
 
 export interface SellerMsg { text: string; sentAt: Date; local: boolean; viaTg?: boolean }
@@ -273,7 +276,7 @@ export function replyHint(history: { role: "user" | "assistant"; text: string }[
   if (orderCode && word.toUpperCase() === orderCode.toUpperCase()) return null;
   const asks = /(пришлите|напишите|укажите|отправьте|скиньте)/.test(ours);
   if (asks && /ник/.test(ours) && !/^\d+$/.test(word)) {
-    return `Покупатель ответил на нашу просьбу прислать ник: «${word}» — это НИК Roblox, а не код. Не переспрашивай и не называй его кодом. Смену ника делает менеджер: escalate, в черновике — «ник получили, меняем в заказе» и следующий шаг по факту проверки ника ниже (если он есть).`;
+    return `Покупатель ответил на нашу просьбу прислать ник: «${word}» — это НИК Roblox, а не код. Не переспрашивай и не называй его кодом. Смени ник сам инструментом change_nick и ответь по его результату (что дальше — пасс на этом нике).`;
   }
   if (asks && /(геймпасс|game-pass|id пасса|ссылк)/.test(ours) && /^\d{6,}$/.test(word)) {
     return `Покупатель ответил на нашу просьбу: «${word}» — это ID геймпасса, а не код.`;
@@ -345,6 +348,16 @@ export async function runWbChatAiSweep(db: Db, now = Date.now()): Promise<{ seen
     if (!wbChatTextForAi(text, order.nmId)) continue;
     const ref = await dbsRef(db, order.id, order.wbOrderId);
     if (!ref.code) continue;
+    // Есть бот TG/ВК — разговор туда, а не в чат WB (владелец 29.11.2026).
+    if (mode === "on" && await redirectWbBuyerToBot(db, { marketplaceOrderId: order.id, wbCode: ref.code, reason: "message", quote: text }).catch(() => false)) {
+      await db.wbMarketplaceEvent.upsert({
+        where: { idempotencyKey: key },
+        create: { marketplaceOrderId: order.id, type: "AI_CHAT_TO_BOT", idempotencyKey: key, actor: "wb-chat-ai", payload: {} },
+        update: {},
+      }).catch(() => undefined);
+      out.replied++;
+      continue;
+    }
     const { context, orders } = await loadSupportCustomer(db, { wbCodes: [ref.code], name: order.buyerName });
     if (!order.claimOpenedAt && isArrivalQuestion(text) && orders[0]?.status === "COMPLETED") continue;
     out.seen++;

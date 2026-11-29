@@ -13,7 +13,8 @@
      защёлки, что у автопривязки PA/чата WB (`attachGamepassFromSupport`):
      Roblox подтверждает пасс, цена ±2, ник = владелец пасса, заморозку не
      трогаем, пасс не занят другим заказом; карточка выкупа уходит админам;
-   • propose_nick_change — смена ника только через админа: карточка с кнопкой.
+   • change_nick — смена ника сразу (29.11.2026, владелец: «ИИ должен менять ник,
+     если этого просит клиент»); пасс чужого ника снимается (`order-nick-change.ts`).
    Денег и статусов, кроме «пасс принят → в выкуп», инструменты не меняют.
    ───────────────────────────────────────────────────────────────────────── */
 
@@ -71,8 +72,8 @@ export const SUPPORT_TOOLS: Anthropic.Tool[] = [
     input_schema: { type: "object", properties: { code: { type: "string" } }, required: ["code"] },
   },
   {
-    name: "propose_nick_change",
-    description: "Покупатель просит поменять ник Roblox в заказе. Сам ник не меняешь — создаёшь админу карточку с кнопкой. Покупателю скажи, что передал на смену.",
+    name: "change_nick",
+    description: "Покупатель просит поменять ник Roblox в заказе (или пишет «ник не тот» и называет другой). Меняет ник СРАЗУ: проверяет, что аккаунт есть в Roblox; если в заказе стоял пасс старого ника — снимает его (заказ снова ждёт пасс), а если на новом нике уже есть пасс нужной цены — ставит его. Выкупленный/выкупаемый заказ не меняет. Результат скажет, что ответить покупателю.",
     input_schema: { type: "object", properties: { code: { type: "string" }, nick: { type: "string" }, why: { type: "string" } }, required: ["code", "nick"] },
   },
 ];
@@ -230,16 +231,16 @@ export async function runSupportTool(name: string, input: Record<string, unknown
           ctx.channel === "wb_chat" ? "В чате WB ссылки только на roblox.com / create.roblox.com — это можно." : "",
         ].filter(Boolean).join("\n");
       }
-      case "propose_nick_change": {
-        if (ctx.exam) return "(экзамен) Карточка смены ника была бы создана.";
-        const order = await orderByCode(String(input.code ?? ""));
-        if (!order) return "Заказ по коду не найден.";
-        if (!["AWAITING_GAMEPASS", "PENDING", "ERROR"].includes(order.status)) return `Заказ в статусе ${order.status} — ник уже не меняют, эскалируй.`;
-        const nick = String(input.nick ?? "").trim().replace(/^@/, "");
-        if (!/^[A-Za-z0-9_]{3,20}$/.test(nick)) return "Ник Roblox — 3–20 латинских букв, цифр или _. Уточни у покупателя.";
-        const { proposeNickChange } = await import("./support-ai-nick");
-        await proposeNickChange({ orderId: order.id, wbCode: order.wbCode, from: order.robloxUsername, to: nick, why: String(input.why ?? ""), channel: ctx.channel });
-        return "Карточка смены ника отправлена админу. Скажи покупателю, что передал на смену и напишем, когда поменяем.";
+      case "change_nick": {
+        if (ctx.exam) return "(экзамен) Ник был бы сменён.";
+        const { changeOrderNick, nickChangeToolText } = await import("../shared/order-nick-change");
+        const r = await changeOrderNick(db, { wbCode: normCode(String(input.code ?? "")), nick: String(input.nick ?? ""), actor: `воркер ${ctx.channel}` });
+        console.log(`[support-ai:${ctx.channel}] change_nick ${normCode(String(input.code ?? ""))}: ${r.kind}`);
+        if (r.kind === "changed") {
+          const { notifyNickChanged } = await import("./support-ai-nick");
+          await notifyNickChanged(r, normCode(String(input.code ?? "")), `воркер (${ctx.channel})`, String(input.why ?? "")).catch(() => undefined);
+        }
+        return nickChangeToolText(r);
       }
       default:
         return `Нет такого инструмента: ${name}`;

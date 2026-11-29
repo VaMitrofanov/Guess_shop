@@ -377,7 +377,7 @@ async function processAwaitingReminders(bot: Telegraf): Promise<void> {
           extra.reply_markup = {
             inline_keyboard: [
               [{ text: "📖 ОТКРЫТЬ ИНСТРУКЦИЮ", url: guideUrl }],
-              [{ text: "🔎 Ввести ник Roblox", callback_data: "find_nick" }],
+              [{ text: "🔎 Ввести ник Roblox", callback_data: "find_gp" }],
             ],
           };
         } else {

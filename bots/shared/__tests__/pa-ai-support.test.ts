@@ -54,10 +54,9 @@ describe("guardDecision", () => {
     expect(CHANNEL_NOTES.vk_bot).toContain("📊 Мой заказ");
   });
 
-  it("смена ника — всегда человеку (случай из живого прогона)", () => {
-    const d = guardDecision(reply({ category: "wrong_account", reply: "Создайте пасс на другом аккаунте" }), "не тот ник");
-    expect(d.action).toBe("escalate");
-    expect(d.draft).toContain("Создайте пасс");
+  it("смена ника — воркер отвечает сам (владелец 29.11, JDDR6UB)", () => {
+    const d = guardDecision(reply({ category: "wrong_account", reply: "Ник поменяли на Ler4eg569847, пришлите пасс на этом аккаунте" }), "мой ник Ler4eg569847");
+    expect(d.action).toBe("reply");
   });
 
   it("пустой ответ — человеку", () => {

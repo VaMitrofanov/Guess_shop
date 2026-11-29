@@ -17,6 +17,7 @@ import { sendAdminOrderCard, sendAdminReviewCard, sendAdminPaymentCard, notifySu
 import { vkGetName, vkSend, vkSendPhoto, stripHtml, tgSend, tgMessageId, escapeHtml } from "../shared/notify";
 import { getState, setState, clearState, getQuestPlan, setQuestPlan, clearQuestPlan, heldGameKeys } from "./session";
 import {
+  AI_HANDOFF_PAUSE_MS,
   MAX_KEY_MISSES,
   RESUME_KEYWORDS,
   isSupportPaused as isSupportPausedStore,
@@ -76,6 +77,7 @@ import { placeHelpAdminText, recordPlaceHelp, shouldNotifyPlaceHelp, type PlaceH
 import { clearGamepassFails, reportGamepassFail, type GamepassFailReason } from "../shared/gamepass-stuck-notice";
 import { heldOrderBuyerText, isOrderHeld } from "../shared/held-order-notice";
 import { PARKED_KEY_LINE, parkRobloxKey } from "../shared/parked-key";
+import { createChangeNickWindow, nickChangeAllowedFor, nickChangeTooLateText } from "../shared/change-nick-window";
 import { classifyBuyerInput, errText, recordBuyerDeadEnd, STRAY_KEY_STATUSES, type BuyerStepClient, type StrayKeyDb } from "../shared/buyer-step";
 
 /** Узкие представления `db` для шага геймпасса — без `any`. */
@@ -196,12 +198,17 @@ let _vkApi: any = null;
 // человек вообще может разговаривать с клиентом. Хранение и правила окна — в
 // `./support-pause` (сутки, переживает рестарт, продлевается репликой
 // менеджера); здесь остаются только тонкие обёртки со «своим» клиентом БД.
-const pauseSupport = (vkUserId: number, reason: string) =>
-  pauseSupportStore(db as unknown as SupportPauseDb, vkUserId, reason);
+const pauseSupport = (vkUserId: number, reason: string, ms?: number) =>
+  pauseSupportStore(db as unknown as SupportPauseDb, vkUserId, reason, ms);
 const isSupportPaused = (vkUserId: number) =>
   isSupportPausedStore(db as unknown as SupportPauseDb, vkUserId);
 const resumeSupport = (vkUserId: number) =>
   resumeSupportStore(db as unknown as SupportPauseDb, vkUserId);
+
+/** «Мой ник Ler4eg569847», «ник не тот, правильный X» — просьба сменить ник (JDDR6UB). */
+export function looksLikeNickRequest(text: string): boolean {
+  return /ник/i.test(text) && /(?:^|[^A-Za-z0-9_])[A-Za-z][A-Za-z0-9_]{2,19}(?![A-Za-z0-9_])/.test(text);
+}
 
 /** After the manager hands control back, nudge the user to continue the bot flow. */
 async function rePromptAfterSupport(vkUserId: number): Promise<void> {
@@ -288,7 +295,9 @@ async function triggerSupport(
     vkId: String(vkUserId),
     contextKey: ctxKey, wbCode, denomination: denom, problemText: said,
   });
-  await pauseSupport(vkUserId, "клиент позвал человека"); // бот замолкает, чтобы не мешать разговору
+  // Бот замолкает, чтобы не мешать разговору. Передал ИИ — ненадолго: если
+  // менеджер не пришёл, через 20 минут бот снова отвечает сам (JDDR6UB).
+  await pauseSupport(vkUserId, ctxKey === "ai" ? "передал ИИ" : "клиент позвал человека", ctxKey === "ai" ? AI_HANDOFF_PAUSE_MS : undefined);
   await ctx.reply(intakeAckText("VK"));
 }
 
@@ -1572,7 +1581,7 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
     (!messageHasPhoto(ctx) || (isConversationalText(text) && !SCREENSHOT_OWN_FLOW_RE.test(text))) &&
     extractPassId(text) === null &&
     vkStateAllowsAi(getState(vkUserId)?.type) &&
-    !(await isSupportPaused(vkUserId)) &&
+    (looksLikeNickRequest(text) || !(await isSupportPaused(vkUserId))) &&
     await tryVkAi(vkUserId, text, {
       reply: (message) => ctx.reply(message),
       escalate: (problemText) => triggerSupport(ctx, vkUserId, "ai", { problemText }),
@@ -1643,7 +1652,9 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
       classifyBuyerInput(text).kind === "api_key" ||
       extractPassId(text) !== null ||
       (/^[A-Za-z0-9]{7}$/.test(text.trim()) && /[A-Za-z]/.test(text.trim())) ||
-      (awaitsNick && ROBLOX_NICK_RE.test(text.trim().replace(/^@/, "")));
+      (awaitsNick && ROBLOX_NICK_RE.test(text.trim().replace(/^@/, ""))) ||
+      // «Мой ник Ler4eg569847» — просьба сменить ник, её решает ИИ (JDDR6UB).
+      looksLikeNickRequest(text);
     if (!hasKnownPayload && !looksLikeFlowInput && !(messageHasPhoto(ctx) && await hasPendingProofPhoto(vkUserId))) {
       // Не молчим совсем: один раз за окно паузы говорим, что происходит.
       if (shouldHintSupportPause(vkUserId)) {
@@ -2312,6 +2323,9 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
   await handleIdleMessage(ctx, vkUserId, effectiveText);
 }
 
+/** ✏️ Окно «Изменить заказ» (`change-nick-window.ts`). */
+const changeNickWindow = createChangeNickWindow();
+
 /**
  * П2 (стейл-стейт): перед обработкой стейта, привязанного к заказу
  * (AWAITING_LINK / AWAITING_ROBLOX_NICK), перепроверяем статус заказа в БД.
@@ -2336,6 +2350,8 @@ async function sweepStaleVkOrderState(
     });
   } catch { return "valid"; }
   if (!order || order.status === "AWAITING_GAMEPASS" || order.status === "REJECTED") return "valid";
+  // ✏️ Покупатель сам нажал «Изменить заказ» — заказ в очереди менять можно (JDDR6UB).
+  if (changeNickWindow.allows(vkUserId, order.wbCode, order.status)) return "valid";
 
   clearState(vkUserId);
   // План относился к заказу, который уже уехал дальше: держать его — значит
@@ -3512,6 +3528,11 @@ async function handleFindGpStart(ctx: MessageContext, vkUserId: number): Promise
     return;
   }
   const order = working.order;
+  if (!nickChangeAllowedFor(order.status)) {
+    await ctx.reply(nickChangeTooLateText(order.status));
+    return;
+  }
+  changeNickWindow.open(vkUserId, order.wbCode);
   setState(vkUserId, {
     type: "AWAITING_ROBLOX_NICK",
     wbCode: order.wbCode,

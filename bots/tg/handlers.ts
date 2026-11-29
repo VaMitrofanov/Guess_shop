@@ -81,6 +81,7 @@ import { placeHelpAdminText, recordPlaceHelp, shouldNotifyPlaceHelp, type PlaceH
 import { clearGamepassFails, reportGamepassFail, type GamepassFailReason } from "../shared/gamepass-stuck-notice";
 import { heldOrderBuyerText, isOrderHeld } from "../shared/held-order-notice";
 import { PARKED_KEY_LINE, parkRobloxKey } from "../shared/parked-key";
+import { createChangeNickWindow, nickChangeAllowedFor, nickChangeTooLateText } from "../shared/change-nick-window";
 import { classifyBuyerInput, errText, recordBuyerDeadEnd, STRAY_KEY_STATUSES, type BuyerStepClient, type StrayKeyDb } from "../shared/buyer-step";
 import { escapeReviewReason, normalizeCustomReviewReason, REVIEW_REJECT_REASONS, reviewRejectReasonText } from "../shared/review-reject";
 
@@ -3308,6 +3309,9 @@ async function offerPreselectedGamepass(
  * Tapping the confirm button fires CB.gpPick → callback handler funnels into
  * {@link processGamepassSubmission} (the canonical link → order pipeline).
  */
+/** ✏️ Окно «Изменить заказ» (`change-nick-window.ts`). */
+const changeNickWindow = createChangeNickWindow();
+
 /**
  * П2 (стейл-стейт): стейты, привязанные к заказу (pendingLink/pendingRobloxNick),
  * могли отстать от БД — gpw_ok, attach из TWA или выкуп уже перевели заказ
@@ -3327,6 +3331,8 @@ async function sweepStaleOrderState(ctx: any, wbCode: string, text: string): Pro
     });
   } catch { return "valid"; }
   if (!order || order.status === "AWAITING_GAMEPASS" || order.status === "REJECTED") return "valid";
+  // ✏️ Покупатель сам нажал «Изменить заказ» — заказ в очереди менять можно (JDDR6UB).
+  if (changeNickWindow.allows(ctx.from.id, order.wbCode, order.status)) return "valid";
 
   pendingLink.delete(ctx.from.id);
   pendingRobloxNick.delete(ctx.from.id);
@@ -5809,7 +5815,13 @@ export function registerCallbacks(bot: Telegraf): void {
         await ctx.answerCbQuery("Нет заказа, который можно изменить").catch(() => {});
         return;
       }
+      if (!nickChangeAllowedFor(order.status)) {
+        await ctx.answerCbQuery().catch(() => {});
+        await ctx.reply(nickChangeTooLateText(order.status), withSupportKb(undefined, "change_nick_late"));
+        return;
+      }
       const state: LinkState = { wbCode: order.wbCode, denomination: order.amount };
+      changeNickWindow.open(tgIdNum, order.wbCode);
       pendingRobloxNick.set(tgIdNum, state);
       const passPrice = Math.ceil(order.amount / 0.7);
       await ctx.answerCbQuery().catch(() => {});

@@ -95,6 +95,8 @@ import {
   notifyBuyoutGateReviewDeleted,
 } from "./wb-delivery-admin-notify";
 import { findGamepassRefsInChatText, tryAttachGamepassFromChat, type ChatGamepassDb } from "./wb-chat-gamepass";
+import { handleWbChatKey, redirectWbBuyerToBot } from "./wb-chat-key";
+import { containsSecretToken } from "./wb-delivery-crypto";
 import { activeHoldCodes, holdByCode, holdForProblem, releaseByCode, type ProblemHoldResult } from "./order-hold";
 import { flagsOf, setFlag, syncClaimFlags } from "./order-flags";
 import { GATE_ACTOR, MISATTRIBUTED_ACTOR, attributeFeedbacks, foreignReviewOfHold, isGateReviewHold, matchBadReview, matchFixedReview, reviewOrderTime, runBuyoutGate, REVIEW_ORDER_WINDOW_MS, type DeletedReview, type GateOrder, type WbFeedback } from "./buyout-gate";
@@ -1712,6 +1714,13 @@ async function answerCourierQuestionInChat(
   return !answeredBefore;
 }
 
+/** Код гейта заказа DBS (или null, если ещё не выдан). */
+async function wbCodeOf(db: Db, wbCodeId: string | null | undefined): Promise<string | null> {
+  if (!wbCodeId) return null;
+  const row = await db.wbCode.findUnique({ where: { id: wbCodeId }, select: { code: true } }).catch(() => null);
+  return row?.code ?? null;
+}
+
 async function syncChatEvents(db: Db, out: WbDeliverySyncResult) {
   const cursor = await db.wbSyncCursor.findUnique({ where: { stream: EVENTS_STREAM } });
   const response = await fetchBuyerChatEvents(cursor?.cursor ?? undefined);
@@ -1821,7 +1830,20 @@ async function syncChatEvents(db: Db, out: WbDeliverySyncResult) {
         return false;
       })
       : false;
-    if (isNewEvent && isBuyerSender(event.sender) && order && rawText && !courierSelfServed
+    /* 🔑 Ключ Roblox в чате WB (29.11.2026, TM6MZJ3): раньше он прятался и
+       пропадал, а ИИ отправлял человека «вставить в инструкцию». Теперь ключ
+       применяем сами — если покупателю некуда написать в бот; иначе зовём в
+       бот (`wb-chat-key.ts`). Не ждём: Roblox отвечает секунды, а синк ловит
+       коды доставки каждые 5 с. Ответ покупателю даёт ветка ключа — увед
+       «покупатель пишет» по этому сообщению не нужен. */
+    const keyInMessage = isNewEvent && isBuyerSender(event.sender) && order && rawText
+      && !order.cancelledAt && containsSecretToken(rawText);
+    if (keyInMessage && order) {
+      void handleWbChatKey(db, { eventId: event.eventID, marketplaceOrderId: order.id, wbCode: await wbCodeOf(db, order.wbCodeId), rawText })
+        .then((outcome) => console.log(`[WbDbsSync] ключ в чате WB: ${outcome}`))
+        .catch((err) => console.error("[WbDbsSync] ключ в чате WB:", safeErrorCode(err)));
+    }
+    if (isNewEvent && isBuyerSender(event.sender) && order && rawText && !courierSelfServed && !keyInMessage
       && !isNothingButDeliveryCode(rawText, deliveryCode) && !order.cancelledAt
       && (!order.completedAt || !(await buyoutFinished(db, order.wbCodeId)))
       // ИИ в режиме on ответит сам или позовёт человека с черновиком (`wb-chat-ai`).
@@ -1852,7 +1874,11 @@ async function syncChatEvents(db: Db, out: WbDeliverySyncResult) {
     if (isNewEvent && order && isBuyerSender(event.sender) && rawText
       && findGamepassRefsInChatText(rawText, order.nmId).length && !order.cancelledAt) {
       const ref = await dbsRef(db, order.id, order.wbOrderId);
-      if (ref.code) {
+      // Есть бот — пасс туда (владелец 29.11.2026); бота нет — ставим из чата WB.
+      const toBot = ref.code
+        ? await redirectWbBuyerToBot(db, { marketplaceOrderId: order.id, wbCode: ref.code, reason: "pass" }).catch(() => false)
+        : false;
+      if (ref.code && !toBot) {
         const outcome = await tryAttachGamepassFromChat(db as unknown as ChatGamepassDb, { ref, wbCode: ref.code, text: rawText, nmId: order.nmId })
           .catch((err) => {
             console.warn("[WbDbsSync] разбор геймпасса из чата:", err instanceof Error ? err.message : err);

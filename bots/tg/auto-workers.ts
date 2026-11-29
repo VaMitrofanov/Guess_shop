@@ -24,6 +24,7 @@ import { DONOR_NET_CAPACITY } from "../shared/gamepass-plan";
 
 import { runWbTokenWatch } from "../shared/wb-token-watch";
 import { runParkedKeySweep } from "../shared/parked-key";
+import { sendBuyerAnywhere } from "../shared/wb-chat-key";
 import { runBuyerContactSweep } from "../shared/buyer-contact-sweep";
 import { orderPinMarkupTg, syncOrderPins } from "../shared/order-pin";
 import { reconcileNoticeLine, runWbSalesReconcile } from "../shared/wb-sales-reconcile";
@@ -214,10 +215,8 @@ export function startAutoWorkers(bot: Telegraf): void {
   // 🔑 Отложенные ключи (27.11.2026): годный ключ, упёршийся в «нет игры» или
   // сбой, применяется сам, как только станет можно (`parked-key.ts`).
   const parkedKeys = () => runParkedKeySweep(db, {
-    sendBuyer: async (user, text) => {
-      if (user.tgId) await tgSend(user.tgId, escapeHtml(text), { parse_mode: "HTML" });
-      else if (user.vkId) await vkSend(user.vkId, text);
-    },
+    // Нет бота или он не дошёл (вход через VK ID без диалога) — чат WB (29.11.2026).
+    sendBuyer: async (user, text, wbCode) => { await sendBuyerAnywhere(db, user, text, wbCode); },
     alertAdmins: (html) => alertAdmins(html),
     orderCard: async (order, opts) => {
       await sendAdminOrderCard({

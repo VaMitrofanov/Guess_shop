@@ -1,10 +1,14 @@
-/* Смена ника по просьбе покупателя (28.11.2026): воркер готовит, админ — ✅.
-   Ник меняет только человек: робуксы уходят владельцу пасса, ошибка = чужой аккаунт. */
+/* Смена ника по просьбе покупателя.
+   28.11.2026: воркер готовил карточку, ник менял админ кнопкой — и кнопка меняла
+   только поле, оставляя пасс старого аккаунта (робуксы ушли бы ему).
+   29.11.2026 (владелец, JDDR6UB): ник меняет сам воркер через `changeOrderNick`,
+   админам — карточка-факт. Кнопки старых карточек работают через ту же операцию. */
 
 import type { Telegraf } from "telegraf";
 import { db } from "../shared/db";
 import { ADMIN_IDS } from "../shared/admin";
 import { escapeHtml } from "../shared/notify";
+import { changeOrderNick, type NickChangeResult } from "../shared/order-nick-change";
 
 const STREAM = "nick-proposals";
 let botRef: Telegraf | null = null;
@@ -21,20 +25,17 @@ async function writeAll(items: NickProposal[]) {
   await db.wbSyncCursor.upsert({ where: { stream: STREAM }, create: { stream: STREAM, metadata }, update: { metadata } });
 }
 
-export async function proposeNickChange(p: { orderId: string; wbCode: string; from: string | null; to: string; why: string; channel: string }): Promise<void> {
-  const items = await readAll();
-  // Та же просьба по заказу уже ждёт — второй карточки не надо.
-  if (items.some((x) => x.orderId === p.orderId && x.to.toLowerCase() === p.to.toLowerCase() && !x.done)) return;
-  const id = Math.random().toString(36).slice(2, 10);
-  await writeAll([...items, { id, orderId: p.orderId, wbCode: p.wbCode, from: p.from, to: p.to, at: new Date().toISOString() }]);
+/** Карточка-факт админам: воркер сменил ник (без кнопок — делать ничего не нужно). */
+export async function notifyNickChanged(r: Extract<NickChangeResult, { kind: "changed" }>, wbCode: string, who: string, why: string): Promise<void> {
   if (!botRef) return;
   const { card } = await import("./pa-ai");
   await card(botRef, [
-    `✏️ <b>Сменить ник в заказе</b> · ${escapeHtml(p.wbCode)}`,
-    `${escapeHtml(p.from ?? "—")} → <b>${escapeHtml(p.to)}</b>`,
-    p.why ? `\n🧾 ${escapeHtml(p.why.slice(0, 400))}` : "",
-    `\nПодготовил воркер (${escapeHtml(p.channel)}). Если пасс уже стоит — проверьте, что он принадлежит новому нику.`,
-  ].join("\n"), [[{ text: "✅ Сменить", callback_data: `nickch:ok:${id}` }, { text: "❌ Нет", callback_data: `nickch:no:${id}` }]]);
+    `✏️ <b>Ник в заказе сменён</b> · ${escapeHtml(wbCode)}`,
+    `${escapeHtml(r.from ?? "—")} → <b>${escapeHtml(r.to)}</b> · ${escapeHtml(who)}`,
+    r.detached ? `Пасс прежнего ника снят (${escapeHtml(r.detached)}) — заказ снова ждёт пасс.` : "",
+    r.attachedPassId ? `На новом нике нашёлся пасс ${escapeHtml(r.attachedPassId)} — поставлен, заказ в очереди.` : "",
+    why ? `🧾 ${escapeHtml(why.slice(0, 300))}` : "",
+  ].filter(Boolean).join("\n"), undefined, "support", true);
 }
 
 const isAdmin = (id: number | undefined) => id !== undefined && ADMIN_IDS.map(String).includes(String(id));
@@ -50,11 +51,13 @@ export function registerNickProposals(bot: Telegraf): void {
     const who = ctx.from?.username ? `@${ctx.from.username}` : ctx.from?.first_name ?? "админ";
     let line = "❌ Отклонено";
     if (act === "ok") {
-      const r = await db.wbOrder.updateMany({
-        where: { id: p.orderId, status: { in: ["AWAITING_GAMEPASS", "PENDING", "ERROR"] } },
-        data: { robloxUsername: p.to },
-      }).catch(() => ({ count: 0 }));
-      line = r.count ? `✅ Ник сменён на ${p.to}` : "⚠️ Заказ уже в другом статусе — ник не менял";
+      const r = await changeOrderNick(db, { wbCode: p.wbCode, nick: p.to, actor: `админ ${who}` }).catch(() => null);
+      line = !r ? "⚠️ Не получилось — Roblox или база не ответили"
+        : r.kind === "changed" ? `✅ Ник сменён на ${r.to}${r.detached ? " · пасс старого ника снят" : ""}${r.attachedPassId ? " · пасс нового ника поставлен" : ""}`
+        : r.kind === "same" ? `Ник уже ${r.nick}`
+        : r.kind === "locked" ? `⚠️ Заказ ${r.status} — ник не менял`
+        : r.kind === "not_found" ? `⚠️ Ника ${r.nick} нет в Roblox`
+        : "⚠️ Ник не менял";
     }
     p.done = `${act}:${who}`;
     await writeAll(items);

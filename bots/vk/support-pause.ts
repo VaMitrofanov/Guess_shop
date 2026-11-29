@@ -62,9 +62,16 @@ const cache = new Map<number, PauseEntry>();
 /** Пользователи, для которых БД уже спрашивали и паузы там нет. */
 const knownEmpty = new Set<number>();
 
+/**
+ * Передал ИИ, а не человек (29.11.2026, JDDR6UB): клиент 7 минут писал «ник не
+ * тот» в паузу на сутки, менеджер так и не пришёл, бот молчал. Пауза после
+ * передачи от ИИ — 20 минут; ответ живого менеджера продлевает её до суток.
+ */
+export const AI_HANDOFF_PAUSE_MS = 20 * 60 * 1000;
+
 /** Поставить/продлить паузу. Ошибка записи не должна ломать разговор. */
-export async function pauseSupport(db: SupportPauseDb, vkUserId: number, reason: string): Promise<void> {
-  const until = new Date(Date.now() + SUPPORT_PAUSE_MS);
+export async function pauseSupport(db: SupportPauseDb, vkUserId: number, reason: string, ms: number = SUPPORT_PAUSE_MS): Promise<void> {
+  const until = new Date(Date.now() + ms);
   const prev = cache.get(vkUserId);
   // `hinted` не сбрасываем при продлении: иначе каждая реплика менеджера
   // добавляла бы клиенту ещё одно «бот не вмешивается».

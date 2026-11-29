@@ -123,8 +123,8 @@ export function orderTakesParkedKey(order: {
 }
 
 export interface ParkedSweepDeps {
-  /** Сообщение покупателю (без HTML). */
-  sendBuyer: (user: { tgId: string | null; vkId: string | null }, text: string) => Promise<void>;
+  /** Сообщение покупателю (без HTML). `wbCode` — для запасного канала, чата WB. */
+  sendBuyer: (user: { tgId: string | null; vkId: string | null }, text: string, wbCode: string) => Promise<void>;
   /** Алерт владельцу/админам (HTML Telegram). */
   alertAdmins: (html: string) => Promise<void>;
   /** Карточка выкупа (как у бота после привязки). */
@@ -140,6 +140,65 @@ export interface ParkedSweepResult {
 }
 
 const esc = (s: string) => s.replace(/[<>&]/g, (c) => (c === "<" ? "&lt;" : c === ">" ? "&gt;" : "&amp;"));
+
+/** Поля заказа, которые нужны `applyKeyToOrder` и уведомлениям после него. */
+export const KEY_ORDER_SELECT = {
+  id: true, wbCode: true, amount: true, status: true, gamepassUrl: true, isDirectOrder: true, paidAt: true,
+  heldAt: true, heldReason: true, heldBy: true, orderSource: true, robloxUsername: true, adminNote: true,
+  platform: true, createdAt: true,
+} as const;
+
+export type KeyApplyResult =
+  | { kind: "applied"; complete: boolean; created: { gamePassId: number; priceInRobux: number }[]; targets: { price: number; amount: number }[]; headUrl: string; error?: string }
+  | { kind: "failed"; error: string | undefined };
+
+/**
+ * Ключ → пассы → заказ. Одно ядро для отложенного ключа и для ключа из чата WB
+ * (29.11.2026, TM6MZJ3): создаём эталонный набор, пишем след, привязываем пасс;
+ * полный набор переводит заказ в очередь на выкуп. Уведомления — у вызывающего.
+ */
+export async function applyKeyToOrder(
+  db: Db,
+  input: { key: string; nick: string; order: any; now?: Date; quiet?: boolean; noteTag: string },
+): Promise<KeyApplyResult> {
+  const { key, nick, order } = input;
+  const now = input.now ?? new Date();
+  const targets = createTargetsFor(order.amount, order.orderSource !== "SITE");
+  const outcome = await createPassesByKey({ apiKey: key, nick, targets: targets.map((t) => t.price), quiet: input.quiet });
+  if (outcome.created.length === 0) return { kind: "failed", error: outcome.error };
+
+  // Пассы созданы: след, ключ → ok, привязка к заказу.
+  await recordAutocreateTrace(db, { wbCode: order.wbCode, nick, apiKey: key, created: outcome.created, partial: Boolean(outcome.error) }).catch(() => {});
+  const complete = outcome.created.length === targets.length;
+  const headUrl = `https://www.roblox.com/game-pass/${outcome.created[0].gamePassId}`;
+  const fresh = await db.wbOrder.findUnique({ where: { id: order.id }, select: { adminNote: true } });
+  const stamp = now.toISOString().slice(0, 10);
+  const note = `[${input.noteTag} ${stamp}] создано ${outcome.created.map((c) => `${c.gamePassId} (${c.priceInRobux} R$)`).join(", ")}${complete ? "" : ` — набор НЕ полный (${outcome.created.length} из ${targets.length})`}`;
+  const data: Record<string, unknown> = {
+    gamepassUrl: headUrl,
+    adminNote: appendNote(fresh?.adminNote ?? order.adminNote, note),
+    ...(order.robloxUsername ? {} : { robloxUsername: nick }),
+    ...(complete ? { status: "PENDING", pendingAt: now, rejectionReason: null, buyoutErrorCode: null, adminId: null } : {}),
+  };
+  if (complete && outcome.created.length > 1) {
+    await db.$transaction([
+      db.wbOrderGamepass.deleteMany({ where: { orderId: order.id } }),
+      db.wbOrderGamepass.createMany({
+        data: outcome.created.map((pass, index) => ({
+          orderId: order.id,
+          gamepassId: String(pass.gamePassId),
+          gamepassUrl: `https://www.roblox.com/game-pass/${pass.gamePassId}`,
+          amount: targets[index].amount,
+          position: index,
+        })),
+      }),
+      db.wbOrder.update({ where: { id: order.id }, data }),
+    ]);
+  } else {
+    await db.wbOrder.update({ where: { id: order.id }, data });
+  }
+  return { kind: "applied", complete, created: outcome.created, targets, headUrl, error: outcome.error };
+}
 
 /** Один проход: все отложенные ключи, по одному Roblox-вызову на ключ. */
 export async function runParkedKeySweep(db: Db, deps: ParkedSweepDeps): Promise<ParkedSweepResult> {
@@ -164,7 +223,7 @@ export async function runParkedKeySweep(db: Db, deps: ParkedSweepDeps): Promise<
     const orders = await db.wbOrder.findMany({
       where: { userId: row.userId, status: { in: ["AWAITING_GAMEPASS", "REJECTED"] }, gamepassUrl: null },
       orderBy: { createdAt: "desc" },
-      select: { id: true, wbCode: true, amount: true, status: true, gamepassUrl: true, isDirectOrder: true, paidAt: true, heldAt: true, heldReason: true, heldBy: true, orderSource: true, robloxUsername: true, adminNote: true, platform: true, createdAt: true },
+      select: KEY_ORDER_SELECT,
     });
     const order = orders.find(orderTakesParkedKey);
     // Заказа, ждущего пасс, нет — ключ подождёт следующего (или пригодится
@@ -177,65 +236,34 @@ export async function runParkedKeySweep(db: Db, deps: ParkedSweepDeps): Promise<
     } catch {
       continue;
     }
-    const targets = createTargetsFor(order.amount, order.orderSource !== "SITE");
-    const outcome = await createPassesByKey({ apiKey: key, nick: row.robloxUsername, targets: targets.map((t) => t.price), quiet: true });
+    const applied = await applyKeyToOrder(db, { key, nick: row.robloxUsername, order, now, quiet: true, noteTag: "КЛЮЧ-ОТЛОЖЕН" });
 
-    if (outcome.created.length === 0) {
-      if (isKeyFault(outcome.error)) {
-        await db.robloxApiKey.update({ where: { id: row.id }, data: { lastResult: `${STALE_PREFIX}${outcome.error}` } });
+    if (applied.kind === "failed") {
+      if (isKeyFault(applied.error)) {
+        await db.robloxApiKey.update({ where: { id: row.id }, data: { lastResult: `${STALE_PREFIX}${applied.error}` } });
         await deps.alertAdmins(
-          `🔑 <b>Ключ покупателя устарел</b> — ${esc(order.wbCode)}\nОтложенный ключ ника <code>${esc(row.robloxUsername)}</code> больше не работает (${esc(String(outcome.error))}): его перевыпустили или удалили. Нужен новый ключ или пасс от покупателя.`,
+          `🔑 <b>Ключ покупателя устарел</b> — ${esc(order.wbCode)}\nОтложенный ключ ника <code>${esc(row.robloxUsername)}</code> больше не работает (${esc(String(applied.error))}): его перевыпустили или удалили. Нужен новый ключ или пасс от покупателя.`,
         ).catch(() => {});
         result.stale += 1;
       }
       continue;
     }
-
-    // Пассы созданы: след, ключ → ok, привязка к заказу.
-    await recordAutocreateTrace(db, { wbCode: order.wbCode, nick: row.robloxUsername, apiKey: key, created: outcome.created, partial: Boolean(outcome.error) }).catch(() => {});
-    const complete = outcome.created.length === targets.length;
-    const headUrl = `https://www.roblox.com/game-pass/${outcome.created[0].gamePassId}`;
-    const fresh = await db.wbOrder.findUnique({ where: { id: order.id }, select: { adminNote: true } });
-    const stamp = now.toISOString().slice(0, 10);
-    const note = `[КЛЮЧ-ОТЛОЖЕН ${stamp}] создано ${outcome.created.map((c) => `${c.gamePassId} (${c.priceInRobux} R$)`).join(", ")}${complete ? "" : ` — набор НЕ полный (${outcome.created.length} из ${targets.length})`}`;
-    const data: Record<string, unknown> = {
-      gamepassUrl: headUrl,
-      adminNote: appendNote(fresh?.adminNote ?? order.adminNote, note),
-      ...(order.robloxUsername ? {} : { robloxUsername: row.robloxUsername }),
-      ...(complete ? { status: "PENDING", pendingAt: now, rejectionReason: null, buyoutErrorCode: null, adminId: null } : {}),
-    };
-    if (complete && outcome.created.length > 1) {
-      await db.$transaction([
-        db.wbOrderGamepass.deleteMany({ where: { orderId: order.id } }),
-        db.wbOrderGamepass.createMany({
-          data: outcome.created.map((pass, index) => ({
-            orderId: order.id,
-            gamepassId: String(pass.gamePassId),
-            gamepassUrl: `https://www.roblox.com/game-pass/${pass.gamePassId}`,
-            amount: targets[index].amount,
-            position: index,
-          })),
-        }),
-        db.wbOrder.update({ where: { id: order.id }, data }),
-      ]);
-    } else {
-      await db.wbOrder.update({ where: { id: order.id }, data });
-    }
+    const { complete, created, targets, headUrl } = applied;
     result.applied += 1;
 
     const heldReason = isOrderHeld(order) ? (order.heldReason ?? "заморожен") : null;
     if (complete) {
       const user = row.user ?? { tgId: null, vkId: null };
-      const prices = outcome.created.map((c) => `${c.priceInRobux} R$`).join(" + ");
+      const prices = created.map((c) => `${c.priceInRobux} R$`).join(" + ");
       const text = heldReason
         ? heldOrderBuyerText(heldReason, order.wbCode)
         : `🔑 Игра появилась — геймпасс создали сами по вашему ключу: ${prices} на аккаунте ${row.robloxUsername}.\n\n` +
           `👍 От вас больше ничего не нужно: заказ в очереди на выкуп, как только выкупим — напишем сюда.\n\nКод ВБ: ${order.wbCode}`;
-      await deps.sendBuyer(user, text).catch(() => {});
-      await deps.orderCard?.({ ...order, gamepassUrl: headUrl, robloxUsername: order.robloxUsername ?? row.robloxUsername }, { heldReason, parts: outcome.created.length }).catch(() => {});
+      await deps.sendBuyer(user, text, order.wbCode).catch(() => {});
+      await deps.orderCard?.({ ...order, gamepassUrl: headUrl, robloxUsername: order.robloxUsername ?? row.robloxUsername }, { heldReason, parts: created.length }).catch(() => {});
     } else {
       await deps.alertAdmins(
-        `🔑 <b>Отложенный ключ сработал не полностью</b> — ${esc(order.wbCode)}\nСоздано ${outcome.created.length} из ${targets.length}; головной пасс привязан, дособерите заказ.`,
+        `🔑 <b>Отложенный ключ сработал не полностью</b> — ${esc(order.wbCode)}\nСоздано ${created.length} из ${targets.length}; головной пасс привязан, дособерите заказ.`,
       ).catch(() => {});
     }
   }
