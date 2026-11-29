@@ -206,6 +206,8 @@ type Candidate = {
   status: string;
   /** Разбитый заказ (29.11.2026): части уходят по одной, следующая — после итога предыдущей. */
   part?: { id: string; position: number; count: number };
+  /** Номер попытки (повтор после ошибки RBXRUBY — новый extId `rb-<код>-2`). */
+  attempt?: number;
 };
 
 /**
@@ -213,17 +215,49 @@ type Candidate = {
  * открытой отправки нет, и ни одна прошлая не закончилась неудачей (неудачу
  * автоматом не повторяем — как и у обычных заказов).
  */
-async function nextSplitPart(orderId: string): Promise<{ id: string; position: number; gamepassId: string; amount: number; count: number } | null> {
+async function nextSplitPart(orderId: string): Promise<{ id: string; position: number; gamepassId: string; amount: number; count: number; attempt: number } | null> {
   const [parts, events] = await Promise.all([
     prisma.wbOrderGamepass.findMany({ where: { orderId }, orderBy: { position: "asc" }, select: { id: true, position: true, gamepassId: true, amount: true, purchasedAt: true } }),
-    prisma.orderEvent.findMany({ where: { orderId, type: { in: [RBXRUBY_SUBMIT, RBXRUBY_RESULT] } }, select: { type: true, payload: true } }),
+    prisma.orderEvent.findMany({ where: { orderId, type: { in: [RBXRUBY_SUBMIT, RBXRUBY_RESULT] } }, select: { type: true, payload: true, createdAt: true } }),
   ]);
-  const results = events.filter((e) => e.type === RBXRUBY_RESULT).map((e) => e.payload as { status?: string });
-  const subs = events.filter((e) => e.type === RBXRUBY_SUBMIT).length;
-  if (subs > results.length) return null; // часть уже у площадки
-  if (results.some((r) => r.status !== "Completed")) return null; // была неудача — дальше руками
+  // Какая-то часть ещё у площадки — следующую не шлём.
+  if (!retryDecision(events, null, Date.now(), { anyOpen: true }).ok) return null;
   const next = parts.find((p) => !p.purchasedAt);
-  return next ? { id: next.id, position: next.position, gamepassId: next.gamepassId, amount: next.amount, count: parts.length } : null;
+  if (!next) return null;
+  const d = retryDecision(events, next.position);
+  return d.ok ? { id: next.id, position: next.position, gamepassId: next.gamepassId, amount: next.amount, count: parts.length, attempt: d.attempt } : null;
+}
+
+/* 🔁 Повтор после неудачи RBXRUBY (29.11.2026, владелец: «пусть повторяется сам,
+   главное — не пропадал и не дублировался»). Раньше заказ после Error/Cancelled
+   навсегда выпадал из автовыкупа. Правило одно для заказа и для части:
+   • последняя отправка без итога — у площадки, не трогаем (никаких дублей);
+   • последняя выкуплена — не повторяем никогда (повтор = двойной выкуп);
+   • неудача — новая попытка с новым extId не раньше 30 мин, всего до 3 попыток;
+     дальше — руками (причина в «почему нет»). */
+export const RETRY_MAX = 3;
+export const RETRY_AFTER_MS = 30 * 60_000;
+type RbxEv = { type: string; payload: unknown; createdAt: Date };
+
+export function retryDecision(
+  events: RbxEv[], partPosition: number | null, now = Date.now(), opts: { anyOpen?: boolean } = {},
+): { ok: true; attempt: number } | { ok: false; why: string } {
+  const subs = events
+    .filter((e) => e.type === RBXRUBY_SUBMIT)
+    .filter((e) => opts.anyOpen || ((e.payload as { partPosition?: number }).partPosition ?? null) === partPosition)
+    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  const results = new Map(events.filter((e) => e.type === RBXRUBY_RESULT)
+    .map((e) => [String((e.payload as { extId?: string }).extId), { status: String((e.payload as { status?: string }).status ?? ""), at: e.createdAt }]));
+  if (opts.anyOpen) return subs.some((s) => !results.has(String((s.payload as { extId?: string }).extId))) ? { ok: false, why: "в RBXRUBY" } : { ok: true, attempt: 0 };
+  if (subs.length === 0) return { ok: true, attempt: 1 };
+  const last = subs[subs.length - 1];
+  const res = results.get(String((last.payload as { extId?: string }).extId));
+  if (!res) return { ok: false, why: "в RBXRUBY" };
+  if (res.status === "Completed") return { ok: false, why: "уже выкуплен RBXRUBY" };
+  if (subs.length >= RETRY_MAX) return { ok: false, why: `RBXRUBY: ${subs.length} попытки не прошли — выкупить руками` };
+  const wait = RETRY_AFTER_MS - (now - res.at.getTime());
+  if (wait > 0) return { ok: false, why: `RBXRUBY не выкупил — повтор через ${Math.ceil(wait / 60_000)} мин` };
+  return { ok: true, attempt: subs.length + 1 };
 }
 
 /**
@@ -248,9 +282,9 @@ async function loadCandidates(limit: number, opts: { all?: boolean } = {}): Prom
           { events: { none: { type: RBXRUBY_EXCLUDE } } },
           { events: { none: { type: MANUAL_BUY_LOCK, createdAt: { gte: new Date(Date.now() - MANUAL_LOCK_MS) } } } },
         ],
-        // Обычный заказ — только если ещё ни разу не отправлялся; разбитый — по частям (ниже).
+        // Обычный заказ — по правилу попыток (`retryDecision`, ниже); разбитый — по частям.
         OR: [
-          { splitGamepasses: { none: {} }, events: { none: { type: RBXRUBY_SUBMIT } } },
+          { splitGamepasses: { none: {} } },
           { splitGamepasses: { some: { purchasedAt: null } } },
         ],
       },
@@ -269,15 +303,22 @@ async function loadCandidates(limit: number, opts: { all?: boolean } = {}): Prom
     .filter((r) => opts.all || (cfg.lanes as string[]).includes(rank.get(r.id)?.lane ?? "queue"))
     .map((r, idx) => ({ r, idx, i: rank.get(r.id)?.i ?? Number.MAX_SAFE_INTEGER }))
     .sort((a, b) => a.i - b.i || a.idx - b.idx);
+  const plain = ordered.filter(({ r }) => r._count.splitGamepasses === 0).map(({ r }) => r.id);
+  const evs = plain.length
+    ? await prisma.orderEvent.findMany({ where: { orderId: { in: plain }, type: { in: [RBXRUBY_SUBMIT, RBXRUBY_RESULT] } }, select: { orderId: true, type: true, payload: true, createdAt: true } })
+    : [];
+  const evBy = new Map<string, RbxEv[]>();
+  for (const e of evs) evBy.set(e.orderId, [...(evBy.get(e.orderId) ?? []), e]);
   const out: Array<Candidate & { lane: string }> = [];
   for (const { r } of ordered) {
     if (out.length >= limit) break;
     const lane = rank.get(r.id)?.lane ?? "queue";
     if (r._count.splitGamepasses > 0) {
       const part = await nextSplitPart(r.id);
-      if (part) out.push({ id: r.id, wbCode: r.wbCode, amount: part.amount, gamepassId: part.gamepassId, status: String(r.status), lane, part: { id: part.id, position: part.position, count: part.count } });
+      if (part) out.push({ id: r.id, wbCode: r.wbCode, amount: part.amount, gamepassId: part.gamepassId, status: String(r.status), lane, part: { id: part.id, position: part.position, count: part.count }, attempt: part.attempt });
     } else if (r.gamepassId) {
-      out.push({ id: r.id, wbCode: r.wbCode, amount: r.amount, gamepassId: r.gamepassId, status: String(r.status), lane });
+      const d = retryDecision(evBy.get(r.id) ?? [], null);
+      if (d.ok) out.push({ id: r.id, wbCode: r.wbCode, amount: r.amount, gamepassId: r.gamepassId, status: String(r.status), lane, attempt: d.attempt });
     }
   }
   return out;
@@ -406,7 +447,7 @@ async function runTickOnce(): Promise<TickReport> {
     });
     for (const o of open) {
       if (!(await rbxrubyBusyMessage(o.id))) continue;
-      const c = await cancelAtRbxruby(o.id, "заморозка");
+      const c = await cancelAtRbxruby(o.id, "заморозка", { exclude: false });
       if (!c.ok) report.error = `${report.error ? report.error + "; " : ""}hold-cancel ${o.id}: ${c.message}`;
     }
   } catch (e) {
@@ -428,8 +469,17 @@ async function runTickOnce(): Promise<TickReport> {
       let money = balance;
       let spentUsd = await spentUsd24h();
 
-      for (const c of await loadCandidates(maxPerTick() * 5)) {
+      // Очередь смотрим глубоко: раньше брали 10 первых, и если это были скрытые
+      // игры — до выкупаемых заказов тик не доходил никогда (29.11.2026). Отказы
+      // из кэша бесплатны; свежих проверок в Roblox — не больше 8 за проход.
+      let fresh = 0;
+      for (const c of await loadCandidates(Math.max(60, maxPerTick() * 30))) {
         if (report.submitted.length + report.wouldSubmit.length >= maxPerTick()) break;
+        const miss = passMiss.get(c.gamepassId);
+        if (!(miss && Date.now() - miss.at < MISS_TTL_MS)) {
+          if (fresh >= MAX_FRESH_CHECKS) break;
+          fresh += 1;
+        }
         const prep = await prepare(c, usable, money);
         if (!prep.ok) {
           report.skipped.push({ code: c.wbCode, reason: prep.reason });
@@ -441,7 +491,7 @@ async function runTickOnce(): Promise<TickReport> {
 
         if (mode === "dry") {
           report.wouldSubmit.push(`[${c.lane}] ${c.wbCode} ${prep.pass.passPrice}R$ ~$${prep.reserve} @${prep.pass.owner}/${prep.pass.placeId}`);
-        } else if (await submit(c, prep.pass, "worker")) {
+        } else if (await submit(c, prep.pass, "worker", c.attempt ?? 1)) {
           report.submitted.push(c.wbCode);
         } else {
           report.failed.push(c.wbCode);
@@ -558,6 +608,7 @@ async function prepare(c: Candidate, usable: Stock, money: number): Promise<Prep
 }
 
 const MISS_TTL_MS = 30 * 60_000; // 29.11: покупатель открыл игру — подхватываем быстро
+const MAX_FRESH_CHECKS = 8;
 const passMiss = new Map<string, { at: number; reason: string }>();
 
 async function submit(c: Candidate, pass: Extract<PassCheck, { ok: true }>, actor: string, attempt = 1): Promise<boolean> {
@@ -1326,7 +1377,9 @@ export async function rbxrubyPlan(orderIds: string[], rateOverride?: number): Pr
 }
 
 /** «Отменить у RBXRUBY»: площадка позволяет только Queued/Error. */
-export async function cancelAtRbxruby(orderId: string, by: string): Promise<{ ok: boolean; message: string }> {
+export async function cancelAtRbxruby(orderId: string, by: string, opts: { exclude?: boolean } = {}): Promise<{ ok: boolean; message: string }> {
+  // Заморозка отменяет без «не отдавать»: после разморозки заказ снова уйдёт сам (повтор попыток).
+  const exclude = opts.exclude ?? true;
   const sub = await prisma.orderEvent.findFirst({ where: { orderId, type: RBXRUBY_SUBMIT }, orderBy: { createdAt: "desc" }, select: { payload: true } });
   const extId = (sub?.payload as { extId?: string } | undefined)?.extId;
   if (!extId) return { ok: false, message: "заказ не отправлялся в RBXRUBY" };
@@ -1334,8 +1387,8 @@ export async function cancelAtRbxruby(orderId: string, by: string): Promise<{ ok
     const info = await rbxrubyCancel(extId);
     await recordResult(orderId, extId, { ...info, status: "Cancelled", error: { message: `отменил ${by}` } });
     await prisma.wbOrder.updateMany({ where: { id: orderId, status: "IN_PROGRESS" }, data: { status: "PENDING" } });
-    await setRbxrubyExcluded(orderId, true, by);
-    await addNote(orderId, `RBXRUBY: отменён вручную (${by}), автоматом больше не пойдёт`);
+    if (exclude) await setRbxrubyExcluded(orderId, true, by);
+    await addNote(orderId, exclude ? `RBXRUBY: отменён вручную (${by}), автоматом больше не пойдёт` : `RBXRUBY: отменён (${by}) — после разморозки уйдёт снова сам`);
     return { ok: true, message: "отменён, резерв вернулся" };
   } catch (e) {
     const msg = e instanceof RbxrubyError ? e.message : String(e);

@@ -22,7 +22,7 @@
    Сбой модели в режиме on — обычное «сообщение покупателя» админам, как до ИИ.
    ───────────────────────────────────────────────────────────────────────── */
 
-import { CATEGORY_RU, guardDecision, plain } from "./pa-ai-support";
+import { CATEGORY_RU, guardDecision, plain, workerDecides } from "./pa-ai-support";
 import { downloadBuyerChatImage } from "./wb-delivery-api";
 import { screenshotFact } from "./support-ai-facts";
 import { decideSupport, supportChannelMode, type SupportTurn } from "./support-ai";
@@ -408,10 +408,13 @@ export async function runWbChatAiSweep(db: Db, now = Date.now()): Promise<{ seen
       await mark("AI_CHAT_FAILED", { reason: raw ?? "no_answer" });
       continue;
     }
-    const decided = guardDecision(raw, text, "wb_chat", {
+    const guardOpts = {
       greeted: history.some((t) => t.role === "assistant"),
       known: `${context}\n${history.map((t) => t.text).join("\n")}`,
-    });
+    };
+    const guarded = guardDecision(raw, text, "wb_chat", guardOpts);
+    // 🤖 Воркер отвечает сам вместо передачи (`workerDecides`), если чат не ведёт человек.
+    const decided = lead.led ? guarded : workerDecides(guarded, text, "wb_chat", guardOpts);
     // Человек ведёт чат — ответ воркера становится предложением с кнопкой.
     const d = lead.led && decided.action === "reply"
       ? { ...decided, action: "escalate" as const, draft: decided.reply, summary: decided.summary || "" }

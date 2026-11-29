@@ -266,16 +266,17 @@ export default function RbxrubyPanel({ onToast, onChanged }: { onToast: (text: s
       {data.audit && (
         <details className={styles.offers}>
           <summary>
-            В теории можно выкупить · {data.audit.ready.count} из {data.audit.total} · {num(data.audit.ready.robux)} R$ · ≈{fmtUsd(data.audit.ready.usd)} по {data.audit.rate}
+            Очередь RBXRUBY · {data.audit.ready.count} уйдут сами · руками {data.audit.total - data.audit.ready.count} · {num(data.audit.ready.robux)} R$ · ≈{fmtUsd(data.audit.ready.usd)} по {data.audit.rate}
             {` · ${hhmm(data.audit.at)}`}
           </summary>
           <div className={styles.offersBody}>
             <table className={styles.table}>
               <thead><tr><th>#</th><th>Код</th><th>R$</th><th>Группа</th><th>Ждёт</th><th>Пасс</th><th>$ / почему нет</th></tr></thead>
               <tbody>
-                {data.audit.rows.map((r, i) => (
+                {/* Сначала очередь RBXRUBY (по порядку), ниже — «руками»: их RBXRUBY не возьмёт. */}
+                {[...data.audit.rows.filter((r) => r.ok), ...data.audit.rows.filter((r) => !r.ok)].map((r, i) => (
                   <tr key={r.id} className={r.ok ? undefined : styles.dim}>
-                    <td>{r.ok ? i + 1 : ""}</td>
+                    <td>{r.ok ? i + 1 : "руками"}</td>
                     <td><Link href={`/admin/orders?q=${encodeURIComponent(r.code)}`}>{r.code}</Link></td>
                     <td>{num(r.amount)}</td>
                     <td>{LANE_LABEL[r.lane as keyof typeof LANE_LABEL] ?? r.lane}</td>
@@ -287,7 +288,7 @@ export default function RbxrubyPanel({ onToast, onChanged }: { onToast: (text: s
               </tbody>
             </table>
             <div className={styles.chart}>
-              <div className={styles.label}>Почему нельзя</div>
+              <div className={styles.label}>Руками — почему RBXRUBY не возьмёт</div>
               {data.audit.reasons.length === 0 && <div className={styles.hint}>Все заказы проходят.</div>}
               {data.audit.reasons.map((r) => (
                 <div key={r.why} className={styles.hint}><b>{r.count}</b> · {r.why} · {num(r.robux)} R$</div>

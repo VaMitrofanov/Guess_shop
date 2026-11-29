@@ -1462,7 +1462,7 @@ export async function POST(req: NextRequest) {
       const target = await prisma.wbOrder.findFirst({ where: { wbCode }, select: { id: true } });
       if (target && await rbxrubyBusyMessage(target.id)) {
         const { cancelAtRbxruby } = await import("@/lib/rbxruby-buyout");
-        const c = await cancelAtRbxruby(target.id, `заморозка · ${actor.displayName}`);
+        const c = await cancelAtRbxruby(target.id, `заморозка · ${actor.displayName}`, { exclude: false });
         rbxruby = c.ok ? "RBXRUBY: выкуп отменён" : `⚠️ RBXRUBY выкуп не отменился: ${c.message}`;
       }
     }

@@ -97,7 +97,7 @@ const QUICK_STREAM = "pa-quick";
 
 export type QuickPlanOp =
   /** Новое сообщение в тот же ярлык вместо `messageId` (вложение переносится), старое удаляется. */
-  | { op: "edit"; shortcut: string; messageId: number; html: string }
+  | { op: "edit"; shortcut: string; messageId: number; html: string; /** Без вложения старого сообщения (29.11.2026: нейтральное «нет на месте»). */ dropMedia?: boolean }
   | { op: "rename"; shortcut: string; to: string }
   | { op: "delete"; shortcut: string }
   | { op: "create"; shortcut: string; html: string };
@@ -207,8 +207,8 @@ export async function applyPaQuickPlan(tg: TelegramClient): Promise<boolean> {
         const prev = ("messages" in res ? res.messages : []).find((m): m is Api.Message => m instanceof Api.Message && m.id === op.messageId);
         if (!prev) { results.push(`edit /${op.shortcut} #${op.messageId}: сообщения нет`); continue; }
         const target = new Api.InputQuickReplyShortcutId({ shortcutId: q.shortcutId });
-        const media = inputMediaOf(prev.media);
-        if (prev.media && !media) { results.push(`edit /${op.shortcut} #${op.messageId}: вложение не переносится — пропущено`); continue; }
+        const media = op.dropMedia ? null : inputMediaOf(prev.media);
+        if (prev.media && !media && !op.dropMedia) { results.push(`edit /${op.shortcut} #${op.messageId}: вложение не переносится — пропущено`); continue; }
         if (media) {
           await tg.invoke(new Api.messages.SendMedia({ peer: new Api.InputPeerSelf(), media, message, entities, randomId: generateRandomLong(), quickReplyShortcut: target }));
         } else {

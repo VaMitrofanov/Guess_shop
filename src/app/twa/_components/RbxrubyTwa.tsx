@@ -190,34 +190,49 @@ export function RbxrubyCard({ token }: { token: string }) {
         </div>
       )}
 
-      {data.audit && (
-        <button type="button" onClick={() => { haptic.select(); setAuditOpen((v) => !v); }}
-          style={{ font: "inherit", textAlign: "left", minHeight: 44, padding: "10px 12px", borderRadius: 12, border: 0, background: "rgba(255,255,255,0.06)", color: C.textPrimary, display: "flex", flexDirection: "column", gap: 2 }}>
-          <span style={{ fontSize: 15, fontWeight: 700 }}>В теории можно: {data.audit.ready.count} из {data.audit.total}</span>
-          <span style={{ fontSize: 14, color: C.textSecondary }}>{num(data.audit.ready.robux)} R$ · ≈{fmtUsd(data.audit.ready.usd)} по {data.audit.rate} · {hhmm(data.audit.at)}</span>
-        </button>
-      )}
-      {data.audit && auditOpen && (
-        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          {data.audit.reasons.map((r) => (
-            <div key={r.why} style={{ fontSize: 14, color: C.textSecondary }}><b style={{ color: C.textPrimary }}>{r.count}</b> · {r.why} · {num(r.robux)} R$</div>
-          ))}
-          <div style={{ display: "flex", flexDirection: "column", borderRadius: 12, background: "rgba(255,255,255,0.04)" }}>
-            {data.audit.rows.map((r, i) => (
-              <div key={r.id} role="button" tabIndex={0} onClick={() => openOrder(r.code)} onKeyDown={(e) => { if (e.key === "Enter") openOrder(r.code); }}
-                style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderTop: i ? "1px solid rgba(255,255,255,0.06)" : 0, cursor: "pointer", opacity: r.ok ? 1 : 0.6 }}>
-                <span style={{ width: 28, fontSize: 14, color: C.textTertiary, fontVariantNumeric: "tabular-nums" }}>{r.ok ? i + 1 : "—"}</span>
-                <div style={{ display: "flex", flexDirection: "column", gap: 2, flexGrow: 1, minWidth: 0 }}>
-                  <span style={{ fontWeight: 600 }}>{r.code} · {num(r.amount)} R$</span>
-                  <span style={{ fontSize: 14, color: r.ok ? C.textSecondary : C.orange, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {r.ok ? `${LANE_LABEL[r.lane as keyof typeof LANE_LABEL] ?? r.lane} · ждёт ${ageLabel(r.ageH)} · ${fmtUsd(r.usd)}` : r.why}
-                  </span>
-                </div>
-              </div>
-            ))}
+      {/* 🤖 Очередь RBXRUBY (29.11.2026, владелец): отдельно — только те заказы, которые
+          RBXRUBY реально выкупит, по порядку; отдельно — «руками»: их он не возьмёт. */}
+      {data.audit && (() => {
+        const queue = data.audit.rows.filter((r) => r.ok);
+        const manual = data.audit.rows.filter((r) => !r.ok);
+        const row = (r: (typeof data.audit.rows)[number], i: number, n: number | null) => (
+          <div key={r.id} role="button" tabIndex={0} onClick={() => openOrder(r.code)} onKeyDown={(e) => { if (e.key === "Enter") openOrder(r.code); }}
+            style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderTop: i ? "1px solid rgba(255,255,255,0.06)" : 0, cursor: "pointer" }}>
+            <span style={{ width: 28, fontSize: 14, color: C.textTertiary, fontVariantNumeric: "tabular-nums" }}>{n ?? "—"}</span>
+            <div style={{ display: "flex", flexDirection: "column", gap: 2, flexGrow: 1, minWidth: 0 }}>
+              <span style={{ fontWeight: 600 }}>{r.code} · {num(r.amount)} R$</span>
+              <span style={{ fontSize: 14, color: r.ok ? C.textSecondary : C.orange, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {r.ok ? `${LANE_LABEL[r.lane as keyof typeof LANE_LABEL] ?? r.lane} · ждёт ${ageLabel(r.ageH)} · ${fmtUsd(r.usd)}` : r.why}
+              </span>
+            </div>
           </div>
-        </div>
-      )}
+        );
+        return (
+          <>
+            <button type="button" onClick={() => { haptic.select(); setAuditOpen((v) => !v); }}
+              style={{ font: "inherit", textAlign: "left", minHeight: 44, padding: "10px 12px", borderRadius: 12, border: 0, background: "rgba(48,209,88,0.10)", color: C.textPrimary, display: "flex", flexDirection: "column", gap: 2 }}>
+              <span style={{ fontSize: 15, fontWeight: 700 }}>Очередь RBXRUBY: {queue.length} {auditOpen ? "▾" : "▸"}</span>
+              <span style={{ fontSize: 14, color: C.textSecondary }}>{num(data.audit.ready.robux)} R$ · ≈{fmtUsd(data.audit.ready.usd)} по {data.audit.rate} · уйдут сами, как будет продавец · {hhmm(data.audit.at)}</span>
+            </button>
+            {auditOpen && queue.length > 0 && (
+              <div style={{ display: "flex", flexDirection: "column", borderRadius: 12, background: "rgba(255,255,255,0.04)" }}>
+                {queue.map((r, i) => row(r, i, i + 1))}
+              </div>
+            )}
+            {manual.length > 0 && (
+              <details style={{ borderRadius: 12, background: "rgba(255,159,10,0.08)", padding: "10px 12px" }}>
+                <summary style={{ fontSize: 15, fontWeight: 700, cursor: "pointer" }}>Руками — RBXRUBY не возьмёт: {manual.length}</summary>
+                <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 8 }}>
+                  {data.audit.reasons.map((r) => (
+                    <div key={r.why} style={{ fontSize: 14, color: C.textSecondary }}><b style={{ color: C.textPrimary }}>{r.count}</b> · {r.why} · {num(r.robux)} R$</div>
+                  ))}
+                  <div style={{ display: "flex", flexDirection: "column", marginTop: 6 }}>{manual.map((r, i) => row(r, i, null))}</div>
+                </div>
+              </details>
+            )}
+          </>
+        );
+      })()}
 
       {data.active.map((a) => (
         <div key={a.orderId} role="button" tabIndex={0} onClick={() => openOrder(a.code)} onKeyDown={(e) => { if (e.key === "Enter") openOrder(a.code); }} style={{ display: "flex", alignItems: "center", gap: 10, padding: 12, borderRadius: 12, border: `1px solid ${C.blue}`, cursor: "pointer" }}>

@@ -39,6 +39,8 @@ export interface PaAiDecision {
   draft: string;
   /** Тон последних сообщений покупателя (28.11.2026) — основа очереди «Ебут мозги». */
   tone?: BuyerTone;
+  /** Передачу назначила проверка, а не модель (деньги/обещания/выдуманные факты) — такой черновик сам не уходит. */
+  guarded?: boolean;
 }
 
 /** Тон покупателя: спокойно / спрашивает / ноет / наезжает / угрожает. */
@@ -180,7 +182,8 @@ ROBLOX: ГДЕ ЧТО НАХОДИТСЯ И КУДА НАЖИМАТЬ
 
 ЖИВЫЕ ПРОВЕРКИ В ДАННЫХ (с 27.11.2026)
 • «ПРОВЕРКА ПАССА …» — что с пассом покупателя прямо сейчас. Есть проблема (цена не та, не в продаже, Managed pricing, Regional pricing) — ответь сам: назови ровно эту проблему и куда нажать, чтобы её исправить (по разделу «Roblox: где что находится»), а не «на каком шаге вы застряли». «Всё в порядке» — пасс верный, выкуп за нами (смысл из «Выкуп идёт медленно»).
-• «причина: …» у заказа — почему он стоит, словами для покупателя. Если причину исправляет сам покупатель (региональные цены, цена пасса, пасс не того аккаунта, прислать пасс заново) — подскажи, что сделать, сам. «Проверка у менеджера» или «нужен менеджер» — escalate, причину не выдумывай.
+• «причина: …» у заказа — почему он стоит, словами для покупателя. Если причину исправляет сам покупатель (региональные цены, цена пасса, пасс не того аккаунта, прислать пасс заново) — подскажи, что сделать, сам.
+• ЗАМОРОЖЕННЫЙ ЗАКАЗ (29.11.2026, владелец) — НЕ escalate из-за одной заморозки: отвечай сам. Назови покупателю причину словами из «причина: …» («заказ на паузе: к нему на Wildberries оставлен отзыв ★1 от 27.11 — „…“; по нашим правилам такой заказ перед выкупом проверяет менеджер»), скажи, что с заказом по данным (пасс принят, цена верная) и что дальше. Отзыв — спроси, что тогда не получилось, и помоги это решить; не проси менять или удалять отзыв и ничего не обещай за отзыв. Если по данным заказ в порядке — так и скажи: менеджер увидит и снимет проверку. Деньги вернулись/открыт возврат — скажи прямо, что выкупа не будет, пока это так.
 • «РАСПОЗНАВАНИЕ СКРИНШОТА: в Pending N R$» — число прочитано с картинки программой. Не меньше суммы заказа — робуксы на месте, всё в порядке (текст про Pending). Меньше или ник не тот — escalate. Картинку смотри и сама: распознавание иногда ошибается.
 
 ЧТО ТЫ ДЕЛАЕШЬ
@@ -189,7 +192,7 @@ ROBLOX: ГДЕ ЧТО НАХОДИТСЯ И КУДА НАЖИМАТЬ
 2) action="escalate" — во всех остальных случаях, и ВСЕГДА если:
    • деньги по прямому заказу, заказу с сайта или коду Robux: возврат, оплата, двойное списание (возврат за заказ с WB — НЕ escalate, ответ выше);
    • робуксы не пришли, а заказ выкуплен больше 30 дней назад или покупатель прислал скриншот/говорит, что в Pending 0;
-   • не тот ник/аккаунт, когда change_nick уже не поможет: заказ выкупается или выкуплен, а покупатель настаивает или говорит, что ошиблись мы (category="wrong_account"); ошибка выкупа или заморозка, если «причина» не подсказывает, что исправить покупателю;
+   • не тот ник/аккаунт, когда change_nick уже не поможет: заказ выкупается или выкуплен, а покупатель настаивает или говорит, что ошиблись мы (category="wrong_account"); ошибка выкупа, если «причина» не подсказывает, что исправить покупателю (заморозка — не повод, см. «ЗАМОРОЖЕННЫЙ ЗАКАЗ»);
    • покупатель хочет купить напрямую / узнать цену прямой покупки (category="direct_purchase");
    • угрозы (суд, полиция, Роспотребнадзор), отзыв-шантаж; злость и мат из-за долгого ожидания — НЕ escalate, ответ из «Выкуп идёт медленно»;
    • покупателя нет в базе и вопрос про конкретный заказ;
@@ -201,7 +204,7 @@ ROBLOX: ГДЕ ЧТО НАХОДИТСЯ И КУДА НАЖИМАТЬ
 
 ЗАПРЕЩЕНО
 • Обещать возврат денег, компенсацию, бонусы, конкретные даты и сроки — любые сроки выкупа и зачисления, кроме срока Pending выше.
-• Называть внутренние причины заморозки, имена сотрудников, слова «гейт», «донор», «DBS».
+• Называть имена сотрудников, слова «гейт», «донор», «DBS», «автозащита», обвинять покупателя. Причину заморозки называть МОЖНО и нужно — словами из «причина: …».
 • Строить догадки о Roblox («Roblox отменяет геймпассы», «Roblox блокирует выкупы», «Roblox запретил») — говори только то, что написано выше. Про изменения правил геймпассов — только формулировкой из «Выкуп идёт медленно».
 • Давать ссылки, кроме @RobloxBankBot, нашего сайта robloxbank.ru и страниц самого Roblox (roblox.com, create.roblox.com).
 • Просить пароль, код из СМС, данные карты.
@@ -239,13 +242,13 @@ const STATUS_RU: Record<string, string> = {
 function orderStateRu(o: PaAiOrder): string {
   if (o.status !== "COMPLETED" && o.wbClaim === "open") return `${STATUS_RU[o.status] ?? o.status}; на WB открыта заявка на возврат`;
   if (o.status !== "COMPLETED" && o.wbClaim === "refunded") return "возврат на WB одобрен — выкупа не будет";
-  if (o.heldAt) return o.problem ? "заморожен" : "заморожен (нужен человек)";
+  if (o.heldAt) return "заморожен";
   return STATUS_RU[o.status] ?? o.status;
 }
 
 const fmt = (d: Date) => d.toISOString().slice(0, 16).replace("T", " ") + " UTC";
 
-/** Данные покупателя для модели. Без внутренних причин заморозки. */
+/** Данные покупателя для модели. Причина заморозки — словами для покупателя (29.11.2026). */
 export function customerContext(input: {
   name: string | null;
   known: boolean;
@@ -414,7 +417,7 @@ export function guardDecision(
     decision = { ...decision, reply: cleaned };
   }
   if (decision.action === "reply" && channel === "wb_chat" && WB_FORBIDDEN_RE.test(decision.reply)) {
-    return { ...decision, action: "escalate", reply: "", draft: decision.reply,
+    return { ...decision, action: "escalate", reply: "", draft: decision.reply, guarded: true,
       summary: decision.summary || "Бот хотел ответить в чат WB, но упомянул другую площадку — проверьте." };
   }
   // Смена ника — сам воркер (change_nick, владелец 29.11.2026): до этого любой
@@ -427,12 +430,13 @@ export function guardDecision(
       reply: "",
       summary: decision.summary || "Бот хотел ответить сам, но ответ задел деньги/обещания — проверьте.",
       draft: decision.reply,
+      guarded: true,
     };
   }
   if (decision.action === "reply" && opts.known !== undefined) {
     const bad = unknownFacts(decision.reply, `${opts.known}\n${customerText}`);
     if (bad.length) {
-      return { ...decision, action: "escalate", reply: "", draft: decision.reply,
+      return { ...decision, action: "escalate", reply: "", draft: decision.reply, guarded: true,
         summary: `Ответ ИИ назвал то, чего нет в данных (${bad.join(", ")}) — проверьте перед отправкой.` };
     }
   }
@@ -440,6 +444,38 @@ export function guardDecision(
     return { ...decision, reply: decision.reply.slice(0, 1200) };
   }
   return decision;
+}
+
+/** Деньги не через WB и прямые продажи — решает человек (владелец 29.11.2026). */
+export const HUMAN_ONLY_CATEGORIES = new Set<string>(["refund", "direct_purchase"]);
+
+/**
+ * 🤖 Воркер ведёт поддержку сам (29.11.2026, владелец: «воркер ведёт заказы и
+ * поддержку сам, а не передаёт её человеку, иначе нахуй он такой нужен»).
+ * @ptichkamax (9VWXS8F): воркер нашёл заказ, проверил пасс, написал верный ответ —
+ * и отдал его в карточку; покупатель остался с одним шаблоном.
+ *
+ * Передачу, которую выбрала МОДЕЛЬ, превращаем в ответ её же черновиком — если он
+ * проходит те же проверки, что обычный ответ. Не превращаем: передачу от проверки
+ * (`guarded`: деньги, обещания, выдуманные факты), деньги не через WB, прямые
+ * продажи, угрозы судом/полицией. Возвращает текст ответа или null.
+ */
+export function selfSendDraft(decision: PaAiDecision, customerText: string, channel: SupportChannel = "tg_pa", opts: GuardOptions = {}): string | null {
+  if (decision.action !== "escalate" || decision.guarded) return null;
+  if (HUMAN_ONLY_CATEGORIES.has(decision.category)) return null;
+  if (FORCE_ESCALATE_RE.test(customerText)) return null;
+  if (REFUND_RE.test(customerText) && !(channel === "wb_chat" || opts.refundViaWb)) return null;
+  const draft = humanizeReply(stripTimingPromises(decision.draft ?? ""), opts).trim();
+  if (!draft || FORBIDDEN_REPLY_RE.test(draft)) return null;
+  if (channel === "wb_chat" && WB_FORBIDDEN_RE.test(draft)) return null;
+  if (opts.known !== undefined && unknownFacts(draft, `${opts.known}\n${customerText}`).length) return null;
+  return draft.slice(0, 1200);
+}
+
+/** Решение с учётом `selfSendDraft`: передача от модели → ответ, иначе как было. */
+export function workerDecides(decision: PaAiDecision, customerText: string, channel: SupportChannel = "tg_pa", opts: GuardOptions = {}): PaAiDecision {
+  const self = selfSendDraft(decision, customerText, channel, opts);
+  return self ? { ...decision, action: "reply", reply: self, draft: "", summary: decision.summary } : decision;
 }
 
 /** Telegram без parse_mode показывает markdown как есть — убираем звёздочки и решётки. */

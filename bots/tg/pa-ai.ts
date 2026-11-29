@@ -30,7 +30,7 @@ import { aiLogRecord, recallTurns } from "../shared/support-ai-log";
 import { screenshotFact } from "../shared/support-ai-facts";
 import { recordOperatorExample } from "../shared/support-ai-learn";
 import {
-  CATEGORY_RU, HANDOFF_TEXT, guardDecision, plain, refundGoesToWb, type PaAiDecision,
+  CATEGORY_RU, HANDOFF_TEXT, guardDecision, plain, refundGoesToWb, workerDecides, type PaAiDecision,
 } from "../shared/pa-ai-support";
 import { loadSupportCustomer } from "../shared/support-ai-context";
 import { twaOrderRows } from "./twa-order-link";
@@ -265,11 +265,14 @@ export async function handleWithAi(bot: Telegraf, m: PaIncoming): Promise<boolea
     console.warn(`[pa-ai] модель не дала решения для чата ${m.chatId} — карточка человеку`);
     return false;
   }
-  const d = guardDecision(raw, text, "tg_pa", {
+  const guardOpts = {
     greeted: (history.get(m.chatId) ?? []).some((t) => t.role === "assistant"),
     refundViaWb: refundGoesToWb(orders, codeOrders),
     known: `${context}\n${(history.get(m.chatId) ?? []).map((t) => t.text).join("\n")}`,
-  });
+  };
+  const guarded = guardDecision(raw, text, "tg_pa", guardOpts);
+  // 🤖 Воркер отвечает сам вместо передачи (`workerDecides`); пока чат у человека — нет.
+  const d = handed ? guarded : workerDecides(guarded, text, "tg_pa", guardOpts);
   void aiLogRecord(db, {
     // Пока чат у человека, ответ модели — лишь черновик: в статистике это передача, не «сам».
     channel: "tg_pa", action: handed && d.action === "reply" ? "escalate" : d.action, mode: mode as "on" | "dry", category: d.category,
@@ -318,6 +321,7 @@ export async function handleWithAi(bot: Telegraf, m: PaIncoming): Promise<boolea
   }
 
   // escalate
+  const draftText = d.draft.trim();
   const id = newDraftId();
   if (d.draft.trim()) putDraft(id, { connId: m.connId, chatId: m.chatId, text: d.draft.trim() });
   const head = mode === "dry" ? "🧪 <b>Тест: бот передал бы вам</b>" : "🆘 <b>Нужен человек</b>";
@@ -341,8 +345,32 @@ export async function handleWithAi(bot: Telegraf, m: PaIncoming): Promise<boolea
       .catch((e: unknown) => console.warn("[pa-ai] 👀 не встала:", e instanceof Error ? e.message : e));
     await api("sendMessage", { business_connection_id: m.connId, chat_id: m.chatId, text: HANDOFF_TEXT });
     rememberTurn(m.chatId, "assistant", HANDOFF_TEXT);
+    // ⏱ Человек молчит 20 минут — воркер отправляет свой ответ сам (владелец 29.11: «да»).
+    if (draftText) scheduleSilentFallback(bot, id, m.chatId);
   }
   return true;
+}
+
+export const HUMAN_SILENT_MS = 20 * 60_000;
+/** Черновики, по которым админ нажал «✋ Сам отвечу» — фолбэк их не шлёт. */
+const ownedDrafts = new Set<string>();
+
+function scheduleSilentFallback(bot: Telegraf, id: string, chatId: number): void {
+  const t = setTimeout(() => {
+    void (async () => {
+      const h = handedOff.get(chatId);
+      const draft = drafts.get(id);
+      // Оператор ответил (передача снята), карточку перебил «➕ дописал», «✋ Сам отвечу» или отправили кнопкой.
+      if (!h || h.draftId !== id || !draft || staleDrafts.has(id) || ownedDrafts.has(id)) return;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await (bot.telegram as any).callApi("sendMessage", { business_connection_id: draft.connId, chat_id: draft.chatId, text: draft.text });
+      rememberTurn(chatId, "assistant", draft.text);
+      drafts.delete(id);
+      handedOff.delete(chatId);
+      await card(bot, `⏱ <b>Никто не ответил за 20 минут — воркер отправил свой ответ сам</b>\n\n🤖 ${escapeHtml(draft.text)}`, undefined, "support", true);
+    })().catch((e) => console.warn("[pa-ai] фолбэк 20 мин:", e instanceof Error ? e.message : e));
+  }, HUMAN_SILENT_MS);
+  (t as { unref?: () => void }).unref?.();
 }
 
 /**
@@ -461,6 +489,8 @@ export function registerPaAiAdmin(bot: Telegraf): void {
       return;
     }
     if (act === "own") {
+      ownedDrafts.add(id);
+      if (ownedDrafts.size > 1000) ownedDrafts.delete(ownedDrafts.values().next().value as string);
       await ctx.answerCbQuery("Ок, бот в этом чате молчит").catch(() => undefined);
       await ctx.editMessageText(`${escapeHtml(original).slice(0, 3500)}\n\n✋ Отвечает ${escapeHtml(who)}`, { parse_mode: "HTML" }).catch(() => undefined);
       return;

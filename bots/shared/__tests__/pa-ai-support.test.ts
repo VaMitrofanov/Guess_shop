@@ -1,7 +1,8 @@
 /**
  * ИИ-поддержка @RobloxBank_PA (12.11.2026): страховка поверх модели и контекст.
  */
-import { CHANNEL_NOTES, customerContext, guardDecision, PA_AI_SYSTEM, type PaAiDecision } from "../pa-ai-support";
+import {
+  workerDecides, CHANNEL_NOTES, customerContext, guardDecision, PA_AI_SYSTEM, type PaAiDecision } from "../pa-ai-support";
 
 const reply = (over: Partial<PaAiDecision> = {}): PaAiDecision => ({
   action: "reply", category: "order_status", reply: "Ваш заказ в очереди на выкуп.", summary: "", draft: "", ...over,
@@ -70,17 +71,31 @@ describe("customerContext", () => {
     expect(customerContext({ name: "Анна", known: false, orders: [], now })).toContain("нет");
   });
 
-  it("заморозка видна как «нужен человек», без внутренней причины", () => {
+  it("заморозка видна как «заморожен» — причину даёт строка «причина» (29.11.2026)", () => {
     const t = customerContext({
       name: "Анна", known: true, now,
       orders: [{ wbCode: "ZT8BW8D", amount: 500, status: "PENDING", createdAt: now, completedAt: null, heldAt: now,
         robloxUsername: "anya", gamepassUrl: null, isDirectOrder: false }],
     });
-    expect(t).toContain("заморожен (нужен человек)");
+    expect(t).toContain("заморожен");
+    expect(t).not.toContain("нужен человек");
     expect(t).toContain("ZT8BW8D");
   });
 
   it("база знаний стабильна: без дат и данных покупателя (иначе ломается кэш)", () => {
     expect(PA_AI_SYSTEM).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+  });
+
+  it("воркер отвечает сам вместо передачи, если черновик чистый (@ptichkamax, 29.11.2026)", () => {
+    const esc = (over: Record<string, unknown> = {}) => ({ action: "escalate" as const, category: "order_status" as const, reply: "", summary: "заморожен", draft: "Заказ на паузе: к нему на WB оставлен отзыв ★1. Расскажите, что не получилось?", ...over });
+    expect(workerDecides(esc() as never, "уже неделю не приходят робуксы").action).toBe("reply");
+    // деньги не через WB, прямые продажи, суд — человеку
+    expect(workerDecides(esc({ category: "refund" }) as never, "верните деньги").action).toBe("escalate");
+    expect(workerDecides(esc({ category: "direct_purchase" }) as never, "хочу купить напрямую").action).toBe("escalate");
+    expect(workerDecides(esc() as never, "пойду в суд").action).toBe("escalate");
+    // передачу назначила проверка (обещание/выдумка) — сам не шлёт
+    expect(workerDecides(esc({ guarded: true }) as never, "где робуксы").action).toBe("escalate");
+    expect(workerDecides(esc({ draft: "Вернём деньги завтра" }) as never, "где робуксы").action).toBe("escalate");
+    expect(workerDecides(esc({ draft: "" }) as never, "где робуксы").action).toBe("escalate");
   });
 });

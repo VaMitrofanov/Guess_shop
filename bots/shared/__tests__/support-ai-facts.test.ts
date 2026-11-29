@@ -28,8 +28,11 @@ describe("проверка пасса и причины для покупате�
     expect(t).toMatch(/Item for sale/);
     expect(t).toMatch(/Regional pricing/);
   });
-  it("заморозка по отзыву — без внутренней причины", () => {
-    expect(orderProblemRu({ status: "PENDING", heldAt: new Date(), heldReason: "плохой отзыв WB (Евгений, ★1)" })).toMatch(/проверке у менеджера/);
+  it("заморозка по отзыву — причину называем покупателю (владелец 29.11.2026)", () => {
+    const t = orderProblemRu({ status: "PENDING", heldAt: new Date(), heldReason: "плохой отзыв WB (Евгений, ★1)" });
+    expect(t).toMatch(/отзыва ★1 на Wildberries/);
+    expect(t).not.toContain("Евгений");
+    expect(orderProblemRu({ status: "PENDING", heldAt: new Date(), heldReason: "плохой отзыв WB (Раиса, ★1, 2026-11-27) — выкуп запрещён до ручной проверки" })).toMatch(/★1 на Wildberries от 27\.11\.2026/);
     expect(orderProblemRu({ status: "ERROR", adminNote: "x\n[ЦЕНА-СТОП] 700 вместо 715" })).toMatch(/цена пасса/);
   });
 });

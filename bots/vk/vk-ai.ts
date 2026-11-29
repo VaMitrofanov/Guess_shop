@@ -18,7 +18,7 @@ import { escapeHtml, tgSend } from "../shared/notify";
 import { aiLogCard, aiLogRecord, recallTurns } from "../shared/support-ai-log";
 import { screenshotFact } from "../shared/support-ai-facts";
 import { vkDialogLink } from "../shared/vk-links";
-import { CATEGORY_RU, guardDecision, plain, refundGoesToWb } from "../shared/pa-ai-support";
+import { CATEGORY_RU, guardDecision, plain, refundGoesToWb, workerDecides } from "../shared/pa-ai-support";
 import { AI_DEBOUNCE_MS, Debouncer, type SupportImage, decideSupport, isConversationalText, supportCardTarget, supportChannelMode, trailingUserText, TurnMemory } from "../shared/support-ai";
 import { loadSupportCustomer } from "../shared/support-ai-context";
 import { SUPPORT_METRIC_EVENT, recordSupportMetric } from "../shared/support-metric";
@@ -102,11 +102,13 @@ async function answerVkAi(vkUserId: number, text: string, deps: VkAiDeps, mode: 
   const turns = memory.get(key(vkUserId));
   const raw = await decideSupport({ channel: "vk_bot", context, turns, ...(image ? { image } : {}) });
   if (!raw || raw === "out_of_money") return "failed";
-  const d = guardDecision(raw, text, "vk_bot", {
+  const guardOpts = {
     greeted: turns.some((t) => t.role === "assistant"),
     refundViaWb: refundGoesToWb(orders, codeOrders),
     known: `${context}\n${turns.map((t) => t.text).join("\n")}`,
-  });
+  };
+  // 🤖 Воркер отвечает сам вместо передачи (`workerDecides`, 29.11.2026, JDDR6UB).
+  const d = workerDecides(guardDecision(raw, text, "vk_bot", guardOpts), text, "vk_bot", guardOpts);
   void aiLogRecord(db, {
     channel: "vk_bot", action: d.action, mode: mode as "on" | "dry", category: d.category,
     peerKey: `vk:${vkUserId}`, orderCode: orders[0]?.wbCode ?? null,

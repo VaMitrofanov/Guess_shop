@@ -21,7 +21,7 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { db } from "../shared/db";
 import { loadSupportCustomer } from "../shared/support-ai-context";
-import { gamepassDiagnosis, gamepassIdOf } from "../shared/support-ai-facts";
+import { gamepassDiagnosis, gamepassIdOf, orderProblemRu } from "../shared/support-ai-facts";
 import { passPriceFor } from "../shared/wb-question-templates";
 import type { SupportChannel } from "../shared/pa-ai-support";
 
@@ -167,7 +167,7 @@ export async function runSupportTool(name: string, input: Record<string, unknown
         if (!CODE_RE.test(c)) return "Нужен код заказа из 7 символов.";
         const o = await db.wbOrder.findFirst({
           where: { wbCode: { equals: c, mode: "insensitive" } },
-          select: { status: true, amount: true, createdAt: true, pendingAt: true, priorityAt: true, isDirectOrder: true, heldAt: true, completedAt: true, gamepassId: true, robloxUsername: true },
+          select: { status: true, amount: true, createdAt: true, pendingAt: true, priorityAt: true, isDirectOrder: true, heldAt: true, heldReason: true, completedAt: true, gamepassId: true, robloxUsername: true },
         }).catch(() => null);
         if (!o) return "Заказ не найден — find_order.";
         const h = (d: Date | null) => (d ? `${Math.round((Date.now() - d.getTime()) / 3_600_000)} ч` : "—");
@@ -177,7 +177,7 @@ export async function runSupportTool(name: string, input: Record<string, unknown
           : o.status === "ERROR" ? "выкуп не прошёл — нужна правка пасса (смотри данные покупателя)" : o.status;
         return [
           `Заказ ${c}: ${o.amount} R$, ${stage}.`,
-          o.heldAt ? "Стоит на проверке у менеджера (причину покупателю не называть — «проверка, менеджер посмотрит»)." : "",
+          o.heldAt ? `Заморожен — ${orderProblemRu({ status: o.status, heldAt: o.heldAt, heldReason: o.heldReason }) ?? "на проверке у менеджера"}. Причину покупателю назови и разберись (см. «ЗАМОРОЖЕННЫЙ ЗАКАЗ»).` : "",
           o.priorityAt ? "Поднят вручную — первым в очереди." : o.isDirectOrder ? "Прямой заказ — в приоритете." : "",
           o.status === "PENDING" ? "Покупателю: заказ в очереди, выкупаем по порядку, напишем сразу после выкупа. Сроки и место в очереди не называй." : "",
         ].filter(Boolean).join("\n");

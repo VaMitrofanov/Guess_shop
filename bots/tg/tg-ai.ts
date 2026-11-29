@@ -20,7 +20,7 @@
 import { db } from "../shared/db";
 import { ADMIN_IDS } from "../shared/admin";
 import { escapeHtml, tgSend } from "../shared/notify";
-import { CATEGORY_RU, guardDecision, plain, refundGoesToWb } from "../shared/pa-ai-support";
+import { CATEGORY_RU, guardDecision, plain, refundGoesToWb, workerDecides } from "../shared/pa-ai-support";
 import { AI_DEBOUNCE_MS, Debouncer, type SupportImage, decideSupport, isConversationalText, supportCardTarget, supportChannelMode, trailingUserText, TurnMemory } from "../shared/support-ai";
 import { loadSupportCustomer } from "../shared/support-ai-context";
 import { SUPPORT_METRIC_EVENT, recordSupportMetric } from "../shared/support-metric";
@@ -88,11 +88,13 @@ async function answerTgAi(text: string, deps: TgAiDeps, mode: "on" | "dry", imag
   const turns = memory.get(key);
   const raw = await decideSupport({ channel: "tg_bot", context, turns, ...(image ? { image } : {}) });
   if (!raw || raw === "out_of_money") return "failed";
-  const d = guardDecision(raw, text, "tg_bot", {
+  const guardOpts = {
     greeted: turns.some((t) => t.role === "assistant"),
     refundViaWb: refundGoesToWb(customer.orders, customer.codeOrders),
     known: `${context}\n${turns.map((t) => t.text).join("\n")}`,
-  });
+  };
+  // 🤖 Воркер отвечает сам вместо передачи (`workerDecides`, 29.11.2026).
+  const d = workerDecides(guardDecision(raw, text, "tg_bot", guardOpts), text, "tg_bot", guardOpts);
   void aiLogRecord(db, {
     channel: "tg_bot", action: d.action, mode: mode as "on" | "dry", category: d.category,
     peerKey: `tg:${key}`, orderCode: customer.orders[0]?.wbCode ?? null,
