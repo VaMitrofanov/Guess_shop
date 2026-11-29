@@ -9,7 +9,7 @@ import { useRbxrubyPlan } from "@/lib/use-rbxruby-plan";
 import { useRbxrubyBoard } from "@/lib/use-rbxruby-board";
 import {
   LANES, LANE_LABEL, MARKET_SCALE, MARKET_TICKS, NOMINALS, RATE_PRESETS,
-  agoLabel, ageLabel, availableAt, biggestNominalFor, boardPlanText, fmtUsd, hhmm, laneLabel, secondsTo, stockSpark, timesLabel,
+  agoLabel, ageLabel, availableAt, biggestNominalFor, boardPlanText, fmtUsd, hhmm, laneLabel, partAmountLabel, partsLabel, secondsTo, stockSpark, timesLabel,
   type RbxrubyBoardCardView, type RbxrubyBoardView, type RbxrubyOverviewView, type RbxrubyOrderView, type RbxrubySettingsView,
 } from "@/lib/rbxruby-view";
 
@@ -193,6 +193,9 @@ export function RbxrubyBoardTwa({ token }: { token: string }) {
   const usdOf = (ids: string[]) => ids.reduce((s, id) => { const c = byId.get(id); return s + (c?.plan.kind === "ok" ? c.plan.usd : 0); }, 0);
   const fire = board.fire.ids.filter((id) => funded(byId.get(id)));
   const goodRate = Math.min(board.goodRate, board.rate);
+  const canBuyNow = (c: RbxrubyBoardCardView) => c.plan.kind === "ok" || (c.plan.kind === "wait" && c.plan.alt != null);
+  const hotBuy = board.hot.filter(canBuyNow);
+  const hotRest = board.hot.filter((c) => !canBuyNow(c));
   const spent = Math.max(0, d.settings.dailyUsd - board.budget.dayLeft);
   const send = (ids: string[], rate?: number) => { haptic.impact("medium"); void b.send(ids, rate); };
   const pin = (c: RbxrubyBoardCardView) => { haptic.select(); void b.priority(c.id, !c.priority); };
@@ -272,12 +275,37 @@ export function RbxrubyBoardTwa({ token }: { token: string }) {
             <span><b style={{ color: C.textPrimary }}>Ловец курса</b>: продавец дешевле {board.catchBelow} — выкупать сразу, итог в «Уведы».{board.caughtToday ? ` За сутки поймал ${board.caughtToday}.` : ""}{live ? "" : " Работает при включённом выкупе."}</span>
           </label>
 
+          {/* Крупно — только те, кого можно выкупить через RBXRUBY; остальные — свёрнуто (29.11.2026). */}
           <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginTop: 2 }}>
-            <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>Ноют · {board.hot.length}</h2>
-            <span style={{ fontSize: 14, color: C.textSecondary }}>свежие сверху</span>
+            <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>Ноют — можно выкупить · {hotBuy.length}</h2>
           </div>
-          {board.hot.length === 0 && <div style={{ fontSize: 15, color: C.textSecondary }}>Сейчас никто не торопит.</div>}
-          {board.hot.map((c) => <HotCardTwa key={c.id} c={c} ceiling={board.rate} now={now} sending={b.sending.has(c.id)} onBuy={(rate) => send([c.id], rate)} onPin={() => pin(c)} />)}
+          {hotBuy.length === 0 && <div style={{ fontSize: 15, color: C.textSecondary }}>{board.hot.length ? "Из тех, кто ноет, через RBXRUBY сейчас не выкупить никого — они ниже." : "Сейчас никто не торопит."}</div>}
+          {hotBuy.map((c) => <HotCardTwa key={c.id} c={c} ceiling={board.rate} now={now} sending={b.sending.has(c.id)} onBuy={(rate) => send([c.id], rate)} onPin={() => pin(c)} />)}
+          {hotRest.length > 0 && (
+            <details style={{ borderRadius: 16, background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}>
+              <summary style={{ padding: "12px 14px", fontSize: 15, fontWeight: 700, cursor: "pointer" }}>Ещё {hotRest.length} ноют — RBXRUBY сейчас не возьмёт</summary>
+              {hotRest.map((c) => (
+                <div key={c.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 12px", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+                  <button type="button" onClick={() => openOrder(c.code)} style={{ flex: 1, minWidth: 0, font: "inherit", background: "transparent", border: 0, padding: 0, color: C.textPrimary, textAlign: "left", display: "flex", flexDirection: "column", gap: 2 }}>
+                    <span style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                      <b>{num(c.amount)} R$</b>
+                      <span style={{ fontFamily: "ui-monospace, monospace", fontSize: 14 }}>{c.code}</span>
+                      <span style={laneTag(c.lane)}>{laneLabel(c.lane)}</span>
+                      <span style={{ fontSize: 13, fontWeight: 700, color: ageColor(c.ageH) }}>{ageLabel(c.ageH)}</span>
+                    </span>
+                    <span style={{ fontSize: 13, color: planColor(c), whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                      {boardPlanText(c, board.rate)}{partsLabel(c.parts) ? ` · ${partsLabel(c.parts)}` : ""}
+                    </span>
+                  </button>
+                  {c.plan.kind === "busy" ? <span className="rbx-spin" aria-hidden="true" /> : (
+                    <button type="button" aria-label={c.priority ? "Опустить" : "Поднять — выкупать первым"} aria-pressed={c.priority} disabled={b.busy} onClick={() => pin(c)}
+                      style={{ width: 40, height: 40, borderRadius: 10, border: 0, flex: "none", display: "flex", alignItems: "center", justifyContent: "center",
+                        background: c.priority ? "#26330f" : "rgba(255,255,255,0.08)", color: c.priority ? "#bef264" : "#d4d4d8" }}><StarIcon on={c.priority} /></button>
+                  )}
+                </div>
+              ))}
+            </details>
+          )}
 
           {board.pinned.length > 0 && (
             <button type="button" onClick={() => { haptic.select(); setTab("queue"); }}
@@ -325,7 +353,7 @@ export function RbxrubyBoardTwa({ token }: { token: string }) {
                       <span style={laneTag(c.lane)}>{laneLabel(c.lane)}</span>
                     </span>
                     <span style={{ fontSize: 13, color: planColor(c), whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                      <span style={{ color: ageColor(c.ageH), fontWeight: 700 }}>{ageLabel(c.ageH)}</span> · {boardPlanText(c, board.rate)}
+                      <span style={{ color: ageColor(c.ageH), fontWeight: 700 }}>{ageLabel(c.ageH)}</span> · {boardPlanText(c, board.rate)}{partsLabel(c.parts) ? ` · ${partsLabel(c.parts)}` : ""}
                     </span>
                   </button>
                   {pinned && (
@@ -357,7 +385,7 @@ export function RbxrubyBoardTwa({ token }: { token: string }) {
           {d.active.map((a) => (
             <div key={a.orderId} role="button" tabIndex={0} onClick={() => openOrder(a.code)} onKeyDown={(e) => { if (e.key === "Enter") openOrder(a.code); }} style={{ display: "flex", alignItems: "center", gap: 10, padding: 12, borderRadius: 14, border: `1px solid ${C.blue}`, cursor: "pointer" }}>
               <span className="rbx-spin" aria-hidden="true" />
-              <span style={{ display: "flex", flexDirection: "column" }}><b>{a.code} · {num(a.amount)} R$</b><span style={{ fontSize: 14, color: C.textSecondary }}>ищет продавца {agoLabel(a.at, now)}</span></span>
+              <span style={{ display: "flex", flexDirection: "column" }}><b>{a.code} · {partAmountLabel(a.amount, a.part)}</b><span style={{ fontSize: 14, color: C.textSecondary }}>ищет продавца {agoLabel(a.at, now)}</span></span>
             </div>
           ))}
           {d.feed.length === 0 && d.active.length === 0 && <div style={{ fontSize: 15, color: C.textSecondary }}>Пока ничего.</div>}
@@ -366,9 +394,9 @@ export function RbxrubyBoardTwa({ token }: { token: string }) {
               <span style={{ width: 28, height: 28, borderRadius: "50%", flex: "none", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800,
                 background: f.ok ? "rgba(48,209,88,0.18)" : "rgba(255,69,58,0.18)", color: f.ok ? C.green : C.red }}>{f.ok ? "✓" : "↩"}</span>
               <span style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0 }}>
-                <b>{f.code} · {num(f.amount)} R$</b>
+                <b>{f.code} · {partAmountLabel(f.amount, f.part)}</b>
                 <span style={{ fontSize: 13, color: C.textSecondary, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                  {f.ok ? `${fmtUsd(f.usd)}${f.rate ? ` по ${f.rate}` : ""}${f.seller ? ` · ${f.seller}` : ""}` : f.why ?? "вернулся"}
+                  {f.ok && f.part && f.part.n < f.part.of ? "часть выкуплена, следующая уйдёт сама · " : ""}{f.ok ? `${fmtUsd(f.usd)}${f.rate ? ` по ${f.rate}` : ""}${f.seller ? ` · ${f.seller}` : ""}` : f.why ?? "вернулся"}
                 </span>
               </span>
               <span style={{ fontSize: 13, color: C.textTertiary }}>{hhmm(f.at)}</span>
@@ -401,6 +429,7 @@ function HotCardTwa({ c, ceiling, now, sending, onBuy, onPin }: {
             {c.priority && <span style={laneTag("pinned")}>⚡</span>}
           </span>
           <span style={{ fontSize: 14, color: C.textSecondary }}><span style={{ fontFamily: "ui-monospace, monospace", color: C.textPrimary, fontWeight: 600 }}>{c.code}</span>{c.nick ? ` · @${c.nick}` : ""}{c.part ? ` · ${c.part}` : ""}</span>
+          {partsLabel(c.parts) && <span style={{ alignSelf: "flex-start", fontSize: 12, fontWeight: 700, padding: "3px 8px", borderRadius: 999, background: "rgba(100,168,255,0.16)", color: "#b9d4ff" }}>{partsLabel(c.parts)}</span>}
         </button>
         <span style={{ fontSize: 17, fontWeight: 800, fontVariantNumeric: "tabular-nums", flex: "none", color: ageColor(c.ageH) }}>{ageLabel(c.ageH)}</span>
       </div>

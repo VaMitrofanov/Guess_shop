@@ -44,8 +44,8 @@ export type RbxrubyOverviewView = {
   minUsefulPass: number;
   settings: RbxrubySettingsView;
   nextTickAt: string | null;
-  feed: Array<{ at: string; orderId: string; code: string; amount: number; ok: boolean; usd: number; rate: number | null; seller: string | null; why: string | null; ext: string | null; nick: string | null }>;
-  active: Array<{ at: string; orderId: string; code: string; amount: number; pass: number }>;
+  feed: Array<{ at: string; orderId: string; code: string; amount: number; ok: boolean; usd: number; rate: number | null; seller: string | null; why: string | null; ext: string | null; nick: string | null; part?: RbxrubyPartView | null }>;
+  active: Array<{ at: string; orderId: string; code: string; amount: number; pass: number; part?: RbxrubyPartView | null }>;
   today: { robux: number; usd: number; saved: number; savingsBase: number };
   fit: { fit: number; total: number } | null;
   audit: RbxrubyAuditView | null;
@@ -56,6 +56,20 @@ export type RbxrubyOverviewView = {
   /** Только у `GET ?view=board` — раздел «Автовыкуп» (29.11.2026). */
   board?: RbxrubyBoardView;
 };
+
+/** Часть разбитого заказа: номер, из скольких, номинал части. */
+export type RbxrubyPartView = { n: number; of: number; amount: number };
+
+/** «2 000 R$» или «часть 2/2 · 500 из 2 000 R$» — строка суммы в ленте и «В работе». */
+export function partAmountLabel(amount: number, part?: RbxrubyPartView | null): string {
+  return part ? `часть ${part.n}/${part.of} · ${part.amount.toLocaleString("ru-RU")} из ${amount.toLocaleString("ru-RU")} R$` : `${amount.toLocaleString("ru-RU")} R$`;
+}
+
+/** «1/2 выкуплено · 1 500 R$» — прогресс разбитого заказа. */
+export function partsLabel(parts: { done: number; total: number; doneAmount: number } | null | undefined): string | null {
+  if (!parts || parts.total < 2) return null;
+  return parts.done ? `${parts.done}/${parts.total} ч. выкуплено · ${parts.doneAmount.toLocaleString("ru-RU")} R$` : `разбит на ${parts.total} ч.`;
+}
 
 /* ── Раздел «Автовыкуп» (29.11.2026): повторяет `RbxrubyBoard` без server-only ── */
 
@@ -68,6 +82,7 @@ export type RbxrubyBoardPlanView =
 export type RbxrubyBoardCardView = {
   id: string; code: string; amount: number; pass: number; lane: string; nick: string | null; ageH: number;
   priority: boolean; part: string | null;
+  parts?: { done: number; total: number; doneAmount: number } | null;
   rush: { count: number; lastAt: string; quote: string | null; via: string; tone: string | null } | null;
   plan: RbxrubyBoardPlanView;
 };

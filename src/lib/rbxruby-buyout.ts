@@ -982,7 +982,7 @@ export async function orderIdByRbxrubyId(extId: string): Promise<string | null> 
 
 export type RbxrubyOrderState =
   | { state: "excluded"; label: string; by?: string }
-  | { state: "open"; label: string; extId: string; at: string; reserve?: number }
+  | { state: "open"; label: string; extId: string; at: string; reserve?: number; part?: string }
   | { state: "done"; label: string; extId: string; at: string; usd?: number; rate?: number; seller?: string }
   | { state: "failed"; label: string; extId: string; at: string; why: string }
   | { state: "skipped"; label: string; why: string }
@@ -995,11 +995,14 @@ function stateFrom(events: Ev[], skipped: Map<string, string>, next: Set<string>
   const mine = events.filter((e) => e.orderId === orderId).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   const sub = mine.find((e) => e.type === RBXRUBY_SUBMIT);
   if (sub) {
-    const p = sub.payload as { extId: string; passPrice?: number };
+    const p = sub.payload as { extId: string; passPrice?: number; partPosition?: number; partCount?: number };
     const res = mine.find((e) => e.type === RBXRUBY_RESULT && (e.payload as { extId?: string }).extId === p.extId);
-    if (!res) return { state: "open", label: "в RBXRUBY", extId: p.extId, at: sub.createdAt.toISOString(), reserve: p.passPrice ? rbxrubyReserveUsd(p.passPrice, maxRate()) : undefined };
+    // Разбитый заказ (29.11.2026, TS8UW6D): «часть 2/2», иначе выкуп части выглядел как выкуп заказа.
+    const part = p.partPosition != null && p.partCount ? `часть ${p.partPosition + 1}/${p.partCount}` : undefined;
+    const more = p.partPosition != null && p.partCount ? p.partPosition + 1 < p.partCount : false;
+    if (!res) return { state: "open", label: part ? `в RBXRUBY · ${part}` : "в RBXRUBY", extId: p.extId, at: sub.createdAt.toISOString(), reserve: p.passPrice ? rbxrubyReserveUsd(p.passPrice, maxRate()) : undefined, ...(part ? { part } : {}) };
     const r = res.payload as { status?: string; price?: number; rate?: number; buyerRobloxUsername?: string; error?: { message?: string; reason?: string } | null };
-    if (r.status === "Completed") return { state: "done", label: "выкуплен RBXRUBY", extId: p.extId, at: res.createdAt.toISOString(), usd: r.price, rate: r.rate, seller: r.buyerRobloxUsername };
+    if (r.status === "Completed") return { state: "done", label: more && part ? `${part} выкуплена RBXRUBY` : "выкуплен RBXRUBY", extId: p.extId, at: res.createdAt.toISOString(), usd: r.price, rate: r.rate, seller: r.buyerRobloxUsername };
     return { state: "failed", label: `RBXRUBY: ${r.status === "Error" ? "ошибка" : "отменён"}`, extId: p.extId, at: res.createdAt.toISOString(), why: r.error?.message ?? r.error?.reason ?? String(r.status) };
   }
   const lock = mine.find((e) => e.type === MANUAL_BUY_LOCK && Date.now() - e.createdAt.getTime() < MANUAL_LOCK_MS);
@@ -1051,7 +1054,7 @@ export async function rbxrubyStates(orderIds: string[]): Promise<Record<string, 
 export async function rbxrubyBusyMessage(orderId: string): Promise<string | null> {
   const st = (await rbxrubyStates([orderId]).catch(() => ({} as Record<string, RbxrubyOrderState>)))[orderId];
   return st?.state === "open"
-    ? "🤖 Этот заказ сейчас выкупает RBXRUBY — руками не покупайте. Дождитесь результата или нажмите «Отменить у RBXRUBY»."
+    ? `🤖 Этот заказ сейчас выкупает RBXRUBY${st.part ? ` (${st.part})` : ""} — руками не покупайте. Дождитесь результата или нажмите «Отменить у RBXRUBY».`
     : null;
 }
 
@@ -1082,7 +1085,8 @@ export async function rbxrubyTimeline(orderId: string): Promise<Array<{ at: stri
     if (e.type === RBXRUBY_SUBMIT) {
       const price = Number(p.passPrice) || 0;
       const who = p.actor === "catcher" ? " · ловец курса" : p.actor && p.actor !== "worker" ? ` · ${p.actor}` : "";
-      return { at, tone: "muted" as const, text: `Отправлен · ${p.extId} · ${price} R$ · резерв $${rbxrubyReserveUsd(price, maxRate())}${who}` };
+      const part = p.partPosition != null && p.partCount ? ` · часть ${Number(p.partPosition) + 1}/${p.partCount} (${p.partAmount ?? "?"} R$)` : "";
+      return { at, tone: "muted" as const, text: `Отправлен${part} · ${p.extId} · ${price} R$ · резерв $${rbxrubyReserveUsd(price, maxRate())}${who}` };
     }
     if (e.type === RBXRUBY_EXCLUDE) return { at, tone: "muted" as const, text: `Не отдавать в RBXRUBY${p.by ? ` · ${p.by}` : ""}` };
     if (p.status === "Completed") {
@@ -1261,8 +1265,8 @@ export type RbxrubyOverview = {
   minUsefulPass: number;
   settings: RbxrubySettings;
   nextTickAt: string | null;
-  feed: Array<{ at: string; orderId: string; code: string; amount: number; ok: boolean; usd: number; rate: number | null; seller: string | null; why: string | null; ext: string | null; nick: string | null }>;
-  active: Array<{ at: string; orderId: string; code: string; amount: number; pass: number }>;
+  feed: Array<{ at: string; orderId: string; code: string; amount: number; ok: boolean; usd: number; rate: number | null; seller: string | null; why: string | null; ext: string | null; nick: string | null; part: { n: number; of: number; amount: number } | null }>;
+  active: Array<{ at: string; orderId: string; code: string; amount: number; pass: number; part: { n: number; of: number; amount: number } | null }>;
   today: { robux: number; usd: number; saved: number; savingsBase: number };
   fit: { fit: number; total: number } | null;
   /** Проверка всей очереди: сколько в теории можно выкупить. */
@@ -1331,6 +1335,12 @@ export async function rbxrubyOverview(): Promise<RbxrubyOverview> {
     select: { type: true, payload: true, createdAt: true, order: { select: { id: true, wbCode: true, amount: true } } },
   });
   const resultByExt = new Map(recent.filter((e) => e.type === RBXRUBY_RESULT).map((e) => [String((e.payload as { extId?: string }).extId), e]));
+  // Часть разбитого заказа: номер, сколько всего, номинал части — из события отправки.
+  const partOf = (payload: unknown): { n: number; of: number; amount: number } | null => {
+    const sp = (payload ?? {}) as { partPosition?: number; partCount?: number; partAmount?: number };
+    return sp.partPosition != null && sp.partCount ? { n: sp.partPosition + 1, of: sp.partCount, amount: Number(sp.partAmount) || 0 } : null;
+  };
+  const subByExt = new Map(recent.filter((e) => e.type === RBXRUBY_SUBMIT).map((e) => [String((e.payload as { extId?: string }).extId), e.payload]));
   const feed = recent
     .filter((e) => e.type === RBXRUBY_RESULT)
     .slice(0, 12)
@@ -1342,11 +1352,12 @@ export async function rbxrubyOverview(): Promise<RbxrubyOverview> {
         seller: p.buyerRobloxUsername ?? null, why: p.status === "Completed" ? null : p.error?.message ?? p.status ?? null,
         // Номер, который RBXRUBY показывает у себя в списке (первые 8 символов uuid), и ник получателя.
         ext: p.uuid ? p.uuid.slice(0, 8) : null, nick: p.robloxUsername ?? null,
+        part: partOf(subByExt.get(String((e.payload as { extId?: string }).extId))),
       };
     });
   const active = recent
     .filter((e) => e.type === RBXRUBY_SUBMIT && !resultByExt.has(String((e.payload as { extId?: string }).extId)))
-    .map((e) => ({ at: e.createdAt.toISOString(), orderId: e.order.id, code: e.order.wbCode, amount: e.order.amount, pass: Number((e.payload as { passPrice?: number }).passPrice) || 0 }));
+    .map((e) => ({ at: e.createdAt.toISOString(), orderId: e.order.id, code: e.order.wbCode, amount: e.order.amount, pass: Number((e.payload as { passPrice?: number }).passPrice) || 0, part: partOf(e.payload) }));
   return {
     configured: Boolean(rbxrubyKey()),
     mode,
@@ -1386,7 +1397,8 @@ export async function rbxrubyOverview(): Promise<RbxrubyOverview> {
     feed,
     active,
     today: {
-      robux: feed.filter((f) => new Date(f.at).getTime() >= since1).reduce((s, f) => s + f.amount, 0),
+      // Часть разбитого — её номинал, а не весь заказ (TS8UW6D: 1500 из 2000 не «2000 выкуплено»).
+      robux: feed.filter((f) => f.ok && new Date(f.at).getTime() >= since1).reduce((s, f) => s + (f.part?.amount || f.amount), 0),
       usd: Math.round(dayDone.reduce((s, e) => s + (Number((e.payload as { price?: number }).price) || 0), 0) * 100) / 100,
       saved: Math.round(dayDone.reduce((s, e) => {
         const p = e.payload as { price?: number; robuxAmount?: number };
@@ -1616,6 +1628,8 @@ export type RbxrubyBoardPlan =
 export type RbxrubyBoardCard = {
   id: string; code: string; amount: number; pass: number; lane: string; nick: string | null; ageH: number;
   priority: boolean; part: string | null;
+  /** Разбитый заказ: сколько частей выкуплено и на сколько R$ (29.11.2026). */
+  parts: { done: number; total: number; doneAmount: number } | null;
   rush: { count: number; lastAt: string; quote: string | null; via: string; tone: string | null } | null;
   plan: RbxrubyBoardPlan;
 };
@@ -1732,7 +1746,7 @@ export async function rbxrubyBoard(opts: { fresh?: boolean } = {}): Promise<Rbxr
     cards.set(c.id, {
       id: c.id, code: c.wbCode, amount: c.orderAmount, pass: expectedPassPrice(c.amount), lane: c.lane, nick: c.robloxUsername,
       ageH: Math.max(0, Math.round((now - c.createdAt.getTime()) / 3600_000)),
-      priority: c.priority, part: c.part ? `часть ${c.part.position + 1}/${c.part.count}` : null,
+      priority: c.priority, part: c.part ? `часть ${c.part.position + 1}/${c.part.count}` : null, parts: null,
       rush: rushOf(c.id), plan: planFor(c.amount, why, c.settingsWhy),
     });
   }
@@ -1742,7 +1756,7 @@ export async function rbxrubyBoard(opts: { fresh?: boolean } = {}): Promise<Rbxr
   const states = extraRows.length ? await rbxrubyStates(extraRows.map((r) => r.id)).catch(() => ({} as Record<string, RbxrubyOrderState>)) : {};
   for (const r of extraRows) {
     const st = states[r.id];
-    const plan: RbxrubyBoardPlan = st?.state === "open" ? { kind: "busy", why: "у RBXRUBY — ищет продавца" }
+    const plan: RbxrubyBoardPlan = st?.state === "open" ? { kind: "busy", why: `у RBXRUBY${st.part ? ` (${st.part})` : ""} — ищет продавца` }
       : st?.state === "manual" ? { kind: "busy", why: `выкупает ${st.by ?? "админ"}` }
       : r.status === "IN_PROGRESS" ? { kind: "busy", why: "в работе у админа" }
       : st?.state === "excluded" ? { kind: "manual", why: "стоит «не отдавать в RBXRUBY»" }
@@ -1752,8 +1766,18 @@ export async function rbxrubyBoard(opts: { fresh?: boolean } = {}): Promise<Rbxr
     cards.set(r.id, {
       id: r.id, code: r.wbCode, amount: r.amount, pass: Math.ceil(r.amount / 0.7), lane: r.reason, nick: r.robloxUsername,
       ageH: Math.max(0, Math.round((now - new Date(r.createdAt).getTime()) / 3600_000)),
-      priority: Boolean(r.priorityAt), part: null, rush: rushOf(r.id), plan,
+      priority: Boolean(r.priorityAt), part: st?.state === "open" ? st.part ?? null : null, parts: null, rush: rushOf(r.id), plan,
     });
+  }
+  // Части разбитых: сколько уже выкуплено — одним запросом на всё, что в разделе.
+  const split = await prisma.wbOrderGamepass.findMany({ where: { orderId: { in: [...cards.keys()] } }, select: { orderId: true, amount: true, purchasedAt: true } }).catch(() => []);
+  for (const pt of split) {
+    const card = cards.get(pt.orderId);
+    if (!card) continue;
+    const v = card.parts ?? { done: 0, total: 0, doneAmount: 0 };
+    v.total++;
+    if (pt.purchasedAt) { v.done++; v.doneAmount += pt.amount; }
+    card.parts = v;
   }
 
   const candIds = cands.map((c) => c.id);

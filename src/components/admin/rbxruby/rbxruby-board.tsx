@@ -5,7 +5,7 @@ import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { useRbxrubyBoard } from "@/lib/use-rbxruby-board";
 import {
-  MARKET_SCALE, MARKET_TICKS, agoLabel, ageLabel, biggestNominalFor, boardPlanText, fmtUsd, hhmm, laneLabel, secondsTo, timesLabel,
+  MARKET_SCALE, MARKET_TICKS, agoLabel, ageLabel, biggestNominalFor, boardPlanText, fmtUsd, hhmm, laneLabel, partAmountLabel, partsLabel, secondsTo, timesLabel,
   type RbxrubyBoardCardView, type RbxrubyBoardView, type RbxrubyOverviewView,
 } from "@/lib/rbxruby-view";
 import { RbxrubySettingsForm } from "./rbxruby-panel";
@@ -58,6 +58,8 @@ export default function RbxrubyBoard() {
   const sendIds = (ids: string[], rate?: number) => { setSel(new Set()); void b.send(ids, rate); };
   const goodRate = Math.min(board.goodRate, board.rate);
   const fireFunded = board.fire.ids.filter((id) => fundedOf(board, id));
+  const hotBuy = board.hot.filter(canBuyNow);
+  const hotRest = board.hot.filter((c) => !canBuyNow(c));
 
   return (
     <div className={st.board}>
@@ -162,17 +164,39 @@ export default function RbxrubyBoard() {
           </span>
         </label>
 
+        {/* Крупно — только те, кого можно выкупить через RBXRUBY (сразу или «дороже»); остальные
+            ноют — свёрнутым списком: здесь их всё равно не выкупить (владелец, 29.11.2026). */}
         <div className={st.sub}>
-          <h3>Ноют · {board.hot.length}</h3>
-          <span className={st.muted}>«Ебут мозги» и «Спрашивают» — порядок как в «Первым делом»</span>
+          <h3>Ноют — можно выкупить · {hotBuy.length}</h3>
+          <span className={st.muted}>«Ебут мозги» и «Спрашивают», порядок как в «Приоритете»</span>
         </div>
-        {board.hot.length === 0 && <div className={st.note}>Сейчас никто не торопит.</div>}
+        {hotBuy.length === 0 && <div className={st.note}>{board.hot.length ? "Из тех, кто ноет, через RBXRUBY сейчас не выкупить никого — они ниже." : "Сейчас никто не торопит."}</div>}
         <div className={st.hotGrid}>
-          {board.hot.map((c) => (
+          {hotBuy.map((c) => (
             <HotCard key={c.id} c={c} ceiling={board.rate} now={now} sending={b.sending.has(c.id)} busy={b.busy}
               onBuy={(rate) => sendIds([c.id], rate)} onPin={() => void b.priority(c.id, !c.priority)} />
           ))}
         </div>
+        {hotRest.length > 0 && (
+          <details className={st.rest}>
+            <summary>Ещё {hotRest.length} ноют — RBXRUBY сейчас не возьмёт <span className={st.muted}>{restSummary(hotRest)}</span></summary>
+            {hotRest.map((c) => (
+              <div key={c.id} className={st.restRow}>
+                <b className={st.rowAmount}>{num(c.amount)} R$</b>
+                <Link className={st.code} href={orderHref(c.code)}>{c.code}</Link>
+                <span className={cn(st.lane, LANE_CLS[c.lane] ?? st.laneQueue)}>{laneLabel(c.lane)}</span>
+                <span className={st.rowWho}>ждёт <b className={ageCls(c.ageH)}>{ageLabel(c.ageH)}</b>{c.rush ? ` · писал ${timesLabel(c.rush.count)}, ${agoLabel(c.rush.lastAt, now)} назад` : ""}{partsLabel(c.parts) ? ` · ${partsLabel(c.parts)}` : ""}</span>
+                <span className={cn(st.rowPlan, planCls(c))} title={boardPlanText(c, board.rate)}>
+                  {c.plan.kind === "busy" && <span className={st.spinner} aria-hidden="true" />} {boardPlanText(c, board.rate)}
+                </span>
+                {c.plan.kind !== "busy" && (
+                  <button type="button" className={cn(st.starBtn, st.starSm, c.priority && st.starOn)} disabled={b.busy} onClick={() => void b.priority(c.id, !c.priority)}
+                    aria-pressed={c.priority} aria-label={c.priority ? "Опустить" : "Поднять — выкупать первым"}><Star on={c.priority} /></button>
+                )}
+              </div>
+            ))}
+          </details>
+        )}
       </section>
 
       <div className={st.columns}>
@@ -191,6 +215,18 @@ export default function RbxrubyBoard() {
 }
 
 /* ── помощники ── */
+
+/** Можно выкупить через RBXRUBY прямо сейчас: продавец есть по потолку или (дороже) выше. */
+function canBuyNow(c: RbxrubyBoardCardView): boolean {
+  return c.plan.kind === "ok" || (c.plan.kind === "wait" && c.plan.alt != null);
+}
+/** «2 у RBXRUBY · 3 руками» — сводка свёрнутого списка. */
+function restSummary(rows: RbxrubyBoardCardView[]): string {
+  const busy = rows.filter((c) => c.plan.kind === "busy").length;
+  const manual = rows.filter((c) => c.plan.kind === "manual").length;
+  const wait = rows.length - busy - manual;
+  return [busy && `${busy} уже выкупаются`, manual && `${manual} руками`, wait && `${wait} ждут продавца`].filter(Boolean).join(" · ");
+}
 
 function allCards(board: RbxrubyBoardView): RbxrubyBoardCardView[] {
   return [...board.pinned, ...board.queue, ...board.waiting, ...board.manual, ...board.hot];
@@ -243,6 +279,7 @@ function HotCard({ c, ceiling, now, sending, busy, onBuy, onPin }: {
         <span className={cn(st.age, ageCls(c.ageH))}>{ageLabel(c.ageH)}<small>ждёт</small></span>
       </div>
       <div className={st.muted}><Link className={st.code} href={orderHref(c.code)}>{c.code}</Link>{c.nick ? ` · @${c.nick}` : ""} · пасс {num(c.pass)}{c.part ? ` · ${c.part}` : ""}</div>
+      {partsLabel(c.parts) && <div className={st.partsChip}>{partsLabel(c.parts)}</div>}
       {c.rush && (
         <div className={st.quote}>
           {c.rush.quote ? <span>«{c.rush.quote}»</span> : <span>{c.rush.via === "status" ? "жмёт «Статус»" : "пишет в поддержку"}</span>}
@@ -317,7 +354,7 @@ function Queue({ board, filter, setFilter, sel, setSel, b, arm, confirm, onSend 
               <b className={st.rowAmount}>{num(c.amount)} R$</b>
               <Link className={st.code} href={orderHref(c.code)}>{c.code}</Link>
               <span className={cn(st.lane, LANE_CLS[c.lane] ?? st.laneQueue)}>{laneLabel(c.lane)}</span>
-              <span className={st.rowWho}>{c.nick ? `@${c.nick} · ` : ""}ждёт <b className={ageCls(c.ageH)}>{ageLabel(c.ageH)}</b>{c.part ? ` · ${c.part}` : ""}</span>
+              <span className={st.rowWho}>{c.nick ? `@${c.nick} · ` : ""}ждёт <b className={ageCls(c.ageH)}>{ageLabel(c.ageH)}</b>{c.part ? ` · ${c.part}` : ""}{partsLabel(c.parts) ? ` · ${partsLabel(c.parts)}` : ""}</span>
               <span className={cn(st.rowPlan, planCls(c))} title={boardPlanText(c, board.rate)}>{boardPlanText(c, board.rate)}</span>
               {s.pinned && (
                 <span className={st.moves}>
@@ -413,7 +450,7 @@ function Active({ d, now }: { d: RbxrubyOverviewView; now: number }) {
         <Link key={a.orderId} href={orderHref(a.code)} className={st.activeRow}>
           <span className={st.spinner} aria-hidden="true" />
           <b className={st.code}>{a.code}</b>
-          <span>{num(a.amount)} R$ · пасс {num(a.pass)}</span>
+          <span>{partAmountLabel(a.amount, a.part)} · пасс {num(a.pass)}</span>
           <span className={st.muted}>ищет продавца {agoLabel(a.at, now)}</span>
           <span className={st.progress}><span /></span>
         </Link>
@@ -554,8 +591,8 @@ function Feed({ d }: { d: RbxrubyOverviewView }) {
         <Link key={`${f.orderId}:${f.at}`} href={orderHref(f.code)} className={st.feedRow}>
           <span className={cn(st.feedMark, f.ok ? st.feedOk : st.feedBad)}>{f.ok ? "✓" : "↩"}</span>
           <span className={st.feedMain}>
-            <b><span className={st.code}>{f.code}</span> · {num(f.amount)} R$</b>
-            <small>{f.ok ? `${fmtUsd(f.usd)}${f.rate ? ` по ${f.rate}` : ""}${f.seller ? ` · ${f.seller}` : ""}${f.nick ? ` · @${f.nick}` : ""}` : f.why ?? "вернулся"}</small>
+            <b><span className={st.code}>{f.code}</span> · {partAmountLabel(f.amount, f.part)}</b>
+            <small>{f.ok && f.part && f.part.n < f.part.of ? "часть выкуплена, следующая уйдёт сама · " : ""}{f.ok ? `${fmtUsd(f.usd)}${f.rate ? ` по ${f.rate}` : ""}${f.seller ? ` · ${f.seller}` : ""}${f.nick ? ` · @${f.nick}` : ""}` : f.why ?? "вернулся"}</small>
           </span>
           <span className={st.muted}>{hhmm(f.at)}</span>
         </Link>

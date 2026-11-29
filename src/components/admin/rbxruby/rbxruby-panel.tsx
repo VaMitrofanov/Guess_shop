@@ -5,7 +5,7 @@ import Link from "next/link";
 import { cn } from "@/lib/utils";
 import {
   LANES, LANE_LABEL, NOMINALS, RATE_PRESETS, RBXRUBY_MODE_LABEL,
-  ageLabel, availableAt, fmtUsd, hhmm, marketVerdict, nextLine, secondsTo, stockSpark,
+  ageLabel, availableAt, fmtUsd, partAmountLabel, hhmm, marketVerdict, nextLine, secondsTo, stockSpark,
   type RbxrubyOverviewView, type RbxrubyOrderView, type RbxrubySettingsView,
 } from "@/lib/rbxruby-view";
 import styles from "./rbxruby.module.css";
@@ -168,7 +168,7 @@ export default function RbxrubyPanel({ onToast, onChanged }: { onToast: (text: s
         <div className={styles.toast} role="status">
           <span className={styles.check} aria-hidden="true">✓</span>
           <div>
-            <b>Выкуплен {toast.code} · {num(toast.amount)} R$</b>
+            <b>Выкуплен {toast.code} · {partAmountLabel(toast.amount, toast.part)}</b>
             <div className={styles.hint}>{fmtUsd(toast.usd)}{toast.rate ? ` по ${toast.rate}` : ""}{toast.seller ? ` · ${toast.seller}` : ""} · покупатель извещён</div>
           </div>
         </div>
@@ -180,7 +180,7 @@ export default function RbxrubyPanel({ onToast, onChanged }: { onToast: (text: s
           <Link key={a.orderId} href={`/admin/orders?q=${encodeURIComponent(a.code)}`} className={cn(styles.activeRow, styles.rowLink)}>
             <span className={styles.spinner} aria-hidden="true" />
             <b className={styles.code}>{a.code}</b>
-            <span>{num(a.amount)} R$ · пасс {num(a.pass)}</span>
+            <span>{partAmountLabel(a.amount, a.part)} · пасс {num(a.pass)}</span>
             <span className={styles.hint}>ищет продавца с {hhmm(a.at)}</span>
             <div className={styles.progress}><div /></div>
           </Link>
@@ -197,7 +197,7 @@ export default function RbxrubyPanel({ onToast, onChanged }: { onToast: (text: s
           <Link key={`${f.orderId}:${f.at}`} href={`/admin/orders?q=${encodeURIComponent(f.code)}`} className={cn(styles.feedRow, styles.rowLink, fresh.has(`${f.orderId}:${f.at}`) && styles.drop)}>
             <span className={styles.hint}>{hhmm(f.at)}</span>
             <b className={styles.code} title="Код ВБ – номер у RBXRUBY">{f.code}{f.ext ? ` – ${f.ext}` : ""}</b>
-            <span>{num(f.amount)} R$</span>
+            <span>{partAmountLabel(f.amount, f.part)}</span>
             <span className={styles.hint}>{f.nick ? `@${f.nick} · ` : ""}{f.ok ? (f.seller ? `продавец ${f.seller}` : "") : f.why}</span>
             <b>{f.ok ? `${fmtUsd(f.usd)}${f.rate ? ` · ${f.rate}` : ""}` : ""}</b>
             <span className={cn(styles.pill, f.ok ? styles.pillOk : styles.pillBad)}>{f.ok ? "✓ выкуплен" : "вернулся"}</span>
