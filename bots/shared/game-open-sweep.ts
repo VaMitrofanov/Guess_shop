@@ -18,6 +18,7 @@
 
 import { loadRobloxApiKey, type RobloxApiKeyClient } from "./roblox-api-key-store";
 import { openGameMessage, passGameVisibility } from "./game-visibility";
+import { getGamepassDetails } from "./roblox";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = any;
@@ -30,6 +31,23 @@ export type GameOpenSweepResult = { checked: number; opened: number; nudged: num
 
 const NUDGE = "GAME_OPEN_NUDGE";
 const OPENED = "GAME_OPEN_BY_KEY";
+
+/**
+ * Ник владельца пасса. У прямых заказов ника в заказе часто нет (DIR-I9RVINCT,
+ * 29.11: 2600 R$ без сообщения — проверка видимости без ника = «unknown»).
+ */
+export async function passOwnerNick(gamepassId: string): Promise<string | null> {
+  const d = await getGamepassDetails(gamepassId).catch(() => null);
+  if (d?.creatorName) return d.creatorName;
+  if (!d?.creatorId) return null;
+  try {
+    const res = await fetch(`https://users.roblox.com/v1/users/${encodeURIComponent(String(d.creatorId))}`, { signal: AbortSignal.timeout(8000) });
+    if (!res.ok) return null;
+    return ((await res.json()) as { name?: string }).name ?? null;
+  } catch {
+    return null;
+  }
+}
 
 /** Открыть игру ключом покупателя. true — Roblox принял. */
 export async function openUniverseWithKey(key: string, universeId: string): Promise<{ ok: boolean; status: number; detail: string }> {
@@ -83,17 +101,18 @@ export async function runGameOpenSweep(db: Db, deps: GameOpenSweepDeps): Promise
     const gp = o.splitGamepasses[0]?.gamepassId ?? o.gamepassId;
     const amount = o.splitGamepasses[0]?.amount ?? o.amount;
     // Владелец: «сначала ВСЕГДА проверить, действительно ли скрыта».
-    const vis = await passGameVisibility(o.robloxUsername, gp, amount);
+    const nick = o.robloxUsername ?? (gp ? await passOwnerNick(gp) : null);
+    const vis = await passGameVisibility(nick, gp, amount);
     if (vis !== "hidden") { if (vis === "public") out.skippedPublic++; continue; }
 
     // 1. Открыть ключом, если есть ключ и номер игры.
-    if (!o.events.some((e) => e.type === OPENED) && o.robloxUsername && gp) {
+    if (!o.events.some((e) => e.type === OPENED) && nick && gp) {
       const audit = await db.orderEvent.findFirst({
         where: { type: "AUDIT_GAMEPASS_AUTOCREATED", payload: { path: ["gamepassId"], equals: gp } },
         select: { payload: true },
       }).catch(() => null);
       const universeId = (audit?.payload as { universeId?: string } | undefined)?.universeId;
-      const stored = universeId ? await loadRobloxApiKey(db as RobloxApiKeyClient, o.robloxUsername) : null;
+      const stored = universeId ? await loadRobloxApiKey(db as RobloxApiKeyClient, nick) : null;
       if (universeId && stored?.key) {
         const r = await openUniverseWithKey(stored.key, universeId);
         await db.orderEvent.create({
