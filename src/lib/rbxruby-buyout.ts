@@ -1065,7 +1065,7 @@ async function totalStats(): Promise<RbxrubyOverview["total"]> {
 }
 
 /** С чем сравниваем экономию: курс, по которому брали бы без RBXRUBY-продавцов дешевле. */
-const SAVINGS_BASE = num("RBXRUBY_SAVINGS_BASE", 3.8);
+const SAVINGS_BASE = num("RBXRUBY_SAVINGS_BASE", 4.5);
 
 /** Сколько заказов «К выкупу» сейчас подходят под настройки (без проверки пасса). */
 async function countFitting(): Promise<{ fit: number; total: number }> {
