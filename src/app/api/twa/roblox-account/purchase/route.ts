@@ -5,6 +5,7 @@ import { BuyoutError, purchaseGamepassWithCookie, resolveGamepassForBuyer } from
 import { BUYOUT_ERROR_REGIONAL_PRICE, checkGamepassPrice, expectedGamepassPrice } from "@/lib/purchase-guard";
 import { notifyRetailBuyoutAdmins } from "@/lib/buyout-admin-notify";
 import { assertOrderBuyable } from "@/lib/order-hold";
+import { lockManualBuy } from "@/lib/rbxruby-buyout";
 
 const ROBLOX_UA = { "User-Agent": "Roblox/WinInet", Accept: "application/json" };
 
@@ -281,6 +282,8 @@ export async function POST(req: NextRequest) {
             { error: `Пасс привязан к заказу ${candidate.wbCode}.\n${guard.message}` },
             { status: 409 },
           );
+        const rbxBusy = await lockManualBuy(candidate.id, "аккаунт закупки");
+        if (rbxBusy) return NextResponse.json({ error: `Пасс привязан к заказу ${candidate.wbCode}.\n${rbxBusy}` }, { status: 409 });
       }
 
       const linked = linkedCandidates[0];

@@ -9,8 +9,11 @@ export function rbxrubyBadge(r: FirstInLineOrder["rbxruby"]): { text: string; to
     : r.state === "next" ? "accent"
     : r.state === "failed" ? "red"
     : r.state === "skipped" ? "orange"
+    : r.state === "manual" ? "accent"
     : "muted";
-  const text = r.state === "skipped" ? `RBXRUBY · руками: ${r.why ?? ""}`.trim() : `RBXRUBY · ${r.label}`;
+  const text = r.state === "skipped" ? `RBXRUBY · руками: ${r.why ?? ""}`.trim()
+    : r.state === "manual" ? "🖐 выкупает админ"
+    : `RBXRUBY · ${r.label}`;
   return { text, tone, title: r.why ? `${r.label}: ${r.why}` : r.label };
 }
 
@@ -48,7 +51,23 @@ export type RbxrubyOverviewView = {
   audit: RbxrubyAuditView | null;
   hidden: { count: number; robux: number; nudged: number } | null;
   total: { completed: number; failed: number; usd: number; robux: number; avgRate: number | null; since: string | null };
+  waiting?: { count: number; minPass: number | null; codes: string[] };
 };
+
+/**
+ * Строка над стаканом (29.11.2026, владелец: «588 — что это за число?»).
+ * Один пасс выкупает ОДИН продавец целиком, поэтому важен не «всего», а
+ * «сколько берёт крупнейший». Сравниваем с самым маленьким пассом, который ждёт.
+ */
+export function marketVerdict(d: Pick<RbxrubyOverviewView, "maxInstant" | "maxRate" | "waiting">): { text: string; ok: boolean } {
+  const need = d.waiting?.minPass ?? null;
+  if (!need) return { ok: true, text: `Крупнейший продавец по курсу ≤ ${d.maxRate} берёт до ${d.maxInstant.toLocaleString("ru-RU")} R$ за раз.` };
+  const n = d.waiting?.count ?? 0;
+  return {
+    ok: false,
+    text: `${n} ${n === 1 ? "заказ ждёт" : "заказа ждут"} продавца: самый маленький пасс ${need.toLocaleString("ru-RU")} R$, а один продавец ≤ ${d.maxRate} сейчас берёт до ${d.maxInstant.toLocaleString("ru-RU")} R$. Выкупим, как появится продавец крупнее.`,
+  };
+}
 
 /** Проверка всей очереди (29.11.2026) — повторяет `RbxrubyAudit`. */
 export type RbxrubyAuditView = {

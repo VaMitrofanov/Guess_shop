@@ -167,7 +167,11 @@ export default function OrderDossier({
   const lane = laneOf(order);
   const badge = orderBadge(order);
   const flag = orderFlag(order, live, order.remindersSent ?? 0, { splitProgress: true, packDupIn });
-  const action = primaryActionFor(order, live);
+  /* 🤖 RBXRUBY выкупает — главное действие и «можно выкупать» прячем (DIR-44423C8B). */
+  const [rbxLive, setRbxLive] = useState<string | null | undefined>(undefined);
+  const rbxBusy = !["COMPLETED", "REJECTED"].includes(order.status)
+    && (rbxLive === "open" || (rbxLive === undefined && !!(order as { rbxrubyOpen?: boolean }).rbxrubyOpen));
+  const action = rbxBusy ? null : primaryActionFor(order, live);
   const [moreActions, setMoreActions] = useState(false);
   const next = nextStepFor(order, live, order.remindersSent ?? 0, { packDupIn });
   /* 🧭 Путь покупателя. Лента приносит до 12 событий, досье догружает все. */
@@ -346,8 +350,16 @@ export default function OrderDossier({
             type="button"
             className={`${styles.idHero} ${idCopied ? styles.idHeroDone : ""}`}
             onClick={() => {
+              if (rbxBusy) { onToast("⛔ СТОП: заказ выкупает RBXRUBY — руками не покупать", true); return; }
               copyText(ids.join("\n"));
               onToast(ids.length > 1 ? `⧉ ${ids.length} ID пассов` : `⧉ ${ids[0]}`);
+              // 🖐 Бронь от RBXRUBY на 10 мин: на компьютере выкупают вставкой этого ID.
+              if (!["COMPLETED", "REJECTED"].includes(order.status)) {
+                void fetch("/api/admin/orders", { method: "POST", headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ action: "gp-live-check", orderIds: [order.id], intent: "buy" }) })
+                  .then((r) => r.json()).then((d) => { const busy = d?.results?.[order.id]?.rbxBusy; if (busy) { onToast(`⛔ СТОП: ${busy}`, true); setRbxLive("open"); } })
+                  .catch(() => {});
+              }
               setIdCopied(true);
               window.setTimeout(() => setIdCopied(false), 1400);
             }}
@@ -415,7 +427,10 @@ export default function OrderDossier({
         </div>
 
         {/* ✅ Всё сходится — одна зелёная строка (16.11.2026, редизайн v2). */}
-        {readyToBuy && (
+        {rbxBusy && (
+          <div className={styles.readyLine} role="status" style={{ color: "#9cc7ff", background: "rgba(76,140,255,0.14)" }}><span aria-hidden="true">🤖</span>RBXRUBY выкупает этот заказ — руками не покупать</div>
+        )}
+        {readyToBuy && !rbxBusy && (
           <div className={styles.readyLine}><span aria-hidden="true">✓</span>Всё сходится — можно выкупать</div>
         )}
 
@@ -468,7 +483,7 @@ export default function OrderDossier({
 
         {/* 🤖 RBXRUBY: хроника и ручные кнопки (28.11.2026). */}
         {["PENDING", "IN_PROGRESS", "ERROR", "COMPLETED"].includes(order.status) && (
-          <RbxrubyOrderBox key={order.id} orderId={order.id} onToast={onToast} onChanged={onChanged} />
+          <RbxrubyOrderBox key={order.id} orderId={order.id} orderStatus={order.status} rebuy={!!order.rebuyAt} onToast={onToast} onChanged={onChanged} onState={setRbxLive} />
         )}
       </div>
 

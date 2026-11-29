@@ -5,7 +5,7 @@ import Link from "next/link";
 import { cn } from "@/lib/utils";
 import {
   LANES, LANE_LABEL, NOMINALS, RATE_PRESETS, RBXRUBY_MODE_LABEL,
-  ageLabel, availableAt, fmtUsd, hhmm, nextLine, secondsTo, stockSpark,
+  ageLabel, availableAt, fmtUsd, hhmm, marketVerdict, nextLine, secondsTo, stockSpark,
   type RbxrubyOverviewView, type RbxrubyOrderView, type RbxrubySettingsView,
 } from "@/lib/rbxruby-view";
 import styles from "./rbxruby.module.css";
@@ -300,22 +300,24 @@ export default function RbxrubyPanel({ onToast, onChanged }: { onToast: (text: s
 
       <details className={styles.offers}>
         <summary>
-          Предложения · один продавец до {num(data.maxInstant)} R$ · всего ≤ {data.maxRate}: {num(data.stockUsable)} R$
+          Продавцы · за раз до {num(data.maxInstant)} R$ · всего ≤ {data.maxRate}: {num(data.stockUsable)} R$
           {data.snapshotAt ? ` · ${hhmm(data.snapshotAt)}` : ""}
         </summary>
         <div className={styles.offersBody}>
+          <div className={styles.hint} style={{ fontSize: 14, color: marketVerdict(data).ok ? undefined : "#ffb340" }}>{marketVerdict(data).text} Один пасс выкупает один продавец целиком — смотрите столбец «За раз».</div>
           <table className={styles.table}>
-            <thead><tr><th>Курс $/1k</th><th>Всего R$</th><th>Продавцов</th><th>Максимум у одного</th><th /></tr></thead>
+            <thead><tr><th>Курс $/1k</th><th>За раз (один продавец)</th><th>Всего R$</th><th>Продавцов</th><th /></tr></thead>
             <tbody>
               {data.offers.map((o) => {
-                const fits = o.usable && o.maxOne >= data.minUsefulPass;
+                const need = data.waiting?.minPass ?? data.minUsefulPass;
+                const fits = o.usable && o.maxOne >= need;
                 return (
                   <tr key={o.rate} className={fits ? styles.fit : !o.usable ? styles.dim : undefined}>
                     <td>{o.rate}</td>
+                    <td><b>{num(o.maxOne)}</b></td>
                     <td>{num(o.robux)}</td>
                     <td>{o.sellers ?? "—"}</td>
-                    <td>{num(o.maxOne)}</td>
-                    <td>{fits ? (o.maxOne >= 1429 ? "берёт 1429" : "берёт 715") : o.usable ? "мелочь" : `выше ${data.maxRate}`}</td>
+                    <td>{!o.usable ? `выше ${data.maxRate}` : fits ? `берёт пасс ${num(need)}` : `мало для пасса ${num(need)}`}</td>
                   </tr>
                 );
               })}
@@ -341,8 +343,14 @@ export default function RbxrubyPanel({ onToast, onChanged }: { onToast: (text: s
 }
 
 /** Блок RBXRUBY в досье заказа: состояние, хроника, кнопки. */
-export function RbxrubyOrderBox({ orderId, onToast, onChanged }: { orderId: string; onToast: (text: string, error?: boolean) => void; onChanged?: () => void }) {
+export function RbxrubyOrderBox({ orderId, orderStatus, rebuy, onToast, onChanged, onState }: {
+  orderId: string; orderStatus?: string; rebuy?: boolean;
+  onToast: (text: string, error?: boolean) => void; onChanged?: () => void;
+  /** Состояние RBXRUBY наружу — досье прячет «Выкуплено», пока RBXRUBY выкупает. */
+  onState?: (state: string | null) => void;
+}) {
   const [data, setData] = useState<RbxrubyOrderView | null>(null);
+  const prevState = useRef<string | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [arm, setArm] = useState<false | "send" | "include">(false);
   const load = useCallback(() => {
@@ -354,6 +362,20 @@ export function RbxrubyOrderBox({ orderId, onToast, onChanged }: { orderId: stri
     const t = setInterval(load, 5000);
     return () => clearInterval(t);
   }, [data?.state?.state, load]);
+  useEffect(() => {
+    if (orderStatus !== "PENDING" && orderStatus !== "IN_PROGRESS") return;
+    const t = setInterval(load, 15000);
+    return () => clearInterval(t);
+  }, [orderStatus, load]);
+  useEffect(() => {
+    if (!data) return;
+    const st = data.state?.state ?? null;
+    onState?.(st);
+    const was = prevState.current;
+    prevState.current = st;
+    const staleList = was === undefined && st === "done" && !rebuy && (orderStatus === "PENDING" || orderStatus === "IN_PROGRESS");
+    if (((st === "done" || st === "failed") && was === "open") || staleList) onChanged?.();
+  }, [data, onState, onChanged, orderStatus, rebuy]);
 
   const act = async (action: "send" | "cancel" | "exclude" | "include") => {
     // Отправка и «снова можно» — вторым нажатием: 29.11 заказ, выкупленный руками без

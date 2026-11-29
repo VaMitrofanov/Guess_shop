@@ -15,7 +15,7 @@
 import crypto from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import { sendBuyerChatMessage } from "./wb-delivery-api";
-import { containsSecretToken, decryptWbSecret, redactWbChatText, wbDeliveryCryptoReady } from "./wb-delivery-crypto";
+import { decryptWbSecret, redactWbChatText, wbDeliveryCryptoReady } from "./wb-delivery-crypto";
 import { resolveWbOrderChat } from "./wb-order-chat";
 import { wbChatSafeText, wbCodeRequestMessage, wbGateShortUrl, wbGuideFallbackUrl } from "./wb-gate-link";
 import { courierReplyText } from "./wb-courier-reply";
@@ -45,10 +45,7 @@ export type WbReplyResult = { sent: true } | { sent: false; reason: "disabled" |
 /** Отправить текст в чат WB заказа и положить зеркало в ленту чата. */
 export async function sendWbChatReply(db: Db, wbOrderId: string, rawText: string, actor: string): Promise<WbReplyResult> {
   if (process.env.WB_CHAT_SEND_ENABLED !== "true" || !wbDeliveryCryptoReady()) return { sent: false, reason: "disabled" };
-  // 🔐 Ключ API в чат WB не уходит (16.11.2026): переписка WB чужая, её видят
-  // поддержка WB и все, кто откроет чат. Ключ покупателя вставляют в карточке
-  // заказа («🔑 Ключ покупателя») — пасс мы создадим сами.
-  if (containsSecretToken(rawText)) return { sent: false, reason: "secret" };
+  // Ключ API в чат WB с 29.11.2026 отправлять можно (владелец: не секрет).
   const order = await db.wbMarketplaceOrder.findUnique({
     where: { wbOrderId },
     select: {

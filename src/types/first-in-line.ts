@@ -64,7 +64,7 @@ export interface FirstInLineOrder {
   priorityBy?: string | null;
   priorityAt?: string | null;
   /** 🤖 RBXRUBY: метка строки (28.11.2026). */
-  rbxruby?: { state: "excluded" | "open" | "done" | "failed" | "skipped" | "next"; label: string; why?: string } | null;
+  rbxruby?: { state: "excluded" | "open" | "done" | "failed" | "skipped" | "next" | "manual"; label: string; why?: string } | null;
 }
 
 /** 🛑 Заказ заморожен, потому что покупатель просит отмену — полоса над группами. */

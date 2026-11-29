@@ -52,6 +52,13 @@ export const RBXRUBY_RESULT = "RBXRUBY_RESULT";
 const ACTOR = "RBXRUBY";
 
 export const RBXRUBY_EXCLUDE = "RBXRUBY_EXCLUDE";
+/**
+ * 🖐 Ручная бронь (29.11.2026): админ скопировал ID пасса или жмёт выкуп с аккаунта —
+ * 10 минут RBXRUBY этот заказ не берёт. До этого заказ оставался в «К выкупу»,
+ * пока человек покупал руками, и тик мог отдать его RBXRUBY — пасс купили бы дважды.
+ */
+export const MANUAL_BUY_LOCK = "MANUAL_BUY_LOCK";
+export const MANUAL_LOCK_MS = 10 * 60_000;
 const STREAM = "rbxruby";
 
 export type RbxrubyMode = "off" | "dry" | "on";
@@ -237,7 +244,10 @@ async function loadCandidates(limit: number, opts: { all?: boolean } = {}): Prom
         flaggedAt: null,
         gamepassId: { not: null },
         NOT: { isDirectOrder: true, paidAt: null },
-        events: { none: { type: RBXRUBY_EXCLUDE } },
+        AND: [
+          { events: { none: { type: RBXRUBY_EXCLUDE } } },
+          { events: { none: { type: MANUAL_BUY_LOCK, createdAt: { gte: new Date(Date.now() - MANUAL_LOCK_MS) } } } },
+        ],
         // Обычный заказ — только если ещё ни разу не отправлялся; разбитый — по частям (ниже).
         OR: [
           { splitGamepasses: { none: {} }, events: { none: { type: RBXRUBY_SUBMIT } } },
@@ -457,8 +467,11 @@ async function stockHistoryPatch(stock: Stock, now: string): Promise<Partial<Cur
   const patch: Partial<CursorMeta> = { history };
   const prevMax = meta.snapshot ? Math.max(0, ...usableStock(meta.snapshot.stock).map((r) => r.maxInstantOrder)) : 0;
   const lastAlert = meta.sellerAlert ? new Date(meta.sellerAlert.at).getTime() : 0;
-  if (point.maxInstant >= MIN_USEFUL_PASS && prevMax < MIN_USEFUL_PASS && Date.now() - lastAlert > 3600_000) {
-    const best = usable.filter((r) => r.maxInstantOrder >= MIN_USEFUL_PASS).sort((a, b) => a.rate - b.rate)[0];
+  // Порог — самый маленький пасс, который ждёт продавца (прямой на 200 R$ = пасс 286),
+  // а не всегда 715: иначе про мелкие заказы пуш не приходил никогда (29.11.2026).
+  const need = Math.min(MIN_USEFUL_PASS, waitingForSeller(meta.snapshot?.report?.skipped).minPass ?? MIN_USEFUL_PASS);
+  if (point.maxInstant >= need && prevMax < need && Date.now() - lastAlert > 3600_000) {
+    const best = usable.filter((r) => r.maxInstantOrder >= need).sort((a, b) => a.rate - b.rate)[0];
     const mode = await rbxrubyMode();
     await alert("buyout", formatAdminNotice({
       marker: "action", zone: "ВЫКУП", title: "RBXRUBY: появился продавец",
@@ -533,6 +546,13 @@ const passMiss = new Map<string, { at: number; reason: string }>();
 async function submit(c: Candidate, pass: Extract<PassCheck, { ok: true }>, actor: string, attempt = 1): Promise<boolean> {
   // У части разбитого заказа свой id: rb-<код>-p<номер части>.
   const extId = c.part ? rbxrubyOrderId(`${c.wbCode}-p${c.part.position + 1}`, attempt) : rbxrubyOrderId(c.wbCode, attempt);
+  // Админ взял заказ руками между выборкой и отправкой — бронь побеждает (до записи
+  // SUBMIT: иначе отменённая попытка навсегда выкинула бы заказ из автовыкупа).
+  const locked = await prisma.orderEvent.findFirst({
+    where: { orderId: c.id, type: MANUAL_BUY_LOCK, createdAt: { gte: new Date(Date.now() - MANUAL_LOCK_MS) } },
+    select: { id: true },
+  });
+  if (locked) return false;
   // Сначала событие (уникальный ключ) — второй тик в гонке не отправит дубль.
   try {
     await prisma.orderEvent.create({
@@ -741,7 +761,8 @@ export type RbxrubyOrderState =
   | { state: "done"; label: string; extId: string; at: string; usd?: number; rate?: number; seller?: string }
   | { state: "failed"; label: string; extId: string; at: string; why: string }
   | { state: "skipped"; label: string; why: string }
-  | { state: "next"; label: string };
+  | { state: "next"; label: string }
+  | { state: "manual"; label: string; by?: string };
 
 type Ev = { orderId: string; type: string; payload: unknown; createdAt: Date };
 
@@ -756,6 +777,8 @@ function stateFrom(events: Ev[], skipped: Map<string, string>, next: Set<string>
     if (r.status === "Completed") return { state: "done", label: "выкуплен RBXRUBY", extId: p.extId, at: res.createdAt.toISOString(), usd: r.price, rate: r.rate, seller: r.buyerRobloxUsername };
     return { state: "failed", label: `RBXRUBY: ${r.status === "Error" ? "ошибка" : "отменён"}`, extId: p.extId, at: res.createdAt.toISOString(), why: r.error?.message ?? r.error?.reason ?? String(r.status) };
   }
+  const lock = mine.find((e) => e.type === MANUAL_BUY_LOCK && Date.now() - e.createdAt.getTime() < MANUAL_LOCK_MS);
+  if (lock) return { state: "manual", label: "выкупает админ", by: (lock.payload as { by?: string }).by };
   const ex = mine.find((e) => e.type === RBXRUBY_EXCLUDE);
   if (ex) return { state: "excluded", label: "не отдавать", by: (ex.payload as { by?: string }).by };
   if (next.has(orderId)) return { state: "next", label: "следующий в RBXRUBY" };
@@ -769,7 +792,7 @@ export async function rbxrubyStates(orderIds: string[]): Promise<Record<string, 
   if (!orderIds.length) return {};
   const [events, meta, orders] = await Promise.all([
     prisma.orderEvent.findMany({
-      where: { orderId: { in: orderIds }, type: { in: [RBXRUBY_SUBMIT, RBXRUBY_RESULT, RBXRUBY_EXCLUDE] } },
+      where: { orderId: { in: orderIds }, type: { in: [RBXRUBY_SUBMIT, RBXRUBY_RESULT, RBXRUBY_EXCLUDE, MANUAL_BUY_LOCK] } },
       select: { orderId: true, type: true, payload: true, createdAt: true },
     }),
     readMeta(),
@@ -791,6 +814,34 @@ export async function rbxrubyStates(orderIds: string[]): Promise<Record<string, 
     if (st) out[id] = st;
   }
   return out;
+}
+
+/**
+ * 🤖 Заказ сейчас у RBXRUBY — руками не покупать (29.11.2026, DIR-44423C8B).
+ * Карточка в TWA показывала «можно выкупать» и «Выкуплено», пока RBXRUBY уже
+ * выкупал заказ: второй админ купил бы пасс второй раз. Гард стоит на всех
+ * ручных путях выкупа. Только «open»: после «done» заказ может вернуться в
+ * очередь («Не дошло → Выкупить снова»), и его надо дать купить.
+ */
+export async function rbxrubyBusyMessage(orderId: string): Promise<string | null> {
+  const st = (await rbxrubyStates([orderId]).catch(() => ({} as Record<string, RbxrubyOrderState>)))[orderId];
+  return st?.state === "open"
+    ? "🤖 Этот заказ сейчас выкупает RBXRUBY — руками не покупайте. Дождитесь результата или нажмите «Отменить у RBXRUBY»."
+    : null;
+}
+
+/**
+ * Поставить ручную бронь. Если заказ уже у RBXRUBY — бронь не ставим и
+ * возвращаем, почему покупать руками нельзя.
+ */
+export async function lockManualBuy(orderId: string, by: string): Promise<string | null> {
+  const busy = await rbxrubyBusyMessage(orderId);
+  if (busy) return busy;
+  const at = new Date();
+  await prisma.orderEvent.create({
+    data: { orderId, type: MANUAL_BUY_LOCK, idempotencyKey: `manual-lock:${orderId}:${Math.floor(at.getTime() / 60_000)}`, payload: { by, at: at.toISOString() } },
+  }).catch(() => undefined); // та же минута — бронь уже стоит
+  return null;
 }
 
 /** Хроника по одному заказу для карточки. */
@@ -955,7 +1006,17 @@ export type RbxrubyOverview = {
   hidden: { count: number; robux: number; nudged: number } | null;
   /** Всё время: с первого выкупа. */
   total: { completed: number; failed: number; usd: number; robux: number; avgRate: number | null; since: string | null };
+  /** Заказы, которые ждут продавца: пасс больше, чем берёт один продавец (29.11.2026). */
+  waiting: { count: number; minPass: number | null; codes: string[] };
 };
+
+/** «нет продавца ≤ 3.3 на 286 R$ (макс. 83)» из пропусков тика → кто ждёт продавца и на какой пасс. */
+export function waitingForSeller(skipped: Array<{ code: string; reason: string }> | undefined): { count: number; minPass: number | null; codes: string[] } {
+  const rows = (skipped ?? [])
+    .map((s) => ({ code: s.code, pass: Number(/нет продавца[^\d]*[\d.]+ на (\d+) R\$/.exec(s.reason)?.[1] ?? NaN) }))
+    .filter((r) => Number.isFinite(r.pass));
+  return { count: rows.length, minPass: rows.length ? Math.min(...rows.map((r) => r.pass)) : null, codes: rows.map((r) => r.code).slice(0, 5) };
+}
 
 export async function rbxrubyOverview(): Promise<RbxrubyOverview> {
   const [mode, meta] = await Promise.all([rbxrubyMode(), readMeta()]);
@@ -1033,6 +1094,7 @@ export async function rbxrubyOverview(): Promise<RbxrubyOverview> {
       .map((r) => ({ rate: r.rate, robux: r.totalRobuxAmount, sellers: r.accountsCount ?? null, maxOne: r.maxInstantOrder, usable: r.rate <= maxRate() })),
     history: meta.history ?? [],
     minUsefulPass: MIN_USEFUL_PASS,
+    waiting: waitingForSeller(snap?.report?.skipped),
     settings,
     nextTickAt: snap?.at ? new Date(new Date(snap.at).getTime() + 60_000).toISOString() : null,
     feed,

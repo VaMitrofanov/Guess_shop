@@ -112,6 +112,8 @@ interface LiveSearch {
 }
 
 interface Order {
+  /** RBXRUBY выкупает прямо сейчас (`api/twa/orders`) — руками не покупать. */
+  rbxrubyOpen?: boolean;
   id: string;
   amount: number;
   /** Отзыв и покупатель WB (30.10.2026) — приезжает с обогащением. */
@@ -2693,7 +2695,12 @@ function OrderCard({
   const splitIds = split.map(part => part.gamepassId);
   const isDoneState = order.status === "COMPLETED" || order.status === "REJECTED";
   const railColor = order.heldAt ? ICE : order.status === "ERROR" ? C.red : null;
-  const primary = primaryActionFor(order, live);
+  /* 🤖 Заказ у RBXRUBY (29.11.2026, DIR-44423C8B): карточка показывала «можно
+     выкупать» и «Выкуплено», пока RBXRUBY уже выкупал, — второй админ купил бы
+     пасс второй раз. Состояние — из ленты (`rbxrubyOpen`) и живое из блока RBXRUBY. */
+  const [rbxLive, setRbxLive] = useState<string | null | undefined>(undefined);
+  const rbxBusy = !isDoneState && (rbxLive === "open" || (rbxLive === undefined && !!order.rbxrubyOpen));
+  const primary = rbxBusy ? null : primaryActionFor(order, live);
   const reminders = order.remindersSent ?? 0;
   const showBell = order.status === "AWAITING_GAMEPASS" && reminders > 0;
   // Ник жёлтым, если он вероятный, а не подтверждённый: выкупать по нему —
@@ -2744,7 +2751,7 @@ function OrderCard({
   const feedFlag = flag && !(readiness.ready && flag.tone === "green") ? flag : null;
   /* Разбитый заказ: части отмечаются по одной с карточки, ID — следующей
      части. «Выкуплено» появится, когда отмечена последняя. */
-  const canMarkPart = !order.heldAt && ["PENDING", "IN_PROGRESS"].includes(order.status) && !!nextPart;
+  const canMarkPart = !rbxBusy && !order.heldAt && ["PENDING", "IN_PROGRESS"].includes(order.status) && !!nextPart;
   const [partBusy, setPartBusy] = useState(false);
   async function markNextPart() {
     if (!nextPart || partBusy) return;
@@ -2802,17 +2809,25 @@ function OrderCard({
      цены на пути (ЦЕНА-СТОП живёт в автовыкупе, которым сейчас не пользуются).
      Проверка живая, а не из `liveMap`: цену могли поднять минуту назад. */
   async function copyPassAndVerify(text: string, label: string) {
+    if (rbxBusy) { haptic.notify("error"); toast("⛔ СТОП: заказ выкупает RBXRUBY — руками не покупать", "error"); return; }
     copyAnd(text, "pass", `${label} скопирован`);
     if (order.status === "COMPLETED" || order.status === "REJECTED") return;
     try {
       const r = await fetch("/api/twa/orders", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ action: "gp-live-check", orderIds: [order.id] }),
+        // intent: buy — сервер ставит бронь от RBXRUBY на 10 мин (29.11.2026).
+        body: JSON.stringify({ action: "gp-live-check", orderIds: [order.id], intent: "buy" }),
       });
       const d = await r.json().catch(() => null);
       const info = d?.results?.[order.id];
       if (!info) return;
+      if (info.rbxBusy) {
+        haptic.notify("error");
+        toast(`⛔ СТОП: ${info.rbxBusy}`, "error");
+        setRbxLive("open");
+        return;
+      }
       if (info.isForSale === false) {
         haptic.notify("error");
         toast("⛔ СТОП: пасс снят с продажи", "error");
@@ -3212,7 +3227,12 @@ function OrderCard({
       {/* ✅ Всё в порядке — одна зелёная строка, без объяснений (16.11.2026,
           владелец: «достаточно галочки, если всё ок»). Проблему описывают
           NowCard и строка «Дальше» в блоке выкупа. */}
-      {!isDoneState && !order.heldAt && readiness.ready && !orderNow(order) && (
+      {rbxBusy && (
+        <div role="status" style={{ display: "flex", alignItems: "center", gap: 10, minHeight: 46, padding: "0 14px", borderRadius: 14, background: `${C.blue}22`, color: "#9cc7ff", fontSize: 16, fontWeight: 650 }}>
+          <span aria-hidden="true">🤖</span>RBXRUBY выкупает этот заказ — руками не покупать
+        </div>
+      )}
+      {!rbxBusy && !isDoneState && !order.heldAt && readiness.ready && !orderNow(order) && (
         <ReadyLineTwa text="Всё сходится — можно выкупать" />
       )}
 
@@ -3330,7 +3350,7 @@ function OrderCard({
 
         {/* 🤖 RBXRUBY: хроника и ручные кнопки (28.11.2026). */}
         {order.status !== "REJECTED" && order.status !== "AWAITING_GAMEPASS" && (
-          <RbxrubyOrderSection token={token} orderId={order.id} onChanged={onMoved} />
+          <RbxrubyOrderSection token={token} orderId={order.id} orderStatus={order.status} rebuy={!!order.rebuyAt} onChanged={onMoved} onState={setRbxLive} />
         )}
 
         {/* 3. Лента заказа (11.11.2026): заметки, заморозки, заявки и правки

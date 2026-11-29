@@ -7,12 +7,10 @@ const FAKE_KEY_LINES = [
   "Kl56Mn78",
 ];
 
-describe("копия переписки WB не хранит ключи API (16.11.2026)", () => {
-  it("ключ, порезанный на строки, скрыт по длинным кускам", () => {
+describe("копия переписки WB хранит ключ как есть (владелец 29.11.2026)", () => {
+  it("ключ не скрывается — его можно применить позже", () => {
     const out = redactWbChatText(FAKE_KEY_LINES.join("\n"));
-    expect(out).not.toContain(FAKE_KEY_LINES[0]);
-    expect(out).not.toContain(FAKE_KEY_LINES[1]);
-    expect(out).toContain("[ключ скрыт]");
+    expect(out).toBe(FAKE_KEY_LINES.join("\n"));
   });
 
   it("обычные слова, ники, ссылки на пасс и номера не трогает", () => {
@@ -20,7 +18,7 @@ describe("копия переписки WB не хранит ключи API (16.
     expect(redactWbChatText(text)).toBe(text);
   });
 
-  it("признак ключа — для отказа отправить его в чат WB", () => {
+  it("признак ключа — для ветки «ключ из чата WB»", () => {
     expect(containsSecretToken(FAKE_KEY_LINES.join("\n"))).toBe(true);
     expect(containsSecretToken("Пришлите, пожалуйста, ссылку на геймпасс")).toBe(false);
   });

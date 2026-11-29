@@ -110,10 +110,12 @@ export default function BuyoutFocus({ token, open, onClose, onOpenOrder, onChang
       const res = await fetch("/api/twa/orders", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ action: "gp-live-check", orderIds: [item.orderId] }),
+        // intent: buy — бронь от RBXRUBY на 10 мин, пока покупаешь руками (29.11.2026).
+        body: JSON.stringify({ action: "gp-live-check", orderIds: [item.orderId], intent: "buy" }),
       });
       const data = await res.json().catch(() => null);
       const info = data?.results?.[item.orderId];
+      if (info?.rbxBusy) { haptic.notify("error"); setCheck({ tone: "bad", text: `СТОП: ${info.rbxBusy}` }); return; }
       if (!info) { setCheck({ tone: "warn", text: "Скопирован · Roblox не ответил, сверь цену сам" }); return; }
       if (info.isForSale === false) { haptic.notify("error"); setCheck({ tone: "bad", text: "СТОП: пасс снят с продажи" }); return; }
       if (info.priceMismatch && info.livePrice != null) {

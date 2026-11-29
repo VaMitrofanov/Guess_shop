@@ -115,25 +115,13 @@ export function redactWbChatText(text: string): string {
     .replace(ACTIVATION_CODE_RE, (_whole, prefix: string) => `${prefix}•••••••`)
     .replace(ACTIVATION_CODE_URL_RE, (_whole, prefix: string) => `${prefix}•••••••`)
     .replace(ACTIVATION_CODE_SHORT_URL_RE, (_whole, prefix: string) => `${prefix}•••••••`)
-    .replace(/[\s\S]*/, redactSecrets)
     .slice(0, 2_000);
 }
 
-/** Длинные куски ключа скрываются всегда; если ключ в сообщении нашёлся —
- *  скрываются и его хвосты покороче (ключ режут на строки неровно). */
-function redactSecrets(text: string): string {
-  let found = false;
-  const first = text.replace(SECRET_TOKEN_RE, (token) => {
-    if (!looksLikeSecret(token)) return token;
-    found = true;
-    return "[ключ скрыт]";
-  });
-  if (!found) return first;
-  return first.replace(SECRET_TAIL_RE, (token) => (looksLikeSecret(token) || token.length >= 16 ? "[ключ скрыт]" : token))
-    .replace(/(\[ключ скрыт\][\s|/]*)+/g, "[ключ скрыт] ")
-    .trim();
-}
-const SECRET_TAIL_RE = /[A-Za-z0-9+/=_|-]{10,}/g;
+/* 🔑 Ключи Roblox в переписке НЕ скрываем (29.11.2026, владелец: «сохраняйте эти
+   ключи, это не секретная информация, хватит руинить»). Скрытие с 16.11 стоило
+   ключа TM6MZJ3: в базе остался «[ключ скрыт]», применить было нечего. Ключ даёт
+   доступ только к геймпассам покупателя (docs/security.md). */
 
 /** Есть ли в тексте кусок, похожий на ключ API (тот же признак, что у редакции). */
 export function containsSecretToken(text: string): boolean {

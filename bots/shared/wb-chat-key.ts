@@ -6,13 +6,10 @@
    у нас в руках: то же ядро, что у отложенного ключа (`applyKeyToOrder`),
    создаёт пасс и ставит его в заказ.
 
-   Правило владельца: чат WB — запасной канал. Применяем ключ здесь, только
-   если боту НЕКУДА написать покупателю (нет Telegram и нет ВК, где сообществу
-   разрешено писать). Есть канал — зовём туда: в бот пишем «пришлите ключ
-   сюда», в чат WB — короткую отсылку без названий площадок.
-
-   Ключ не логируется, в базу попадает только зашифрованным (след пасса /
-   отложенный ключ), в ответы не попадает никогда.
+   Ключ применяем всегда (владелец 29.11.2026: «сохраняй эти ключи, это не
+   секретная информация, хватит руинить»): пасс создаём сразу, итог — в чат WB
+   и, если у покупателя есть бот, туда же. Пасс и вопросы из чата WB у
+   покупателя с ботом по-прежнему уводим в бот (`redirectWbBuyerToBot`).
    ───────────────────────────────────────────────────────────────────────── */
 
 import { escapeHtml, tgDeliveryOutcome, tgSend, vkCanReceive, vkSend } from "./notify";
@@ -285,13 +282,18 @@ export async function handleWbChatKey(
   if (!order) return finish("not_started", wbKeyTexts.notStarted());
   const nick = (order.robloxUsername ?? order.probableNick ?? order.user?.robloxUsername ?? "").trim();
 
-  // Правило владельца: есть бот, куда можно написать, — разговор там.
-  if (await redirectWbBuyerToBot(db, { marketplaceOrderId: input.marketplaceOrderId, wbCode: input.wbCode, reason: "key" }, deps)) {
-    return finish("to_bot", null);
-  }
+  /* Ключ применяем ВСЕГДА, даже если у покупателя есть бот (владелец 29.11.2026:
+     «сохраняй эти ключи… хватит руинить»): просить прислать его ещё раз в бот —
+     значит потерять человека. Итог дублируем в бот, если он есть. */
+  const channel = await (deps.channel ?? buyerBotChannel)(order.user).catch(() => null);
+  const baseFinish = finish;
+  const finishBoth = async (outcome: WbChatKeyOutcome, wbText: string | null, extra: Record<string, unknown> = {}) => {
+    if (channel && wbText) await (deps.sendBot ?? sendToBotChannel)(channel, wbText.replace(/^🔑 /, "🔑 По ключу из чата Wildberries: ")).catch(() => false);
+    return baseFinish(outcome, wbText, extra);
+  };
 
-  if (!orderTakesParkedKey(order)) return finish("has_pass", wbKeyTexts.alreadyHasPass());
-  if (!nick) return finish("no_nick", wbKeyTexts.noNick());
+  if (!orderTakesParkedKey(order)) return finishBoth("has_pass", wbKeyTexts.alreadyHasPass());
+  if (!nick) return finishBoth("no_nick", wbKeyTexts.noNick());
 
   const apply = deps.apply ?? applyKeyToOrder;
   let applied: Awaited<ReturnType<typeof applyKeyToOrder>> = { kind: "failed", error: undefined };
@@ -307,11 +309,11 @@ export async function handleWbChatKey(
     const heldReason = isOrderHeld(order) ? (order.heldReason ?? "заморожен") : null;
     if (!applied.complete) {
       await alert(`🔑 <b>Ключ из чата WB сработал не полностью</b> — ${esc(order.wbCode)}\nСоздано ${applied.created.length} из ${applied.targets.length}; головной пасс привязан, дособерите заказ.`).catch(() => {});
-      return finish("partial", wbKeyTexts.partial());
+      return finishBoth("partial", wbKeyTexts.partial());
     }
     await (deps.orderCard ?? defaultOrderCard)({ ...order, gamepassUrl: applied.headUrl, robloxUsername: order.robloxUsername ?? nick }, { heldReason, parts: applied.created.length }).catch(() => {});
     const prices = applied.created.map((c) => c.priceInRobux);
-    return finish("applied", heldReason ? wbKeyTexts.held(nick) : wbKeyTexts.applied(prices, nick), { passes: applied.created.length });
+    return finishBoth("applied", heldReason ? wbKeyTexts.held(nick) : wbKeyTexts.applied(prices, nick), { passes: applied.created.length });
   }
 
   const error = applied.error;
@@ -320,5 +322,5 @@ export async function handleWbChatKey(
   if (!parked && !isKeyFault(error) && error !== "nick_not_found") {
     await alert(`🔑 <b>Ключ из чата WB не сработал</b> — ${esc(order.wbCode)}\nНик <code>${esc(nick)}</code>, отказ <code>${esc(String(error ?? "?"))}</code>. Покупателю ответили «передали коллеге».`).catch(() => {});
   }
-  return finish(parked ? "parked" : isKeyFault(error) ? "key_fault" : "failed", text, { error: error ?? null });
+  return finishBoth(parked ? "parked" : isKeyFault(error) ? "key_fault" : "failed", text, { error: error ?? null });
 }

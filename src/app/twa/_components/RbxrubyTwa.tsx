@@ -9,7 +9,7 @@ import { useRbxrubyPlan } from "@/lib/use-rbxruby-plan";
 import {
   LANES, LANE_LABEL, NOMINALS, RATE_PRESETS, RBXRUBY_MODE_LABEL,
   ageLabel, availableAt, fmtUsd, hhmm, nextLine, secondsTo, stockSpark,
-  type RbxrubyOverviewView, type RbxrubyOrderView, type RbxrubySettingsView,
+  type RbxrubyOverviewView, type RbxrubyOrderView, type RbxrubySettingsView, marketVerdict,
 } from "@/lib/rbxruby-view";
 import { SECTION_COLORS } from "@/lib/section-colors";
 
@@ -401,31 +401,46 @@ function DockSheetTabs({ token, data }: { token: string; data: RbxrubyOverviewVi
       {tab === "overview" && <RbxrubyCard token={token} />}
       {tab === "market" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          <span style={{ fontSize: 14, color: C.textSecondary }}>Стакан продавцов · наш потолок {data.settings.maxRate}</span>
-          <span style={{ fontSize: 13, color: C.textTertiary }}>
-            RBXRUBY показывает продавцов только до макс. курса из вашего кабинета у них. Чтобы видеть весь рынок,
-            поднимите там макс. курс (например, до 6) — выкупать дороже нашего потолка бот всё равно не будет.
+          {(() => {
+            const v = marketVerdict(data);
+            return (
+              <div style={{ padding: "10px 12px", borderRadius: 12, fontSize: 15, lineHeight: 1.35,
+                background: v.ok ? "rgba(48,209,88,0.10)" : "rgba(255,159,10,0.12)", color: v.ok ? C.green : C.orange }}>
+                {v.text}
+              </div>
+            );
+          })()}
+          <span style={{ fontSize: 14, color: C.textSecondary }}>
+            Продавцы по курсу · наш потолок {data.settings.maxRate}. Один пасс выкупает один продавец целиком — важна полоса «за раз», а не «всего».
           </span>
           {data.offers.map((o) => {
             const within = o.rate <= data.settings.maxRate + 1e-9;
-            const useful = o.maxOne >= data.minUsefulPass;
+            const need = data.waiting?.minPass ?? data.minUsefulPass;
+            const fits = within && o.maxOne >= need;
+            const scale = Math.max(1, need, ...data.offers.map((x) => x.maxOne));
             return (
-              <div key={o.rate} style={{ display: "grid", gridTemplateColumns: "38px 1fr 64px", gap: 8, alignItems: "center", padding: "8px 10px", borderRadius: 12,
-                background: within ? "rgba(48,209,88,0.06)" : "transparent" }}>
-                <b style={{ color: within ? C.textPrimary : C.textSecondary }}>{o.rate}</b>
-                <span style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                  <span style={{ height: 10, borderRadius: 5, background: "rgba(255,255,255,0.07)", overflow: "hidden" }}>
-                    <span style={{ display: "block", height: 10, borderRadius: 5, width: `${Math.max(3, (o.robux / max) * 100)}%`,
-                      background: useful ? (within ? C.green : C.blue) : "rgba(255,255,255,0.2)", transition: "width .6s ease" }} />
+              <div key={o.rate} style={{ display: "grid", gridTemplateColumns: "40px 1fr", gap: 10, alignItems: "center", padding: "10px 12px", borderRadius: 12,
+                background: within ? "rgba(255,255,255,0.05)" : "transparent", opacity: within ? 1 : 0.55 }}>
+                <b style={{ fontSize: 17 }}>{o.rate}</b>
+                <span style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+                  <span style={{ position: "relative", height: 10, borderRadius: 5, background: "rgba(255,255,255,0.07)", overflow: "hidden" }}>
+                    <span style={{ display: "block", height: 10, borderRadius: 5, width: `${Math.max(3, (o.maxOne / scale) * 100)}%`,
+                      background: fits ? C.green : within ? C.orange : "rgba(255,255,255,0.25)", transition: "width .6s ease" }} />
+                    <span aria-hidden="true" style={{ position: "absolute", top: -2, bottom: -2, left: `${Math.min(99, (need / scale) * 100)}%`, width: 2, background: "rgba(255,255,255,0.7)" }} />
                   </span>
-                  <span style={{ fontSize: 13, color: useful ? (within ? C.green : "#64a8ff") : C.textTertiary }}>
-                    {useful ? `один берёт до ${num(o.maxOne)}` : "мелочь"}{o.sellers ? ` · ${o.sellers} прод.` : ""}
+                  <span style={{ fontSize: 14, color: fits ? C.green : within ? C.textPrimary : C.textTertiary }}>
+                    за раз до <b>{num(o.maxOne)} R$</b>
+                    <span style={{ color: C.textTertiary }}> · всего {num(o.robux)} у {o.sellers ?? "?"} прод.</span>
+                    {!within ? <span style={{ color: C.textTertiary }}> · выше потолка</span> : null}
                   </span>
                 </span>
-                <span style={{ textAlign: "right", fontSize: 14 }}>{k(o.robux)}</span>
               </div>
             );
           })}
+          <span style={{ fontSize: 13, color: C.textTertiary }}>
+            Белая черта — {data.waiting?.minPass ? `самый маленький пасс, который ждёт (${num(data.waiting.minPass)} R$)` : `минимальный пасс (${num(data.minUsefulPass)} R$)`}.
+            RBXRUBY показывает продавцов только до макс. курса из вашего кабинета у них.
+          </span>
           {data.history.length > 1 && (
             <svg viewBox="0 0 320 70" width="100%" height="70" role="img" aria-label="Сток за сутки">
               <path d={stockSpark(data.history, 320, 66)} fill="none" stroke={C.accent} strokeWidth="2" transform="translate(0,2)" />
@@ -679,8 +694,15 @@ export function RbxrubyRowTwa({ row, sending, onBuy }: {
   );
 }
 
-export function RbxrubyOrderSection({ token, orderId, onChanged }: { token: string; orderId: string; onChanged?: () => void }) {
+export function RbxrubyOrderSection({ token, orderId, orderStatus, onChanged, onState, rebuy }: {
+  token: string; orderId: string; orderStatus?: string; onChanged?: () => void;
+  /** Заказ возвращён в очередь после выкупа («Выкупить снова») — старый «done» не повод обновлять. */
+  rebuy?: boolean;
+  /** Состояние RBXRUBY наружу: карточка прячет «Выкуплено», пока RBXRUBY выкупает (DIR-44423C8B). */
+  onState?: (state: string | null) => void;
+}) {
   const [data, setData] = useState<RbxrubyOrderView | null>(null);
+  const prevState = useRef<string | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [arm, setArm] = useState<false | "send" | "include">(false);
   const load = useCallback(() => {
@@ -693,6 +715,22 @@ export function RbxrubyOrderSection({ token, orderId, onChanged }: { token: stri
     const t = setInterval(load, 5000);
     return () => clearInterval(t);
   }, [data?.state?.state, load]);
+  // Пока заказ в очереди — раз в 15 с: RBXRUBY мог забрать его после открытия карточки.
+  useEffect(() => {
+    if (orderStatus !== "PENDING" && orderStatus !== "IN_PROGRESS") return;
+    const t = setInterval(load, 15000);
+    return () => clearInterval(t);
+  }, [orderStatus, load]);
+  // Выкуп закончился (или карточка открыта из устаревшего списка) — обновить заказ.
+  useEffect(() => {
+    if (!data) return;
+    const st = data.state?.state ?? null;
+    onState?.(st);
+    const was = prevState.current;
+    prevState.current = st;
+    const staleList = was === undefined && st === "done" && !rebuy && (orderStatus === "PENDING" || orderStatus === "IN_PROGRESS");
+    if (((st === "done" || st === "failed") && was === "open") || staleList) onChanged?.();
+  }, [data, onState, onChanged, orderStatus, rebuy]);
 
   const act = async (action: "send" | "cancel" | "exclude" | "include") => {
     if ((action === "send" || action === "include") && arm !== action) { haptic.impact("medium"); setArm(action); setTimeout(() => setArm(false), 4000); return; }

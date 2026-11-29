@@ -47,15 +47,15 @@ describe("ключ из чата WB", () => {
     expect(sendWb.mock.calls[0][1]).not.toContain(KEY);
   });
 
-  it("бот есть — ключ не применяем, зовём в бот", async () => {
+  it("бот есть — ключ всё равно применяем, итог и в WB, и в бот", async () => {
     const db = fakeDb(order({ user: { tgId: null, vkId: "77", robloxUsername: null } }));
     const sendWb = jest.fn().mockResolvedValue(true);
     const sendBot = jest.fn().mockResolvedValue(true);
-    const apply = jest.fn();
-    const r = await handleWbChatKey(db, { eventId: "e1", marketplaceOrderId: "m1", wbCode: "TM6MZJ3", rawText: KEY }, { sendWb, sendBot, apply, channel: async () => ({ kind: "vk", id: "77" }) });
-    expect(r).toBe("to_bot");
-    expect(apply).not.toHaveBeenCalled();
-    expect(sendBot.mock.calls[0][1]).toContain("пришлите, пожалуйста, этот же ключ сюда");
+    const apply = jest.fn().mockResolvedValue({ kind: "applied", complete: true, created: [{ gamePassId: 9, priceInRobux: 1429 }], targets: [{ price: 1429, amount: 1000 }], headUrl: "u" });
+    const r = await handleWbChatKey(db, { eventId: "e1", marketplaceOrderId: "m1", wbCode: "TM6MZJ3", rawText: KEY }, { sendWb, sendBot, apply, channel: async () => ({ kind: "vk", id: "77" }), orderCard: jest.fn().mockResolvedValue(undefined) });
+    expect(r).toBe("applied");
+    expect(apply).toHaveBeenCalled();
+    expect(sendBot.mock.calls[0][1]).toContain("По ключу из чата Wildberries");
     expect(sendWb.mock.calls[0][1]).not.toMatch(/telegram|вконтакте|\bвк\b|tg/i);
   });
 

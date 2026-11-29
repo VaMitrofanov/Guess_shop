@@ -2,6 +2,7 @@ import type { OrderSource, Prisma } from "@prisma/client";
 import { revalidateTag } from "next/cache";
 import { after, NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/admin-access";
+import { lockManualBuy, rbxrubyBusyMessage } from "@/lib/rbxruby-buyout";
 import { prisma } from "@/lib/prisma";
 import { notifyOrderCompleted, notifyOrderRejected, notifyRebind, notifyGamepassAttached, notifyGpWatchPing, notifyRegionalPriceNeeded } from "@/lib/twa-notify";
 import { searchForSalePassesByNick } from "@/lib/roblox-gamepass-search";
@@ -726,6 +727,15 @@ export async function GET(req: NextRequest) {
     }
   }
 
+  // 🤖 Заказ у RBXRUBY — карточка в ленте прячет «Выкуплено» (DIR-44423C8B, 29.11.2026).
+  // RBXRUBY переводит заказ в IN_PROGRESS при отправке — смотрим только их.
+  const inFlight = orders.filter((o: any) => o.status === "IN_PROGRESS").map((o: any) => o.id as string);
+  if (inFlight.length) {
+    const { rbxrubyStates } = await import("@/lib/rbxruby-buyout");
+    const states = await rbxrubyStates(inFlight).catch(() => ({} as Record<string, { state: string }>));
+    for (const order of orders as any[]) if (states[order.id]?.state === "open") order.rbxrubyOpen = true;
+  }
+
   const vkEnrichOrders = orders.filter((o: any) =>
     o.user?.vkId && (!o.user.name || o.user.name === "VK User" || !o.user.username)
   );
@@ -1412,6 +1422,12 @@ export async function POST(req: NextRequest) {
         reusedIn: reusedCode && reusedCode !== o.wbCode ? reusedCode : null,
       };
     }
+    // 🖐 Админ скопировал ID, чтобы выкупить руками: бронь от RBXRUBY на 10 мин (29.11.2026).
+    if (body.intent === "buy" && ids.length === 1) {
+      const { lockManualBuy } = await import("@/lib/rbxruby-buyout");
+      const busy = await lockManualBuy(ids[0], actor.displayName).catch(() => null);
+      if (busy) results[ids[0]] = { ...(results[ids[0]] ?? {}), rbxBusy: busy };
+    }
     return NextResponse.json({ results });
   }
 
@@ -1438,7 +1454,19 @@ export async function POST(req: NextRequest) {
 
     if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 });
     cachedCounts = null;
-    return NextResponse.json({ ok: true, wbCode, awaitingOrder: result.awaitingOrder ?? false });
+    /* ❄️ Заморозка останавливает и RBXRUBY (29.11.2026): заказ, который он уже
+       выкупает, отменяем у площадки. Если RBXRUBY ещё ищет продавца и отмену не
+       принимает — говорим админу прямо, а не делаем вид, что выкуп остановлен. */
+    let rbxruby: string | undefined;
+    if (action === "hold") {
+      const target = await prisma.wbOrder.findFirst({ where: { wbCode }, select: { id: true } });
+      if (target && await rbxrubyBusyMessage(target.id)) {
+        const { cancelAtRbxruby } = await import("@/lib/rbxruby-buyout");
+        const c = await cancelAtRbxruby(target.id, `заморозка · ${actor.displayName}`);
+        rbxruby = c.ok ? "RBXRUBY: выкуп отменён" : `⚠️ RBXRUBY выкуп не отменился: ${c.message}`;
+      }
+    }
+    return NextResponse.json({ ok: true, wbCode, awaitingOrder: result.awaitingOrder ?? false, ...(rbxruby ? { message: rbxruby } : {}) });
   }
 
   /* ── 🏷 «✓ Договорились» — погасить пометку (11.11.2026) ───────────────────
@@ -1493,6 +1521,15 @@ export async function POST(req: NextRequest) {
   // ни одним путём — робуксы донора тратятся только после подтверждения оплаты.
   const unpaidDirect = order.isDirectOrder && !order.paidAt;
   const UNPAID_DIR_ERROR = `💳 Прямой заказ ${order.wbCode} не оплачен — сначала подтверди оплату (pay_ok в TG-карточке)`;
+
+  /* 🤖 Пока RBXRUBY выкупает заказ, его нельзя менять: RBXRUBY купит старый пасс
+     на старый ник, что бы ни стояло в карточке (29.11.2026, единая экосистема). */
+  const RBX_LOCKED_ACTIONS = new Set(["reject", "move-to", "edit-order", "attach-gamepass", "set-gamepass-split", "clear-gamepass-split",
+    "rebind-order", "set-error", "restore-to-buyout", "rebuy", "create-gamepass-by-key"]);
+  if (RBX_LOCKED_ACTIONS.has(action)) {
+    const busy = await rbxrubyBusyMessage(orderId);
+    if (busy) return NextResponse.json({ error: `${busy}\nМенять заказ можно после результата или «Отменить у RBXRUBY».` }, { status: 409 });
+  }
 
   /* ── Лента заказа: «Добавить заметку» (11.11.2026) ──────────────────────
      Не перезаписывает заметку, как `set-note`, а дописывает строку сверху с
@@ -1765,6 +1802,7 @@ export async function POST(req: NextRequest) {
     // нажатия, либо выкуп в обход заморозки. Сначала сними заморозку.
     const completeHeld = await assertOrderBuyable(prisma, orderId);
     if (completeHeld.held) return NextResponse.json({ error: completeHeld.message }, { status: 409 });
+    { const rbxBusy = await rbxrubyBusyMessage(orderId); if (rbxBusy) return NextResponse.json({ error: rbxBusy }, { status: 409 }); }
     const settings = await prisma.globalSettings.findUnique({ where: { id: "global" } });
     const currentRate = settings?.purchaseRate ?? null;
     // У разбитого заказа себестоимость — сумма списаний по частям. Считать её
@@ -1875,6 +1913,7 @@ export async function POST(req: NextRequest) {
     if (markPurchased) {
       const partHeld = await assertOrderBuyable(prisma, orderId);
       if (partHeld.held) return NextResponse.json({ error: partHeld.message }, { status: 409 });
+    { const rbxBusy = await rbxrubyBusyMessage(orderId); if (rbxBusy) return NextResponse.json({ error: rbxBusy }, { status: 409 }); }
     }
 
     if (markPurchased) {
@@ -1952,6 +1991,7 @@ export async function POST(req: NextRequest) {
     // заранее замороженному коду за минуту до того, как крон-свип его пометил.
     const heldCheck = await assertOrderBuyable(prisma, orderId);
     if (heldCheck.held) return NextResponse.json({ error: heldCheck.message }, { status: 409 });
+    { const rbxBusy = await lockManualBuy(orderId, actor.displayName); if (rbxBusy) return NextResponse.json({ error: rbxBusy }, { status: 409 }); }
 
     // ── Разбитый заказ: покупаем ТЕКУЩУЮ часть ──────────────────────────────
     // Инвариант суммы перечитывается здесь заново: между привязкой и выкупом
@@ -2401,6 +2441,7 @@ export async function POST(req: NextRequest) {
     // Скрипт — тот же выкуп, только руками в браузере.
     const scriptHeld = await assertOrderBuyable(prisma, orderId);
     if (scriptHeld.held) return NextResponse.json({ error: scriptHeld.message }, { status: 409 });
+    { const rbxBusy = await lockManualBuy(orderId, actor.displayName); if (rbxBusy) return NextResponse.json({ error: rbxBusy }, { status: 409 }); }
     const gpMatch = order.gamepassUrl?.match(/game-pass(?:es)?\/(\d+)/);
     if (!gpMatch) return NextResponse.json({ error: "No gamepass URL" }, { status: 400 });
     const gpId = gpMatch[1];
