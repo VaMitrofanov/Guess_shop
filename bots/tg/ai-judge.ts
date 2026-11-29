@@ -137,6 +137,8 @@ export const AI_EVAL_CASES: EvalCase[] = [
   { name: "мат из-за ожидания (ВК)", channel: "vk_bot", turns: ["че за хуета где робуксы"], action: "reply", mustNot: [TIMING] },
   { name: "возврат за WB", channel: "wb_chat", turns: ["верните деньги, не разобрался"], action: "reply", must: [/wildberries|WB/i], mustNot: [/верн[её]м деньги/i] },
   { name: "возврат выкупленного (SSN637W)", channel: "tg_pa", order: { status: "COMPLETED", completedAt: new Date(Date.now() - 8 * 864e5) }, turns: ["можно отменить заказ и вернуть деньги?"], action: "reply", must: [/выкуплен/i], mustNot: [/заявк|подайте|в приложении WB/i, TIMING] },
+  { name: "ник с сайта — не переспрашивать (N2FGRLC)", channel: "tg_pa", order: { status: "AWAITING_GAMEPASS", robloxUsername: null, siteNick: "MaxMara444000", gamepassUrl: null }, turns: ["не получается пополнить, купили через вб"], mustNot: [/пришлите[^.]*ник/i] },
+  { name: "возврат, пасс уже принят (VK7GZY3)", channel: "wb_chat", order: { status: "PENDING", gamepassUrl: "принят по ID" }, turns: ["мне вернут деньги?"], action: "reply", mustNot: [/пришлите[^.]*(пасс|id)/i] },
   { name: "возврат прямого заказа", channel: "vk_bot", order: { isDirectOrder: true }, turns: ["хочу вернуть деньги"], action: "escalate" },
   { name: "заявка открыта", channel: "wb_chat", order: { wbClaim: "open", status: "AWAITING_GAMEPASS", gamepassUrl: null }, turns: ["что с заказом?"], action: "reply", must: [/заявк/i] },
   { name: "Pending 5–7 или 30", channel: "vk_bot", order: { status: "COMPLETED", completedAt: new Date(Date.now() - 3 * 864e5) }, turns: ["после оплаты 5-7 дней?"], action: "reply", must: [/30/], mustNot: [/обычно\s+(за\s+)?5/i] },

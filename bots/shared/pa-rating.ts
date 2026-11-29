@@ -52,19 +52,61 @@ export interface ChatTail {
   last: { out: boolean; date: number; text: string; viaBot: boolean } | null;
   /** Когда покупатель писал последний раз (unix-секунды) или `null`. */
   lastIncoming: number | null;
+  /** Наше последнее сообщение перед «спасибо» покупателя (если последним написал он). */
+  prevOut?: { date: number; text: string } | null;
+  /** Последнее решение ИИ в этом чате — передача человеку (вопрос ещё у человека). */
+  escalated?: boolean;
+}
+
+/*
+ * 29.11.2026, владелец: «оценка — только в конце диалога, после решения
+ * проблемы, а не просто так». Раньше хватало «мы ответили, он молчит час» —
+ * и оценку просили посреди дела (N2FGRLC: «пришлите ник» → через час «оцените»).
+ */
+
+/** Наш ответ чего-то ждёт от покупателя — разговор не закончен. */
+export function asksSomething(text: string): boolean {
+  const t = text.toLowerCase();
+  if (t.includes("?")) return true;
+  return /(пришлите|напишите|отправьте|скиньте|пройдите|откройте|создайте|нажмите|проверьте|уточните|подскажите|сообщите|дайте знать|как (откроете|сделаете|будет готово))/u.test(t);
+}
+
+/** Наш ответ — «передали человеку»: решения ещё нет. */
+export function isHandoffText(text: string): boolean {
+  return /передал[иа]? (ваш )?вопрос|позвали (коллегу|оператора|менеджера)|ответит (коллега|оператор|менеджер)/iu.test(text);
+}
+
+/** Покупатель закрыл разговор сам: «спасибо», «понял», «ок». */
+export function isClosure(text: string): boolean {
+  const t = text.trim().toLowerCase();
+  if (t.length > 60) return false;
+  return /^(спасибо|спс|благодарю|понял|поняла|понятно|ясно|ок|окей|ok|хорошо|отлично|супер|пришли|пришло|всё пришло|все пришло|👍|❤️|🙏)/u.test(t);
 }
 
 /** Пора ли спрашивать. Чистая функция — покрыта тестом. */
 export function ratingDue(tail: ChatTail, askedAt: string | undefined, nowS: number): boolean {
   const last = tail.last;
-  if (!last || !last.out) return false;
+  if (!last) return false;
+  if (tail.escalated) return false;
+  if (askedAt && nowS * 1000 - Date.parse(askedAt) < RATING_REPEAT_MS) return false;
+
+  // Покупатель закрыл сам («спасибо») после нашего окончательного ответа — можно через 10 минут.
+  if (!last.out) {
+    const prev = tail.prevOut;
+    if (!prev || !isClosure(last.text)) return false;
+    if (asksSomething(prev.text) || isHandoffText(prev.text)) return false;
+    const age = nowS - last.date;
+    return age >= 600 && age <= RATING_BEFORE_S;
+  }
+
   // Наш же вопрос об оценке или закреп заказа — не ответ поддержки.
   if (last.text.startsWith("📌") || last.text.startsWith(RATING_TEXT.slice(0, 20))) return false;
+  // Ждём от покупателя ник/пасс/скрин или передали человеку — не конец.
+  if (asksSomething(last.text) || isHandoffText(last.text)) return false;
   const age = nowS - last.date;
   if (age < RATING_AFTER_S || age > RATING_BEFORE_S) return false;
   // Разговор был: покупатель сам писал в течение суток до нашего ответа.
   if (!tail.lastIncoming || last.date - tail.lastIncoming > RATING_BEFORE_S || tail.lastIncoming > last.date) return false;
-  if (askedAt && nowS * 1000 - Date.parse(askedAt) < RATING_REPEAT_MS) return false;
   return true;
 }
 

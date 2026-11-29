@@ -15,6 +15,7 @@
    `/support_mode vk|wb on|dry|off` в беседе админов, без деплоя.
    ───────────────────────────────────────────────────────────────────────── */
 
+import { asksSomething } from "./pa-rating";
 import { asPaAiDecision, type PaAiDecision, type SupportChannel } from "./pa-ai-support";
 
 export type SupportAiMode = "on" | "dry" | "off";
@@ -118,6 +119,8 @@ export async function supportCardTarget(db: Db): Promise<{ chatId: number | null
  * Текст «разговорный» — его стоит отдать модели, а не автомату ботов: вопрос
  * или фраза из нескольких слов. Ник, ссылка, код, сумма, email сюда не попадают.
  */
+export { asksSomething };
+
 export function isConversationalText(text: string): boolean {
   const t = text.trim();
   if (t.length < 6 || t.length > 1500) return false;
@@ -173,6 +176,19 @@ export class TurnMemory {
   }
   has(key: string): boolean {
     return this.map.has(key);
+  }
+  /**
+   * Последним говорил ИИ, и он чего-то ждёт («пришлите ник», «получилось?») —
+   * короткий ответ (ник, ссылка, «да») тоже его, а не автомата бота (29.11.2026:
+   * иначе ник уходил в никуда и диалог обрывался, N2FGRLC).
+   */
+  awaitsReply(key: string, withinMs = 2 * 3600_000): boolean {
+    const list = this.map.get(key) ?? [];
+    for (let i = list.length - 1; i >= 0; i--) {
+      if (list[i].role === "user") continue;
+      return Date.now() - list[i].at < withinMs && asksSomething(list[i].text);
+    }
+    return false;
   }
   get(key: string): SupportTurn[] {
     const now = Date.now();

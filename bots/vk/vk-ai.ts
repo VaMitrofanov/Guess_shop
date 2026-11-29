@@ -57,7 +57,11 @@ export interface VkAiDeps {
 
 /** `true` — сообщение обработано ИИ; `false` — пусть работает старая логика. */
 export async function tryVkAi(vkUserId: number, text: string, deps: VkAiDeps, image?: SupportImage): Promise<boolean> {
-  if (!isConversationalText(text)) return false;
+  if (!isConversationalText(text)) {
+    // Короткий ответ на вопрос самого ИИ (ник, ссылка, «да») — тоже ему.
+    if (!memory.has(key(vkUserId))) memory.seed(key(vkUserId), await recallTurns(db, "vk_bot", `vk:${vkUserId}`));
+    if (!text.trim() || !memory.awaitsReply(key(vkUserId))) return false;
+  }
   const mode = await supportChannelMode(db, "vk_bot");
   if (mode === "off") return false;
 

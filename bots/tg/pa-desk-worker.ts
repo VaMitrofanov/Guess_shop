@@ -34,7 +34,7 @@ import { CODE_PIN_STATUS, pinText, pinWorthCreating, type PinOrder } from "../sh
 import { chatTurns, formatResponseStats, summarizeTurns, type ChatMsg, type ResponseStats } from "./pa-response-stats";
 import { CODE_VIAS } from "../shared/order-contacts";
 import { ocrImageBufferText } from "../shared/pending-ocr";
-import { RATING_CAP, loadAskedMap, ratingDue, recordRatingAsked } from "../shared/pa-rating";
+import { RATING_CAP, asksSomething, isClosure, isHandoffText, loadAskedMap, ratingDue, recordRatingAsked } from "../shared/pa-rating";
 import { aiWeeklyReport } from "../shared/support-ai-log";
 
 /** Кто отправляет вопрос об оценке — регистрирует обработчик Business (у него подключение). */
@@ -55,14 +55,25 @@ async function askRatings(tg: TelegramClient, dialogs: Dialog[], mode: Mode): Pr
   for (const d of [...dialogs].sort((a, b) => (b.date ?? 0) - (a.date ?? 0))) {
     if (sent.length >= RATING_CAP) break;
     const last = d.message;
-    if (!last || !last.out) continue;
+    if (!last) continue;
     const tgId = String((d.entity as Api.User).id);
-    const quick = { last: { out: true, date: last.date, text: last.message ?? "", viaBot: false }, lastIncoming: last.date };
-    if (!ratingDue(quick, asked[tgId], nowS)) continue;
-    // Было ли обращение: последнее входящее среди свежих сообщений.
+    const lastText = last.message ?? "";
+    // Быстрый отсев без похода в историю: наш ответ ждёт чего-то или передан человеку.
+    if (last.out && (asksSomething(lastText) || isHandoffText(lastText))) continue;
+    if (!last.out && !isClosure(lastText)) continue;
     const msgs = await tg.getMessages(d.entity as Api.User, { limit: 15 }).catch(() => []);
     const incoming = msgs.find((m) => !m.out);
-    const tail = { last: quick.last, lastIncoming: incoming?.date ?? null };
+    const prev = !last.out ? msgs.find((m) => m.out) : null;
+    // Последнее решение ИИ в чате — передача человеку? Тогда вопрос ещё не решён.
+    const lastAi = await db.aiSupportLog.findFirst({
+      where: { channel: "tg_pa", peerKey: `tg:${tgId}` }, orderBy: { createdAt: "desc" }, select: { action: true },
+    }).catch(() => null);
+    const tail = {
+      last: { out: Boolean(last.out), date: last.date, text: lastText, viaBot: false },
+      lastIncoming: incoming?.date ?? null,
+      prevOut: prev ? { date: prev.date, text: prev.message ?? "" } : null,
+      escalated: lastAi?.action === "escalate",
+    };
     if (!ratingDue(tail, asked[tgId], nowS)) continue;
     if (mode === "dry") { console.log(`[pa-rating] (dry) спросили бы оценку в чате ${tgId}`); continue; }
     if (await ratingSender(tgId)) sent.push(tgId);

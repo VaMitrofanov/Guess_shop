@@ -53,7 +53,12 @@ export interface TgAiDeps {
 
 /** `true` — сообщение обработано ИИ; `false` — пусть работает старая логика. */
 export async function tryTgAi(text: string, deps: TgAiDeps, image?: SupportImage): Promise<boolean> {
-  if (!isConversationalText(text)) return false;
+  const key0 = String(deps.tgId);
+  if (!isConversationalText(text)) {
+    // Короткий ответ на вопрос самого ИИ (ник, ссылка, «да») — тоже ему.
+    if (!memory.has(key0)) memory.seed(key0, await recallTurns(db, "tg_bot", `tg:${key0}`));
+    if (!text.trim() || !memory.awaitsReply(key0)) return false;
+  }
   const mode = await supportChannelMode(db, "tg_bot");
   if (mode === "off") return false;
 

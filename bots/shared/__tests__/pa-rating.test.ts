@@ -34,3 +34,21 @@ describe("ratingDue — когда спросить оценку", () => {
     }
   });
 });
+
+describe("ratingDue — только после решения (29.11.2026)", () => {
+  it("наш ответ с просьбой («пришлите ник») — не конец разговора", () => {
+    expect(ratingDue(tail({ text: "Пришлите, пожалуйста, ник Roblox" }), undefined, now)).toBe(false);
+    expect(ratingDue(tail({ text: "Получилось открыть игру?" }), undefined, now)).toBe(false);
+  });
+  it("передали человеку — не спрашиваем", () => {
+    expect(ratingDue(tail({ text: "Передали ваш вопрос коллеге — ответим здесь же" }), undefined, now)).toBe(false);
+    expect(ratingDue({ ...tail(), escalated: true }, undefined, now)).toBe(false);
+  });
+  it("покупатель сказал «спасибо» после окончательного ответа — через 10 минут можно", () => {
+    const t = { last: { out: false, date: now - 15 * 60, text: "спасибо!", viaBot: false }, lastIncoming: now - 15 * 60, prevOut: { date: now - 20 * 60, text: "Заказ выкуплен, робуксы на аккаунте" } };
+    expect(ratingDue(t, undefined, now)).toBe(true);
+    expect(ratingDue({ ...t, last: { ...t.last, date: now - 60 } }, undefined, now)).toBe(false);
+    expect(ratingDue({ ...t, prevOut: { date: now - 20 * 60, text: "Пришлите скрин" } }, undefined, now)).toBe(false);
+    expect(ratingDue({ ...t, last: { ...t.last, text: "а когда придут" } }, undefined, now)).toBe(false);
+  });
+});

@@ -73,7 +73,14 @@ export async function loadSupportCustomer(
       ?? (/^Возврат на WB одобрен/.test(o.heldReason ?? "") ? "refunded" as const : null);
     // Внутренние поля (заметка админа, код ошибки, ID пасса) модели не уходят — только перевод.
     const { adminNote, buyoutErrorCode, gamepassId: _gp, ...pub } = o as typeof o & { adminNote?: string | null; buyoutErrorCode?: string | null; gamepassId?: string | null };
-    const withClaim = { ...pub, wbClaim: claim, problem: orderProblemRu({ ...o, adminNote, buyoutErrorCode }) };
+    // 29.11.2026: пасс, принятый по ID (без ссылки), модель видела как «пасса нет»
+    // и просила его снова (VK7GZY3). Ник, введённый на сайте, лежит только в
+    // заметке «[НИК? …] ник» — без него модель переспрашивала ник (PZPTMYM, N2FGRLC).
+    const siteNick = !pub.robloxUsername ? [...(adminNote ?? "").matchAll(/\[НИК\?[^\]]*\]\s*([A-Za-z0-9_]{3,20})/g)].pop()?.[1] ?? null : null;
+    const withClaim = {
+      ...pub, gamepassUrl: pub.gamepassUrl ?? (_gp ? "принят по ID" : null), siteNick,
+      wbClaim: claim, problem: orderProblemRu({ ...o, adminNote, buyoutErrorCode }),
+    };
     return watchedVia && !CODE_VIAS.includes(watchedVia) ? { ...withClaim, wbCode: "скрыт — подключён по нику, код не называть" } : withClaim;
   });
   const wbNotes = orders.length
