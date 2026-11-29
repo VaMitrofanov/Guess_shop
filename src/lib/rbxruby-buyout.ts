@@ -389,12 +389,26 @@ type PassCheck =
 
 /** Пасс живой, на продаже, цена = номиналу, и площадка видит его у владельца. */
 /** Корневой плейс вселенной (игры) — публичный эндпоинт Roblox, отвечает и по скрытым. */
-async function rootPlaceOf(universeId: string): Promise<number | null> {
+export async function rootPlaceOf(universeId: string): Promise<number | null> {
+  // 1. develop API: `privacyType` и `rootPlaceId` отдаёт и по играм, которые `games/v1/games`
+  //    прячет как «[TITLE UNAVAILABLE]» (`isContentRestricted`, без анкеты возраста). FSMYG5V,
+  //    29.11.2026: игра открыта, RBXRUBY видит пасс, а мы по v1 считали её скрытой.
+  try {
+    const res = await fetch(`https://develop.roblox.com/v1/universes/${encodeURIComponent(universeId)}`, { signal: AbortSignal.timeout(8000), cache: "no-store" });
+    if (res.ok) {
+      const u = (await res.json()) as { rootPlaceId?: number; privacyType?: string; isActive?: boolean };
+      if (u.rootPlaceId && u.privacyType === "Public" && u.isActive !== false) return Number(u.rootPlaceId);
+      if (u.privacyType && u.privacyType !== "Public") return null; // правда закрыта — RBXRUBY не купит
+    }
+  } catch {
+    /* ниже — запасной путь */
+  }
+  // 2. Запасной: публичная карточка игры (по скрытым — rootPlaceId 0).
   try {
     const res = await fetch(`https://games.roblox.com/v1/games?universeIds=${encodeURIComponent(universeId)}`, { signal: AbortSignal.timeout(8000), cache: "no-store" });
     if (!res.ok) return null;
     const d = (await res.json()) as { data?: Array<{ rootPlaceId?: number }> };
-    return d.data?.[0]?.rootPlaceId ?? null;
+    return d.data?.[0]?.rootPlaceId || null;
   } catch {
     return null;
   }
@@ -735,12 +749,13 @@ type Prepared =
   | { ok: false; reason: string; stop?: boolean };
 
 /** Все проверки перед отправкой одного заказа (их же проходит кнопка «Отправить сейчас»). */
-async function prepare(c: Candidate, usable: Stock, money: number, ceiling = maxRate()): Promise<Prepared> {
+async function prepare(c: Candidate, usable: Stock, money: number, ceiling = maxRate(), opts: { fresh?: boolean } = {}): Promise<Prepared> {
   if (c.blockedWhy) return { ok: false, reason: c.blockedWhy };
   // Пасс, у которого недавно не нашли плейс/ник, не проверяем заново каждую минуту:
-  // эти проверки ходят в Roblox десятки секунд и задерживали весь проход.
+  // эти проверки ходят в Roblox десятки секунд и задерживали весь проход. Кнопку человека
+  // (`fresh`) кэш не останавливает: покупатель мог только что открыть игру (FSMYG5V).
   const miss = passMiss.get(c.gamepassId);
-  if (miss && Date.now() - miss.at < MISS_TTL_MS) return { ok: false, reason: miss.reason };
+  if (!opts.fresh && miss && Date.now() - miss.at < MISS_TTL_MS) return { ok: false, reason: miss.reason };
   const guard = await assertOrderBuyable(prisma, c.id);
   if (guard.held) return { ok: false, reason: guard.reason };
   const pass = await checkPass(c);
@@ -748,6 +763,7 @@ async function prepare(c: Candidate, usable: Stock, money: number, ceiling = max
     if (/скрыта|ник владельца|не видит пасс/.test(pass.reason)) passMiss.set(c.gamepassId, { at: Date.now(), reason: pass.reason });
     return { ok: false, reason: pass.reason };
   }
+  passMiss.delete(c.gamepassId);
   // Пасс покупает ОДИН продавец ≤ нашего курса. Берём ёмкость из `usable` и списываем её:
   // второй пасс в том же проходе не уйдёт, если тот же продавец его уже не потянет —
   // иначе RBXRUBY отдаст его продавцу дороже (до курса из кабинета).
@@ -1519,7 +1535,7 @@ async function sendOne(orderId: string, by: string, usable: Stock, money: number
     c = { ...c, amount: next.amount, gamepassId: next.gamepassId, part: { id: next.id, position: next.position, count: parts.length } };
     attempt = prior.filter((p) => (p.payload as { partId?: string }).partId === next.id).length + 1;
   }
-  const prep = await prepare(c, usable, money, ceiling);
+  const prep = await prepare(c, usable, money, ceiling, { fresh: true });
   if (!prep.ok) return { ok: false, code: o.wbCode, message: prep.reason };
   await setRbxrubyExcluded(orderId, false, by);
   const ok = await submit(c, prep.pass, `admin:${by}`, attempt);

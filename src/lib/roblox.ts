@@ -378,7 +378,9 @@ export async function getUserGames(username: string) {
 
     return universes.map((game: any) => ({
       universeId: String(game.id),
-      rootPlaceId: game.rootPlaceId,
+      // `v2/users/{id}/games` отдаёт `rootPlace: { id }`, поля `rootPlaceId` в нём нет — без
+      // этого поиск пасса по публичным играм владельца не находил плейс никогда (FSMYG5V, 29.11.2026).
+      rootPlaceId: game.rootPlace?.id ?? game.rootPlaceId ?? null,
       name: game.name ?? "Game",
       image: thumbMap[String(game.id)] ?? null,
     }));
