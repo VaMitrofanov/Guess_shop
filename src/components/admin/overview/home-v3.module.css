@@ -44,8 +44,8 @@
 .heroCell { display: flex; flex-direction: column; gap: 8px; padding: 20px 22px; color: #ececf1; text-decoration: none; border-right: 1px solid; border-color: transparent; }
 .heroCell:hover { background: rgba(255, 255, 255, .03); }
 .heroTitle { display: flex; align-items: center; gap: 10px; }
-.heroTitle b { font-size: 20px; font-weight: 700; }
-.heroGo { margin-left: auto; font-size: 14px; font-weight: 700; }
+.heroTitle b { font-size: 20px; font-weight: 700; white-space: nowrap; }
+.heroGo { margin-left: auto; font-size: 14px; font-weight: 700; white-space: nowrap; }
 .heroBig { display: flex; align-items: baseline; gap: 10px; }
 .heroBig b { font-size: 46px; font-weight: 800; letter-spacing: -.03em; line-height: 1; }
 .heroBig span { color: #9fb8a8; }
