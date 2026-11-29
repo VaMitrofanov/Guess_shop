@@ -96,6 +96,8 @@ describe("гейт после ручной разморозки", () => {
   const review = (createdDate: string) => ({
     productValuation: 1, createdDate, nmId: 1, userName: "Екатерина",
     productDetails: { nmId: 1 }, text: "плохо",
+    // 29.11.2026: гейт морозит только по точной привязке (время заказа WB → этот заказ).
+    orderCodes: ["79PT6B3"],
   }) as any;
   it("старый отзыв и висяк — нет", () => {
     expect(decideGate(order, [review("2026-11-05T00:00:00Z")], T("2026-11-11T00:00:00Z").getTime())).toBeNull();

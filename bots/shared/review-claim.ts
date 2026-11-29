@@ -17,12 +17,12 @@
    • сверить нечем (заказ не через WB DBS, WB не ответил) → как раньше: админ.
    ───────────────────────────────────────────────────────────────────────── */
 
-import { db as defaultDb } from "./db";
+/* Без базы ботов, журнала бонусов и уведомлений: модуль берут и TG-бот, и Web
+   (для ВК: у ВК-бота нет токена WB и zod). Базу и начисление передаёт вызывающий,
+   сообщение покупателю шлёт тот, кто принял скрин. */
 import { fetchGateFeedbacks } from "./wb-delivery-api";
 import { attributeFeedbacks, normalizeName, reviewOrderTime, REVIEW_ORDER_WINDOW_MS, type WbFeedback } from "./buyout-gate";
-import { applyBonusDeltaTx } from "./order-benefits";
-import { REVIEW_BONUS_AMOUNT } from "./review-eligibility";
-import { tgSend, vkSend } from "./notify";
+import { REVIEW_BONUS_AMOUNT } from "./review-bonus-const";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = any;
@@ -49,9 +49,9 @@ function isCurrent(f: WbFeedback, byId: Map<string, WbFeedback>): boolean {
  */
 export async function checkReviewOnWb(
   orderId: string,
-  deps: { db?: Db; loadFeedbacks?: typeof fetchGateFeedbacks } = {},
+  deps: { db: Db; loadFeedbacks?: typeof fetchGateFeedbacks },
 ): Promise<WbReviewCheck> {
-  const db = deps.db ?? defaultDb;
+  const db = deps.db;
   const order = await db.wbOrder.findUnique({ where: { id: orderId }, select: { wbCode: true } });
   if (!order || String(order.wbCode).startsWith("DIR-")) return { kind: "unknown", why: "прямой заказ — отзыва на WB нет" };
   const mo = await db.wbMarketplaceOrder.findFirst({
@@ -127,8 +127,11 @@ export function reviewBuyerText(c: WbReviewCheck): string {
  * Начислить бонус за отзыв — одна точка для кнопки админа и автоначисления.
  * Идемпотентно: второй раз за тот же код (или прямой заказ) ничего не делает.
  */
+/** Начисление через журнал бонусов — у TG-бота и у Web свои (одинаковый ключ `review-bonus:<код>`). */
+export type ApplyBonusDelta = (tx: Db, input: { userId: string; deltaRobux: number; reason: string; referenceId?: string | null; idempotencyKey: string; metadata?: Record<string, unknown> }) => Promise<unknown>;
+
 export async function grantReviewBonusTx(
-  db: Db, input: { orderId: string; userId: string },
+  db: Db, input: { orderId: string; userId: string }, applyBonusDeltaTx: ApplyBonusDelta,
 ): Promise<{ paid: boolean; wbCode: string | null; expiry: Date | null }> {
   const reviewOrder = await db.wbOrder.findUnique({ where: { id: input.orderId }, select: { wbCode: true } });
   if (!reviewOrder) return { paid: false, wbCode: null, expiry: null };
@@ -165,7 +168,7 @@ export function reviewBonusMessageHtml(expiry: Date): string {
   return `🎁 <b>+${REVIEW_BONUS_AMOUNT} R$ зачислено на счёт!</b>\n\nСпасибо за отзыв! Действуют до ${expiryStr}.\n\nИспользуйте на прямой заказ — бонус добавится автоматически.`;
 }
 
-const stripHtml = (s: string) => s.replace(/<[^>]+>/g, "");
+export const stripReviewHtml = (s: string) => s.replace(/<[^>]+>/g, "");
 
 /**
  * Скрин отзыва пришёл: сверить с WB и либо начислить сами, либо отдать админу
@@ -174,25 +177,25 @@ const stripHtml = (s: string) => s.replace(/<[^>]+>/g, "");
  */
 export async function processReviewClaim(input: {
   orderId: string; userId: string;
-}, deps: { db?: Db; check?: typeof checkReviewOnWb } = {}): Promise<{
-  check: WbReviewCheck; granted: boolean; buyerText: string | null; adminLine: string;
+}, deps: { db: Db; applyBonusDeltaTx: ApplyBonusDelta; check?: typeof checkReviewOnWb }): Promise<{
+  check: WbReviewCheck; granted: boolean; buyerText: string | null; bonusHtml: string | null; adminLine: string;
 }> {
-  const db = deps.db ?? defaultDb;
+  const db = deps.db;
   const check = await Promise.race([
     (deps.check ?? checkReviewOnWb)(input.orderId, { db }),
     new Promise<WbReviewCheck>((r) => setTimeout(() => r({ kind: "unknown", why: "WB не ответил вовремя" }), 25_000)),
   ]).catch(() => ({ kind: "unknown", why: "ошибка сверки" }) as WbReviewCheck);
   const line = reviewCheckLine(check);
   if (reviewAutoApprovable(check)) {
-    const g = await grantReviewBonusTx(db, input);
+    const g = await grantReviewBonusTx(db, input, deps.applyBonusDeltaTx);
     if (g.paid && g.expiry) {
-      const user = await db.user.findUnique({ where: { id: input.userId }, select: { tgId: true, vkId: true } });
-      const html = `✅ Нашли ваш отзыв на Wildberries.\n\n${reviewBonusMessageHtml(g.expiry)}`;
-      if (user?.tgId) await tgSend(user.tgId, html, { parse_mode: "HTML", reply_markup: { inline_keyboard: [[{ text: "💰 Купить напрямую", callback_data: "start_direct" }]] } }).catch(() => undefined);
-      else if (user?.vkId) await vkSend(user.vkId, stripHtml(html)).catch(() => undefined);
-      return { check, granted: true, buyerText: null, adminLine: `${line}\n🤖 Бонус +${REVIEW_BONUS_AMOUNT} R$ начислен автоматически` };
+      return {
+        check, granted: true, buyerText: null,
+        bonusHtml: `✅ Нашли ваш отзыв на Wildberries.\n\n${reviewBonusMessageHtml(g.expiry)}`,
+        adminLine: `${line}\n🤖 Бонус +${REVIEW_BONUS_AMOUNT} R$ начислен автоматически`,
+      };
     }
-    return { check, granted: false, buyerText: "🎁 Бонус за этот отзыв уже начислен ранее.", adminLine: `${line}\n(бонус уже был начислен)` };
+    return { check, granted: false, buyerText: "🎁 Бонус за этот отзыв уже начислен ранее.", bonusHtml: null, adminLine: `${line}\n(бонус уже был начислен)` };
   }
-  return { check, granted: false, buyerText: reviewBuyerText(check), adminLine: line };
+  return { check, granted: false, buyerText: reviewBuyerText(check), bonusHtml: null, adminLine: line };
 }

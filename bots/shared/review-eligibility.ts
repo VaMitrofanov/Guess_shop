@@ -14,7 +14,8 @@
 import type { WbOrderStatus } from "@prisma/client";
 import { db } from "./db";
 
-export const REVIEW_BONUS_AMOUNT = 100;
+import { REVIEW_BONUS_AMOUNT } from "./review-bonus-const";
+export { REVIEW_BONUS_AMOUNT };
 export const REVIEW_BONUS_EXPIRY_DAYS = 30;
 
 const ACTIVE_ORDER_STATUSES: WbOrderStatus[] = [

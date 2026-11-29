@@ -162,6 +162,17 @@ export function revealFailText(status: string): string {
   }
 }
 
+/** 🎁 Сверка скрина отзыва с WB для ВК-бота (29.11.2026): у ВК нет токена WB — сверяет Web. */
+export async function reviewClaimViaWeb(orderId: string, userId: string): Promise<{
+  granted: boolean; buyerText: string | null; bonusHtml: string | null; adminLine: string;
+} | null> {
+  const { status, data } = await signedPost<{ ok?: boolean; granted?: boolean; buyerText?: string | null; bonusHtml?: string | null; adminLine?: string }>(
+    "/api/internal/review-claim", { orderId, userId }, 40_000,
+  ).catch(() => ({ status: 0, data: {} as never }));
+  if (status !== 200 || !data?.ok) return null;
+  return { granted: Boolean(data.granted), buyerText: data.buyerText ?? null, bonusHtml: data.bonusHtml ?? null, adminLine: data.adminLine ?? "" };
+}
+
 /** Тик автовыкупа RBXRUBY (28.11.2026). Режим живёт на Web (`RBXRUBY_MODE`), при off Web сразу отвечает. */
 export async function rbxrubyTick(): Promise<Record<string, unknown> | null> {
   const { status, data } = await signedPost<Record<string, unknown>>("/api/internal/rbxruby/tick", {}, 110_000);

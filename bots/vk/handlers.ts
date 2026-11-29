@@ -78,6 +78,7 @@ import { clearGamepassFails, reportGamepassFail, type GamepassFailReason } from 
 import { heldOrderBuyerText, isOrderHeld } from "../shared/held-order-notice";
 import { PARKED_KEY_LINE, parkRobloxKey } from "../shared/parked-key";
 import { createChangeNickWindow, nickChangeAllowedFor, nickChangeTooLateText } from "../shared/change-nick-window";
+import { reviewClaimViaWeb } from "../shared/codes-bot-api";
 import { classifyBuyerInput, errText, recordBuyerDeadEnd, STRAY_KEY_STATUSES, type BuyerStepClient, type StrayKeyDb } from "../shared/buyer-step";
 
 /** Узкие представления `db` для шага геймпасса — без `any`. */
@@ -5371,8 +5372,20 @@ async function handleReviewScreenshot(
 
   clearState(vkUserId);
 
-  // Сверка с WB — только в TG-боте (у ВК-бота нет токена WB и zod в образе); здесь решает админ.
-  await ctx.reply("✅ Скриншот получили — менеджер проверит отзыв. После одобрения +100 R$ появятся на бонусном балансе для следующей прямой покупки в боте или на robloxbank.ru.");
+  // 🎁 Сверка с WB (29.11.2026, W34975Z) — через Web: у ВК-бота нет токена WB и zod.
+  await ctx.reply("🔎 Проверяю ваш отзыв на Wildberries…");
+  const claim = await reviewClaimViaWeb(orderId, user.id as string);
+  if (!claim) {
+    await ctx.reply("✅ Скриншот получили — менеджер проверит отзыв. После одобрения +100 R$ появятся на бонусном балансе для следующей прямой покупки в боте или на robloxbank.ru.");
+  } else {
+    if (claim.buyerText) await ctx.reply(claim.buyerText);
+    if (claim.bonusHtml) {
+      await ctx.reply({
+        message: claim.bonusHtml.replace(/<[^>]+>/g, ""),
+        keyboard: Keyboard.builder().textButton({ label: "💎 Купить напрямую", payload: { command: "start_direct" }, color: "positive" }).inline(),
+      });
+    }
+  }
 
   // Forward to Telegram admins
   const reviewerName = user.name ?? await vkGetName(vkUserId);
@@ -5382,6 +5395,8 @@ async function handleReviewScreenshot(
       userId:      user.id as string,
       photoSource: url,
       userDisplay: vkUserDisplay(reviewerName, vkUserId),
+      wbLine:      claim?.adminLine ?? "WB: не сверили — Web не ответил",
+      granted:     claim?.granted ?? false,
     });
   } catch (err) {
     console.error("[VK] sendAdminReviewCard failed:", err);

@@ -5439,8 +5439,11 @@ async function submitReviewPhotoTg(bot: Telegraf, ctx: any, user: any, orderId: 
     void reactTo(bot.telegram as never, ctx.chat?.id, ctx.message?.message_id, TG_REACTION.thanks);
     // 🎁 Сверка с WB (29.11.2026, W34975Z): отзыв принимаем по данным WB, а не по кнопке.
     await ctx.reply("🔎 Проверяю ваш отзыв на Wildberries…");
-    const claim = await processReviewClaim({ orderId, userId: user.id as string });
+    const claim = await processReviewClaim({ orderId, userId: user.id as string }, { db, applyBonusDeltaTx });
     if (claim.buyerText) await ctx.reply(claim.buyerText);
+    if (claim.bonusHtml) {
+      await ctx.reply(claim.bonusHtml, { parse_mode: "HTML", ...Markup.inlineKeyboard([[Markup.button.callback("💰 Купить напрямую", CB.startDirect)]]) });
+    }
 
     try {
       await sendAdminReviewCard({
@@ -7901,7 +7904,7 @@ export function registerCallbacks(bot: Telegraf): void {
       }
 
       // Одна точка начисления для кнопки и автоматики (`review-claim.ts`, 29.11.2026).
-      const grant = await grantReviewBonusTx(db, { orderId, userId });
+      const grant = await grantReviewBonusTx(db, { orderId, userId }, applyBonusDeltaTx);
       const paid = grant.paid;
 
       if (!paid) {
