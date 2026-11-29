@@ -866,6 +866,10 @@ interface ReviewCardPayload {
   userId:      string;   // DB User.id
   photoSource: string;   // Telegram file_id OR public HTTPS URL (VK photo)
   userDisplay: string;
+  /** Сверка с WB (`review-claim.ts`, 29.11.2026): что нашли в отзывах WB. */
+  wbLine?:     string;
+  /** Бонус уже начислен автоматически — карточка-факт, без кнопок. */
+  granted?:    boolean;
 }
 
 
@@ -1296,14 +1300,14 @@ async function stampUndeliveredReview(payload: ReviewCardPayload): Promise<void>
 export async function sendAdminReviewCard(payload: ReviewCardPayload): Promise<void> {
   const code = await orderCode(payload.orderId);
   const caption = formatAdminNotice({
-    marker: "action",
+    marker: payload.granted ? "done" : "action",
     zone: "ОТЗЫВ",
-    title: "скриншот отзыва",
-    lines: [orderRef({ code }, [payload.userDisplay])],
-    next: "проверить скрин и начислить +100 R$",
+    title: payload.granted ? "отзыв подтверждён WB — бонус начислен" : "скриншот отзыва",
+    lines: [orderRef({ code }, [payload.userDisplay]), ...(payload.wbLine ? [escapeHtml(payload.wbLine)] : [])],
+    next: payload.granted ? null : "проверить скрин и начислить +100 R$",
   });
 
-  const reply_markup = {
+  const reply_markup = payload.granted ? { inline_keyboard: [] as never[] } : {
     inline_keyboard: [[
       { text: "🎁 Начислить +100 R$", callback_data: CB.reviewOk(payload.orderId, payload.userId) },
       { text: "❌ Отклонить",         callback_data: CB.reviewNo(payload.orderId, payload.userId) },

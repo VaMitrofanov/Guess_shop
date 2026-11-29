@@ -236,6 +236,18 @@ export function matchBadReview(order: GateOrder, feedbacks: WbFeedback[]): WbFee
   return buyerCurrentReviews(order, feedbacks, byId).find(isBad) ?? null;
 }
 
+/**
+ * Плохой отзыв, по которому гейт вправе ЗАМОРОЗИТЬ (29.11.2026, владелец: «надо
+ * быть уверенным, что отзыв оставил именно этот покупатель»): только точная
+ * привязка — WB отдал время заказа автора, и оно совпало с этим заказом
+ * (`orderCodes`). Совпадение по одному имени — возможен тёзка: не морозим.
+ * Для «держать замок / не снимать» по-прежнему `matchBadReview` (осторожно).
+ */
+export function exactBadReview(order: GateOrder, feedbacks: WbFeedback[]): WbFeedback | null {
+  const byId = indexById(feedbacks);
+  return buyerCurrentReviews(order, feedbacks, byId).find((f) => isBad(f) && f.orderCodes !== undefined) ?? null;
+}
+
 /** Плохой отзыв, переписанный на хороший: последняя версия и худшая из прежних. */
 export interface FixedReview {
   review: WbFeedback;
@@ -324,7 +336,7 @@ interface GateDecision {
  */
 export function decideGate(order: GateOrder, feedbacks: WbFeedback[], now: number = Date.now()): GateDecision | null {
   const manualAt = order.manualReleaseAt?.getTime() ?? null;
-  const bad = matchBadReview(order, feedbacks);
+  const bad = exactBadReview(order, feedbacks);
   const badIsNew = bad && (manualAt === null
     || (bad.createdDate ? new Date(bad.createdDate).getTime() > manualAt : false));
   if (manualAt !== null && !badIsNew) return null;

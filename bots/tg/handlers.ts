@@ -83,6 +83,7 @@ import { heldOrderBuyerText, isOrderHeld } from "../shared/held-order-notice";
 import { PARKED_KEY_LINE, parkRobloxKey } from "../shared/parked-key";
 import { createChangeNickWindow, nickChangeAllowedFor, nickChangeTooLateText } from "../shared/change-nick-window";
 import { RBXRUBY_BUSY_TEXT, lockManualBuyBot, rbxrubyOpenFor } from "../shared/rbxruby-guard";
+import { grantReviewBonusTx, processReviewClaim } from "../shared/review-claim";
 import { classifyBuyerInput, errText, recordBuyerDeadEnd, STRAY_KEY_STATUSES, type BuyerStepClient, type StrayKeyDb } from "../shared/buyer-step";
 import { escapeReviewReason, normalizeCustomReviewReason, REVIEW_REJECT_REASONS, reviewRejectReasonText } from "../shared/review-reject";
 
@@ -103,7 +104,7 @@ import { PENDING_MENU_BUTTON, PENDING_PAGE_BUTTON, PENDING_PAGE_URL, pendingInfo
 import { robuxWaitText } from "../shared/robux-wait";
 import { PASS_ID_IMAGE, PASS_ID_IMAGE_CAPTION, passIdHelpText } from "../shared/passid-help";
 import { tryTgAi } from "./tg-ai";
-import { fetchSupportImage, isConversationalText, SCREENSHOT_OWN_FLOW_RE } from "../shared/support-ai";
+import { fetchSupportImage, SCREENSHOT_OWN_FLOW_RE } from "../shared/support-ai";
 import { robuxGotCardText } from "../shared/robux-got-card";
 import { GP_HIDDEN_ITEM, STAGE_KEYS, faqContextLines, faqStage, gpPassPrice, personalFaqAnswer, priceLabelSuffix, stageNextLine, type FaqStage } from "../shared/smart-faq";
 import {
@@ -5355,7 +5356,8 @@ export function registerPhoto(bot: Telegraf): void {
     //     Pending распознаётся. Фото без подписи и подписи про отзыв/оплату — прежним путём.
     {
       const caption = (ctx.message.caption ?? "").trim();
-      if (!reviewExplicit && !ADMIN_IDS.includes(tgId) && caption && !SCREENSHOT_OWN_FLOW_RE.test(caption) && isConversationalText(caption)) {
+      // 29.11.2026 (W34975Z): любая подпись (кроме отзыва/оплаты) — к ИИ, не только вопрос.
+      if (!reviewExplicit && !ADMIN_IDS.includes(tgId) && caption.length >= 3 && !SCREENSHOT_OWN_FLOW_RE.test(caption)) {
         const link = await ctx.telegram.getFileLink(ctx.message.photo.at(-1)!.file_id).catch(() => null);
         const image = link ? await fetchSupportImage(String(link)) : undefined;
         const took = await tryTgAi(caption, {
@@ -5435,9 +5437,10 @@ async function submitReviewPhotoTg(bot: Telegraf, ctx: any, user: any, orderId: 
 
     // ✨ З7: 🙏 на скрин отзыва — сразу, до проверки.
     void reactTo(bot.telegram as never, ctx.chat?.id, ctx.message?.message_id, TG_REACTION.thanks);
-    await ctx.reply(
-      "✅ Скриншот получен! Ожидай решения администратора — обычно это занимает до 30 минут."
-    );
+    // 🎁 Сверка с WB (29.11.2026, W34975Z): отзыв принимаем по данным WB, а не по кнопке.
+    await ctx.reply("🔎 Проверяю ваш отзыв на Wildberries…");
+    const claim = await processReviewClaim({ orderId, userId: user.id as string });
+    if (claim.buyerText) await ctx.reply(claim.buyerText);
 
     try {
       await sendAdminReviewCard({
@@ -5445,6 +5448,8 @@ async function submitReviewPhotoTg(bot: Telegraf, ctx: any, user: any, orderId: 
         userId:      user.id as string,
         photoSource: fileId,
         userDisplay: userDisplay(ctx.from),
+        wbLine:      claim.adminLine,
+        granted:     claim.granted,
       });
     } catch (err) {
       console.error("[TG] sendAdminReviewCard failed:", err);
@@ -7895,38 +7900,9 @@ export function registerCallbacks(bot: Telegraf): void {
         return;
       }
 
-      // Atomic idempotency guard: mark this specific code + increment balance in one transaction.
-      // Direct orders (DIR- prefix) have no WbCode row — use user.reviewBonusGrantedAt as guard instead.
-      const isDirectOrder = (reviewOrder.wbCode as string).startsWith("DIR-");
-      let paid = false;
-      await db.$transaction(async (tx: any) => {
-        if (isDirectOrder) {
-          // Idempotency for direct orders: check reviewBonusGrantedAt hasn't been set yet.
-          const u = await tx.user.findUnique({ where: { id: userId }, select: { reviewBonusGrantedAt: true } });
-          if (u?.reviewBonusGrantedAt) return; // already paid
-        } else {
-          const result = await tx.wbCode.updateMany({
-            where: { code: reviewOrder.wbCode, reviewBonusClaimed: false },
-            data: { reviewBonusClaimed: true },
-          });
-          if (result.count === 0) return; // already paid
-        }
-        // U3: начисление тоже идёт через единую точку — иначе журнал бонусов
-        // расходится с балансом (сверка 26.07 нашла 41 такого пользователя).
-        await applyBonusDeltaTx(tx, {
-          userId,
-          deltaRobux: REVIEW_BONUS_AMOUNT,
-          reason: "REVIEW_BONUS",
-          referenceId: orderId,
-          idempotencyKey: `review-bonus:${reviewOrder.wbCode}`,
-          metadata: { orderId, wbCode: reviewOrder.wbCode },
-        });
-        await tx.user.update({
-          where: { id: userId },
-          data: { reviewBonusGrantedAt: new Date(), reviewReminderLevel: 0 },
-        });
-        paid = true;
-      });
+      // Одна точка начисления для кнопки и автоматики (`review-claim.ts`, 29.11.2026).
+      const grant = await grantReviewBonusTx(db, { orderId, userId });
+      const paid = grant.paid;
 
       if (!paid) {
         // Карточку всё равно закрываем: бонус за этот отзыв уже отдан, и
@@ -7938,14 +7914,7 @@ export function registerCallbacks(bot: Telegraf): void {
       }
 
       const user = await db.user.findUnique({ where: { id: userId } });
-      const expiryDate = new Date();
-      expiryDate.setDate(expiryDate.getDate() + 30);
-      // Set bonusExpiresAt on the user
-      await db.user.update({
-        where: { id: userId },
-        data: { bonusExpiresAt: expiryDate },
-      });
-      const expiryStr = expiryDate.toLocaleDateString("ru-RU", {
+      const expiryStr = (grant.expiry ?? new Date()).toLocaleDateString("ru-RU", {
         day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Moscow",
       });
       const bonusMsg =

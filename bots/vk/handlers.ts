@@ -112,7 +112,7 @@ import { SUPPORT_CONTEXT_LABELS } from "../shared/support-context-labels";
 
 /** Темы кнопки поддержки, где сначала отвечает ИИ (28.11.2026). Робуксы/Pending — свой путь со скрином. */
 const AI_FIRST_INTAKE = new Set(["general", "no_place", "code_not_found", "pass_format", "pass_not_found", "pass_private", "pass_inactive", "pass_price", "pass_deleted", "rejected", "resubmit"]);
-import { fetchSupportImage, isConversationalText, SCREENSHOT_OWN_FLOW_RE } from "../shared/support-ai";
+import { fetchSupportImage, SCREENSHOT_OWN_FLOW_RE } from "../shared/support-ai";
 import { PASS_ID_IMAGE, PASS_ID_IMAGE_CAPTION, passIdHelpText } from "../shared/passid-help";
 import { robuxGotCardText } from "../shared/robux-got-card";
 
@@ -1510,9 +1510,13 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
     // квеста, а скриншот отзыва/оплаты — до своей ветки, а не в поддержку.
     // Скриншот, который бот сам попросил («в Pending меньше суммы»), — всегда
     // менеджеру, даже если человек может получить бонус за отзыв (EP8VZDU, 26.10).
+    // Фото при открытом обращении — в поддержку вместе с подписью; в отзывы — только
+    // если человек сам нажал «📸 Прислать отзыв» (зеркало TG, 29.11.2026: W34975Z
+    // прислал «Прошло 2 недели» со скрином — бот спросил «что на скриншоте?»,
+    // принял его как отзыв, а обращение потерялось).
     const intakeIsFlow =
       looksLikeFlowInput(text, { passId: extractPassId(text) !== null, expectsNick: intakeAwaitsNick }) ||
-      (intakePhoto && !intakeNeedsScreenshot(intake.contextKey) && await hasPendingProofPhoto(vkUserId));
+      (intakePhoto && !intakeNeedsScreenshot(intake.contextKey) && intakeState?.type === "AWAITING_REVIEW");
     if (!intakeIsFlow && intakeNeedsScreenshot(intake.contextKey) && !intakePhoto) {
       // «В Pending меньше номинала» — только со скриншотом (владелец, 24.10.2026).
       await ctx.reply(robuxScreenshotRepeatText());
@@ -1578,7 +1582,8 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
   if (
     !msgPayload?.command &&
     // 📷 С 27.11.2026 фото с вопросом в подписи тоже к ИИ (не про отзыв/оплату).
-    (!messageHasPhoto(ctx) || (isConversationalText(text) && !SCREENSHOT_OWN_FLOW_RE.test(text))) &&
+    // Фото с подписью (кроме отзыва/оплаты) — к ИИ: «Прошло 2 недели» + скрин — жалоба, не отзыв (W34975Z).
+    (!messageHasPhoto(ctx) || (text.trim().length >= 3 && !SCREENSHOT_OWN_FLOW_RE.test(text))) &&
     extractPassId(text) === null &&
     vkStateAllowsAi(getState(vkUserId)?.type) &&
     (looksLikeNickRequest(text) || !(await isSupportPaused(vkUserId))) &&
@@ -5366,7 +5371,8 @@ async function handleReviewScreenshot(
 
   clearState(vkUserId);
 
-  await ctx.reply("✅ Отзыв получен! Менеджер проверит его в ближайшее время. После одобрения +100 R$ появятся на бонусном балансе для следующей прямой покупки в боте или на robloxbank.ru.");
+  // Сверка с WB — только в TG-боте (у ВК-бота нет токена WB и zod в образе); здесь решает админ.
+  await ctx.reply("✅ Скриншот получили — менеджер проверит отзыв. После одобрения +100 R$ появятся на бонусном балансе для следующей прямой покупки в боте или на robloxbank.ru.");
 
   // Forward to Telegram admins
   const reviewerName = user.name ?? await vkGetName(vkUserId);

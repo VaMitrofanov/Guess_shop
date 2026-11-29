@@ -89,7 +89,7 @@ describe("matchBadReview", () => {
 
 describe("decideGate", () => {
   it("плохой отзыв важнее висяка", () => {
-    const d = decideGate(order({ createdAt: daysAgo(40) }), [feedback()], NOW);
+    const d = decideGate(order({ createdAt: daysAgo(40) }), [feedback({ orderCodes: ["AAAAAAA"] })], NOW);
     expect(d?.rule).toBe("bad_review");
   });
 
@@ -100,10 +100,21 @@ describe("decideGate", () => {
   });
 
   it("заказ без пасса (staleCheck=false) ловится по отзыву, но не как висяк — W3QKRAA", () => {
-    const fresh = decideGate(order({ staleCheck: false }), [feedback()], NOW);
+    const fresh = decideGate(order({ staleCheck: false }), [feedback({ orderCodes: ["AAAAAAA"] })], NOW);
     expect(fresh?.rule).toBe("bad_review");
     expect(fresh?.review?.productValuation).toBe(1);
     expect(decideGate(order({ staleCheck: false, createdAt: daysAgo(40), buyerName: "Никто" }), [feedback()], NOW)).toBeNull();
+  });
+
+  it("совпадение только по имени (WB не дал время заказа) — не морозим: тёзка (29.11.2026)", () => {
+    // Юлия ★1 на тот же товар, но без времени заказа WB: чей отзыв — не доказано.
+    expect(decideGate(order(), [feedback()], NOW)).toBeNull();
+    // Время заказа WB привязало отзыв к ЭТОМУ заказу — морозим.
+    expect(decideGate(order(), [feedback({ orderCodes: ["AAAAAAA"] })], NOW)?.rule).toBe("bad_review");
+    // …а к чужому — нет, даже при совпадении имени.
+    expect(decideGate(order(), [feedback({ orderCodes: ["BBBBBBB"] })], NOW)).toBeNull();
+    // Держать уже стоящий замок совпадение по имени по-прежнему может (осторожно).
+    expect(matchBadReview(order(), [feedback()])).not.toBeNull();
   });
 
   it("свежий чистый заказ — ничего", () => {
@@ -130,7 +141,7 @@ describe("runBuyoutGate", () => {
       order({ wbCode: "BADREVW", createdAt: daysAgo(2) }),
       order({ wbCode: "STALE00", createdAt: daysAgo(40), buyerName: "Тихий" }),
       order({ wbCode: "CLEAN00", createdAt: daysAgo(2), buyerName: "Тихий" }),
-    ], [feedback()]);
+    ], [feedback({ orderCodes: ["BADREVW"] })]);
     const res = await runBuyoutGate(deps);
     expect(res.frozen.map((f) => f.wbCode).sort()).toEqual(["BADREVW", "STALE00"]);
     expect(frozen.map((f) => f.code).sort()).toEqual(["BADREVW", "STALE00"]);
@@ -204,7 +215,7 @@ describe("исправленный отзыв", () => {
   });
 
   it("свой замок гейт узнаёт, перебитый заявкой или человеком — нет", () => {
-    const d = decideGate(order(), [feedback()], NOW)!;
+    const d = decideGate(order(), [feedback({ orderCodes: ["AAAAAAA"] })], NOW)!;
     expect(isGateReviewHold({ reason: d.reason, createdBy: "гейт выкупа" })).toBe(true);
     expect(isGateReviewHold({ reason: d.reason, createdBy: "автозащита" })).toBe(false);
     expect(isGateReviewHold({ reason: "заказ висит 30 дн.", createdBy: "гейт выкупа" })).toBe(false);
