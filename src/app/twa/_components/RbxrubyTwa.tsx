@@ -8,6 +8,7 @@ import BottomSheet from "./BottomSheet";
 import { useRbxrubyPlan } from "@/lib/use-rbxruby-plan";
 import { useRbxrubyBoard } from "@/lib/use-rbxruby-board";
 import { RaiseIcon } from "@/components/icons/order-marks";
+import { rbxrubyTheory } from "@/lib/home-sections";
 import {
   LANES, LANE_LABEL, MARKET_SCALE, MARKET_TICKS, NOMINALS, RATE_PRESETS,
   RB_BUYNOW, agoLabel, ageLabel, availableAt, boardFeedMatches, canBuyNowCard, boardFoundCount, boardQuery, filterBoard, biggestNominalFor, boardPlanText, episodeLabel, fmtUsd, hhmm, laneLabel, minutesLabel, partAmountLabel, partsLabel, secondsTo, stockSpark, timesLabel,
@@ -238,6 +239,8 @@ export function RbxrubyBoardTwa({ token }: { token: string }) {
           {board.budget.nextImportant && <span>важный без денег: {board.budget.nextImportant.code} · {num(board.budget.nextImportant.amount)} R$ — докинуть {fmtUsd(board.budget.nextImportant.lack)}</span>}
         </div>
       )}
+
+      <CalcTwa d={d} />
 
       <div role="search" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
         <label style={{ display: "flex", alignItems: "center", gap: 8, height: 46, padding: "0 12px", borderRadius: 12, background: "rgba(255,255,255,0.07)", color: C.textSecondary }}>
@@ -547,6 +550,33 @@ function MarketTwa({ d, board, onRate }: { d: RbxrubyOverviewView; board: Rbxrub
             </div>
           ))}
         </div>
+      )}
+    </div>
+  );
+}
+
+/** 📐 Расчёт RBXRUBY (30.11.2026): сколько заказов можно отдать и сколько денег по каждому курсу. */
+function CalcTwa({ d }: { d: RbxrubyOverviewView }) {
+  const t = rbxrubyTheory(d);
+  if (!t) return null;
+  return (
+    <div style={{ padding: 14, borderRadius: 18, background: "rgba(255,255,255,0.05)", display: "flex", flexDirection: "column", gap: 10 }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+        <b style={{ fontSize: 17 }}>Расчёт: через RBXRUBY можно {t.count} из {t.total}</b>
+        <span style={{ fontSize: 13, color: C.textSecondary }}>{num(t.robux)} R$ клиентам · пассов на {num(t.pass)} R$ · проверка {hhmm(t.at)}</span>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6 }}>
+        {t.rates.map((r) => (
+          <div key={r.rate} style={{ padding: "8px 10px", borderRadius: 12, display: "flex", flexDirection: "column", gap: 1, minWidth: 0,
+            background: r.current ? "rgba(100,168,255,0.12)" : "rgba(255,255,255,0.05)", border: `1px solid ${r.current ? "rgba(100,168,255,0.45)" : "transparent"}` }}>
+            <span style={{ fontSize: 13, color: C.textSecondary }}>по {String(r.rate).replace(".", ",")}{r.current ? " ·" : ""}</span>
+            <b style={{ fontSize: 17, fontVariantNumeric: "tabular-nums" }}>{fmtUsd(r.usd)}</b>
+            <span style={{ fontSize: 12, color: r.lack > 0 ? C.orange : C.green, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{r.lack > 0 ? `+${fmtUsd(r.lack)}` : "хватает"}</span>
+          </div>
+        ))}
+      </div>
+      {t.total > t.count && t.reasons.length > 0 && (
+        <span style={{ fontSize: 13, color: C.textTertiary }}>Остальные {t.total - t.count} — руками: {t.reasons.map((r) => `${r.why} ${r.count}`).join(" · ")}</span>
       )}
     </div>
   );

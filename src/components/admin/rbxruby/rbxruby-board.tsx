@@ -9,6 +9,7 @@ import {
   type RbxrubyBoardCardView, type RbxrubyBoardView, type RbxrubyOverviewView,
 } from "@/lib/rbxruby-view";
 import { RbxrubySettingsForm } from "./rbxruby-panel";
+import { rbxrubyTheory } from "@/lib/home-sections";
 import { RaiseIcon } from "@/components/icons/order-marks";
 import st from "./rbxruby-board.module.css";
 
@@ -127,6 +128,7 @@ export default function RbxrubyBoard() {
 
       <Kpis d={d} board={board} />
       <Budget board={board} />
+      <Theory d={d} />
 
       {/* ── ГЛАВНОЕ: выкупить сейчас ── */}
       <section className={st.card} aria-label="Выкупить сейчас">
@@ -461,6 +463,35 @@ function Budget({ board }: { board: RbxrubyBoardView }) {
           {g.nextImportant && <span>Важный без денег: <b className={st.code}>{g.nextImportant.code}</b> {num(g.nextImportant.amount)} R$ — докинуть {fmtUsd(g.nextImportant.lack)}</span>}
           <span>Чтобы ушли все {total}: {byDay ? "поднять лимит" : "пополнить"} на {fmtUsd(g.needAll)}</span>
         </div>
+      )}
+    </section>
+  );
+}
+
+/** 📐 Расчёт RBXRUBY: сколько заказов можно отдать и сколько денег по каждому курсу (30.11.2026). */
+function Theory({ d }: { d: RbxrubyOverviewView }) {
+  const t = rbxrubyTheory(d);
+  if (!t) return null;
+  return (
+    <section className={st.card} aria-label="Расчёт RBXRUBY">
+      <div className={st.cardHead}>
+        <div>
+          <h2>Расчёт: через RBXRUBY можно {t.count} из {t.total}</h2>
+          <span className={st.muted}>{num(t.robux)} R$ клиентам · пассов на {num(t.pass)} R$ · сколько нужно по каждому курсу · проверка очереди {hhmm(t.at)}</span>
+        </div>
+      </div>
+      <div className={st.theoryRates}>
+        {t.rates.map((r) => (
+          <div key={r.rate} className={cn(st.theoryRate, r.current && st.theoryCurrent)}>
+            <span className={st.muted}>по {String(r.rate).replace(".", ",")}{r.current ? " · потолок" : ""}</span>
+            <b>{fmtUsd(r.usd)}</b>
+            <small className={r.lack > 0 ? st.planWarn : st.planGood}>{r.lack > 0 ? `докинуть ${fmtUsd(r.lack)}` : "баланса хватает"}</small>
+            <small className={st.muted}>{r.stock > 0 ? `продавцов на ${num(r.stock)} R$` : "продавцов нет"}</small>
+          </div>
+        ))}
+      </div>
+      {t.total > t.count && t.reasons.length > 0 && (
+        <span className={st.muted}>Остальные {t.total - t.count} — руками: {t.reasons.map((r) => `${r.why} ${r.count}`).join(" · ")}</span>
       )}
     </section>
   );

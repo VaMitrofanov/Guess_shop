@@ -56,6 +56,13 @@ a.code:hover { text-decoration: underline; }
 @keyframes arm { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.3); } }
 .armed { background: #ff9f0a !important; color: #111 !important; border-color: #ff9f0a !important; animation: arm .8s infinite; }
 
+/* 📐 «Расчёт RBXRUBY» (30.11.2026) */
+.theoryRates { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.theoryRate { padding: 10px 12px; border-radius: 12px; background: rgba(255, 255, 255, .04); border: 1px solid rgba(255, 255, 255, .06); display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.theoryRate b { font-size: 20px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.theoryRate small { font-size: 12.5px; }
+.theoryCurrent { border-color: rgba(125, 156, 255, .5); background: rgba(125, 156, 255, .08); }
+
 /* 🔍 поиск по разделу (30.11.2026) */
 .searchRow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .search { flex: 1 1 360px; max-width: 560px; display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 12px; border-radius: 12px; background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .1); color: #a1a1aa; }

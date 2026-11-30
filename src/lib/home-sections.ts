@@ -163,3 +163,33 @@ export function rateCalc(rbx: RbxrubyOverviewView | null, rate: number) {
 }
 
 export const HOME_RATES = [3.0, 3.3, 3.5, 3.8] as const;
+
+/**
+ * 📐 «Расчёт RBXRUBY» (30.11.2026, владелец: «сколько всего ГП мы в теории можем выкупить
+ * через руби и сколько бабок по какому курсу понадобится»). Годные по проверке очереди (пасс, цена,
+ * плейс — без продавцов и правил), их пассы × курс; сколько не хватает баланса и сколько продавцов
+ * по этой цене видно сейчас. Курсы — `HOME_RATES` + 4 + текущий потолок. Слово «в теории» на
+ * экране не пишем (владелец): блок называется «Расчёт».
+ */
+export function rbxrubyTheory(rbx: RbxrubyOverviewView | null) {
+  const audit = rbx?.audit;
+  if (!rbx || !audit) return null;
+  const ceiling = rbx.settings.maxRate;
+  const rates = Array.from(new Set([...HOME_RATES, 4.0, ceiling])).sort((a, b) => a - b);
+  const balance = rbx.balance ?? 0;
+  return {
+    at: audit.at,
+    total: audit.total,
+    count: audit.ready.count,
+    robux: audit.ready.robux,
+    pass: audit.ready.pass,
+    balance,
+    ceiling,
+    /** Остальные — руками: самые частые причины проверки. */
+    reasons: audit.reasons.slice(0, 3),
+    rates: rates.map((rate) => {
+      const c = rateCalc(rbx, rate);
+      return { rate, usd: c.usd, lack: Math.max(0, Math.round((c.usd - balance) * 100) / 100), cover: c.cover, stock: c.stock, current: Math.abs(rate - ceiling) < 1e-9 };
+    }),
+  };
+}
