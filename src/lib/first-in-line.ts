@@ -162,8 +162,9 @@ export async function loadFirstInLine(): Promise<FirstInLine> {
   const nagOf = (row: (typeof rows)[number]) => {
     const r = rush.get(row.id);
     if (!r) return null;
-    // Заказу меньше суток — сколько бы ни писал, не поднимаем (владелец, 28.11).
-    if (!nagOldEnough(row.createdAt)) return null;
+    // Ждёт меньше суток — сколько бы ни писал, не поднимаем (владелец, 28.11). «Ждёт» — с
+    // добавления геймпасса (`since` = pendingAt), а не с ввода кода (владелец, 30.11.2026).
+    if (!nagOldEnough(row.since)) return null;
     if (row.nagDismissedAt && r.lastAt.getTime() <= row.nagDismissedAt.getTime()) return null;
     const after = row.nagDismissedAt?.getTime() ?? 0;
     const tone = worstTone((tonesByCode.get(row.wbCode) ?? []).filter((t) => t.at.getTime() > after).map((t) => t.tone));

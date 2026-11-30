@@ -1937,6 +1937,8 @@ html.twa-route-active [contenteditable="true"] {
   font-size: 14px; font-weight: 700; letter-spacing: .01em; white-space: nowrap;
 }
 .twa-oc-chev { flex: 0 0 auto; color: #777181; font-size: 14px; font-style: normal; }
+/* ✋/🤖 Кто выкупает (30.11.2026) — справка, а не метка: без фона, мельче. */
+.twa-oc-rbx { flex: 0 1 auto; min-width: 0; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Код ВБ — якорь: заказ ищут и называют именно по нему, поэтому он крупный,
    всегда на одном месте и копируется тапом. */
 .twa-oc-code {
@@ -2506,4 +2508,36 @@ html { scroll-behavior: smooth; }
 .twa-oc-more.twa-oc-set {
   background: rgba(167,139,250,.16); color: #c9b8ff;
   box-shadow: inset 0 0 0 1.5px rgba(167,139,250,.7);
+}
+
+
+/* ✨ «Можно выкупить сейчас» (30.11.2026) — один приём на сайт и TWA. Заказ, который RBXRUBY
+   выкупит прямо сейчас под баланс (продавец ≤ потолка берёт пасс целиком и хватает денег),
+   мягко мерцает: по строке проходит блик, рамка дышит цветом раздела RBXRUBY. Класс ставит
+   `RB_BUYNOW` (rbxruby-view.ts) по `canBuyNowCard` / `canBuyNowRow` / `rbx.now`.
+   Рамка — `outline`, а не тень: тень у строки заказа занята курсором клавиатуры. */
+@keyframes rb-buynow-ring {
+  0%, 100% { outline-color: rgba(74, 222, 128, .28); }
+  50% { outline-color: rgba(74, 222, 128, .72); }
+}
+@keyframes rb-buynow-sheen {
+  0% { background-position: 170% 0; }
+  60%, 100% { background-position: -70% 0; }
+}
+.rb-buynow {
+  position: relative;
+  outline: 1px solid rgba(74, 222, 128, .28);
+  outline-offset: -1px;
+  animation: rb-buynow-ring 3.2s ease-in-out infinite;
+}
+.rb-buynow::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(105deg, transparent 38%, rgba(134, 239, 172, .11) 50%, transparent 62%) no-repeat;
+  background-size: 240% 100%;
+  animation: rb-buynow-sheen 4.4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rb-buynow, .rb-buynow::after { animation: none; }
+  .rb-buynow { outline-color: rgba(74, 222, 128, .55); }
+  .rb-buynow::after { background: none; }
 }

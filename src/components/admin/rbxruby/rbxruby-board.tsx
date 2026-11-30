@@ -5,7 +5,7 @@ import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { useRbxrubyBoard } from "@/lib/use-rbxruby-board";
 import {
-  MARKET_SCALE, MARKET_TICKS, agoLabel, boardFeedMatches, boardFoundCount, boardQuery, filterBoard, ageLabel, biggestNominalFor, boardPlanText, episodeLabel, fmtUsd, hhmm, laneLabel, minutesLabel, partAmountLabel, partsLabel, secondsTo, timesLabel,
+  MARKET_SCALE, MARKET_TICKS, RB_BUYNOW, agoLabel, boardFeedMatches, canBuyNowCard, boardFoundCount, boardQuery, filterBoard, ageLabel, biggestNominalFor, boardPlanText, episodeLabel, fmtUsd, hhmm, laneLabel, minutesLabel, partAmountLabel, partsLabel, secondsTo, timesLabel,
   type RbxrubyBoardCardView, type RbxrubyBoardView, type RbxrubyOverviewView,
 } from "@/lib/rbxruby-view";
 import { RbxrubySettingsForm } from "./rbxruby-panel";
@@ -281,7 +281,7 @@ export function HotCard({ c, ceiling, now, sending, busy, onBuy, onPin, tools }:
 }) {
   const p = c.plan;
   return (
-    <article className={cn(st.hot, p.kind === "ok" && p.good && st.hotGood, c.lane === "rush" && st.hotRush, c.priority && st.hotPinned)}>
+    <article className={cn(st.hot, p.kind === "ok" && p.good && st.hotGood, c.lane === "rush" && st.hotRush, c.priority && st.hotPinned, canBuyNowCard(c) && !sending && RB_BUYNOW)}>
       <div className={st.hotTop}>
         <div className={st.hotTitle}>
           <span className={st.amount}>{num(c.amount)} R$</span>
@@ -375,7 +375,7 @@ function Queue({ board, filter, setFilter, sel, setSel, b, arm, confirm, onSend 
           <div className={st.secHead}><b>{s.title}</b><span className={st.muted}>{s.sub}</span></div>
           {s.rows.length === 0 && <div className={st.secEmpty}>{s.empty}</div>}
           {s.rows.map((c, i) => (
-            <div key={c.id} className={cn(st.row, sel.has(c.id) && st.rowSel, c.plan.kind === "manual" && st.rowDim)}>
+            <div key={c.id} className={cn(st.row, sel.has(c.id) && st.rowSel, c.plan.kind === "manual" && st.rowDim, canBuyNowCard(c) && !b.sending.has(c.id) && RB_BUYNOW)}>
               <input type="checkbox" checked={sel.has(c.id)} onChange={() => toggle(c.id)} aria-label={`Выбрать ${c.code}`} />
               <span className={st.pos}>{pos.get(c.id) ?? "—"}</span>
               <b className={st.rowAmount}>{num(c.amount)} R$</b>

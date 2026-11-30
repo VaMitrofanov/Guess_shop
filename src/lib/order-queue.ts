@@ -326,6 +326,8 @@ interface GamepassExport {
   skippedNoGamepass: number;
   truncated: boolean;
   items: GamepassExportItem[];
+  /** ✋ Сколько заказов не попало, потому что их выкупит RBXRUBY сам (30.11.2026). */
+  rbxHidden?: number;
 }
 
 export async function loadGamepassExport(tab: GamepassExportTab): Promise<GamepassExport> {

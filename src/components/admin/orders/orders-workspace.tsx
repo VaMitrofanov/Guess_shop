@@ -43,6 +43,7 @@ import {
   SLICE_META, TONE_COLOR, clientLabel, contactHref, copyText, gamepassIdOf, gamepassIdsOf,
 } from "./types";
 import styles from "./orders.module.css";
+import { RB_BUYNOW, type RbxrubySplitCounts, type RbxrubyView } from "@/lib/rbxruby-view";
 import { FAVORITE_MARK, FavoriteIcon, RAISE_MARK, RaiseIcon } from "@/components/icons/order-marks";
 import { HOLD_KINDS, HOLD_KIND_META, type HoldKind } from "@/lib/hold-kinds-meta";
 
@@ -93,6 +94,11 @@ export default function OrdersWorkspace({
   const [density, setDensity] = useState<"cozy" | "compact">("cozy");
   const [query, setQuery] = useState(initialQuery);
   const [narrow, setNarrow] = useState<Narrow>({});
+  /* ✋/🤖 «К выкупу» по умолчанию — только то, что RBXRUBY сам не выкупит (30.11.2026):
+     руками берут их, остальное автовыкуп закроет сам. */
+  const [rbxView, setRbxView] = useState<RbxrubyView>("manual");
+  const [rbxSplit, setRbxSplit] = useState<RbxrubySplitCounts | null>(null);
+  const rbxActive = slice === "BUYOUT" && !query.trim() && Boolean(rbxSplit?.on);
 
   const [orders, setOrders] = useState<AdminOrder[]>([]);
   /* Один пасс у двух заказов очереди = одна пачка выкупа: только такой повтор
@@ -219,8 +225,9 @@ export default function OrdersWorkspace({
     if (narrow.amount) params.set("amount", String(narrow.amount));
     if (narrow.blocked) params.set("blocked", narrow.blocked);
     if (narrow.held && slice === "HELD") params.set("held", narrow.held);
+    if (slice === "BUYOUT" && rbxView !== "all") params.set("rbx", rbxView);
     return params;
-  }, [slice, query, narrow]);
+  }, [slice, query, narrow, rbxView]);
 
   const load = useCallback(async (nextPage = 1, append = false) => {
     const seq = ++requestSeq.current;
@@ -236,6 +243,7 @@ export default function OrdersWorkspace({
       setPage(data.page ?? nextPage);
       if (data.counts) setCounts(data.counts);
       if (data.slices) setSlices(data.slices);
+      if (!append) setRbxSplit(data.rbxSplit ?? null);
       setLoadedAt(Date.now());
       if (!append) setCursor(0);
       if (!append && data.orders.length > 0 && modeRef.current === "split" && autoOpenedFor.current !== slice
@@ -255,7 +263,7 @@ export default function OrdersWorkspace({
     // Перечитываем на смену среза и сужения. `load` в зависимости не идёт: он
     // пересобирается от тех же значений, и эффект зациклился бы на себе.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slice, narrow]);
+  }, [slice, narrow, rbxView]);
 
   // Поиск набирается, а не отправляется: запрос уходит через паузу, чтобы
   // очередь не дёргалась на каждой букве.
@@ -674,18 +682,20 @@ export default function OrdersWorkspace({
   /** Выгрузка ID всего среза — считает сервер, не загруженная страница. */
   const exportSliceIds = useCallback(async () => {
     try {
-      const res = await fetch(`/api/admin/orders?status=${slice}&export=gamepass-ids`, { cache: "no-store" });
+      // ✋ Из «Руками» — только то, что RBXRUBY сам не выкупит.
+      const rbx = slice === "BUYOUT" && rbxSplit?.on && rbxView !== "all" ? `&rbx=${rbxView}` : "";
+      const res = await fetch(`/api/admin/orders?status=${slice}&export=gamepass-ids${rbx}`, { cache: "no-store" });
       if (!res.ok) throw new Error(`Сервер ответил ${res.status}`);
       const data = await res.json();
       const items: { gamepassId: string; wbCode: string; expectedPrice: number; robloxUsername: string | null }[] = data.items ?? [];
       if (items.length === 0) { showToast({ text: "В этом срезе нечего выгружать", error: true }); return; }
       const text = items.map(item => `${item.gamepassId} · ${item.expectedPrice} R$ · ${item.wbCode}${item.robloxUsername ? ` · ${item.robloxUsername}` : ""}`).join("\n");
       copyText(text);
-      showToast({ text: `↓ ${items.length} ID в буфере · ${num(data.totalGrossRobux ?? 0)} R$ грязными` });
+      showToast({ text: `↓ ${items.length} ID в буфере · ${num(data.totalGrossRobux ?? 0)} R$ грязными${data.rbxHidden ? ` · без ${data.rbxHidden}, их выкупит RBXRUBY` : ""}` });
     } catch (error) {
       showToast({ text: (error as Error).message, error: true });
     }
-  }, [slice, showToast]);
+  }, [slice, showToast, rbxSplit, rbxView]);
 
 
   /* ── Клавиатура ───────────────────────────────────────────────────────── */
@@ -972,6 +982,22 @@ export default function OrdersWorkspace({
         </div>
       )}
 
+      {/* ✋/🤖 Кто выкупает (30.11.2026): по умолчанию — только то, что RBXRUBY сам не возьмёт. */}
+      {rbxActive && rbxSplit && (
+        <div className={styles.rbxSplit} role="group" aria-label="Кто выкупает">
+          {([
+            ["manual", "✋ Руками", rbxSplit.manual, "RBXRUBY их не выкупит — берите эти"],
+            ["auto", "🤖 RBXRUBY сам", rbxSplit.auto, `Выкупит автовыкуп; нет продавца ${rbxSplit.afterH}+ ч — перейдут к вам`],
+            ["all", "Все", rbxSplit.manual + rbxSplit.auto, "Вся очередь"],
+          ] as const).map(([id, label, n, title]) => (
+            <button key={id} type="button" aria-pressed={rbxView === id} title={title}
+              className={rbxView === id ? styles.rbxOn : undefined} onClick={() => setRbxView(id)}>
+              {label} <b>{num(n)}</b>
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className={styles.panes} data-split={split ? "1" : "0"}>
         <div className={styles.listPane}>
           {!asCards && (
@@ -995,7 +1021,13 @@ export default function OrdersWorkspace({
           {!loading && orders.length === 0 && (
             /* Пустой экран — место, где человек решает «сломалось или пусто».
                При поиске или сужении «срез пуст» было бы неправдой. */
-            narrowChips.length > 0 ? (
+            rbxActive && rbxView === "manual" && narrowChips.length === 0 && (rbxSplit?.auto ?? 0) > 0 ? (
+              <div className={styles.empty}>
+                <strong>Руками выкупать нечего</strong>
+                {`Остальные ${num(rbxSplit?.auto ?? 0)} RBXRUBY выкупит сам.`}
+                <button type="button" className={styles.btn} style={{ marginTop: 10 }} onClick={() => setRbxView("auto")}>Показать их</button>
+              </div>
+            ) : narrowChips.length > 0 ? (
               <div className={styles.empty}>
                 <strong>По этому отбору заказов нет</strong>
                 {`Отбор: ${narrowChips.map(chip => chip.label).join(", ")}. В самом срезе заказы могут быть.`}
@@ -1471,6 +1503,8 @@ function OrderRow({
       className={[
         styles.row,
         order.priorityAt ? styles.rowPriority : "",
+        // ✨ RBXRUBY выкупит прямо сейчас под баланс — мягко мерцает (30.11.2026).
+        order.rbx?.now ? RB_BUYNOW : "",
         selected ? styles.rowSelected : "",
         cursor ? styles.rowCursor : "",
         open ? styles.rowOpen : "",
@@ -1511,6 +1545,7 @@ function OrderRow({
       <span className={styles.flag} style={{ color: flag ? TONE_COLOR[flag.tone] : "var(--o-muted)" }} title={flag?.text}>
         <StateWord order={order} />
         {order.heldAt || (!flag && orderStateWord(order)) ? null : (flag?.text ?? "—")}
+        {!flag && order.rbx?.label && <small className={order.rbx.auto ? styles.rbxMarkAuto : styles.rbxMark}>{order.rbx.auto ? "🤖 " : "руками: "}{order.rbx.label}</small>}
       </span>
       <span className={styles.gpid}>{parts.length > 0 ? `${parts.length} ID пассов` : ids ?? "—"}</span>
       <span className={styles.rowActions}>
@@ -1585,6 +1620,7 @@ function QueueCard({
       className={[
         styles.card,
         order.priorityAt ? styles.cardPriority : "",
+        order.rbx?.now ? RB_BUYNOW : "",
         selected ? styles.cardSelected : "",
         cursor ? styles.cardCursor : "",
         open ? styles.cardOpen : "",
@@ -1613,6 +1649,7 @@ function QueueCard({
         <span>{num(order.amount)} чистыми</span>
         <span>{clientLabel(order)}</span>
         {flag && <span className={styles.flag} style={{ color: TONE_COLOR[flag.tone] }}>{flag.text}</span>}
+        {!flag && order.rbx?.label && <span className={order.rbx.auto ? styles.rbxMarkAuto : styles.rbxMark}>{order.rbx.auto ? "🤖 " : "руками: "}{order.rbx.label}</span>}
       </div>
       {/* Ряд действий рисуется и без главного действия: «⚡ вперёд очереди»
           нужно ровно там, где заказ ничем не закрыть прямо сейчас. */}

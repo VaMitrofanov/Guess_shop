@@ -11,7 +11,7 @@ import { FavoriteIcon, RaiseIcon } from "@/components/icons/order-marks";
 import { favoriteCard, favoritesUrl, FAVORITES_HOME_LIMIT, type FavoriteOrderRow } from "@/lib/favorites-view";
 import type { FirstInLine } from "@/types/first-in-line";
 import type { PendingCodeOrders } from "@/lib/code-orders-pending";
-import { fmtUsd, hhmm, stockSpark, type RbxrubyOverviewView } from "@/lib/rbxruby-view";
+import { fmtUsd, hhmm, RB_BUYNOW, stockSpark, type RbxrubyOverviewView } from "@/lib/rbxruby-view";
 import { useRbxrubyPlan } from "@/lib/use-rbxruby-plan";
 import { HOME_RATES, homeBackground, homeTodo, rateCalc, type HomeStrip } from "@/lib/home-sections";
 import { SECTION_COLORS, type SectionId } from "@/lib/section-colors";
@@ -148,7 +148,7 @@ function Strip({ strip: s, open, onToggle, plan, onToast, onChanged }: {
     onChanged();
   };
   return (
-    <div className={cn(styles.strip, s.hot && styles.hot)} style={{ background: c.bg, borderColor: s.hot ? c.accent + "66" : c.border }}>
+    <div className={cn(styles.strip, s.hot && styles.hot, ids.length > 0 && !busy && RB_BUYNOW)} style={{ background: c.bg, borderColor: s.hot ? c.accent + "66" : c.border }}>
       <button type="button" className={styles.stripMain} onClick={onToggle} aria-expanded={open}>
         <span className={styles.icon} style={{ background: c.soft, color: c.accent }}><Icon size={22} aria-hidden="true" /></span>
         <span className={styles.text}>

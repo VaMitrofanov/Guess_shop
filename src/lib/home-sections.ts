@@ -83,10 +83,11 @@ export function homeTodo(input: HomeInput): HomeStrip[] {
   const direct = groupRows(first, "direct");
   const directN = first?.direct ?? direct.length;
   const oldestDirect = [...direct].sort((a, b) => a.since.localeCompare(b.since))[0];
+  // «Ждёт» — с добавления геймпасса (`since`), а не с ввода кода (30.11.2026).
   out.push({
     id: "direct", title: "Прямые", count: directN, unit: "к выкупу", hot: false, group: "direct",
     rbxIds: input.buyable?.(direct.map((r) => r.id)) ?? [],
-    line: oldestDirect ? `${oldestDirect.wbCode} · ${num(oldestDirect.amount)} R$ · ждёт ${fmtAge(oldestDirect.createdAt)}` : "прямых нет",
+    line: oldestDirect ? `${oldestDirect.wbCode} · ${num(oldestDirect.amount)} R$ · ждёт ${fmtAge(oldestDirect.since)}` : "прямых нет",
   });
 
   const rebuyN = first?.rebuy ?? groupRows(first, "rebuy").length;

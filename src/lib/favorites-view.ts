@@ -15,6 +15,7 @@ export type FavoriteOrderRow = {
   status: string;
   robloxUsername?: string | null;
   createdAt: string;
+  pendingAt?: string | null;
   heldAt?: string | null;
   priorityAt?: string | null;
   adminNote?: string | null;
@@ -53,7 +54,9 @@ export function favoriteCard(o: FavoriteOrderRow): FavoriteCard {
   const note = (o.adminNote ?? "").split("\n").map((l) => l.trim()).filter((l) => l && !l.startsWith("[")).join(" · ") || null;
   return {
     id: o.id, code: o.wbCode, amount: o.amount, nick: o.robloxUsername ?? null,
-    age: fmtAge(o.createdAt), state: favoriteState(o), note, direct: Boolean(o.isDirectOrder),
+    // В очереди выкупа «ждёт» — с добавления геймпасса (30.11.2026).
+    age: fmtAge(["PENDING", "IN_PROGRESS"].includes(o.status) && o.pendingAt ? o.pendingAt : o.createdAt),
+    state: favoriteState(o), note, direct: Boolean(o.isDirectOrder),
   };
 }
 

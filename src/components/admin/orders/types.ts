@@ -1,3 +1,4 @@
+import type { RbxrubyRowMark, RbxrubySplitCounts } from "@/lib/rbxruby-view";
 import type { JourneyEventRow } from "@/lib/buyer-journey";
 import type { OrderSlicesPayload, SliceKey } from "@/lib/order-slices";
 import type { Tone } from "@/lib/order-presentation";
@@ -9,6 +10,8 @@ import { vkCommunityDialogUrl } from "../../../../bots/shared/vk-links";
 /** Заказ в том виде, в котором его отдаёт `/api/admin/orders`. */
 export interface AdminOrder {
   id: string;
+  /** ✋/🤖 «К выкупу»: выкупит RBXRUBY сам (`auto`) или только руками — и почему (30.11.2026). */
+  rbx?: RbxrubyRowMark;
   amount: number;
   status: string;
   platform: string;
@@ -85,6 +88,8 @@ export interface OrdersResponse {
   slices: OrderSlicesPayload | null;
   /** Подвкладки «Заморожены» по причине (30.10.2026). */
   heldKinds?: Record<HoldKind, number> | null;
+  /** ✋/🤖 Сколько в «К выкупу» руками и сколько выкупит RBXRUBY (30.11.2026). */
+  rbxSplit?: RbxrubySplitCounts | null;
 }
 
 export interface LiveCheck {

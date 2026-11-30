@@ -22,10 +22,10 @@ import {
   type FirstLive,
 } from "@/lib/first-in-line-view";
 import { cn } from "@/lib/utils";
-import { nagCardOf, rbxrubyBadge } from "@/lib/rbxruby-view";
+import { canBuyNowRow, nagCardOf, RB_BUYNOW, rbxrubyBadge } from "@/lib/rbxruby-view";
 import { useRbxrubyPlan } from "@/lib/use-rbxruby-plan";
 import { useRbxrubyBoard } from "@/lib/use-rbxruby-board";
-import { RbxrubyRowAction, RbxrubyStrip, rbxRowGlow } from "@/components/admin/rbxruby/rbxruby-first";
+import { RbxrubyRowAction, RbxrubyStrip } from "@/components/admin/rbxruby/rbxruby-first";
 import { HotCard, HotTool, HotUndo, hotGridClass, hotNoteClass } from "@/components/admin/rbxruby/rbxruby-board";
 import rbxStyles from "@/components/admin/rbxruby/rbxruby.module.css";
 import styles from "./first-in-line.module.css";
@@ -369,7 +369,7 @@ export default function FirstInLinePanel({
             const deadline = pending[order.id];
             const left = deadline ? Math.max(1, Math.ceil((deadline - now) / 1000)) : 0;
             return (
-              <div key={order.id} className={cn(styles.row, STRIPE_CLASS[order.reason], busy.has(order.id) && styles.rowBusy, rbx.plan?.rows[order.id]?.usd != null && rbxRowGlow)}>
+              <div key={order.id} className={cn(styles.row, STRIPE_CLASS[order.reason], busy.has(order.id) && styles.rowBusy, canBuyNowRow(rbx.plan?.rows[order.id]) && RB_BUYNOW)}>
                 <div className={styles.who}>
                   {onOpenOrder ? (
                     <button type="button" className={styles.code} onClick={() => onOpenOrder(order)}>{order.wbCode}</button>

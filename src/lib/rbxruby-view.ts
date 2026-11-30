@@ -1,6 +1,7 @@
 import type { Tone } from "@/lib/order-presentation";
 import type { FirstInLineOrder } from "@/types/first-in-line";
 import type { RateBucket, RateSummary } from "@/lib/rbxruby-rate-stats";
+import { firstAgeBasis } from "@/lib/first-in-line-view";
 
 /** Метка RBXRUBY в строке заказа — одна для сайта и TWA (28.11.2026). */
 export function rbxrubyBadge(r: FirstInLineOrder["rbxruby"]): { text: string; tone: Tone; title: string } | null {
@@ -190,7 +191,7 @@ export function ageLabel(h: number): string {
 
 export type RbxrubyPlanView = {
   rate: number;
-  rows: Record<string, { usd: number | null; rate: number | null; why: string | null; pass: number }>;
+  rows: Record<string, { usd: number | null; rate: number | null; why: string | null; pass: number; funded?: boolean }>;
   can: { count: number; robux: number; usd: number };
   rates: Array<{ rate: number; robux: number; maxOne: number }>;
 };
@@ -272,7 +273,7 @@ export function nagCardOf(order: FirstInLineOrder, board: RbxrubyBoardView | nul
   const r = order.rush;
   return {
     id: order.id, code: order.wbCode, amount: order.amount, pass: order.gross, lane: order.reason, nick: order.robloxUsername,
-    ageH: Math.max(0, Math.round((now - new Date(order.createdAt).getTime()) / 3600_000)),
+    ageH: Math.max(0, Math.round((now - new Date(firstAgeBasis(order)).getTime()) / 3600_000)),
     priority: Boolean(order.priorityAt), part: null, parts: null,
     rush: r ? { count: r.count, lastAt: r.lastAt, quote: r.quote, via: r.via, tone: r.tone ?? null } : null,
     plan: !board ? { kind: "busy", why: "считаю, возьмёт ли RBXRUBY…" }
@@ -314,3 +315,44 @@ export function filterBoard(board: RbxrubyBoardView, q: string): RbxrubyBoardVie
 export function boardFoundCount(board: RbxrubyBoardView): number {
   return new Set([...board.hot, ...board.pinned, ...board.queue, ...board.waiting, ...board.manual].map((c) => c.id)).size;
 }
+
+/* ── ✋/🤖 Кто выкупает заказ «К выкупу»: RBXRUBY сам или только руками (30.11.2026) ──
+   Владелец: «разделить очередь на тех, кого можем через руби купить и кого только вручную,
+   чтобы админ при выкупе руками брал только недоступные для руби». По плану раздела
+   «Автовыкуп» (живой рынок, проверка пасса, правила). Ждёт продавца или денег дольше
+   `afterH` (от добавления геймпасса) — переходит к людям: очередь не должна стоять. */
+
+export type RbxrubySplitVerdict = { auto: boolean; label: string; now?: boolean };
+
+/* ✨ «Можно выкупить сейчас» (30.11.2026) — одно правило на мерцание везде: продавец ≤ потолка
+   берёт пасс целиком И хватает денег по порядку (баланс и лимит на сутки). Класс — `RB_BUYNOW`. */
+export const RB_BUYNOW = "rb-buynow";
+
+/** Карточка раздела «Автовыкуп»: уйдёт прямо сейчас под баланс. */
+export function canBuyNowCard(c: Pick<RbxrubyBoardCardView, "plan">): boolean {
+  return c.plan.kind === "ok" && c.plan.funded && !c.plan.autoWhy;
+}
+
+/** Строка плана «Приоритета»: есть продавец и хватает денег. */
+export function canBuyNowRow(row: { usd: number | null; funded?: boolean } | null | undefined): boolean {
+  return Boolean(row && row.usd != null && row.funded !== false);
+}
+
+export function rbxrubySplitOf(c: Pick<RbxrubyBoardCardView, "plan" | "ageH">, afterH: number): RbxrubySplitVerdict {
+  const p = c.plan;
+  if (p.kind === "busy") return { auto: /RBXRUBY/.test(p.why), label: p.why };
+  if (p.kind === "manual") return { auto: false, label: p.why };
+  if (p.kind === "ok") {
+    if (p.autoWhy) return { auto: false, label: `сам не возьмёт: ${p.autoWhy}` };
+    if (!p.funded) return c.ageH >= afterH ? { auto: false, label: `на RBXRUBY нет денег ${afterH}+ ч` } : { auto: true, label: "ждёт пополнения RBXRUBY" };
+    return { auto: true, label: `уйдёт по ${p.rate}`, now: true };
+  }
+  if (c.ageH >= afterH) return { auto: false, label: `нет продавца ${afterH}+ ч` };
+  return { auto: true, label: p.alt ? `ждёт продавца (есть по ${p.alt})` : "ждёт продавца" };
+}
+
+/** Ответ сервера про разделение «К выкупу» — счётчики для переключателя. */
+export type RbxrubySplitCounts = { on: boolean; manual: number; auto: number; afterH: number };
+/** Пометка строки ленты «К выкупу»; `now` — уйдёт прямо сейчас под баланс (мерцает). */
+export type RbxrubyRowMark = { auto: boolean; label: string | null; now?: boolean };
+export type RbxrubyView = "manual" | "auto" | "all";

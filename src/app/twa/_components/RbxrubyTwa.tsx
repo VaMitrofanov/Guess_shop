@@ -10,7 +10,7 @@ import { useRbxrubyBoard } from "@/lib/use-rbxruby-board";
 import { RaiseIcon } from "@/components/icons/order-marks";
 import {
   LANES, LANE_LABEL, MARKET_SCALE, MARKET_TICKS, NOMINALS, RATE_PRESETS,
-  agoLabel, ageLabel, availableAt, boardFeedMatches, boardFoundCount, boardQuery, filterBoard, biggestNominalFor, boardPlanText, episodeLabel, fmtUsd, hhmm, laneLabel, minutesLabel, partAmountLabel, partsLabel, secondsTo, stockSpark, timesLabel,
+  RB_BUYNOW, agoLabel, ageLabel, availableAt, boardFeedMatches, canBuyNowCard, boardFoundCount, boardQuery, filterBoard, biggestNominalFor, boardPlanText, episodeLabel, fmtUsd, hhmm, laneLabel, minutesLabel, partAmountLabel, partsLabel, secondsTo, stockSpark, timesLabel,
   type RbxrubyBoardCardView, type RbxrubyBoardView, type RbxrubyOverviewView, type RbxrubyOrderView, type RbxrubySettingsView,
 } from "@/lib/rbxruby-view";
 
@@ -358,7 +358,7 @@ export function RbxrubyBoardTwa({ token }: { token: string }) {
               </div>
               {rows.length === 0 && <div style={{ padding: "0 12px 12px", fontSize: 14, color: C.textTertiary }}>{pinned ? "Пусто. «Поднять» на заказе во вкладке «Сейчас» или ниже — уйдёт первым." : "Пусто."}</div>}
               {rows.slice(0, 60).map((c, i) => (
-                <div key={c.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 12px", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
+                <div key={c.id} className={canBuyNowCard(c) && !b.sending.has(c.id) ? RB_BUYNOW : undefined} style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 12px", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
                   <button type="button" onClick={() => openOrder(c.code)} style={{ flex: 1, minWidth: 0, font: "inherit", background: "transparent", border: 0, padding: 0, color: C.textPrimary, textAlign: "left", display: "flex", flexDirection: "column", gap: 2 }}>
                     <span style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                       <b>{num(c.amount)} R$</b>
@@ -434,7 +434,7 @@ export function HotCardTwa({ c, ceiling, now, sending, onBuy, onPin, tools }: {
   const p = c.plan;
   const good = p.kind === "ok" && p.good;
   return (
-    <article style={{ padding: 14, borderRadius: 18, background: "rgba(255,255,255,0.06)", display: "flex", flexDirection: "column", gap: 10,
+    <article className={canBuyNowCard(c) && !sending ? RB_BUYNOW : undefined} style={{ padding: 14, borderRadius: 18, background: "rgba(255,255,255,0.06)", display: "flex", flexDirection: "column", gap: 10,
       border: `1px solid ${good ? "#2b6b45" : c.priority ? "#4a5a22" : c.lane === "rush" ? "#4a2329" : "rgba(255,255,255,0.08)"}` }}>
       <div style={{ display: "flex", alignItems: "flex-start", gap: 10 }}>
         <button type="button" onClick={() => openOrder(c.code)} style={{ flex: 1, minWidth: 0, font: "inherit", background: "transparent", border: 0, padding: 0, color: C.textPrimary, textAlign: "left", display: "flex", flexDirection: "column", gap: 3 }}>
@@ -744,10 +744,6 @@ export function RbxrubyDockTwa({ token }: { token: string }) {
 
 /* ── «Первым делом»: полоса и кнопка в строке (29.11.2026) ───────────────── */
 
-export const RBX_GLOW_CSS = `
-@keyframes rbxGlowT{0%,100%{box-shadow:inset 0 0 0 1px rgba(10,132,255,.35)}50%{box-shadow:inset 0 0 0 1px rgba(10,132,255,.7),0 0 14px rgba(10,132,255,.22)}}
-.rbx-glow{background:linear-gradient(90deg,rgba(10,132,255,.13),rgba(10,132,255,.03))!important;animation:rbxGlowT 3.2s ease-in-out infinite;border-radius:14px}
-`;
 
 export function RbxrubyStripTwa({ plan, total, busy, onRate, onBuy }: {
   plan: import("@/lib/rbxruby-view").RbxrubyPlanView | null;
@@ -760,7 +756,7 @@ export function RbxrubyStripTwa({ plan, total, busy, onRate, onBuy }: {
   const chips = plan.rates.filter((r) => r.rate <= 4).slice(0, 5);
   return (
     <div style={{ borderRadius: 14, background: "rgba(10,132,255,0.14)", border: "1px solid rgba(10,132,255,0.4)", padding: 12, display: "flex", flexDirection: "column", gap: 10, margin: "8px 0" }}>
-      <style>{CSS + RBX_GLOW_CSS}</style>
+      <style>{CSS}</style>
       <span style={{ fontSize: 14, color: "#9fb4ea" }}>Через RBXRUBY сейчас</span>
       <span style={{ fontSize: 21, fontWeight: 800 }}>{plan.can.count} из {total} · ${plan.can.usd.toFixed(2)}</span>
       <div style={{ display: "flex", gap: 6 }}>
@@ -818,6 +814,8 @@ export function RbxrubyRowTwa({ row, sending, onBuy }: {
   if (!row) return null;
   if (sending) return <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, color: C.blue, padding: "4px 0" }}><span className="rbx-spin" aria-hidden="true" />ищем продавца…</div>;
   if (row.usd == null) return row.why && row.why !== "не «К выкупу»" ? <div style={{ fontSize: 14, color: C.orange, padding: "2px 0" }}>RBXRUBY: {row.why}</div> : null;
+  // Продавец есть, а денег по порядку не хватает (30.11.2026) — отправка упрётся в баланс.
+  if (row.funded === false) return <div style={{ fontSize: 14, color: C.orange, padding: "2px 0" }}>RBXRUBY · ${row.usd.toFixed(2)} · нет денег — пополните баланс</div>;
   return (
     <button type="button" onClick={() => { haptic.impact("light"); onBuy(); }}
       style={{ font: "inherit", fontSize: 15, fontWeight: 700, minHeight: 44, borderRadius: 12, border: 0, background: C.blue, color: "#fff", width: "100%" }}>

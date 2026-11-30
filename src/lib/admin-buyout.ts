@@ -28,10 +28,26 @@ async function loadBuyoutCounts() {
     : {};
 }
 
-export async function loadAdminBuyoutData(tab: GamepassExportTab) {
+/**
+ * `rbx: "manual"` (по умолчанию) — в «К выкупу» только то, что RBXRUBY сам не выкупит:
+ * закупщик берёт руками их, остальное автовыкуп закроет сам (30.11.2026). `"all"` — всё.
+ */
+export async function loadAdminBuyoutData(tab: GamepassExportTab, opts: { rbx?: "manual" | "all" } = {}) {
   const startedAt = performance.now();
   const [gamepassExport, batches, drains, counts] = await Promise.all([
-    loadGamepassExport(tab),
+    loadGamepassExport(tab).then(async (data) => {
+      if (tab !== "BUYOUT" || opts.rbx === "all") return data;
+      const { rbxrubySplit } = await import("@/lib/rbxruby-buyout");
+      const split = await rbxrubySplit().catch(() => null);
+      if (!split?.on) return data;
+      const items = data.items.filter((item) => !(item.orderId in split.auto));
+      return {
+        ...data, items, total: items.length,
+        totalRobux: items.reduce((sum, item) => sum + item.amount, 0),
+        totalGrossRobux: items.reduce((sum, item) => sum + item.expectedPrice, 0),
+        rbxHidden: data.items.length - items.length,
+      };
+    }),
     prisma.purchaseBatch.findMany({
       orderBy: { startedAt: "desc" },
       take: 12,

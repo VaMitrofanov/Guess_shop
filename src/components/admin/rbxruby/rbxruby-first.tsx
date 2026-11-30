@@ -94,6 +94,8 @@ export function RbxrubyRowAction({ row, sending, onBuy }: { row?: RbxrubyPlanVie
   if (!row) return null;
   if (sending) return <span className={styles.rowSending}><span className={styles.spinner} aria-hidden="true" /> ищем продавца…</span>;
   if (row.usd == null) return row.why && row.why !== "не «К выкупу»" ? <span className={styles.rowWhy} title={row.why}>{row.why}</span> : null;
+  // Продавец есть, а денег по порядку не хватает (30.11.2026): кнопку не показываем — отправка упрётся в баланс.
+  if (row.funded === false) return <span className={styles.rowWhy} title="Пополните баланс RBXRUBY или поднимите лимит на сутки">RBXRUBY · ${row.usd.toFixed(2)} · нет денег</span>;
   return (
     <button type="button" className={styles.rowBuy} onClick={onBuy} title={`Выкупить через RBXRUBY по ${row.rate}`}>
       RBXRUBY · ${row.usd.toFixed(2)}
@@ -101,5 +103,3 @@ export function RbxrubyRowAction({ row, sending, onBuy }: { row?: RbxrubyPlanVie
   );
 }
 
-/** Класс подсветки строки, которую можно закрыть через RBXRUBY. */
-export const rbxRowGlow = styles.rowGlow;

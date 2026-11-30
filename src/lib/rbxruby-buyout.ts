@@ -3,8 +3,9 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { openFlags } from "../../bots/shared/order-flags";
 import { assertOrderBuyable } from "@/lib/order-hold";
-import { auditReasonKey } from "@/lib/rbxruby-view";
+import { auditReasonKey, rbxrubySplitOf } from "@/lib/rbxruby-view";
 import { loadFirstInLine } from "@/lib/first-in-line";
+import { firstAgeBasis } from "@/lib/first-in-line-view";
 import { bridgeConfigured, bridgeGamepassById, bridgeSearchGamepasses } from "@/lib/roblox-bridge";
 import { getGamepassDetails, getRobloxUserById, getUniverseGamepasses, getUserGames } from "@/lib/roblox";
 import { buildOrderProfitSnapshot } from "@/lib/order-profit";
@@ -311,9 +312,10 @@ export function rbxrubyBlockingFlag(order: { flags?: unknown }): string | null {
 }
 
 /** Почему правила (группы/номиналы/возраст) не пускают заказ в автовыкуп; null — пускают. */
-function settingsWhy(r: { amount: number; createdAt: Date }, lane: string): string | null {
+function settingsWhy(r: { amount: number; createdAt: Date; pendingAt?: Date | null }, lane: string): string | null {
   if (cfg.nominals.length > 0 && !cfg.nominals.includes(r.amount)) return `номинал ${r.amount} R$ выключен в правилах`;
-  if (cfg.minAgeHours > 0 && r.createdAt.getTime() > Date.now() - cfg.minAgeHours * 3600_000) return `моложе ${cfg.minAgeHours} ч — по правилам ждёт`;
+  // «Ждёт» — с добавления геймпасса, а не с ввода кода (владелец, 30.11.2026).
+  if (cfg.minAgeHours > 0 && (r.pendingAt ?? r.createdAt).getTime() > Date.now() - cfg.minAgeHours * 3600_000) return `моложе ${cfg.minAgeHours} ч — по правилам ждёт`;
   if (!(cfg.lanes as string[]).includes(lane)) return "группа выключена в правилах";
   return null;
 }
@@ -324,6 +326,8 @@ type LoadedCandidate = Candidate & {
   /** Номинал всего заказа (у части разбитого `amount` — номинал части). */
   orderAmount: number;
   createdAt: Date;
+  /** С какого момента заказ ждёт выкупа: добавлен геймпасс (`pendingAt`), иначе — создан. */
+  waitingSince: Date;
   robloxUsername: string | null;
   /** ⚡ Поднят руками («Поднять» = `priorityAt`). */
   priority: boolean;
@@ -352,7 +356,7 @@ async function loadCandidates(limit: number, opts: { all?: boolean; first?: Firs
       },
       orderBy: [{ priorityAt: { sort: "desc", nulls: "last" } }, { isDirectOrder: "desc" }, { createdAt: "asc" }],
       take: opts.all ? 1000 : 300,
-      select: { id: true, wbCode: true, amount: true, gamepassId: true, status: true, createdAt: true, flags: true, robloxUsername: true, priorityAt: true, _count: { select: { splitGamepasses: true } } },
+      select: { id: true, wbCode: true, amount: true, gamepassId: true, status: true, createdAt: true, pendingAt: true, flags: true, robloxUsername: true, priorityAt: true, _count: { select: { splitGamepasses: true } } },
     }),
     opts.first !== undefined ? Promise.resolve(opts.first) : loadFirstInLine().catch(() => null),
   ]);
@@ -374,7 +378,7 @@ async function loadCandidates(limit: number, opts: { all?: boolean; first?: Firs
     if (out.length >= limit) break;
     const lane = laneOf(r.id);
     const blockedWhy = rbxrubyBlockingFlag(r);
-    const extra = { lane, orderAmount: r.amount, createdAt: r.createdAt, robloxUsername: r.robloxUsername, priority: Boolean(r.priorityAt), settingsWhy: settingsWhy(r, lane), ...(blockedWhy ? { blockedWhy } : {}) };
+    const extra = { lane, orderAmount: r.amount, createdAt: r.createdAt, waitingSince: r.pendingAt ?? r.createdAt, robloxUsername: r.robloxUsername, priority: Boolean(r.priorityAt), settingsWhy: settingsWhy(r, lane), ...(blockedWhy ? { blockedWhy } : {}) };
     if (r._count.splitGamepasses > 0) {
       const part = await nextSplitPart(r.id);
       if (part) out.push({ id: r.id, wbCode: r.wbCode, amount: part.amount, gamepassId: part.gamepassId, status: String(r.status), part: { id: part.id, position: part.position, count: part.count }, attempt: part.attempt, ...extra });
@@ -1213,7 +1217,7 @@ async function auditOnce(): Promise<RbxrubyAudit> {
   const cands = await loadCandidates(1000, { all: true });
   const ids = cands.map((c) => c.id);
   const [orders, parts] = await Promise.all([
-    prisma.wbOrder.findMany({ where: { id: { in: ids } }, select: { id: true, amount: true, createdAt: true } }),
+    prisma.wbOrder.findMany({ where: { id: { in: ids } }, select: { id: true, amount: true, createdAt: true, pendingAt: true } }),
     prisma.wbOrderGamepass.findMany({ where: { orderId: { in: ids }, purchasedAt: null }, select: { orderId: true, amount: true } }),
   ]);
   const byId = new Map(orders.map((o) => [o.id, o]));
@@ -1224,7 +1228,7 @@ async function auditOnce(): Promise<RbxrubyAudit> {
     const o = byId.get(c.id);
     const amount = o?.amount ?? c.amount;
     const pass = left.get(c.id) ?? expectedPassPrice(c.amount);
-    const base = { id: c.id, code: c.wbCode, amount, lane: c.lane, ageH: o ? Math.round((Date.now() - o.createdAt.getTime()) / 3600_000) : 0, pass, usd: Math.round((pass / 1000) * rate * 100) / 100 };
+    const base = { id: c.id, code: c.wbCode, amount, lane: c.lane, ageH: o ? Math.round((Date.now() - (o.pendingAt ?? o.createdAt).getTime()) / 3600_000) : 0, pass, usd: Math.round((pass / 1000) * rate * 100) / 100 };
     let why: string | null = null;
     const miss = passMiss.get(c.gamepassId);
     if (miss && Date.now() - miss.at < MISS_TTL_MS) why = miss.reason;
@@ -1557,7 +1561,8 @@ async function sendOne(orderId: string, by: string, usable: Stock, money: number
 
 /* ── План «что можно закрыть сейчас» для «Первым делом» (29.11.2026) ─────── */
 
-export type RbxrubyPlanRow = { usd: number | null; rate: number | null; why: string | null; pass: number };
+/** `funded` — хватает денег по порядку (баланс и лимит на сутки, как у тика); false — продавец есть, денег нет. */
+export type RbxrubyPlanRow = { usd: number | null; rate: number | null; why: string | null; pass: number; funded?: boolean };
 export type RbxrubyPlan = {
   rate: number;
   rows: Record<string, RbxrubyPlanRow>;
@@ -1577,6 +1582,8 @@ export async function rbxrubyPlan(orderIds: string[], rateOverride?: number): Pr
   const stock = (meta.snapshot?.stock ?? []).filter((r) => r.totalRobuxAmount > 0);
   const caps = stock.filter((r) => r.rate <= rate + 1e-9).map((r) => ({ ...r }));
   const ids = orderIds.slice(0, 200);
+  // 💰 «Под баланс» (30.11.2026): деньги делятся по порядку переданных id, как у тика.
+  let money = Math.max(0, Math.min(meta.snapshot?.balance ?? 0, cfg.dailyUsd - (await spentUsd24h().catch(() => 0))));
   const [orders, events] = await Promise.all([
     prisma.wbOrder.findMany({
       where: { id: { in: ids } },
@@ -1622,7 +1629,12 @@ export async function rbxrubyPlan(orderIds: string[], rateOverride?: number): Pr
     row.maxInstantOrder -= pass;
     row.totalRobuxAmount -= pass;
     const usd = Math.round((pass / 1000) * row.rate * 100) / 100;
-    rows[id] = { usd, rate: row.rate, why: partNote ? partNote.trim() : null, pass };
+    const reserve = rbxrubyReserveUsd(pass, maxRate());
+    const funded = reserve <= money + 1e-9;
+    if (funded) money -= reserve;
+    rows[id] = { usd, rate: row.rate, why: partNote ? partNote.trim() : null, pass, funded };
+    // «Можно закрыть сейчас» — только то, на что хватает денег (30.11.2026).
+    if (!funded) continue;
     can.count++;
     can.robux += o.amount;
     can.usd = Math.round((can.usd + usd) * 100) / 100;
@@ -1772,7 +1784,8 @@ export async function rbxrubyBoard(opts: { fresh?: boolean } = {}): Promise<Rbxr
     const why = c.blockedWhy ?? (miss && now - miss.at < MISS_TTL_MS ? miss.reason : null) ?? auditWhy.get(c.id) ?? null;
     cards.set(c.id, {
       id: c.id, code: c.wbCode, amount: c.orderAmount, pass: expectedPassPrice(c.amount), lane: c.lane, nick: c.robloxUsername,
-      ageH: Math.max(0, Math.round((now - c.createdAt.getTime()) / 3600_000)),
+      // «Ждёт» — с добавления геймпасса; у «не дошло» — с создания: покупатель ждёт с первого раза.
+      ageH: Math.max(0, Math.round((now - (c.lane === "rebuy" ? c.createdAt : c.waitingSince).getTime()) / 3600_000)),
       priority: c.priority, part: c.part ? `часть ${c.part.position + 1}/${c.part.count}` : null, parts: null,
       rush: rushOf(c.id), plan: planFor(c.amount, why, c.settingsWhy),
     });
@@ -1792,7 +1805,7 @@ export async function rbxrubyBoard(opts: { fresh?: boolean } = {}): Promise<Rbxr
       : { kind: "manual", why: "RBXRUBY сейчас не возьмёт" };
     cards.set(r.id, {
       id: r.id, code: r.wbCode, amount: r.amount, pass: Math.ceil(r.amount / 0.7), lane: r.reason, nick: r.robloxUsername,
-      ageH: Math.max(0, Math.round((now - new Date(r.createdAt).getTime()) / 3600_000)),
+      ageH: Math.max(0, Math.round((now - new Date(firstAgeBasis(r)).getTime()) / 3600_000)),
       priority: Boolean(r.priorityAt), part: st?.state === "open" ? st.part ?? null : null, parts: null, rush: rushOf(r.id), plan,
     });
   }
@@ -1890,6 +1903,74 @@ export async function rbxrubyBoard(opts: { fresh?: boolean } = {}): Promise<Rbxr
 /** Сбросить кэш раздела после действия — следующий запрос посчитает заново. */
 export function invalidateRbxrubyBoard(): void {
   boardCache = null;
+  // Разделение не обнуляем, а старим: лента «К выкупу» отдаст прошлое сразу и пересчитает в фоне.
+  if (splitCache) splitCache.at = 0;
+}
+
+/* ── ✋/🤖 «К выкупу»: RBXRUBY сам или только руками (30.11.2026) ─────────────
+   Правило — `rbxrubySplitOf` (rbxruby-view.ts) поверх плана раздела «Автовыкуп»:
+   уйдёт / ждёт продавца или денег (меньше `RBXRUBY_MANUAL_AFTER_H` от добавления
+   геймпасса) / уже у RBXRUBY — его; остальное (правила, проверка пасса, пометки,
+   «не отдавать», бронь админа, долго нет продавца) — людям. Автовыкуп не «Выкупает»
+   (пауза, пробный, рубильник) — всё людям. Кэш 20 с: лента «К выкупу» опрашивает часто. */
+
+export const RBXRUBY_MANUAL_AFTER_H = num("RBXRUBY_MANUAL_AFTER_H", 24);
+
+export type RbxrubySplit = {
+  on: boolean;
+  at: string;
+  afterH: number;
+  /** id → почему его выкупит RBXRUBY («уйдёт по 2.9», «ждёт продавца»). */
+  auto: Record<string, string>;
+  /** id → почему только руками (если известно). */
+  manual: Record<string, string>;
+  /** ✨ Уйдут прямо сейчас под баланс — мерцают в ленте. */
+  now: Record<string, true>;
+};
+
+let splitCache: { at: number; data: RbxrubySplit } | null = null;
+let splitRefresh: Promise<RbxrubySplit> | null = null;
+
+/**
+ * Свежее 20 с — сразу; старше — тоже сразу (если не старше 5 мин), а пересчёт идёт в
+ * фоне: лента «К выкупу» не ждёт расчёта раздела. Ждёт только самый первый запрос.
+ */
+export async function rbxrubySplit(): Promise<RbxrubySplit> {
+  const age = splitCache ? Date.now() - splitCache.at : Infinity;
+  if (splitCache && age < 20_000) return splitCache.data;
+  if (!splitRefresh) splitRefresh = computeSplit().finally(() => { splitRefresh = null; });
+  // `data.at` — когда реально посчитано (`cache.at` после действия обнуляется, чтобы пересчитать).
+  if (splitCache && Date.now() - new Date(splitCache.data.at).getTime() < 5 * 60_000) {
+    splitRefresh.catch(() => {});
+    return splitCache.data;
+  }
+  return splitRefresh;
+}
+
+async function computeSplit(): Promise<RbxrubySplit> {
+  await loadRbxrubySettings().catch(() => {});
+  const mode = await rbxrubyMode();
+  const on = Boolean(rbxrubyKey()) && mode === "on" && process.env.RBXRUBY_MODE?.trim().toLowerCase() !== "off";
+  const data: RbxrubySplit = { on, at: new Date().toISOString(), afterH: RBXRUBY_MANUAL_AFTER_H, auto: {}, manual: {}, now: {} };
+  if (on) {
+    const board = await rbxrubyBoard();
+    for (const c of [...board.pinned, ...board.hot, ...board.queue, ...board.waiting, ...board.manual]) {
+      if (c.id in data.auto || c.id in data.manual) continue;
+      const v = rbxrubySplitOf(c, RBXRUBY_MANUAL_AFTER_H);
+      (v.auto ? data.auto : data.manual)[c.id] = v.label;
+      if (v.now) data.now[c.id] = true;
+    }
+    // Уже у площадки (IN_PROGRESS, ищет продавца) — его заказ, даже если строки нет в разделе.
+    const inFlight = await prisma.wbOrder.findMany({ where: { isTest: false, status: "IN_PROGRESS" }, select: { id: true }, take: 300 });
+    const states = inFlight.length ? await rbxrubyStates(inFlight.map((o) => o.id)).catch(() => ({} as Record<string, RbxrubyOrderState>)) : {};
+    for (const [id, st] of Object.entries(states)) {
+      if (st.state !== "open") continue;
+      data.auto[id] = "у RBXRUBY — ищет продавца";
+      delete data.manual[id];
+    }
+  }
+  splitCache = { at: Date.now(), data };
+  return data;
 }
 
 /**

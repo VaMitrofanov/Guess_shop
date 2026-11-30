@@ -21,7 +21,7 @@ export async function GET(req: NextRequest) {
   const raw = req.nextUrl.searchParams.get("tab") ?? "BUYOUT";
   const tab = isGamepassExportTab(raw) ? raw : "BUYOUT";
 
-  const data = await loadAdminBuyoutData(tab);
+  const data = await loadAdminBuyoutData(tab, { rbx: req.nextUrl.searchParams.get("rbx") === "all" ? "all" : "manual" });
   return NextResponse.json(data, {
     headers: {
       "Cache-Control": "private, no-store",

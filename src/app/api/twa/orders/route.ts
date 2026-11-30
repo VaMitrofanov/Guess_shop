@@ -364,7 +364,24 @@ export async function GET(req: NextRequest) {
   const tab         = (searchParams.get("status") ?? "ALL") as FilterTab | OrderStatus;
 
   if (searchParams.get("export") === "gamepass-ids") {
-    return NextResponse.json(await loadGamepassExport(isGamepassExportTab(tab) ? tab : "BUYOUT"));
+    const exportTab = isGamepassExportTab(tab) ? tab : "BUYOUT";
+    const data = await loadGamepassExport(exportTab);
+    // ✋ «Руками»: в выгрузку донору — только то, что RBXRUBY сам не выкупит (30.11.2026).
+    const rbxView = searchParams.get("rbx");
+    if (exportTab === "BUYOUT" && (rbxView === "manual" || rbxView === "auto")) {
+      const { rbxrubySplit } = await import("@/lib/rbxruby-buyout");
+      const split = await rbxrubySplit().catch(() => null);
+      if (split?.on) {
+        const items = data.items.filter((item) => (item.orderId in split.auto) === (rbxView === "auto"));
+        return NextResponse.json({
+          ...data, items, total: items.length,
+          totalRobux: items.reduce((sum, item) => sum + item.amount, 0),
+          totalGrossRobux: items.reduce((sum, item) => sum + item.expectedPrice, 0),
+          rbxHidden: data.items.length - items.length,
+        });
+      }
+    }
+    return NextResponse.json(data);
   }
 
   const page        = Math.max(1, parseInt(searchParams.get("page") ?? "1", 10));
@@ -436,9 +453,23 @@ export async function GET(req: NextRequest) {
      NGS22UR). Срез — это способ РАБОТАТЬ с очередью; поиск — способ НАЙТИ
      заказ, и он обязан находить его везде. В какой вкладке заказ живёт,
      карточка скажет сама (`orderToTab`). */
+  /* ✋/🤖 «К выкупу»: кого RBXRUBY выкупит сам, а кого только руками (30.11.2026).
+     `rbx=manual|auto` сужает ленту на сервере (лента приходит страницами), счётчики
+     обеих частей — в `rbxSplit`, у каждой строки — пометка `rbx`. */
+  const rbxParam = searchParams.get("rbx");
+  const rbxSplitData = tab === "BUYOUT" && !q
+    ? await (await import("@/lib/rbxruby-buyout")).rbxrubySplit().catch(() => null)
+    : null;
+  const autoIds = rbxSplitData?.on ? Object.keys(rbxSplitData.auto) : [];
+  const rbxFiltered = Boolean(rbxSplitData?.on) && (rbxParam === "manual" || rbxParam === "auto");
+  const rbxWhere = !rbxFiltered ? {}
+    : rbxParam === "auto" ? { id: { in: autoIds } }
+    : autoIds.length ? { id: { notIn: autoIds } } : {};
+  // Тот же отбор без `rbx` — для счётчиков обеих частей. `tabWhere` у вкладок шире типа Prisma (как и `where` ниже).
+  const baseWhere = { AND: [notTest, tabWhere, sourceWhere, narrowWhere] } as unknown as Prisma.WbOrderWhereInput;
   const where = q
     ? { AND: [notTest, searchWhere] }
-    : { AND: [notTest, tabWhere, sourceWhere, narrowWhere] };
+    : { AND: [notTest, tabWhere, sourceWhere, narrowWhere, rbxWhere] };
 
   const take = skipCounts ? limit + 1 : limit;
   const userInclude = {
@@ -492,7 +523,7 @@ export async function GET(req: NextRequest) {
           // (иначе тап по полосе «DBS 4» обнулял бы число, по которому в неё
           // и зашли), а `total` обязан считать именно суженную выборку —
           // на нём стоит пагинация.
-          const narrowTotal = narrowed
+          const narrowTotal = narrowed || rbxFiltered
             ? await prisma.wbOrder.count({ where })
             : null;
           if (cachedCounts && Date.now() - cachedCounts.ts < COUNT_CACHE_TTL) {
@@ -727,6 +758,26 @@ export async function GET(req: NextRequest) {
     }
   }
 
+  // ✋/🤖 Пометка строки «К выкупу» и счётчики переключателя (30.11.2026).
+  let rbxSplit: { on: boolean; manual: number; auto: number; afterH: number } | null = null;
+  if (rbxSplitData) {
+    if (rbxSplitData.on) {
+      for (const order of orders as Array<{ id: string; rbx?: { auto: boolean; label: string | null; now?: boolean } }>) {
+        const auto = rbxSplitData.auto[order.id];
+        order.rbx = auto
+          ? { auto: true, label: auto, ...(rbxSplitData.now[order.id] ? { now: true } : {}) }
+          : { auto: false, label: rbxSplitData.manual[order.id] ?? null };
+      }
+    }
+    if (!skipCounts) {
+      const [all, auto] = await Promise.all([
+        prisma.wbOrder.count({ where: baseWhere }),
+        autoIds.length ? prisma.wbOrder.count({ where: { AND: [baseWhere, { id: { in: autoIds } }] } }) : Promise.resolve(0),
+      ]);
+      rbxSplit = { on: rbxSplitData.on, manual: all - auto, auto, afterH: rbxSplitData.afterH };
+    }
+  }
+
   // 🤖 Заказ у RBXRUBY — карточка в ленте прячет «Выкуплено» (DIR-44423C8B, 29.11.2026).
   // RBXRUBY переводит заказ в IN_PROGRESS при отправке — смотрим только их.
   const inFlight = orders.filter((o: any) => o.status === "IN_PROGRESS").map((o: any) => o.id as string);
@@ -752,7 +803,7 @@ export async function GET(req: NextRequest) {
         _count: { profitKopecks: true },
       })
     : null;
-  return NextResponse.json({ orders, total: finalTotal, counts, sums, oldest, slices, heldKinds, profitSummary, page, pages });
+  return NextResponse.json({ orders, total: finalTotal, counts, sums, oldest, slices, heldKinds, profitSummary, page, pages, rbxSplit });
 }
 
 function tabTotal(tab: string, counts: Record<string, number>): number {

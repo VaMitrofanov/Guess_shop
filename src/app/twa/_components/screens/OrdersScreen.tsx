@@ -68,6 +68,7 @@ import type { OrderContactSummary } from "@/lib/order-contact";
 import { replyForOrder } from "@/lib/order-reply";
 import ConfirmBuyoutSheet from "../ConfirmBuyoutSheet";
 import { FavoriteIcon, RAISE_MARK, RaiseIcon } from "@/components/icons/order-marks";
+import { RB_BUYNOW, type RbxrubyRowMark, type RbxrubySplitCounts, type RbxrubyView } from "@/lib/rbxruby-view";
 import { HOLD_KINDS, HOLD_KIND_META, type HoldKind } from "@/lib/hold-kinds-meta";
 import { BuyerDossierSheet, BuyerLine, ReviewPlaque } from "../RiskBits";
 import { vkCommunityDialogUrl } from "../../../../../bots/shared/vk-links";
@@ -115,6 +116,8 @@ interface LiveSearch {
 interface Order {
   /** RBXRUBY выкупает прямо сейчас (`api/twa/orders`) — руками не покупать. */
   rbxrubyOpen?: boolean;
+  /** ✋/🤖 «К выкупу»: выкупит RBXRUBY сам или только руками — и почему (30.11.2026). */
+  rbx?: RbxrubyRowMark;
   id: string;
   amount: number;
   /** Отзыв и покупатель WB (30.10.2026) — приезжает с обогащением. */
@@ -230,6 +233,8 @@ interface OrdersData {
   slices?: OrderSlicesPayload | null;
   /** Счётчики подвкладок «Заморожены» по причине. */
   heldKinds?: Record<HoldKind, number> | null;
+  /** ✋/🤖 «К выкупу»: сколько руками и сколько выкупит RBXRUBY (30.11.2026). */
+  rbxSplit?: RbxrubySplitCounts | null;
   page: number;
   pages: number;
 }
@@ -404,6 +409,8 @@ interface GamepassExportData {
   tab: string; total: number; totalRobux: number;
   skippedUnpaid: number; skippedNoGamepass: number; truncated: boolean;
   items: GamepassExportItem[];
+  /** ✋ Не вошли: их выкупит RBXRUBY сам (30.11.2026). */
+  rbxHidden?: number;
 }
 
 type ExportFormat = "ids" | "table" | "urls";
@@ -424,8 +431,10 @@ function buildExportText(items: GamepassExportItem[], format: ExportFormat) {
   return items.map(i => i.gamepassId).join("\n");
 }
 
-function GamepassExportSheet({ token, tab, tabLabel, onClose }: {
+function GamepassExportSheet({ token, tab, tabLabel, onClose, rbx }: {
   token: string; tab: FilterTab; tabLabel: string; onClose: () => void;
+  /** ✋ «Руками» в «К выкупу» — выгрузка без тех, кого выкупит RBXRUBY (30.11.2026). */
+  rbx?: "manual" | "auto";
 }) {
   const [data, setData] = useState<GamepassExportData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -433,13 +442,13 @@ function GamepassExportSheet({ token, tab, tabLabel, onClose }: {
 
   useEffect(() => {
     let alive = true;
-    fetch(`/api/twa/orders?export=gamepass-ids&status=${tab}`, { headers: { Authorization: `Bearer ${token}` } })
+    fetch(`/api/twa/orders?export=gamepass-ids&status=${tab}${rbx ? `&rbx=${rbx}` : ""}`, { headers: { Authorization: `Bearer ${token}` } })
       .then(r => r.ok ? r.json() : null)
       .then(d => { if (alive) setData(d); })
       .catch(() => {})
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
-  }, [token, tab]);
+  }, [token, tab, rbx]);
 
   const text = data ? buildExportText(data.items, format) : "";
 
@@ -450,7 +459,7 @@ function GamepassExportSheet({ token, tab, tabLabel, onClose }: {
           <div style={{ fontSize: 20, fontWeight: 700 }}>ID геймпассов · {tabLabel}</div>
           <div style={{ fontSize: 14, color: C.textSecondary, marginTop: 4 }}>
             {loading ? "Собираю очередь…" : data
-              ? <>{data.total} шт · {data.totalRobux.toLocaleString("ru-RU")} R$ к выкупу</>
+              ? <>{data.total} шт · {data.totalRobux.toLocaleString("ru-RU")} R$ к выкупу{data.rbxHidden ? ` · без ${data.rbxHidden}, их выкупит RBXRUBY` : ""}</>
               : "Не удалось загрузить"}
           </div>
         </div>
@@ -2666,10 +2675,11 @@ function OrderCard({
     ["CONFIRMED", "PARTIALLY_REFUNDED"].includes(payment.status) &&
     payment.refundedAmountKopecks < payment.amountKopecks;
 
-  const timeRef = order.createdAt;
-  // Second timer: how long the order has been sitting in the "К выкупу" queue
-  // (since it entered PENDING). pendingAt is set when the gamepass link arrives.
+  // В очереди выкупа возраст — с добавления геймпасса (`pendingAt`), а не с ввода кода:
+  // так точнее, сколько покупатель ждёт выкупа (владелец, 30.11.2026). Второе время — когда
+  // ввели код — остаётся в шторке, если отличается.
   const inBuyoutQueue = !!order.pendingAt && ["PENDING", "IN_PROGRESS"].includes(order.status);
+  const timeRef = inBuyoutQueue ? order.pendingAt! : order.createdAt;
   /* У закрытого заказа возраст отвечает не на тот вопрос. «6д 2ч» на выкупленном
      читается как «висит шестой день», хотя спрашивают всегда одно: КОГДА выкупили.
      Поэтому у него на месте возраста стоит дата выкупа. */
@@ -2857,7 +2867,7 @@ function OrderCard({
      «WB DBS» — по два раза. Сама шторка — портал в body: position:fixed внутри
      iOS-скролла ленты глючит (containing block + layout shift). */
   const sourceMeta = SOURCE_BADGE_META[order.orderSource];
-  const queueAge = inBuyoutQueue && fmtAge(order.pendingAt!) !== fmtAge(timeRef) ? fmtAge(order.pendingAt!) : null;
+  const codeAge = inBuyoutQueue && fmtAge(order.createdAt) !== fmtAge(timeRef) ? fmtAge(order.createdAt) : null;
   const summary = () => (
     <>
       <span className="twa-oc-top">
@@ -2876,6 +2886,10 @@ function OrderCard({
         {order.priorityAt && <span className="twa-oc-prio" title="Поднят — выкупать первым"><RaiseIcon size={14} on /> первый</span>}
         {/* ★ Избранное видно в ленте (30.11.2026): до этого — только счётчик вкладки, и заказ терялся. */}
         {order.isFavorite && <span className="twa-oc-prio" style={{ color: "#ffd60a", background: "rgba(255,214,10,.14)" }} title="В избранном" aria-label="В избранном"><FavoriteIcon size={14} on /></span>}
+        {/* ✋/🤖 Кто выкупает (30.11.2026): тихо, серым — не сигнал, а справка. */}
+        {order.rbx?.label && (
+          <span className="twa-oc-rbx" style={{ color: order.rbx.auto ? "#9db2ff" : C.textTertiary }}>{order.rbx.auto ? "🤖 " : "руками: "}{order.rbx.label}</span>
+        )}
         {order.rebuyAt && ["PENDING", "IN_PROGRESS", "ERROR"].includes(order.status) && (
           <span className="twa-oc-prio" style={{ color: C.pink, background: `${C.pink}1f` }} title={order.rebuyReason ?? "Выкуплен, но не дошёл"}>🔁 перевыкуп</span>
         )}
@@ -3035,7 +3049,7 @@ function OrderCard({
   return (
     <>
     <article
-      className={`twa-glass-order${exiting ? " twa-card-exit" : ""}${railColor ? " has-rail" : ""}${isDoneState ? " is-done-state" : ""}${readiness.ready && !railColor ? " is-ready" : ""}`}
+      className={`twa-glass-order${exiting ? " twa-card-exit" : ""}${railColor ? " has-rail" : ""}${isDoneState ? " is-done-state" : ""}${readiness.ready && !railColor ? " is-ready" : ""}${order.rbx?.now ? ` ${RB_BUYNOW}` : ""}`}
       style={{ background: C.card, borderRadius: 16, overflow: "hidden", boxShadow: SHADOW.card, position: "relative" }}
     >
       {railColor && <span className="twa-oc-rail" style={{ background: railColor }} />}
@@ -3198,6 +3212,10 @@ function OrderCard({
           {order.priorityAt && <span className="twa-oc-prio" title="Поднят — выкупать первым"><RaiseIcon size={14} on /> первый</span>}
         {/* ★ Избранное видно в ленте (30.11.2026): до этого — только счётчик вкладки, и заказ терялся. */}
         {order.isFavorite && <span className="twa-oc-prio" style={{ color: "#ffd60a", background: "rgba(255,214,10,.14)" }} title="В избранном" aria-label="В избранном"><FavoriteIcon size={14} on /></span>}
+        {/* ✋/🤖 Кто выкупает (30.11.2026): тихо, серым — не сигнал, а справка. */}
+        {order.rbx?.label && (
+          <span className="twa-oc-rbx" style={{ color: order.rbx.auto ? "#9db2ff" : C.textTertiary }}>{order.rbx.auto ? "🤖 " : "руками: "}{order.rbx.label}</span>
+        )}
         {order.rebuyAt && ["PENDING", "IN_PROGRESS", "ERROR"].includes(order.status) && (
           <span className="twa-oc-prio" style={{ color: C.pink, background: `${C.pink}1f` }} title={order.rebuyReason ?? "Выкуплен, но не дошёл"}>🔁 перевыкуп</span>
         )}
@@ -3213,7 +3231,7 @@ function OrderCard({
           <span className="twa-os-amount">
             <b>{displayAmount.toLocaleString("ru-RU")}<small>R$</small></b>
             {displayAmount !== order.amount && <span>клиенту {order.amount.toLocaleString("ru-RU")}</span>}
-            {queueAge && <span>{queueAge} в очереди</span>}
+            {codeAge && <span>код введён {codeAge} назад</span>}
           </span>
         </span>
         {order.status !== "REJECTED" && order.status !== "COMPLETED" && <JourneyTrack journey={journey} labeled />}
@@ -4059,6 +4077,10 @@ export default function OrdersScreen({
   const reqIdRef = useRef(0);
   const narrowRef = useRef<OrderNarrow>({});
   narrowRef.current = narrow;
+  /* ✋/🤖 «К выкупу» по умолчанию — только то, что RBXRUBY сам не выкупит (30.11.2026). */
+  const [rbxView, setRbxView] = useState<RbxrubyView>("manual");
+  const rbxViewRef = useRef<RbxrubyView>("manual");
+  rbxViewRef.current = rbxView;
 
   // Заявки прямых заказов (DirectIntent) — видны на вкладке «Прямой».
   const [intents, setIntents] = useState<Intent[]>([]);
@@ -4098,12 +4120,13 @@ export default function OrdersScreen({
       if (n.amount) params.set("amount", String(n.amount));
       if (n.blocked) params.set("blocked", n.blocked);
       if (n.held && f === "HELD") params.set("held", n.held);
+      if (f === "BUYOUT" && !q && rbxViewRef.current !== "all") params.set("rbx", rbxViewRef.current);
       const res = await fetch(`/api/twa/orders?${params}`, { headers: { Authorization: `Bearer ${token}` } });
       if (!res.ok || reqId !== reqIdRef.current) return;
       const d: OrdersData = await res.json();
       if (reqId !== reqIdRef.current) return;
       // append-страницы идут с skipCounts=1 (counts/sums/oldest = null) — сохраняем прежние.
-      setData(prev => append && prev ? { ...d, counts: prev.counts, sums: prev.sums, oldest: prev.oldest, slices: prev.slices } : d);
+      setData(prev => append && prev ? { ...d, counts: prev.counts, sums: prev.sums, oldest: prev.oldest, slices: prev.slices, rbxSplit: prev.rbxSplit } : d);
       setAllOrders(prev => append ? [...prev, ...applyCache(d.orders)] : applyCache(d.orders));
       if (!append) setTillAt(Date.now());
     } finally {
@@ -4200,8 +4223,8 @@ export default function OrdersScreen({
     fetchOrders(serverTab, query, 1, false);
     // narrowKey — та же выборка другим предикатом: перезапрос обязателен, но
     // сам объект `narrow` в зависимости класть нельзя (новая ссылка каждый рендер).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [serverTab, query, narrowKey, fetchOrders]);
+    // rbxView — «Руками / RBXRUBY сам / Все» (30.11.2026): читается через ref.
+  }, [serverTab, query, narrowKey, fetchOrders, rbxView]);
 
   const fetchIntents = useCallback(async () => {
     setIntentsLoading(true);
@@ -4977,6 +5000,24 @@ export default function OrdersScreen({
               onOpenOrder={code => { haptic.select(); setQuery(code); }}
               onChanged={() => { setPage(1); void fetchOrders(serverTab, query, 1, false); onActionDone?.(); }}
             />
+            {/* ✋/🤖 Кто выкупает (30.11.2026): тихий переключатель, по умолчанию — «Руками». */}
+            {data?.rbxSplit?.on && (
+              <div role="group" aria-label="Кто выкупает" style={{ display: "flex", gap: 2, padding: 3, borderRadius: 12, background: "rgba(255,255,255,0.05)" }}>
+                {([
+                  ["manual", "✋ Руками", data.rbxSplit.manual],
+                  ["auto", "🤖 RBXRUBY сам", data.rbxSplit.auto],
+                  ["all", "Все", data.rbxSplit.manual + data.rbxSplit.auto],
+                ] as const).map(([id, label, n]) => (
+                  <button key={id} type="button" aria-pressed={rbxView === id} className="twa-press-sm"
+                    onClick={() => { if (rbxView !== id) { haptic.select(); setRbxView(id); } }}
+                    style={{ flex: id === "all" ? "0 0 auto" : 1, minHeight: 40, padding: "0 10px", borderRadius: 9, border: 0, font: "inherit", fontSize: 14, fontWeight: 650, whiteSpace: "nowrap",
+                      background: rbxView === id ? C.card : "transparent", color: rbxView === id ? C.textPrimary : C.textSecondary,
+                      boxShadow: rbxView === id ? "0 1px 3px rgba(0,0,0,.35)" : "none" }}>
+                    {label} <span style={{ fontVariantNumeric: "tabular-nums", opacity: 0.8 }}>{n}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
@@ -5027,7 +5068,16 @@ export default function OrdersScreen({
              и только потом объясняем пустую ленту. */
           <div className="twa-fade-in" style={{ padding: "12px 16px 32px", display: "flex", flexDirection: "column", gap: 12 }}>
             {liveResults}
-            {hasLiveResults ? (
+            {filter === "BUYOUT" && !query && rbxView === "manual" && (data?.rbxSplit?.auto ?? 0) > 0 && !hasLiveResults ? (
+              <div style={{ padding: "24px 8px", textAlign: "center", display: "flex", flexDirection: "column", gap: 8, alignItems: "center" }}>
+                <b style={{ fontSize: 18 }}>Руками выкупать нечего</b>
+                <span style={{ fontSize: 15, color: C.textSecondary }}>Остальные {data?.rbxSplit?.auto} RBXRUBY выкупит сам.</span>
+                <button type="button" className="twa-press-sm" onClick={() => { haptic.select(); setRbxView("auto"); }}
+                  style={{ marginTop: 4, minHeight: 44, padding: "0 16px", borderRadius: 12, border: `1px solid ${C.border}`, background: C.card, color: C.textPrimary, font: "inherit", fontSize: 15, fontWeight: 600 }}>
+                  Показать их
+                </button>
+              </div>
+            ) : hasLiveResults ? (
               // Что-то нашлось — просто не среди заказов. «Ничего не нашлось»
               // под найденной строкой DBS было бы прямой ложью.
               <div style={{ padding: "8px 2px", fontSize: 14, color: C.textTertiary, textAlign: "center" }}>
@@ -5230,6 +5280,7 @@ export default function OrdersScreen({
           token={token}
           tab={filter}
           tabLabel={TAB_META[filter].label}
+          rbx={filter === "BUYOUT" && data?.rbxSplit?.on && rbxView !== "all" ? rbxView : undefined}
           onClose={() => setExportOpen(false)}
         />
       )}

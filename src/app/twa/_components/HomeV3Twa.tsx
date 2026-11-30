@@ -9,7 +9,7 @@ import { FavoriteIcon, RaiseIcon } from "@/components/icons/order-marks";
 import { favoriteCard, favoritesUrl, FAVORITES_HOME_LIMIT, type FavoriteOrderRow } from "@/lib/favorites-view";
 import type { FirstInLine } from "@/types/first-in-line";
 import type { PendingCodeOrders } from "@/lib/code-orders-pending";
-import { fmtUsd, stockSpark, type RbxrubyOverviewView } from "@/lib/rbxruby-view";
+import { fmtUsd, RB_BUYNOW, stockSpark, type RbxrubyOverviewView } from "@/lib/rbxruby-view";
 import { useRbxrubyPlan } from "@/lib/use-rbxruby-plan";
 import { HOME_RATES, homeBackground, homeTodo, rateCalc, type HomeStrip } from "@/lib/home-sections";
 import { SECTION_COLORS, type SectionId } from "@/lib/section-colors";
@@ -209,7 +209,7 @@ function StripTwa({ strip: s, open, onTap, plan, onChanged }: {
     onChanged();
   };
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10, padding: 12, borderRadius: 18, background: s.hot ? "#22161a" : c.bg, border: `1px solid ${s.hot ? c.accent + "55" : c.border}` }}>
+    <div className={ids.length > 0 && !busy ? RB_BUYNOW : undefined} style={{ display: "flex", flexDirection: "column", gap: 10, padding: 12, borderRadius: 18, background: s.hot ? "#22161a" : c.bg, border: `1px solid ${s.hot ? c.accent + "55" : c.border}` }}>
       <button type="button" className="twa-press-sm" onClick={onTap} aria-expanded={open}
         style={{ display: "flex", alignItems: "center", gap: 12, background: "none", border: 0, padding: 0, color: C.textPrimary, font: "inherit", textAlign: "left", minHeight: 48 }}>
         <span style={{ width: 42, height: 42, borderRadius: 12, flex: "none", display: "grid", placeItems: "center", background: c.soft, color: c.accent }}><Icon size={20} aria-hidden="true" /></span>

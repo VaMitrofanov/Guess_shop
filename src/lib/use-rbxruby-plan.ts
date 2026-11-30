@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { RbxrubyPlanView } from "@/lib/rbxruby-view";
+import { canBuyNowRow, type RbxrubyPlanView } from "@/lib/rbxruby-view";
 
 /**
  * «Что можно закрыть через RBXRUBY прямо сейчас» для строк «Первым делом» — общий
@@ -60,8 +60,8 @@ export function useRbxrubyPlan(orderIds: string[], api: string, headers: Record<
     };
   }, [post, load]);
 
-  /** Какие из ids сейчас можно закрыть (в их порядке). */
-  const buyable = useCallback((ids: string[]) => ids.filter((id) => plan?.rows[id]?.usd != null), [plan]);
+  /** Какие из ids сейчас можно закрыть (в их порядке): продавец есть И хватает денег (30.11.2026). */
+  const buyable = useCallback((ids: string[]) => ids.filter((id) => canBuyNowRow(plan?.rows[id])), [plan]);
   const sum = useCallback((ids: string[]) => Math.round(ids.reduce((s, id) => s + (plan?.rows[id]?.usd ?? 0), 0) * 100) / 100, [plan]);
 
   return { plan, sending, setRate, buy, buyable, sum, reload: load };

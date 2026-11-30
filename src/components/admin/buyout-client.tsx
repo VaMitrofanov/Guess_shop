@@ -75,6 +75,8 @@ interface BuyoutData {
   export: {
     tab: Tab; generatedAt: string; total: number; totalRobux: number; totalGrossRobux: number;
     skippedUnpaid: number; skippedNoGamepass: number; truncated: boolean; items: ExportItem[];
+    /** ✋ Не вошли: их выкупит RBXRUBY сам (30.11.2026). */
+    rbxHidden?: number;
   };
   batches: {
     id: string; accountName: string | null; startedAt: string; finishedAt: string | null;
@@ -147,6 +149,9 @@ export default function AdminBuyoutClient({ initialData }: { initialData: Buyout
   const loadRequestRef = useRef(0);
   const loadAbortRef = useRef<AbortController | null>(null);
 
+  /* ✋/🤖 В «К выкупу» по умолчанию — только то, что RBXRUBY сам не выкупит (30.11.2026). */
+  const [rbxAll, setRbxAll] = useState(false);
+  const rbxAllRef = useRef(false);
   const load = useCallback(async (nextTab: Tab) => {
     const requestId = ++loadRequestRef.current;
     loadAbortRef.current?.abort();
@@ -154,7 +159,7 @@ export default function AdminBuyoutClient({ initialData }: { initialData: Buyout
     loadAbortRef.current = controller;
     setError(null);
     try {
-      const res = await fetch(`/api/admin/buyout?tab=${nextTab}`, {
+      const res = await fetch(`/api/admin/buyout?tab=${nextTab}${rbxAllRef.current ? "&rbx=all" : ""}`, {
         cache: "no-store",
         signal: controller.signal,
       });
@@ -198,6 +203,18 @@ export default function AdminBuyoutClient({ initialData }: { initialData: Buyout
     setSelected(new Set());
     setRowState({});
     setReport(null);
+    // С 05.08 (b708f34) смена вкладки только ставила «загружаем…» и не грузила — кнопки
+    // вкладок и «Обновить» оставались выключенными навсегда (найдено 30.11.2026).
+    void load(next);
+  };
+
+  const toggleRbxAll = () => {
+    if (running || loading) return;
+    rbxAllRef.current = !rbxAllRef.current;
+    setRbxAll(rbxAllRef.current);
+    setLoading(true);
+    setSelected(new Set());
+    void load(tab);
   };
 
   const allItems = useMemo(() => data?.export.items ?? [], [data]);
@@ -592,6 +609,15 @@ export default function AdminBuyoutClient({ initialData }: { initialData: Buyout
               {loading ? "загружаем…" : `${data?.export.total ?? 0} шт · ${rbx(data?.export.totalRobux ?? 0)} клиентам`}
             </span>
           </div>
+          {tab === "BUYOUT" && (rbxAll || (data?.export.rbxHidden ?? 0) > 0) && (
+            <div style={{ padding: "8px 19px 0", fontSize: 13.5, color: "#9a9aa2" }}>
+              {rbxAll ? "Вместе с теми, кого выкупит RBXRUBY." : `🤖 Ещё ${data?.export.rbxHidden} выкупит RBXRUBY сам — здесь только руками.`}{" "}
+              <button type="button" onClick={toggleRbxAll} disabled={running || loading}
+                style={{ background: "none", border: 0, padding: 0, font: "inherit", color: "#9db2ff", cursor: "pointer" }}>
+                {rbxAll ? "Только руками" : "Показать всё"}
+              </button>
+            </div>
+          )}
 
           <div style={{ padding: "14px 19px 0" }}>
             <div className={styles.toolbar}>

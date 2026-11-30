@@ -8,7 +8,7 @@ import { haptic } from "./haptics";
 import { toast } from "./Toast";
 import { copyText } from "./clipboard";
 import ConfirmBuyoutSheet from "./ConfirmBuyoutSheet";
-import { nagCardOf, rbxrubyBadge } from "@/lib/rbxruby-view";
+import { canBuyNowRow, nagCardOf, RB_BUYNOW, rbxrubyBadge } from "@/lib/rbxruby-view";
 import { useRbxrubyPlan } from "@/lib/use-rbxruby-plan";
 import { useRbxrubyBoard } from "@/lib/use-rbxruby-board";
 import { HotCardTwa, RbxrubyRowTwa, RbxrubyStripTwa } from "./RbxrubyTwa";
@@ -392,7 +392,7 @@ export default function FirstInLineBlock({
             const deadline = pending[order.id];
             const left = deadline ? Math.max(1, Math.ceil((deadline - now) / 1000)) : 0;
             return (
-              <div key={order.id} className={`twa-first-row is-${order.reason}${busy.has(order.id) ? " is-busy" : ""}${rbx.plan?.rows[order.id]?.usd != null ? " rbx-glow" : ""}`}
+              <div key={order.id} className={`twa-first-row is-${order.reason}${busy.has(order.id) ? " is-busy" : ""}${canBuyNowRow(rbx.plan?.rows[order.id]) ? ` ${RB_BUYNOW}` : ""}`}
                 style={{ ["--stripe" as string]: SECTION_COLORS[group.id].accent }}>
                 <button type="button" className="twa-first-open twa-press-sm" onClick={() => { haptic.select(); onOpenOrder?.(order.wbCode); }}>
                   <span className="twa-first-main">
