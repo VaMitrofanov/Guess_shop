@@ -15,6 +15,7 @@ import { fmtAge, ageTone, type Tone } from "@/lib/order-presentation";
 import type { AdminOverview, OverviewFeedRow, OverviewQueueOrder } from "@/types/admin-overview";
 import FirstInLinePanel from "@/components/admin/first-in-line/first-in-line-panel";
 import styles from "./overview.module.css";
+import { RaiseIcon } from "@/components/icons/order-marks";
 import { WbWidget, RbxDirectAction } from "./home-widgets";
 import HomeV3 from "./home-v3";
 import { cn } from "@/lib/utils";
@@ -358,6 +359,7 @@ export default function OverviewScreen({
           <FirstInLinePanel
             initial={fil}
             filter={filter}
+            cards
             queueHref="/admin/orders?slice=BUYOUT"
             onChanged={() => void refresh(true)}
             onToast={showToast}
@@ -403,7 +405,7 @@ export default function OverviewScreen({
                   <Link className={styles.code} href={`/admin/orders?slice=BUYOUT&order=${order.id}`}>
                     {/* ⚡ Поднятый руками стоит первым и здесь — без метки его
                         не отличить от просто самого старого. */}
-                    {order.priority && <i className={styles.prio} title="Выкупать первым">⚡</i>}
+                    {order.priority && <i className={styles.prio} title="Поднят — выкупать первым"><RaiseIcon size={14} on /></i>}
                     {order.wbCode}
                   </Link>
                   <span className={styles.nick} title={order.robloxUsername ?? undefined}>

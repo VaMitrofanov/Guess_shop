@@ -10,7 +10,7 @@
 
 export type SectionId =
   | "rbxruby" | "codes" | "direct" | "rush" | "asks" | "rebuy" | "pinned"
-  | "hidden" | "wbReturns" | "awaitingPass";
+  | "hidden" | "wbReturns" | "awaitingPass" | "favorites";
 
 export interface SectionColor { accent: string; soft: string; bg: string; border: string; onAccent: string }
 
@@ -25,6 +25,8 @@ export const SECTION_COLORS: Record<SectionId, SectionColor> = {
   hidden: { accent: "#d8b4fe", soft: "#2a1a40", bg: "#150f1f", border: "#33224d", onAccent: "#150f1f" },
   wbReturns: { accent: "#f9a8d4", soft: "#3a1631", bg: "#1a0f17", border: "#43223a", onAccent: "#1a0f17" },
   awaitingPass: { accent: "#5eead4", soft: "#123236", bg: "#0c1719", border: "#1c3a3f", onAccent: "#0c1719" },
+  // ★ «Избранное» (30.11.2026) — золото вкладки «Избранное» в TWA; «Поднять» — салатовый `pinned`.
+  favorites: { accent: "#ffd60a", soft: "#3a320a", bg: "#17150a", border: "#3f3712", onAccent: "#17150a" },
 };
 
 export function sectionColor(id: SectionId): SectionColor {

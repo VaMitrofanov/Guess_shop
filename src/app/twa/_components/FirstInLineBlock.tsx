@@ -8,9 +8,10 @@ import { haptic } from "./haptics";
 import { toast } from "./Toast";
 import { copyText } from "./clipboard";
 import ConfirmBuyoutSheet from "./ConfirmBuyoutSheet";
-import { rbxrubyBadge } from "@/lib/rbxruby-view";
+import { nagCardOf, rbxrubyBadge } from "@/lib/rbxruby-view";
 import { useRbxrubyPlan } from "@/lib/use-rbxruby-plan";
-import { RbxrubyRowTwa, RbxrubyStripTwa } from "./RbxrubyTwa";
+import { useRbxrubyBoard } from "@/lib/use-rbxruby-board";
+import { HotCardTwa, RbxrubyRowTwa, RbxrubyStripTwa } from "./RbxrubyTwa";
 import type { Tone } from "@/lib/order-presentation";
 import type { FirstInLine, FirstInLineOrder } from "@/types/first-in-line";
 import {
@@ -55,10 +56,12 @@ const TONE: Record<Tone, string> = {
 const robux = (n: number) => n.toLocaleString("ru-RU");
 
 export default function FirstInLineBlock({
-  token, initial, refreshSignal, onOpenOrder, onOpenQueue, onChanged, filter: filterProp,
+  token, initial, refreshSignal, onOpenOrder, onOpenQueue, onChanged, filter: filterProp, cards = false,
 }: {
   /** Открыть сразу одну группу (главная, тап по полосе раздела, 29.11.2026). */
   filter?: FirstFilter;
+  /** «Ебут мозги» и «Спрашивают» карточками, как в «Автовыкупе» (главная, 30.11.2026). */
+  cards?: boolean;
   token: string;
   /** Данные уже пришли с экраном (Главная). Без них блок грузит себя сам. */
   initial?: FirstInLine | null;
@@ -128,6 +131,15 @@ export default function FirstInLineBlock({
     toast(`RBXRUBY · ${label}: отправлено ${r.sent}${fail ? ` · не ушли — ${fail}` : ""}`, r.sent ? "success" : "error");
     if (r.sent) onChanged?.();
   }, [rbx, onChanged]);
+  // Карточкам — план из раздела «Автовыкуп» (курс, «купить дороже», «у RBXRUBY»); грузим, только если они на экране.
+  const board = useRbxrubyBoard({
+    api: "/api/twa/rbxruby",
+    ordersApi: "/api/twa/orders",
+    headers: { Authorization: `Bearer ${token}` },
+    onToast: (text, error) => { haptic.notify(error ? "error" : "success"); toast(text, error ? "error" : "success"); },
+    pollMs: 20_000,
+    enabled: cards && rows.some(row => row.reason === "rush" || row.reason === "asks"),
+  });
   useEffect(() => {
     const need = rows.filter(row => row.gamepassIds.length > 0 && !(row.id in live)).map(row => row.id);
     if (need.length === 0) return;
@@ -341,7 +353,38 @@ export default function FirstInLineBlock({
               ) : null;
             })()}
           </div>
-          {groupRows.map(order => {
+          {cards && (group.id === "rush" || group.id === "asks") ? groupRows.map(order => {
+            const c = nagCardOf(order, board.data?.board, now);
+            return (
+              <HotCardTwa
+                key={order.id}
+                c={c}
+                ceiling={board.data?.board?.rate ?? rbx.plan?.rate ?? 0}
+                now={now}
+                sending={board.sending.has(order.id) || rbx.sending.has(order.id)}
+                onBuy={rate => { haptic.impact("medium"); void board.send([order.id], rate).then(() => onChanged?.()); }}
+                onPin={() => { haptic.select(); void board.priority(order.id, !c.priority).then(() => onChanged?.()); }}
+                tools={(
+                  <div className="twa-first-tools" style={{ width: "100%" }}>
+                    {order.note && <span style={{ flex: "1 1 100%", fontSize: 14, color: C.textSecondary, overflowWrap: "anywhere" }}>✎ {order.note}</span>}
+                    <button type="button" className="twa-first-copy twa-press-sm" onClick={() => copyIds([order], order.wbCode)}
+                      disabled={order.gamepassIds.length === 0} aria-label={`Скопировать ID геймпасса заказа ${order.wbCode}`}>
+                      <Copy size={13} />ID{order.gamepassIds.length > 1 ? ` · ${order.gamepassIds.length}` : ""}
+                    </button>
+                    <button type="button" className="twa-first-copy twa-press-sm" disabled={busy.has(order.id)}
+                      aria-label={`Опустить заказ ${order.wbCode} в общую очередь`} onClick={() => void dismissNag(order)}>
+                      Опустить
+                    </button>
+                    {/* Ручная отметка — вторичная: главная кнопка карточки — выкуп через RBXRUBY. */}
+                    <button type="button" className="twa-first-copy twa-press-sm" disabled={busy.has(order.id)} style={{ color: C.green }}
+                      aria-label={`Отметить выкупленным заказ ${order.wbCode}`} onClick={() => { haptic.select(); setConfirmFor(order); }}>
+                      <Check size={15} />Выкуплено
+                    </button>
+                  </div>
+                )}
+              />
+            );
+          }) : groupRows.map(order => {
             const ready = firstReadiness(order, order.gamepassIds.length > 0 ? (order.id in live ? live[order.id] : undefined) : undefined);
             const meta = firstMetaLine(order);
             const note = firstNoteText(order);

@@ -42,7 +42,7 @@ import type { WbDeliveryFocus } from "./WbDeliveryScreen";
    открывает тот самый поиск.
    ───────────────────────────────────────────────────────────────────────── */
 
-type OrdersTab = "BUYOUT" | "AWAITING_LINK" | "STALE_LINK" | "ERROR" | "HELD" | "NEW";
+type OrdersTab = "BUYOUT" | "AWAITING_LINK" | "STALE_LINK" | "ERROR" | "HELD" | "NEW" | "FAVORITES";
 
 interface Lane {
   id: "WB" | "WB_DBS" | "DIRECT";
@@ -249,6 +249,7 @@ export default function Dashboard({
         onSearch={q => onOpenOrders?.(q)}
         onOpenWbClaims={() => onOpenOrders?.(data.openClaims?.rows[0]?.code)}
         onOpenAwaiting={() => openOrders(awaitingLink.stale > 0 ? "STALE_LINK" : "AWAITING_LINK")}
+        onOpenFavorites={() => openOrders("FAVORITES")}
         onChanged={() => void load()}
         renderSection={(open, filter) => open === "codes" ? (
       <section className="twa-prio is-codes" aria-label="Коды">
@@ -318,6 +319,7 @@ export default function Dashboard({
             token={token}
             initial={fil}
             filter={filter}
+            cards
             onOpenOrder={code => onOpenOrders?.(code)}
             onOpenQueue={() => onOpenOrders?.(undefined, "BUYOUT")}
             onChanged={() => void load()}

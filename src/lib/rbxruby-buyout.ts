@@ -12,6 +12,7 @@ import { recordOrderStatusChange } from "@/lib/order-status-event";
 import { notifyOrderCompleted } from "@/lib/twa-notify";
 import { recordCompletedNotice } from "@/lib/notice-delivery";
 import { sendTelegramMessage } from "@/lib/telegram";
+import { buysByRate, summarizeRate, trackRate, type RateBucket, type RateStats, type RateSummary } from "@/lib/rbxruby-rate-stats";
 import { adminTargets, type AdminTopic } from "../../bots/shared/admin-route";
 import { formatAdminNotice, orderRef } from "../../bots/shared/notify-format";
 import { humanNoteLine, prependNote } from "../../bots/shared/order-hold";
@@ -74,6 +75,8 @@ type CursorMeta = {
   sellerAlert?: { at: string; maxInstant: number };
   /** Последний пуш «продавец есть, а автовыкуп стоит (лимит/баланс)» — не чаще раза в час. */
   stopAlert?: { at: string; why: string };
+  /** 📈 Курс ниже порога ловца: дни и эпизоды (30.11.2026, `rbxruby-rate-stats`). */
+  rateStats?: RateStats;
   settings?: RbxrubySettings;
 };
 export type RbxrubySnapshot = {
@@ -683,7 +686,11 @@ async function stockHistoryPatch(stock: Stock, now: string): Promise<Partial<Cur
   if (!last || Date.now() - new Date(last.at).getTime() >= 10 * 60_000) history.push(point);
   else if (point.maxInstant > last.maxInstant) history[history.length - 1] = point; // пик внутри окна не теряем
 
-  const patch: Partial<CursorMeta> = { history };
+  const patch: Partial<CursorMeta> = {
+    history,
+    // 📈 Был ли продавец дешевле 3, который берёт пасс за 500 целиком (30.11.2026).
+    rateStats: trackRate(meta.rateStats, stock, new Date(now), { below: RBXRUBY_CATCH_BELOW, minPass: MIN_USEFUL_PASS }),
+  };
   const prevMax = meta.snapshot ? Math.max(0, ...usableStock(meta.snapshot.stock).map((r) => r.maxInstantOrder)) : 0;
   const lastAlert = meta.sellerAlert ? new Date(meta.sellerAlert.at).getTime() : 0;
   // Порог — самый маленький пасс, который ждёт продавца (прямой на 200 R$ = пасс 286),
@@ -1289,8 +1296,10 @@ export type RbxrubyOverview = {
   audit: RbxrubyAudit | null;
   /** Скрытые игры из проверки очереди: сколько, на сколько R$ и скольким покупателям уже написали. */
   hidden: { count: number; robux: number; nudged: number } | null;
-  /** Всё время: с первого выкупа. */
-  total: { completed: number; failed: number; usd: number; robux: number; avgRate: number | null; since: string | null };
+  /** Всё время: с первого выкупа; `byRate` — выкупы по курсу (< 3 / 3–3,5 / 3,5–4 / ≥ 4). */
+  total: { completed: number; failed: number; usd: number; robux: number; avgRate: number | null; since: string | null; byRate: RateBucket[] };
+  /** 📈 Сколько раз и сколько минут курс был ниже порога ловца (ведётся с 30.11.2026). */
+  rate: RateSummary | null;
   /** Заказы, которые ждут продавца: пасс больше, чем берёт один продавец (29.11.2026). */
   waiting: { count: number; minPass: number | null; codes: string[] };
   /** Автовыкуп стоит из-за наших ограничений (лимит $ в сутки, баланс) — показать крупно. */
@@ -1427,7 +1436,8 @@ export async function rbxrubyOverview(): Promise<RbxrubyOverview> {
       const audit = await readRbxrubyAudit();
       return { audit, hidden: await hiddenStats(audit).catch(() => null) };
     })()),
-    total: await totalStats().catch(() => ({ completed: 0, failed: 0, usd: 0, robux: 0, avgRate: null, since: null })),
+    total: await totalStats().catch(() => ({ completed: 0, failed: 0, usd: 0, robux: 0, avgRate: null, since: null, byRate: [] })),
+    rate: summarizeRate(meta.rateStats, new Date(), { below: RBXRUBY_CATCH_BELOW, minPass: MIN_USEFUL_PASS }),
   };
 }
 
@@ -1452,6 +1462,7 @@ async function totalStats(): Promise<RbxrubyOverview["total"]> {
     usd: Math.round(usd * 100) / 100, robux,
     avgRate: robux > 0 ? Math.round((usd / robux) * 1000 * 100) / 100 : null,
     since: res[0]?.createdAt.toISOString() ?? null,
+    byRate: buysByRate(done.map((e) => e.payload as { rate?: unknown; price?: unknown; robuxAmount?: unknown })),
   };
 }
 

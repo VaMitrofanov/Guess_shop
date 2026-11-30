@@ -24,6 +24,7 @@ import { RbxrubyOrderBox } from "@/components/admin/rbxruby/rbxruby-panel";
 import { hasGamepassTool, type GamepassToolId } from "@/lib/gamepass-tools";
 import { AdminOrder, LiveCheck, TONE_COLOR, clientLabel, contactHref, copyText, gamepassIdOf, gamepassIdsOf, num, rub } from "./types";
 import styles from "./orders.module.css";
+import { FavoriteIcon, RaiseIcon } from "@/components/icons/order-marks";
 import { buildBuyoutSummary, type BuyoutOrderInput, type BuyoutTone } from "@/lib/buyout-summary";
 import OrderRiskBlock from "@/components/admin/risks/review-plaque";
 import { NowBlock, OrderFeed } from "./order-signals";
@@ -405,12 +406,12 @@ export default function OrderDossier({
           <button type="button" className={styles.btn} onClick={onHold}>
             {order.heldAt ? `${ORDER_ACTIONS.unhold.icon} ${ORDER_ACTIONS.unhold.label}` : `${ORDER_ACTIONS.hold.icon} ${ORDER_ACTIONS.hold.label}`} <kbd>F</kbd>
           </button>
-          <button type="button" className={`${styles.btn} ${styles.actionMore}`} onClick={onFavorite}>{ORDER_ACTIONS.favorite.icon} {order.isFavorite ? ORDER_ACTION_OFF_LABEL.favorite : ORDER_ACTIONS.favorite.label}</button>
+          <button type="button" className={`${styles.btn} ${styles.actionMore} ${order.isFavorite ? styles.btnFav : ""}`} onClick={onFavorite} aria-pressed={Boolean(order.isFavorite)}><FavoriteIcon size={15} on={Boolean(order.isFavorite)} /> {order.isFavorite ? ORDER_ACTION_OFF_LABEL.favorite : ORDER_ACTIONS.favorite.label}</button>
           {/* ⚡ Место в очереди. У замороженного заказа очереди нет — кнопки
               тоже: сервер такой заказ поднимать откажется. */}
           {canOrderAction(order, "priority") && (
             <button type="button" className={`${styles.btn} ${styles.actionMore} ${order.priorityAt ? styles.btnPrio : ""}`} onClick={onPriority}>
-              {ORDER_ACTIONS.priority.icon} {order.priorityAt ? ORDER_ACTION_OFF_LABEL.priority : ORDER_ACTIONS.priority.label} <kbd>P</kbd>
+              <RaiseIcon size={15} on={Boolean(order.priorityAt)} /> {order.priorityAt ? ORDER_ACTION_OFF_LABEL.priority : ORDER_ACTIONS.priority.label} <kbd>P</kbd>
             </button>
           )}
           {/* 🔁 У выкупленного заказа главного действия нет — эта кнопка стоит
@@ -544,7 +545,7 @@ export default function OrderDossier({
             )}
             {order.priorityAt && (
               <div className={`${styles.box} ${styles.boxPrio}`}>
-                <div className={styles.boxHead}>⚡ Выкупать первым<em>{order.priorityBy ?? ""}</em></div>
+                <div className={styles.boxHead}><RaiseIcon size={15} on /> Поднят — выкупать первым<em>{order.priorityBy ?? ""}</em></div>
                 <div>Поднят наверх очереди {fmtAge(order.priorityAt)} назад — на всех экранах и в выгрузке ID.</div>
               </div>
             )}

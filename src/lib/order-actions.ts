@@ -28,7 +28,8 @@ export const ORDER_ACTIONS: Record<OrderActionId, OrderActionMeta> = {
   hold: { icon: "❄️", label: "Заморозить" },
   unhold: { icon: "❄️", label: "Разморозить" },
   favorite: { icon: "★", label: "В избранное" },
-  priority: { icon: "⚡", label: "Вперёд очереди" },
+  // «Поднять» (30.11.2026): стрелка вместо ⚡ — один знак с «Автовыкупом» и главной.
+  priority: { icon: "↑", label: "Поднять — выкупать первым" },
   reject: { icon: "✕", label: "Отменить заказ" },
   rebuy: { icon: "🔁", label: "Не дошло — выкупить снова" },
   resend: { icon: "📨", label: "Повторить уведомление о выкупе" },
@@ -39,7 +40,7 @@ export const ORDER_ACTIONS: Record<OrderActionId, OrderActionMeta> = {
 /** Вторые состояния переключателей. */
 export const ORDER_ACTION_OFF_LABEL = {
   favorite: "Из избранного",
-  priority: "Вернуть в очередь",
+  priority: "Опустить в общую очередь",
 } as const;
 
 /** `edit-order`. Выкупленный правится с 10.11.2026 (запись, не выкуп). */

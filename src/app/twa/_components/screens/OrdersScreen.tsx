@@ -67,6 +67,7 @@ import type { OrderRisk } from "@/lib/order-risk-types";
 import type { OrderContactSummary } from "@/lib/order-contact";
 import { replyForOrder } from "@/lib/order-reply";
 import ConfirmBuyoutSheet from "../ConfirmBuyoutSheet";
+import { FavoriteIcon, RAISE_MARK, RaiseIcon } from "@/components/icons/order-marks";
 import { HOLD_KINDS, HOLD_KIND_META, type HoldKind } from "@/lib/hold-kinds-meta";
 import { BuyerDossierSheet, BuyerLine, ReviewPlaque } from "../RiskBits";
 import { vkCommunityDialogUrl } from "../../../../../bots/shared/vk-links";
@@ -2872,7 +2873,9 @@ function OrderCard({
         {/* ⚡ виден прямо в ленте: иначе «подняли наверх» проверяется только
             тем, что заказ оказался сверху, — а это же место занимает и просто
             самый старый. */}
-        {order.priorityAt && <span className="twa-oc-prio" title="Выкупать первым">⚡ первый</span>}
+        {order.priorityAt && <span className="twa-oc-prio" title="Поднят — выкупать первым"><RaiseIcon size={14} on /> первый</span>}
+        {/* ★ Избранное видно в ленте (30.11.2026): до этого — только счётчик вкладки, и заказ терялся. */}
+        {order.isFavorite && <span className="twa-oc-prio" style={{ color: "#ffd60a", background: "rgba(255,214,10,.14)" }} title="В избранном" aria-label="В избранном"><FavoriteIcon size={14} on /></span>}
         {order.rebuyAt && ["PENDING", "IN_PROGRESS", "ERROR"].includes(order.status) && (
           <span className="twa-oc-prio" style={{ color: C.pink, background: `${C.pink}1f` }} title={order.rebuyReason ?? "Выкуплен, но не дошёл"}>🔁 перевыкуп</span>
         )}
@@ -3192,7 +3195,9 @@ function OrderCard({
             <small style={{ color: isDoneState ? C.textTertiary : ageColor(timeRef) }}>{fmtAge(timeRef)}</small>
           )}
           {showBell && <span className="twa-oc-bell">🔔 {reminders}/3</span>}
-          {order.priorityAt && <span className="twa-oc-prio" title="Выкупать первым">⚡ первый</span>}
+          {order.priorityAt && <span className="twa-oc-prio" title="Поднят — выкупать первым"><RaiseIcon size={14} on /> первый</span>}
+        {/* ★ Избранное видно в ленте (30.11.2026): до этого — только счётчик вкладки, и заказ терялся. */}
+        {order.isFavorite && <span className="twa-oc-prio" style={{ color: "#ffd60a", background: "rgba(255,214,10,.14)" }} title="В избранном" aria-label="В избранном"><FavoriteIcon size={14} on /></span>}
         {order.rebuyAt && ["PENDING", "IN_PROGRESS", "ERROR"].includes(order.status) && (
           <span className="twa-oc-prio" style={{ color: C.pink, background: `${C.pink}1f` }} title={order.rebuyReason ?? "Выкуплен, но не дошёл"}>🔁 перевыкуп</span>
         )}
@@ -3513,14 +3518,14 @@ function OrderCard({
             </button>
           )}
           <button type="button" className="twa-os-row twa-press-sm" aria-pressed={!!order.isFavorite} onClick={() => { haptic.impact("light"); onToggleFavorite(); }}>
-            <span className="twa-os-ic" style={{ background: `${C.yellow}24`, color: C.yellow }}>★</span>
+            <span className="twa-os-ic" style={{ background: `${C.yellow}24`, color: C.yellow }}><FavoriteIcon size={18} on={!!order.isFavorite} /></span>
             <span className="twa-os-tx"><b>В избранное</b></span>
             <span className={`twa-os-tog${order.isFavorite ? " is-on" : ""}`} aria-hidden="true" />
           </button>
           {canPrioritize && (
             <button type="button" className="twa-os-row twa-press-sm" aria-pressed={!!order.priorityAt} onClick={() => { haptic.impact("light"); onTogglePriority?.(); }}>
-              <span className="twa-os-ic" style={{ background: `${C.orange}24` }}>⚡</span>
-              <span className="twa-os-tx"><b>Вперёд очереди</b></span>
+              <span className="twa-os-ic" style={{ background: "rgba(190,242,100,.16)", color: "#bef264" }}><RaiseIcon size={18} on={!!order.priorityAt} /></span>
+              <span className="twa-os-tx"><b>Поднять — выкупать первым</b></span>
               <span className={`twa-os-tog${order.priorityAt ? " is-on" : ""}`} aria-hidden="true" />
             </button>
           )}
@@ -4661,7 +4666,7 @@ export default function OrdersScreen({
         return;
       }
       haptic.notify("success");
-      toast(on ? `⚡ ${order.wbCode} — выкупать первым` : `${order.wbCode} вернулся в общую очередь`, "success");
+      toast(on ? `${RAISE_MARK} ${order.wbCode} поднят — выкупать первым` : `${order.wbCode} вернулся в общую очередь`, "success");
       onActionDone?.();
     } catch {
       setAllOrders(prev => prev.map(o => (o.id === order.id ? { ...o, priorityAt: order.priorityAt ?? null } : o)));

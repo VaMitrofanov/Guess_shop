@@ -281,16 +281,19 @@
    другое — поднятый заказ под курсором терял бы либо метку, либо курсор. */
 .rowPriority::before {
   content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
-  background: var(--o-yellow); border-radius: 0 2px 2px 0; pointer-events: none;
+  background: #bef264; border-radius: 0 2px 2px 0; pointer-events: none;
 }
-/* У карточки полоса не нужна — у неё есть рамка, и жёлтой рамки достаточно;
+/* «Поднять» — салатовый, как раздел «Подняты вручную» на главной и в «Автовыкупе»
+   (30.11.2026); жёлтый/золотой остался за «Избранным».
+   У карточки полоса не нужна — у неё есть рамка, и цветной рамки достаточно;
    3 px у скруглённого угла выглядели бы обрезком. */
-.cardPriority { border-color: rgba(255, 214, 10, .42); }
-.prio { margin-right: 5px; font-style: normal; color: var(--o-yellow); }
+.cardPriority { border-color: rgba(190, 242, 100, .42); }
+.prio { display: inline-flex; vertical-align: -2px; margin-right: 5px; font-style: normal; color: #bef264; }
+.fav { display: inline-flex; vertical-align: -2px; margin-right: 5px; font-style: normal; color: #ffd60a; }
 .prioTag {
-  color: var(--o-yellow); font-size: 12.5px; font-weight: 700; letter-spacing: .01em; white-space: nowrap;
+  display: inline-flex; align-items: center; gap: 3px; color: #bef264; font-size: 12.5px; font-weight: 700; letter-spacing: .01em; white-space: nowrap;
 }
-.miniPrio { color: #ffe58a; border-color: rgba(255, 214, 10, .35); background: rgba(255, 214, 10, .14); }
+.miniPrio { color: #bef264; border-color: rgba(190, 242, 100, .35); background: rgba(190, 242, 100, .14); }
 
 .check {
   width: 17px;
@@ -442,7 +445,8 @@
 .btnPrimary { color: #fff; border-color: transparent; background: linear-gradient(135deg, #8c73ff, #587dff); }
 .btnPrimary kbd { color: rgba(255, 255, 255, .7); }
 .btnGreen { color: #bff5d3; border-color: rgba(64, 212, 126, .32); background: rgba(64, 212, 126, .15); }
-.btnPrio { color: #ffe58a; border-color: rgba(255, 214, 10, .35); background: rgba(255, 214, 10, .14); }
+.btnFav { color: #ffd60a; border-color: rgba(255, 214, 10, .35); background: rgba(255, 214, 10, .12); }
+.btnPrio { color: #bef264; border-color: rgba(190, 242, 100, .35); background: rgba(190, 242, 100, .14); }
 .btnMono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 500; letter-spacing: .04em; }
 
 .tabs { display: flex; gap: 18px; margin-top: 14px; padding: 0 clamp(14px, 2vw, 22px); border-bottom: 1px solid var(--o-line); overflow-x: auto; scrollbar-width: none; }
@@ -462,7 +466,7 @@
 .boxHead em { margin-left: auto; font-style: normal; font-size: 13.5px; font-weight: 650; letter-spacing: 0; text-transform: none; }
 .boxRed { border-color: rgba(255, 107, 96, .3); background: rgba(255, 107, 96, .07); }
 .boxIce { border-color: rgba(100, 210, 255, .28); background: rgba(100, 210, 255, .06); }
-.boxPrio { border-color: rgba(255, 214, 10, .3); background: rgba(255, 214, 10, .07); }
+.boxPrio { border-color: rgba(190, 242, 100, .3); background: rgba(190, 242, 100, .07); }
 
 /* ✅ Блок «Выкуплен» (27.10.2026) — первым в досье выкупленного заказа. */
 .buyout { padding: 16px 18px; border: 1px solid rgba(64, 212, 126, .32); border-radius: 16px; background: rgba(64, 212, 126, .07); }

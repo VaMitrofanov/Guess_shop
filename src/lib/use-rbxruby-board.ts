@@ -18,8 +18,10 @@ export function useRbxrubyBoard(opts: {
   headers?: Record<string, string>;
   onToast: (text: string, error?: boolean) => void;
   pollMs?: number;
+  /** false — не грузить и не опрашивать (карточки «ноют» на главной монтируют хук всегда, 30.11.2026). */
+  enabled?: boolean;
 }) {
-  const { api, ordersApi, pollMs = 12_000 } = opts;
+  const { api, ordersApi, pollMs = 12_000, enabled = true } = opts;
   const headersRef = useRef(opts.headers ?? {});
   const toastRef = useRef(opts.onToast);
   useEffect(() => {
@@ -45,10 +47,11 @@ export function useRbxrubyBoard(opts: {
   }, [api]);
 
   useEffect(() => {
+    if (!enabled) return;
     void load();
     const t = setInterval(() => void load(), pollMs);
     return () => clearInterval(t);
-  }, [load, pollMs]);
+  }, [load, pollMs, enabled]);
 
   const post = useCallback(async (url: string, body: Record<string, unknown>) => {
     const res = await fetch(url, {

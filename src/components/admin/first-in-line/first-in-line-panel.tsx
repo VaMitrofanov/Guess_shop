@@ -22,9 +22,11 @@ import {
   type FirstLive,
 } from "@/lib/first-in-line-view";
 import { cn } from "@/lib/utils";
-import { rbxrubyBadge } from "@/lib/rbxruby-view";
+import { nagCardOf, rbxrubyBadge } from "@/lib/rbxruby-view";
 import { useRbxrubyPlan } from "@/lib/use-rbxruby-plan";
+import { useRbxrubyBoard } from "@/lib/use-rbxruby-board";
 import { RbxrubyRowAction, RbxrubyStrip, rbxRowGlow } from "@/components/admin/rbxruby/rbxruby-first";
+import { HotCard, HotTool, HotUndo, hotGridClass, hotNoteClass } from "@/components/admin/rbxruby/rbxruby-board";
 import rbxStyles from "@/components/admin/rbxruby/rbxruby.module.css";
 import styles from "./first-in-line.module.css";
 import { SECTION_COLORS } from "@/lib/section-colors";
@@ -73,10 +75,16 @@ async function post(payload: Record<string, unknown>, keepalive = false): Promis
 }
 
 export default function FirstInLinePanel({
-  initial, refreshSignal, onOpenOrder, queueHref, onChanged, onToast, filter: filterProp,
+  initial, refreshSignal, onOpenOrder, queueHref, onChanged, onToast, filter: filterProp, cards = false,
 }: {
   /** Открыть сразу одну группу (главная, клик по полосе раздела, 29.11.2026). */
   filter?: FirstFilter;
+  /**
+   * «Ебут мозги» и «Спрашивают» — карточками, как в «Автовыкупе» (главная, 30.11.2026):
+   * цитата, сколько писал, сколько ждёт, план RBXRUBY и кнопка; ниже — ⧉ ID,
+   * «Опустить», «Выкуплено». Остальные группы — строками.
+   */
+  cards?: boolean;
   /** Данные пришли со страницей («Обзор»). Без них панель грузит себя сама. */
   initial?: FirstInLine | null;
   /** Меняется — панель перечитывает себя (действие в ленте «Выкупить»). */
@@ -134,6 +142,15 @@ export default function FirstInLinePanel({
     onToast(`RBXRUBY · ${label}: отправлено ${r.sent}${fail ? ` · не ушли — ${fail}` : ""}`, r.sent === 0);
     if (r.sent) onChanged?.();
   }, [rbx, onToast, onChanged]);
+  // Карточкам нужен план из раздела «Автовыкуп» (курс, «купить дороже», «у RBXRUBY») —
+  // грузим его, только когда на экране есть карточки.
+  const board = useRbxrubyBoard({
+    api: "/api/admin/rbxruby",
+    ordersApi: "/api/admin/orders",
+    onToast,
+    pollMs: 20_000,
+    enabled: cards && rows.some(row => row.reason === "rush" || row.reason === "asks"),
+  });
   useEffect(() => {
     const need = rows.filter(row => row.gamepassIds.length > 0 && !(row.id in live)).map(row => row.id);
     if (need.length === 0) return;
@@ -213,6 +230,15 @@ export default function FirstInLinePanel({
     setData(prev => (prev ? { ...prev, rows: prev.rows.map(row => (row.id === order.id ? { ...row, note: next || null } : row)) } : prev));
     onToast(next ? `✎ ${order.wbCode}: заметка сохранена` : `✎ ${order.wbCode}: заметка снята`);
   }, [onToast]);
+
+  /* «Опустить»: заказ уходит из «Ебут мозги» в общую очередь, пока не напишет снова. */
+  const dismissNag = async (order: FirstInLineOrder) => {
+    const result = await post({ action: "nag-dismiss", orderId: order.id });
+    if (!result.ok) { onToast(`${order.wbCode}: ${result.error}`, true); return; }
+    setData(prev => (prev ? { ...prev, rows: prev.rows.filter(row => row.id !== order.id), total: Math.max(0, prev.total - 1) } : prev));
+    onToast(`${order.wbCode}: опущен в общую очередь`);
+    onChanged?.();
+  };
 
   if (!data) return null;
   const visible = rows.filter(row => !bought.has(row.id));
@@ -296,7 +322,46 @@ export default function FirstInLinePanel({
               ) : null;
             })()}
           </div>
-          {groupRows.map(order => {
+          {cards && (group.id === "rush" || group.id === "asks") ? (
+            <div className={hotGridClass}>
+              {groupRows.map(order => {
+                const c = nagCardOf(order, board.data?.board, now);
+                const deadline = pending[order.id];
+                const left = deadline ? Math.max(1, Math.ceil((deadline - now) / 1000)) : 0;
+                return (
+                  <HotCard
+                    key={order.id}
+                    c={c}
+                    ceiling={board.data?.board?.rate ?? rbx.plan?.rate ?? 0}
+                    now={now}
+                    sending={board.sending.has(order.id) || rbx.sending.has(order.id)}
+                    busy={board.busy || busy.has(order.id)}
+                    onBuy={rate => void board.send([order.id], rate).then(() => onChanged?.())}
+                    onPin={() => void board.priority(order.id, !c.priority).then(() => onChanged?.())}
+                    tools={deadline ? (
+                      <HotUndo text={`✓ Выкупаю ${order.wbCode} через ${left} с…`} onUndo={() => undoComplete(order)} />
+                    ) : (
+                      <>
+                        {order.note && <span className={hotNoteClass}>✎ {order.note}</span>}
+                        <HotTool onClick={() => copyIds([order], order.wbCode)} disabled={order.gamepassIds.length === 0}
+                          label={`Скопировать ID геймпасса заказа ${order.wbCode}`}>
+                          ⧉ ID{order.gamepassIds.length > 1 ? ` · ${order.gamepassIds.length}` : ""}
+                        </HotTool>
+                        <HotTool onClick={() => void dismissNag(order)} disabled={busy.has(order.id)}
+                          label={`Опустить ${order.wbCode} в общую очередь — вернётся, если напишет снова`}>
+                          Опустить
+                        </HotTool>
+                        <HotTool tick onClick={() => startComplete(order)} disabled={busy.has(order.id)}
+                          label={`Выкуплено · ${order.wbCode} · ${FIRST_UNDO_MS / 1000} с на отмену, потом клиенту уйдёт сообщение`}>
+                          <Check size={15} aria-hidden="true" /> Выкуплено
+                        </HotTool>
+                      </>
+                    )}
+                  />
+                );
+              })}
+            </div>
+          ) : groupRows.map(order => {
             const ready = firstReadiness(order, order.gamepassIds.length > 0 ? (order.id in live ? live[order.id] : undefined) : undefined);
             const meta = firstMetaLine(order);
             const note = firstNoteText(order);

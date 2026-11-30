@@ -31,7 +31,7 @@ interface FirstGroupMeta {
  * «Спрашивают». Молчащих в блоке нет: долгое ожидание само не поднимает.
  */
 export const FIRST_GROUPS: readonly FirstGroupMeta[] = [
-  { id: "pinned", icon: "⚡", title: "Подняты вручную", hint: "выкупать первым", tone: "yellow" },
+  { id: "pinned", icon: "↑", title: "Подняты вручную", hint: "выкупать первым", tone: "yellow" },
   { id: "rebuy", icon: "🔁", title: "Выкупить снова", hint: "отмечен выкупленным, но робуксы не дошли", tone: "pink" },
   { id: "direct", icon: "💳", title: "Прямые", hint: "оплачены напрямую", tone: "blue" },
   { id: "rush", icon: "🤬", title: "Ебут мозги", hint: "ноют, наезжают, пишут без конца", tone: "purple" },
@@ -124,7 +124,7 @@ export function rebuyWasFromNote(note: string | null | undefined): string | null
 export function firstMetaLine(row: Pick<FirstInLineOrder, "reason" | "rebuyWas" | "priorityBy" | "priorityAt">): string | null {
   if (row.reason === "rebuy") return row.rebuyWas ? `был: ${row.rebuyWas}` : "был закрыт раньше";
   if (row.reason === "pinned" && (row.priorityBy || row.priorityAt)) {
-    return `⚡ ${[row.priorityBy, row.priorityAt ? shortDate(row.priorityAt) : null].filter(Boolean).join(", ")}`;
+    return `↑ ${[row.priorityBy, row.priorityAt ? shortDate(row.priorityAt) : null].filter(Boolean).join(", ")}`;
   }
   return null;
 }

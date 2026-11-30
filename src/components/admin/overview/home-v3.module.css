@@ -61,3 +61,20 @@
 .more { display: flex; gap: 8px; flex-wrap: wrap; }
 .chip { padding: 10px 16px; border-radius: 999px; background: #14151a; border: 1px solid #23242b; color: #c9c9d1; font: inherit; cursor: pointer; }
 .chipOn { border-color: #7d9cff; color: #ececf1; }
+
+/* ★ Избранное (30.11.2026) */
+.favHead { display: flex; align-items: baseline; gap: 10px; }
+.favHead b { font-size: 22px; font-weight: 800; }
+.favAll { margin-left: auto; font-weight: 700; text-decoration: none; font-size: 15px; }
+.favGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.fav { position: relative; border: 1px solid; border-radius: 16px; transition: filter .15s ease; }
+.fav:hover { filter: brightness(1.12); }
+.favMain { width: 100%; display: flex; flex-direction: column; gap: 4px; padding: 12px 44px 12px 14px; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.favTop { display: flex; align-items: baseline; gap: 10px; }
+.favTop b:last-child { margin-left: auto; font-size: 17px; font-weight: 800; }
+.favCode { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 15px; letter-spacing: .03em; }
+.favState { font-size: 14px; font-weight: 700; }
+.favMeta { font-size: 13px; color: #a1a1aa; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.favNote { font-size: 13px; color: #d4d4d8; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.favStar { position: absolute; top: 8px; right: 8px; width: 32px; height: 32px; border-radius: 10px; border: 0; background: rgba(255, 255, 255, .05); display: grid; place-items: center; cursor: pointer; }
+.favStar:hover { background: rgba(255, 214, 10, .14); }

@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ComponentType, type ReactNode } from "react";
 import {
-  ArrowRight, ArrowUp, ChevronRight, EyeOff, MessageCircle, MessageSquareWarning,
-  Puzzle, RefreshCw, Search, Ticket, Undo2, Zap, type LucideIcon,
+  ArrowRight, ChevronRight, EyeOff, MessageCircle, MessageSquareWarning,
+  Puzzle, RefreshCw, Search, Ticket, Undo2, Zap,
 } from "lucide-react";
+import { FavoriteIcon, RaiseIcon } from "@/components/icons/order-marks";
+import { favoriteCard, favoritesUrl, FAVORITES_HOME_LIMIT, type FavoriteOrderRow } from "@/lib/favorites-view";
 import type { FirstInLine } from "@/types/first-in-line";
 import type { PendingCodeOrders } from "@/lib/code-orders-pending";
 import { fmtUsd, stockSpark, type RbxrubyOverviewView } from "@/lib/rbxruby-view";
@@ -23,13 +25,15 @@ import { toast } from "./Toast";
 
 const API = "/api/twa/rbxruby";
 const num = (n: number) => n.toLocaleString("ru-RU");
-const ICONS: Record<SectionId, LucideIcon> = {
+type SectionIcon = ComponentType<{ size?: number; "aria-hidden"?: boolean | "true" | "false" }>;
+/* «Поднять» и «Избранное» — общие значки заказа (`order-marks`), как на сайте. */
+const ICONS: Record<SectionId, SectionIcon> = {
   rbxruby: Zap, codes: Ticket, direct: ArrowRight, rush: MessageSquareWarning, asks: MessageCircle,
-  rebuy: RefreshCw, pinned: ArrowUp, hidden: EyeOff, wbReturns: Undo2, awaitingPass: Puzzle,
+  rebuy: RefreshCw, pinned: RaiseIcon, hidden: EyeOff, wbReturns: Undo2, awaitingPass: Puzzle, favorites: FavoriteIcon,
 };
 
 export default function HomeV3Twa({
-  token, first, codes, wbClaims, awaitingPass, onSearch, onOpenWbClaims, onOpenAwaiting, onChanged, renderSection,
+  token, first, codes, wbClaims, awaitingPass, onSearch, onOpenWbClaims, onOpenAwaiting, onOpenFavorites, onChanged, renderSection,
 }: {
   token: string;
   first: FirstInLine | null;
@@ -39,6 +43,8 @@ export default function HomeV3Twa({
   onSearch: (q: string) => void;
   onOpenWbClaims: () => void;
   onOpenAwaiting: () => void;
+  /** «Все ›» у «Избранного» — вкладка «Избранное» в «Заказах». */
+  onOpenFavorites?: () => void;
   onChanged: () => void;
   renderSection: (open: SectionId, filter: FirstFilter | null) => ReactNode;
 }) {
@@ -91,6 +97,8 @@ export default function HomeV3Twa({
         ))}
       </section>
 
+      <FavoritesTwa auth={auth} onOpen={onSearch} onAll={onOpenFavorites} />
+
       <section aria-label="В фоне" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>В фоне</h2>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
@@ -118,6 +126,68 @@ export default function HomeV3Twa({
         {open && background.some((b) => b.id === open) && renderSection(open, background.find((b) => b.id === open)?.group ?? null)}
       </section>
     </div>
+  );
+}
+
+/** ★ «Избранное» (30.11.2026): отмеченные заказы лентой карточек; нет избранных — блока нет. */
+function FavoritesTwa({ auth, onOpen, onAll }: { auth: Record<string, string>; onOpen: (code: string) => void; onAll?: () => void }) {
+  const c = SECTION_COLORS.favorites;
+  const [rows, setRows] = useState<FavoriteOrderRow[] | null>(null);
+  const [more, setMore] = useState(false);
+  const load = useCallback(() => fetch(favoritesUrl("/api/twa/orders"), { headers: auth, cache: "no-store" })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((x: { orders?: FavoriteOrderRow[]; total?: number } | null) => {
+      if (!x?.orders) return;
+      setRows(x.orders);
+      setMore((x.total ?? 0) > x.orders.length);
+    })
+    .catch(() => undefined), [auth]);
+  useEffect(() => {
+    void load();
+    const t = window.setInterval(() => void load(), 30_000);
+    return () => window.clearInterval(t);
+  }, [load]);
+  const unstar = async (id: string, code: string) => {
+    haptic.impact("light");
+    setRows((list) => list?.filter((r) => r.id !== id) ?? list);
+    const res = await fetch("/api/twa/orders", { method: "POST", headers: { "Content-Type": "application/json", ...auth }, body: JSON.stringify({ action: "toggle-favorite", orderId: id }) }).catch(() => null);
+    if (!res?.ok) { haptic.notify("error"); toast(`${code}: не убрался из избранного`); void load(); return; }
+    toast(`${code} убран из избранного`);
+  };
+  if (!rows?.length) return null;
+  return (
+    <section aria-label="Избранное" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <span style={{ color: c.accent, display: "inline-flex" }}><FavoriteIcon size={22} on /></span>
+        <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>Избранное</h2>
+        <b style={{ fontSize: 22, fontWeight: 800, color: c.accent }}>{rows.length}{more ? "+" : ""}</b>
+        {onAll && <button type="button" className="twa-press-sm" onClick={() => { haptic.select(); onAll(); }}
+          style={{ marginLeft: "auto", background: "none", border: 0, color: c.accent, font: "inherit", fontSize: 15, fontWeight: 700, minHeight: 44, padding: "0 4px" }}>Все ›</button>}
+      </div>
+      <div style={{ display: "flex", gap: 8, overflowX: "auto", scrollSnapType: "x mandatory", margin: "0 -12px", padding: "0 12px 4px", WebkitOverflowScrolling: "touch" }}>
+        {rows.slice(0, FAVORITES_HOME_LIMIT).map((o) => {
+          const f = favoriteCard(o);
+          return (
+            <div key={f.id} style={{ position: "relative", flex: "0 0 74%", maxWidth: 300, scrollSnapAlign: "start", borderRadius: 18, background: c.bg, border: `1px solid ${c.border}` }}>
+              <button type="button" className="twa-press-sm" onClick={() => { haptic.select(); onOpen(f.code); }}
+                style={{ width: "100%", display: "flex", flexDirection: "column", gap: 4, padding: "12px 48px 12px 14px", background: "none", border: 0, color: C.textPrimary, font: "inherit", textAlign: "left" }}>
+                <span style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
+                  <b style={{ fontFamily: "ui-monospace, monospace", fontSize: 16, letterSpacing: ".03em" }}>{f.code}</b>
+                  <b style={{ marginLeft: "auto", fontSize: 17, fontWeight: 800 }}>{num(f.amount)} R$</b>
+                </span>
+                <span style={{ fontSize: 15, fontWeight: 700, color: f.state.color }}>{f.state.label}</span>
+                <span style={{ fontSize: 14, color: C.textSecondary, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.nick ? `@${f.nick}` : "ник не указан"}{f.direct ? " · прямой" : ""} · {f.age}</span>
+                {f.note && <span style={{ fontSize: 14, color: C.textSecondary, overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>{f.note}</span>}
+              </button>
+              <button type="button" className="twa-press-sm" onClick={() => void unstar(f.id, f.code)} aria-label={`Убрать ${f.code} из избранного`}
+                style={{ position: "absolute", top: 6, right: 6, width: 40, height: 40, borderRadius: 12, border: 0, background: "rgba(255,255,255,0.05)", color: c.accent, display: "grid", placeItems: "center" }}>
+                <FavoriteIcon size={20} on />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 

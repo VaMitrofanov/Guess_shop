@@ -186,7 +186,9 @@ describe("обе админки умеют поднимать заказ", () =>
     expect(screen).toContain('action: "set-priority"');
     expect(screen).toContain("twa-oc-prio");
     expect(screen).toContain('canOrderAction(order, "priority")');
-    expect(screen).toContain("<b>Вперёд очереди</b>");
+    // 30.11.2026: «Поднять» — общий значок-стрелка (order-marks) вместо ⚡ «Вперёд очереди».
+    expect(screen).toContain("<b>Поднять — выкупать первым</b>");
+    expect(screen).toContain("<RaiseIcon");
   });
 
   it("сайт: кнопка в строке, в карточке, в досье, клавиша P и команда палитры", () => {

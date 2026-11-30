@@ -56,6 +56,14 @@ a.code:hover { text-decoration: underline; }
 @keyframes arm { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.3); } }
 .armed { background: #ff9f0a !important; color: #111 !important; border-color: #ff9f0a !important; animation: arm .8s infinite; }
 
+/* 🔍 поиск по разделу (30.11.2026) */
+.searchRow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.search { flex: 1 1 360px; max-width: 560px; display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 12px; border-radius: 12px; background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .1); color: #a1a1aa; }
+.search:focus-within { border-color: rgba(125, 156, 255, .7); box-shadow: 0 0 0 3px rgba(125, 156, 255, .18); }
+.search input { flex: 1; min-width: 0; height: 100%; background: transparent; border: 0; outline: none; color: #f5f5f7; font: inherit; font-size: 15px; }
+.search input::-webkit-search-cancel-button { display: none; }
+.searchClear { font: inherit; width: 28px; height: 28px; border-radius: 8px; border: 0; background: rgba(255, 255, 255, .08); color: #d4d4d8; cursor: pointer; }
+
 /* карточки-секции */
 .card {
   padding: 18px; border-radius: 20px; background: #111116; border: 1px solid rgba(255, 255, 255, .1);
@@ -127,9 +135,18 @@ a.code:hover { text-decoration: underline; }
 .planBusy { color: #9db2ff; }
 .actions { display: flex; gap: 8px; align-items: center; margin-top: auto; }
 .sending { display: inline-flex; align-items: center; gap: 8px; color: #9db2ff; font-size: 13.5px; flex: 1; }
+/* ручные кнопки «Приоритета» под карточкой на главной (30.11.2026) */
+.hotTools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, .07); }
+.hotTool { font: inherit; font-size: 13.5px; font-weight: 650; min-height: 34px; padding: 0 12px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .12); background: transparent; color: #d4d4d8; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.hotTool:hover:not(:disabled) { background: rgba(255, 255, 255, .06); }
+.hotTool:disabled { opacity: .45; cursor: default; }
+.hotToolTick { margin-left: auto; border-color: rgba(74, 222, 128, .45); color: #4ade80; }
+.hotUndo { display: flex; align-items: center; gap: 10px; flex: 1; font-size: 13.5px; color: #4ade80; }
+.hotNote { flex-basis: 100%; font-size: 13px; color: #a1a1aa; overflow-wrap: anywhere; }
 
 .lane { font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
 .lanePinned { background: #26330f; color: #bef264; }
+.laneIcon { display: inline-flex; align-items: center; gap: 4px; }
 .laneRebuy { background: #3a1640; color: #f0abfc; }
 .laneDirect { background: #14254a; color: #9db2ff; }
 .laneRush { background: #3d1418; color: #fca5a5; }
@@ -241,6 +258,15 @@ a.code:hover { text-decoration: underline; }
 .sellerName { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sellerBar { height: 8px; border-radius: 4px; background: rgba(255, 255, 255, .07); overflow: hidden; }
 .sellerBar span { display: block; height: 8px; border-radius: 4px; background: #7d9cff; }
+
+/* курс ниже порога (30.11.2026) */
+.rateGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.rateCell { padding: 10px 12px; border-radius: 12px; background: rgba(255, 255, 255, .04); display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rateCell b { font-size: 20px; font-weight: 800; }
+.rateCell small { font-size: 12.5px; color: #a1a1aa; }
+.rateList { display: flex; flex-direction: column; gap: 2px; }
+.rateRow { display: grid; grid-template-columns: minmax(0, 1fr) 44px auto; gap: 10px; align-items: center; font-size: 14px; padding: 6px 0; border-top: 1px solid rgba(255, 255, 255, .06); }
+.rateRow b { font-variant-numeric: tabular-nums; }
 
 /* лента */
 .feedRow { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid rgba(255, 255, 255, .06); color: inherit; text-decoration: none; }

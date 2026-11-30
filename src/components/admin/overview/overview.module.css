@@ -56,7 +56,7 @@
   color: #cdbcff;
 }
 /* ⚡ Заказ поднят руками наверх очереди («Заказы» → P). */
-.prio { margin-right: 4px; font-style: normal; color: #ffd60a; }
+.prio { display: inline-flex; vertical-align: -2px; margin-right: 4px; font-style: normal; color: #bef264; }
 
 /* ── Шапка ───────────────────────────────────────────────────────────────── */
 

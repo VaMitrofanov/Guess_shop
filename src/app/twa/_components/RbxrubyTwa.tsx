@@ -7,9 +7,10 @@ import { toast } from "./Toast";
 import BottomSheet from "./BottomSheet";
 import { useRbxrubyPlan } from "@/lib/use-rbxruby-plan";
 import { useRbxrubyBoard } from "@/lib/use-rbxruby-board";
+import { RaiseIcon } from "@/components/icons/order-marks";
 import {
   LANES, LANE_LABEL, MARKET_SCALE, MARKET_TICKS, NOMINALS, RATE_PRESETS,
-  agoLabel, ageLabel, availableAt, biggestNominalFor, boardPlanText, fmtUsd, hhmm, laneLabel, partAmountLabel, partsLabel, secondsTo, stockSpark, timesLabel,
+  agoLabel, ageLabel, availableAt, boardFeedMatches, boardFoundCount, boardQuery, filterBoard, biggestNominalFor, boardPlanText, episodeLabel, fmtUsd, hhmm, laneLabel, minutesLabel, partAmountLabel, partsLabel, secondsTo, stockSpark, timesLabel,
   type RbxrubyBoardCardView, type RbxrubyBoardView, type RbxrubyOverviewView, type RbxrubyOrderView, type RbxrubySettingsView,
 } from "@/lib/rbxruby-view";
 
@@ -157,13 +158,6 @@ const planColor = (c: RbxrubyBoardCardView) => {
 };
 const funded = (c: RbxrubyBoardCardView | undefined) => Boolean(c && c.plan.kind === "ok" && c.plan.funded);
 
-function StarIcon({ on }: { on: boolean }) {
-  return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill={on ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true">
-      <path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z" />
-    </svg>
-  );
-}
 
 export function RbxrubyBoardTwa({ token }: { token: string }) {
   const headers = { Authorization: `Bearer ${token}` };
@@ -174,6 +168,8 @@ export function RbxrubyBoardTwa({ token }: { token: string }) {
   const [tab, setTab] = useState<"now" | "queue" | "market" | "feed">("now");
   const [rules, setRules] = useState(false);
   const [arm, setArm] = useState<string | null>(null);
+  /** 🔍 Поиск только по разделу (30.11.2026): «Сейчас», «Очередь», «Лента». */
+  const [q, setQ] = useState("");
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
   useEffect(() => { if (!arm) return; const t = setTimeout(() => setArm(null), 4000); return () => clearTimeout(t); }, [arm]);
@@ -194,8 +190,13 @@ export function RbxrubyBoardTwa({ token }: { token: string }) {
   const fire = board.fire.ids.filter((id) => funded(byId.get(id)));
   const goodRate = Math.min(board.goodRate, board.rate);
   const canBuyNow = (c: RbxrubyBoardCardView) => c.plan.kind === "ok" || (c.plan.kind === "wait" && c.plan.alt != null);
-  const hotBuy = board.hot.filter(canBuyNow);
-  const hotRest = board.hot.filter((c) => !canBuyNow(c));
+  const qn = boardQuery(q);
+  const view = filterBoard(board, qn);
+  const feed = qn ? d.feed.filter((f) => boardFeedMatches(f, qn)) : d.feed;
+  const activeRows = qn ? d.active.filter((a) => boardFeedMatches(a, qn)) : d.active;
+  const found = qn ? boardFoundCount(view) : 0;
+  const hotBuy = view.hot.filter(canBuyNow);
+  const hotRest = view.hot.filter((c) => !canBuyNow(c));
   const spent = Math.max(0, d.settings.dailyUsd - board.budget.dayLeft);
   const send = (ids: string[], rate?: number) => { haptic.impact("medium"); void b.send(ids, rate); };
   const pin = (c: RbxrubyBoardCardView) => { haptic.select(); void b.priority(c.id, !c.priority); };
@@ -238,6 +239,18 @@ export function RbxrubyBoardTwa({ token }: { token: string }) {
         </div>
       )}
 
+      <div role="search" style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        <label style={{ display: "flex", alignItems: "center", gap: 8, height: 46, padding: "0 12px", borderRadius: 12, background: "rgba(255,255,255,0.07)", color: C.textSecondary }}>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} enterKeyHint="search" aria-label="Поиск по разделу «Автовыкуп»"
+            placeholder="Найти здесь: код, ник, номинал"
+            style={{ flex: 1, minWidth: 0, background: "transparent", border: 0, outline: "none", color: C.textPrimary, font: "inherit", fontSize: 16 }} />
+          {q && <button type="button" onClick={() => { haptic.select(); setQ(""); }} aria-label="Очистить поиск"
+            style={{ width: 30, height: 30, borderRadius: 9, border: 0, background: "rgba(255,255,255,0.10)", color: C.textPrimary, font: "inherit" }}>✕</button>}
+        </label>
+        {qn && <span style={{ fontSize: 13, color: C.textSecondary, paddingLeft: 4 }}>{found ? `нашлось в разделе: ${found}` : "в разделе не нашлось"}{feed.length ? ` · в ленте ${feed.length}` : ""}</span>}
+      </div>
+
       <div role="tablist" aria-label="Разделы автовыкупа" style={{ display: "flex", gap: 6 }}>
         {([["now", "Сейчас"], ["queue", "Очередь"], ["market", "Рынок"], ["feed", "Лента"]] as const).map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => { haptic.select(); setTab(id); }}
@@ -279,7 +292,7 @@ export function RbxrubyBoardTwa({ token }: { token: string }) {
           <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginTop: 2 }}>
             <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>Ноют — можно выкупить · {hotBuy.length}</h2>
           </div>
-          {hotBuy.length === 0 && <div style={{ fontSize: 15, color: C.textSecondary }}>{board.hot.length ? "Из тех, кто ноет, через RBXRUBY сейчас не выкупить никого — они ниже." : "Сейчас никто не торопит."}</div>}
+          {hotBuy.length === 0 && <div style={{ fontSize: 15, color: C.textSecondary }}>{qn ? (view.hot.length ? "Среди найденных ноющих через RBXRUBY сейчас не выкупить никого — они ниже." : "Среди ноющих не нашлось.") : board.hot.length ? "Из тех, кто ноет, через RBXRUBY сейчас не выкупить никого — они ниже." : "Сейчас никто не торопит."}</div>}
           {hotBuy.map((c) => <HotCardTwa key={c.id} c={c} ceiling={board.rate} now={now} sending={b.sending.has(c.id)} onBuy={(rate) => send([c.id], rate)} onPin={() => pin(c)} />)}
           {hotRest.length > 0 && (
             <details style={{ borderRadius: 16, background: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}>
@@ -300,7 +313,7 @@ export function RbxrubyBoardTwa({ token }: { token: string }) {
                   {c.plan.kind === "busy" ? <span className="rbx-spin" aria-hidden="true" /> : (
                     <button type="button" aria-label={c.priority ? "Опустить" : "Поднять — выкупать первым"} aria-pressed={c.priority} disabled={b.busy} onClick={() => pin(c)}
                       style={{ width: 40, height: 40, borderRadius: 10, border: 0, flex: "none", display: "flex", alignItems: "center", justifyContent: "center",
-                        background: c.priority ? "#26330f" : "rgba(255,255,255,0.08)", color: c.priority ? "#bef264" : "#d4d4d8" }}><StarIcon on={c.priority} /></button>
+                        background: c.priority ? "#26330f" : "rgba(255,255,255,0.08)", color: c.priority ? "#bef264" : "#d4d4d8" }}><RaiseIcon size={20} on={c.priority} /></button>
                   )}
                 </div>
               ))}
@@ -310,7 +323,7 @@ export function RbxrubyBoardTwa({ token }: { token: string }) {
           {board.pinned.length > 0 && (
             <button type="button" onClick={() => { haptic.select(); setTab("queue"); }}
               style={{ font: "inherit", textAlign: "left", padding: "12px 14px", borderRadius: 16, background: "#141a0a", border: "1px solid #33421a", color: C.textPrimary, display: "flex", alignItems: "center", gap: 10 }}>
-              <span style={{ color: "#bef264" }}><StarIcon on /></span>
+              <span style={{ color: "#bef264" }}><RaiseIcon size={20} on /></span>
               <span style={{ flex: 1, display: "flex", flexDirection: "column" }}>
                 <b>Поднятые · {board.pinned.length}</b>
                 <span style={{ fontSize: 14, color: C.textSecondary }}>{board.pinned.slice(0, 3).map((c) => `${c.code} · ${num(c.amount)}`).join(", ")}</span>
@@ -333,17 +346,17 @@ export function RbxrubyBoardTwa({ token }: { token: string }) {
       {tab === "queue" && (
         <>
           {([
-            ["Поднятые", board.pinned, "#33421a", "уходят первыми — ↑↓ порядок, ★ снять", true],
-            ["Дальше по очереди", board.queue, "rgba(255,255,255,0.08)", `${board.ready.count} уйдут · ≈${fmtUsd(board.ready.usd)}`, false],
-            ["Ждут продавца", board.waiting, "rgba(255,159,10,0.3)", `нет продавца ≤ ${board.rate} на весь пасс`, false],
-            ["Руками — RBXRUBY не возьмёт", board.manual, "rgba(255,138,128,0.25)", "причина в строке", false],
+            ["Поднятые", view.pinned, "#33421a", "уходят первыми — ↑↓ порядок, «Поднять» ещё раз — снять", true],
+            ["Дальше по очереди", view.queue, "rgba(255,255,255,0.08)", `${board.ready.count} уйдут · ≈${fmtUsd(board.ready.usd)}`, false],
+            ["Ждут продавца", view.waiting, "rgba(255,159,10,0.3)", `нет продавца ≤ ${board.rate} на весь пасс`, false],
+            ["Руками — RBXRUBY не возьмёт", view.manual, "rgba(255,138,128,0.25)", "причина в строке", false],
           ] as const).map(([title, rows, border, sub, pinned]) => (
             <div key={title} style={{ borderRadius: 16, border: `1px solid ${border}`, overflow: "hidden", background: pinned ? "#141a0a" : "rgba(255,255,255,0.03)" }}>
               <div style={{ padding: "11px 12px", display: "flex", flexDirection: "column", gap: 2 }}>
                 <b style={{ fontSize: 16 }}>{title} · {rows.length}</b>
                 <span style={{ fontSize: 13, color: C.textSecondary }}>{sub}</span>
               </div>
-              {rows.length === 0 && <div style={{ padding: "0 12px 12px", fontSize: 14, color: C.textTertiary }}>{pinned ? "Пусто. ★ на заказе во вкладке «Сейчас» или ниже — уйдёт первым." : "Пусто."}</div>}
+              {rows.length === 0 && <div style={{ padding: "0 12px 12px", fontSize: 14, color: C.textTertiary }}>{pinned ? "Пусто. «Поднять» на заказе во вкладке «Сейчас» или ниже — уйдёт первым." : "Пусто."}</div>}
               {rows.slice(0, 60).map((c, i) => (
                 <div key={c.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 12px", borderTop: "1px solid rgba(255,255,255,0.06)" }}>
                   <button type="button" onClick={() => openOrder(c.code)} style={{ flex: 1, minWidth: 0, font: "inherit", background: "transparent", border: 0, padding: 0, color: C.textPrimary, textAlign: "left", display: "flex", flexDirection: "column", gap: 2 }}>
@@ -365,7 +378,7 @@ export function RbxrubyBoardTwa({ token }: { token: string }) {
                   {c.plan.kind !== "busy" && (
                     <button type="button" aria-label={c.priority ? "Опустить" : "Поднять — выкупать первым"} aria-pressed={c.priority} disabled={b.busy} onClick={() => pin(c)}
                       style={{ width: 40, height: 40, borderRadius: 10, border: 0, flex: "none", display: "flex", alignItems: "center", justifyContent: "center",
-                        background: c.priority ? "#26330f" : "rgba(255,255,255,0.08)", color: c.priority ? "#bef264" : "#d4d4d8" }}><StarIcon on={c.priority} /></button>
+                        background: c.priority ? "#26330f" : "rgba(255,255,255,0.08)", color: c.priority ? "#bef264" : "#d4d4d8" }}><RaiseIcon size={20} on={c.priority} /></button>
                   )}
                   {b.sending.has(c.id) ? <span className="rbx-spin" aria-hidden="true" />
                     : c.plan.kind === "ok" ? <button type="button" onClick={() => send([c.id])} style={{ font: "inherit", fontSize: 14, fontWeight: 700, minHeight: 40, padding: "0 12px", borderRadius: 10, border: 0, background: "#1a6be0", color: "#fff", flex: "none" }}>{fmtUsd(c.plan.usd)}</button>
@@ -382,14 +395,14 @@ export function RbxrubyBoardTwa({ token }: { token: string }) {
 
       {tab === "feed" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          {d.active.map((a) => (
+          {activeRows.map((a) => (
             <div key={a.orderId} role="button" tabIndex={0} onClick={() => openOrder(a.code)} onKeyDown={(e) => { if (e.key === "Enter") openOrder(a.code); }} style={{ display: "flex", alignItems: "center", gap: 10, padding: 12, borderRadius: 14, border: `1px solid ${C.blue}`, cursor: "pointer" }}>
               <span className="rbx-spin" aria-hidden="true" />
               <span style={{ display: "flex", flexDirection: "column" }}><b>{a.code} · {partAmountLabel(a.amount, a.part)}</b><span style={{ fontSize: 14, color: C.textSecondary }}>ищет продавца {agoLabel(a.at, now)}</span></span>
             </div>
           ))}
-          {d.feed.length === 0 && d.active.length === 0 && <div style={{ fontSize: 15, color: C.textSecondary }}>Пока ничего.</div>}
-          {d.feed.map((f) => (
+          {feed.length === 0 && activeRows.length === 0 && <div style={{ fontSize: 15, color: C.textSecondary }}>{qn ? "В ленте не нашлось." : "Пока ничего."}</div>}
+          {feed.map((f) => (
             <div key={`${f.orderId}:${f.at}`} role="button" tabIndex={0} onClick={() => openOrder(f.code)} onKeyDown={(e) => { if (e.key === "Enter") openOrder(f.code); }} style={{ display: "flex", alignItems: "center", gap: 10, padding: 12, borderRadius: 14, background: "rgba(255,255,255,0.05)", cursor: "pointer" }}>
               <span style={{ width: 28, height: 28, borderRadius: "50%", flex: "none", display: "flex", alignItems: "center", justifyContent: "center", fontWeight: 800,
                 background: f.ok ? "rgba(48,209,88,0.18)" : "rgba(255,69,58,0.18)", color: f.ok ? C.green : C.red }}>{f.ok ? "✓" : "↩"}</span>
@@ -413,8 +426,10 @@ export function RbxrubyBoardTwa({ token }: { token: string }) {
 const statBox: React.CSSProperties = { padding: "10px 12px", borderRadius: 14, background: "rgba(255,255,255,0.06)", display: "flex", flexDirection: "column", gap: 3, minWidth: 0 };
 const statLabel: React.CSSProperties = { fontSize: 13, color: C.textSecondary };
 
-function HotCardTwa({ c, ceiling, now, sending, onBuy, onPin }: {
+/** Карточка «ноют» — в «Автовыкупе» и (30.11.2026) в «Ебут мозги»/«Спрашивают» на главной; `tools` — ручные кнопки «Приоритета». */
+export function HotCardTwa({ c, ceiling, now, sending, onBuy, onPin, tools }: {
   c: RbxrubyBoardCardView; ceiling: number; now: number; sending: boolean; onBuy: (rate?: number) => void; onPin: () => void;
+  tools?: React.ReactNode;
 }) {
   const p = c.plan;
   const good = p.kind === "ok" && p.good;
@@ -426,7 +441,7 @@ function HotCardTwa({ c, ceiling, now, sending, onBuy, onPin }: {
           <span style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <b style={{ fontSize: 22, letterSpacing: "-.01em" }}>{num(c.amount)} R$</b>
             <span style={laneTag(c.lane)}>{laneLabel(c.lane)}</span>
-            {c.priority && <span style={laneTag("pinned")}>⚡</span>}
+            {c.priority && <span style={{ ...laneTag("pinned"), display: "inline-flex", alignItems: "center", gap: 4 }}><RaiseIcon size={13} on /> поднят</span>}
           </span>
           <span style={{ fontSize: 14, color: C.textSecondary }}><span style={{ fontFamily: "ui-monospace, monospace", color: C.textPrimary, fontWeight: 600 }}>{c.code}</span>{c.nick ? ` · @${c.nick}` : ""}{c.part ? ` · ${c.part}` : ""}</span>
           {partsLabel(c.parts) && <span style={{ alignSelf: "flex-start", fontSize: 12, fontWeight: 700, padding: "3px 8px", borderRadius: 999, background: "rgba(100,168,255,0.16)", color: "#b9d4ff" }}>{partsLabel(c.parts)}</span>}
@@ -449,9 +464,10 @@ function HotCardTwa({ c, ceiling, now, sending, onBuy, onPin }: {
         {p.kind !== "busy" && (
           <button type="button" aria-label={c.priority ? "Опустить" : "Поднять — выкупать первым"} aria-pressed={c.priority} onClick={onPin}
             style={{ width: 50, minHeight: 46, borderRadius: 12, border: 0, flex: "none", display: "flex", alignItems: "center", justifyContent: "center",
-              background: c.priority ? "#26330f" : "rgba(255,255,255,0.1)", color: c.priority ? "#bef264" : "#d4d4d8" }}><StarIcon on={c.priority} /></button>
+              background: c.priority ? "#26330f" : "rgba(255,255,255,0.1)", color: c.priority ? "#bef264" : "#d4d4d8" }}><RaiseIcon size={20} on={c.priority} /></button>
         )}
       </div>
+      {tools && <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, paddingTop: 10, borderTop: "1px solid rgba(255,255,255,0.07)" }}>{tools}</div>}
     </article>
   );
 }
@@ -517,6 +533,8 @@ function MarketTwa({ d, board, onRate }: { d: RbxrubyOverviewView; board: Rbxrub
         </div>
       )}
 
+      <RateStatsTwa d={d} />
+
       {board.sellers.length > 0 && (
         <div style={{ padding: 14, borderRadius: 18, background: "rgba(255,255,255,0.05)", display: "flex", flexDirection: "column", gap: 10 }}>
           <b style={{ fontSize: 17 }}>Кто выкупал у нас за сутки</b>
@@ -529,6 +547,54 @@ function MarketTwa({ d, board, onRate }: { d: RbxrubyOverviewView; board: Rbxrub
             </div>
           ))}
         </div>
+      )}
+    </div>
+  );
+}
+
+/** 📈 Курс ниже порога ловца (30.11.2026): сколько раз, сколько минут, выкупы по курсу. */
+function RateStatsTwa({ d }: { d: RbxrubyOverviewView }) {
+  const r = d.rate;
+  const buckets = (d.total.byRate ?? []).filter((b) => b.n > 0);
+  if (!r && !buckets.length) return null;
+  const since = r ? new Date(r.since).toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit" }) : "—";
+  const row: React.CSSProperties = { display: "flex", alignItems: "center", gap: 10, fontSize: 15, padding: "8px 0", borderTop: "1px solid rgba(255,255,255,0.06)" };
+  return (
+    <div style={{ padding: 14, borderRadius: 18, background: "rgba(255,255,255,0.05)", display: "flex", flexDirection: "column", gap: 10 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <b style={{ fontSize: 17, flex: 1 }}>Курс ниже {r?.below ?? 3}</b>
+        {r?.now && <span style={{ fontSize: 13, fontWeight: 700, padding: "3px 9px", borderRadius: 999, background: "rgba(48,209,88,0.16)", color: C.green }}>сейчас</span>}
+      </div>
+      <span style={{ fontSize: 13, color: C.textTertiary }}>продавец берёт за раз от {num(r?.minPass ?? 715)} R$ · считаем с {since}</span>
+      {r && (
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6 }}>
+          {([["Сегодня", r.today], ["7 дней", r.week], ["Всё время", r.all]] as const).map(([label, p]) => (
+            <div key={label} style={{ padding: "9px 10px", borderRadius: 12, background: "rgba(255,255,255,0.05)", display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+              <span style={{ fontSize: 13, color: C.textSecondary }}>{label}</span>
+              <b style={{ fontSize: 18 }}>{timesLabel(p.episodes)}</b>
+              <span style={{ fontSize: 13, color: C.textSecondary }}>{p.minutes ? `≈ ${minutesLabel(p.minutes)}` : "0 мин"}{p.low != null ? ` · ${p.low}` : ""}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {r && r.recent.slice(0, 5).map((e) => (
+        <div key={e.from} style={row}>
+          <span style={{ flex: 1, minWidth: 0 }}>{episodeLabel(e)}</span>
+          <b style={{ color: C.green }}>{e.best}</b>
+          <span style={{ fontSize: 13, color: C.textSecondary }}>до {num(e.maxOne)} R$</span>
+        </div>
+      ))}
+      {buckets.length > 0 && (
+        <>
+          <span style={{ fontSize: 13, color: C.textTertiary, marginTop: 4 }}>Наши выкупы по курсу · всё время</span>
+          {buckets.map((b) => (
+            <div key={b.label} style={row}>
+              <span style={{ width: 64, flex: "none" }}>{b.label}</span>
+              <b style={{ flex: 1 }}>{b.n}</b>
+              <span style={{ fontSize: 13, color: C.textSecondary }}>{num(b.robux)} R$ · {fmtUsd(b.usd)}</span>
+            </div>
+          ))}
+        </>
       )}
     </div>
   );

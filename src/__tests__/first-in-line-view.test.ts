@@ -37,7 +37,7 @@ describe("«Первым делом»: возраст и откуда заказ
     expect(rebuyWasFromNote(note)).toBe("закрыт 24.10 Demid, вручную");
     expect(rebuyWasFromNote("нет такой строки")).toBeNull();
     expect(firstMetaLine(row({ rebuyWas: "закрыт 24.10 Demid, вручную" }))).toBe("был: закрыт 24.10 Demid, вручную");
-    expect(firstMetaLine(row({ reason: "pinned", priorityBy: "Demid", priorityAt: "2026-10-31T11:05:53Z" }))).toBe("⚡ Demid, 31.10");
+    expect(firstMetaLine(row({ reason: "pinned", priorityBy: "Demid", priorityAt: "2026-10-31T11:05:53Z" }))).toBe("↑ Demid, 31.10");
     expect(firstMetaLine(row({ reason: "direct" }))).toBeNull();
   });
 

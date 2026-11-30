@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ComponentType, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  ArrowRight, ArrowUp, ChevronRight, EyeOff, MessageCircle, MessageSquareWarning,
-  Puzzle, RefreshCw, Search, Ticket, Undo2, Zap, type LucideIcon,
+  ArrowRight, ChevronRight, EyeOff, MessageCircle, MessageSquareWarning,
+  Puzzle, RefreshCw, Search, Ticket, Undo2, Zap,
 } from "lucide-react";
+import { FavoriteIcon, RaiseIcon } from "@/components/icons/order-marks";
+import { favoriteCard, favoritesUrl, FAVORITES_HOME_LIMIT, type FavoriteOrderRow } from "@/lib/favorites-view";
 import type { FirstInLine } from "@/types/first-in-line";
 import type { PendingCodeOrders } from "@/lib/code-orders-pending";
 import { fmtUsd, hhmm, stockSpark, type RbxrubyOverviewView } from "@/lib/rbxruby-view";
@@ -26,9 +28,11 @@ import styles from "./home-v3.module.css";
 
 const num = (n: number) => n.toLocaleString("ru-RU");
 
-const ICONS: Record<SectionId, LucideIcon> = {
+type SectionIcon = ComponentType<{ size?: number; "aria-hidden"?: boolean | "true" | "false" }>;
+/* «Поднять» и «Избранное» — общие значки заказа (`order-marks`), как в «Заказах» и «Автовыкупе». */
+const ICONS: Record<SectionId, SectionIcon> = {
   rbxruby: Zap, codes: Ticket, direct: ArrowRight, rush: MessageSquareWarning, asks: MessageCircle,
-  rebuy: RefreshCw, pinned: ArrowUp, hidden: EyeOff, wbReturns: Undo2, awaitingPass: Puzzle,
+  rebuy: RefreshCw, pinned: RaiseIcon, hidden: EyeOff, wbReturns: Undo2, awaitingPass: Puzzle, favorites: FavoriteIcon,
 };
 
 export type HomeOpen = SectionId | null;
@@ -101,6 +105,8 @@ export default function HomeV3({
         ))}
       </section>
 
+      <Favorites onToast={onToast} />
+
       <section className={styles.block} aria-label="В фоне">
         <h2>В фоне</h2>
         <div className={styles.bgGrid}>
@@ -164,6 +170,63 @@ function Strip({ strip: s, open, onToggle, plan, onToast, onChanged }: {
         {open ? "Свернуть" : "Открыть"} <ChevronRight size={16} aria-hidden="true" style={{ transform: open ? "rotate(90deg)" : undefined }} />
       </button>
     </div>
+  );
+}
+
+/**
+ * ★ «Избранное» (30.11.2026): отмеченные заказы карточками, чтобы не терялись.
+ * Нет избранных — блока нет. Звезда на карточке снимает отметку.
+ */
+function Favorites({ onToast }: { onToast: (text: string, error?: boolean) => void }) {
+  const router = useRouter();
+  const c = SECTION_COLORS.favorites;
+  const [rows, setRows] = useState<FavoriteOrderRow[] | null>(null);
+  const [more, setMore] = useState(false);
+  const load = useCallback(() => fetch(favoritesUrl("/api/admin/orders"), { cache: "no-store" })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((x: { orders?: FavoriteOrderRow[]; total?: number } | null) => {
+      if (!x?.orders) return;
+      setRows(x.orders);
+      setMore((x.total ?? 0) > x.orders.length);
+    })
+    .catch(() => undefined), []);
+  useEffect(() => {
+    void load();
+    const t = window.setInterval(() => void load(), 30_000);
+    return () => window.clearInterval(t);
+  }, [load]);
+  const unstar = async (id: string, code: string) => {
+    setRows((list) => list?.filter((r) => r.id !== id) ?? list);
+    const res = await fetch("/api/admin/orders", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "toggle-favorite", orderId: id }) }).catch(() => null);
+    if (!res?.ok) { onToast(`${code}: не убрался из избранного`, true); void load(); return; }
+    onToast(`${code} убран из избранного`);
+  };
+  if (!rows?.length) return null;
+  return (
+    <section className={styles.block} aria-label="Избранное">
+      <div className={styles.favHead}>
+        <h2 style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><span style={{ color: c.accent, display: "inline-flex" }}><FavoriteIcon size={22} on /></span>Избранное</h2>
+        <b style={{ color: c.accent }}>{rows.length}{more ? "+" : ""}</b>
+        <Link href="/admin/orders?slice=FAVORITES" className={styles.favAll} style={{ color: c.accent }}>Все ›</Link>
+      </div>
+      <div className={styles.favGrid}>
+        {rows.slice(0, FAVORITES_HOME_LIMIT).map((o) => {
+          const f = favoriteCard(o);
+          return (
+            <div key={f.id} className={styles.fav} style={{ background: c.bg, borderColor: c.border }}>
+              <button type="button" className={styles.favMain} onClick={() => router.push(`/admin/orders?slice=FAVORITES&order=${encodeURIComponent(f.id)}`)}>
+                <span className={styles.favTop}><b className={styles.favCode}>{f.code}</b><b>{num(f.amount)} R$</b></span>
+                <span className={styles.favState} style={{ color: f.state.color }}>{f.state.label}</span>
+                <span className={styles.favMeta}>{f.nick ? `@${f.nick}` : "ник не указан"}{f.direct ? " · прямой" : ""} · {f.age}</span>
+                {f.note && <span className={styles.favNote}>{f.note}</span>}
+              </button>
+              <button type="button" className={styles.favStar} style={{ color: c.accent }} onClick={() => void unstar(f.id, f.code)}
+                aria-label={`Убрать ${f.code} из избранного`} title="Убрать из избранного"><FavoriteIcon size={18} on /></button>
+            </div>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 

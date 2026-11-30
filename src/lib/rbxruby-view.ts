@@ -1,5 +1,6 @@
 import type { Tone } from "@/lib/order-presentation";
 import type { FirstInLineOrder } from "@/types/first-in-line";
+import type { RateBucket, RateSummary } from "@/lib/rbxruby-rate-stats";
 
 /** Метка RBXRUBY в строке заказа — одна для сайта и TWA (28.11.2026). */
 export function rbxrubyBadge(r: FirstInLineOrder["rbxruby"]): { text: string; tone: Tone; title: string } | null {
@@ -50,7 +51,9 @@ export type RbxrubyOverviewView = {
   fit: { fit: number; total: number } | null;
   audit: RbxrubyAuditView | null;
   hidden: { count: number; robux: number; nudged: number } | null;
-  total: { completed: number; failed: number; usd: number; robux: number; avgRate: number | null; since: string | null };
+  total: { completed: number; failed: number; usd: number; robux: number; avgRate: number | null; since: string | null; byRate?: RateBucket[] };
+  /** 📈 Курс ниже порога ловца: сколько раз, минут, лучший (ведётся с 30.11.2026). */
+  rate?: RateSummary | null;
   waiting?: { count: number; minPass: number | null; codes: string[] };
   blocked?: string | null;
   /** Только у `GET ?view=board` — раздел «Автовыкуп» (29.11.2026). */
@@ -242,4 +245,72 @@ export type RbxrubyOrderView = {
 export function nextLine(line: string): string {
   const m = line.match(/^\[[^\]]*\]\s*(\S+)\s+(\d+)R\$/);
   return m ? `${m[1]} · ${m[2]} R$` : line;
+}
+
+/** «45 мин» / «2 ч 10 мин» — сколько минут курс был ниже порога. */
+export function minutesLabel(m: number): string {
+  if (m < 60) return `${m} мин`;
+  const h = Math.floor(m / 60), rest = m % 60;
+  return rest ? `${h} ч ${rest} мин` : `${h} ч`;
+}
+
+/** «30.11 14:05–14:20» — эпизод курса ниже порога, по времени браузера. */
+export function episodeLabel(ep: { from: string; to: string }): string {
+  const day = new Date(ep.from).toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit" });
+  const from = hhmm(ep.from), to = hhmm(ep.to);
+  return from === to ? `${day} ${from}` : `${day} ${from}–${to}`;
+}
+
+/**
+ * Карточка «ноют» для строки «Приоритета» (30.11.2026): та же, что в «Автовыкупе», —
+ * из раздела, а пока он не пришёл (или заказа там нет) — из самой строки, с планом
+ * «считаю…» / причиной метки RBXRUBY.
+ */
+export function nagCardOf(order: FirstInLineOrder, board: RbxrubyBoardView | null | undefined, now = Date.now()): RbxrubyBoardCardView {
+  const found = board ? [...board.hot, ...board.pinned, ...board.queue, ...board.waiting, ...board.manual].find((c) => c.id === order.id) : undefined;
+  if (found) return found;
+  const r = order.rush;
+  return {
+    id: order.id, code: order.wbCode, amount: order.amount, pass: order.gross, lane: order.reason, nick: order.robloxUsername,
+    ageH: Math.max(0, Math.round((now - new Date(order.createdAt).getTime()) / 3600_000)),
+    priority: Boolean(order.priorityAt), part: null, parts: null,
+    rush: r ? { count: r.count, lastAt: r.lastAt, quote: r.quote, via: r.via, tone: r.tone ?? null } : null,
+    plan: !board ? { kind: "busy", why: "считаю, возьмёт ли RBXRUBY…" }
+      : order.rbxruby?.state === "open" ? { kind: "busy", why: "у RBXRUBY — ищет продавца" }
+      : order.gamepassIds.length === 0 ? { kind: "manual", why: "нет пасса" }
+      : { kind: "manual", why: order.rbxruby?.why ?? "RBXRUBY сейчас не возьмёт" },
+  };
+}
+
+/* ── 🔍 Поиск внутри раздела «Автовыкуп» (30.11.2026) — только по самому разделу ── */
+
+/** Запрос: без регистра и «@» в начале. Пусто — поиска нет. */
+export function boardQuery(raw: string): string {
+  return raw.trim().replace(/^@/, "").toLowerCase();
+}
+
+/** Совпадает ли заказ раздела: код ВБ, ник, номинал (число целиком). */
+export function boardCardMatches(c: Pick<RbxrubyBoardCardView, "code" | "nick" | "amount">, q: string): boolean {
+  if (!q) return true;
+  if (c.code.toLowerCase().includes(q) || (c.nick ?? "").toLowerCase().includes(q)) return true;
+  return /^\d+$/.test(q) && String(c.amount) === q;
+}
+
+/** Строка ленты / «в работе»: ещё продавец и номер у RBXRUBY. */
+export function boardFeedMatches(f: { code: string; amount: number; nick?: string | null; seller?: string | null; ext?: string | null }, q: string): boolean {
+  if (!q) return true;
+  return boardCardMatches({ code: f.code, nick: f.nick ?? null, amount: f.amount }, q)
+    || (f.seller ?? "").toLowerCase().includes(q) || (f.ext ?? "").toLowerCase().startsWith(q);
+}
+
+/** Раздел с отфильтрованными списками заказов; деньги, рынок и «выгодный курс» — как есть. */
+export function filterBoard(board: RbxrubyBoardView, q: string): RbxrubyBoardView {
+  if (!q) return board;
+  const f = (list: RbxrubyBoardCardView[]) => list.filter((c) => boardCardMatches(c, q));
+  return { ...board, hot: f(board.hot), pinned: f(board.pinned), queue: f(board.queue), waiting: f(board.waiting), manual: f(board.manual) };
+}
+
+/** Сколько заказов раздела нашлось (без повторов между списками). */
+export function boardFoundCount(board: RbxrubyBoardView): number {
+  return new Set([...board.hot, ...board.pinned, ...board.queue, ...board.waiting, ...board.manual].map((c) => c.id)).size;
 }

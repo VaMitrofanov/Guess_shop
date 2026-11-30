@@ -43,6 +43,7 @@ import {
   SLICE_META, TONE_COLOR, clientLabel, contactHref, copyText, gamepassIdOf, gamepassIdsOf,
 } from "./types";
 import styles from "./orders.module.css";
+import { FAVORITE_MARK, FavoriteIcon, RAISE_MARK, RaiseIcon } from "@/components/icons/order-marks";
 import { HOLD_KINDS, HOLD_KIND_META, type HoldKind } from "@/lib/hold-kinds-meta";
 
 const PAGE_SIZE = 50;
@@ -511,7 +512,7 @@ export default function OrdersWorkspace({
 
   const toggleFavorite = useCallback(async (order: AdminOrder) => {
     await run(order, { action: "toggle-favorite" }, {
-      label: order.isFavorite ? `★ ${order.wbCode} убран из избранного` : `★ ${order.wbCode} в избранном`,
+      label: order.isFavorite ? `${FAVORITE_MARK} ${order.wbCode} убран из избранного` : `${FAVORITE_MARK} ${order.wbCode} в избранном`,
       inverse: { action: "toggle-favorite" },
       patch: { isFavorite: !order.isFavorite },
     });
@@ -524,7 +525,7 @@ export default function OrdersWorkspace({
   const togglePriority = useCallback(async (order: AdminOrder) => {
     const on = !order.priorityAt;
     const ok = await run(order, { action: "set-priority", priority: on }, {
-      label: on ? `⚡ ${order.wbCode} — выкупать первым` : `${order.wbCode} вернулся в общую очередь`,
+      label: on ? `${RAISE_MARK} ${order.wbCode} поднят — выкупать первым` : `${order.wbCode} вернулся в общую очередь`,
       inverse: { action: "set-priority", priority: !on },
       patch: { priorityAt: on ? new Date().toISOString() : null },
     });
@@ -1201,7 +1202,7 @@ export default function OrdersWorkspace({
                 ["⌘ ↵", "отметить выкупленным"],
                 ["R", "вернуть к выкупу"],
                 ["E", "пометить ошибкой"],
-                ["P", "⚡ вперёд очереди / обратно"],
+                ["P", "↑ поднять / опустить"],
                 ["F", "заморозить / разморозить"],
                 ["M", "📨 отправить покупателю инструкцию или её часть"],
                 ["S", "разбить выкуп на несколько пассов"],
@@ -1491,7 +1492,8 @@ function OrderRow({
       <button type="button" className={styles.code} onClick={onOpen}>
         {/* ⚡ стоит у кода, а не в конце строки: место в очереди — свойство
             заказа, и искать его глазами по правому краю неудобно. */}
-        {order.priorityAt && !isClosed(order) && <i className={styles.prio} title="Выкупать первым">⚡</i>}
+        {order.priorityAt && !isClosed(order) && <i className={styles.prio} title="Поднят — выкупать первым"><RaiseIcon size={14} on /></i>}
+        {order.isFavorite && <i className={styles.fav} title="В избранном"><FavoriteIcon size={14} on /></i>}
         {order.wbCode}
         {order.risk?.basket && <small style={{ marginLeft: 6 }}><BasketChip risk={order.risk} /></small>}
       </button>
@@ -1529,10 +1531,11 @@ function OrderRow({
             type="button"
             className={`${styles.mini} ${order.priorityAt ? styles.miniPrio : styles.miniQuiet}`}
             onClick={onPriority}
-            title={order.priorityAt ? "Вернуть в общую очередь (P)" : "Выкупать первым (P)"}
-            aria-label={order.priorityAt ? "Вернуть в общую очередь" : "Выкупать первым"}
+            title={order.priorityAt ? "Опустить в общую очередь (P)" : "Поднять — выкупать первым (P)"}
+            aria-label={order.priorityAt ? "Опустить в общую очередь" : "Поднять — выкупать первым"}
+            aria-pressed={Boolean(order.priorityAt)}
           >
-            ⚡
+            <RaiseIcon size={15} on={Boolean(order.priorityAt)} />
           </button>
         )}
         {/* ✎ — правка. Стоит в каждой строке намеренно: дописать ник или ID
@@ -1591,7 +1594,8 @@ function QueueCard({
     >
       <button type="button" className={styles.cardTop} onClick={onOpen} style={{ width: "100%" }}>
         <span style={{ color: TONE_COLOR[LANE_META[lane].tone] }}>{LANE_META[lane].label}</span>
-        {order.priorityAt && !isClosed(order) && <span className={styles.prioTag}>⚡ первый</span>}
+        {order.priorityAt && !isClosed(order) && <span className={styles.prioTag}><RaiseIcon size={13} on /> первый</span>}
+        {order.isFavorite && <span className={styles.fav} title="В избранном"><FavoriteIcon size={13} on /></span>}
         <span className={styles.age} style={{ color: TONE_COLOR[ageTone(basis)] }}>{fmtAge(basis)}</span>
         {badge && <span style={{ color: TONE_COLOR[badge.tone] }}>{badge.label}</span>}
         <BasketChip risk={order.risk} />
@@ -1629,9 +1633,11 @@ function QueueCard({
               type="button"
               className={`${styles.mini} ${order.priorityAt ? styles.miniPrio : ""}`}
               onClick={onPriority}
-              title={order.priorityAt ? "Вернуть в общую очередь" : "Выкупать первым"}
+              title={order.priorityAt ? "Опустить в общую очередь" : "Поднять — выкупать первым"}
+              aria-label={order.priorityAt ? "Опустить в общую очередь" : "Поднять — выкупать первым"}
+              aria-pressed={Boolean(order.priorityAt)}
             >
-              ⚡
+              <RaiseIcon size={15} on={Boolean(order.priorityAt)} />
             </button>
           )}
         </div>

@@ -1,14 +1,15 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { useRbxrubyBoard } from "@/lib/use-rbxruby-board";
 import {
-  MARKET_SCALE, MARKET_TICKS, agoLabel, ageLabel, biggestNominalFor, boardPlanText, fmtUsd, hhmm, laneLabel, partAmountLabel, partsLabel, secondsTo, timesLabel,
+  MARKET_SCALE, MARKET_TICKS, agoLabel, boardFeedMatches, boardFoundCount, boardQuery, filterBoard, ageLabel, biggestNominalFor, boardPlanText, episodeLabel, fmtUsd, hhmm, laneLabel, minutesLabel, partAmountLabel, partsLabel, secondsTo, timesLabel,
   type RbxrubyBoardCardView, type RbxrubyBoardView, type RbxrubyOverviewView,
 } from "@/lib/rbxruby-view";
 import { RbxrubySettingsForm } from "./rbxruby-panel";
+import { RaiseIcon } from "@/components/icons/order-marks";
 import st from "./rbxruby-board.module.css";
 
 /*
@@ -39,6 +40,8 @@ export default function RbxrubyBoard() {
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [arm, setArm] = useState<string | null>(null);
   const [rules, setRules] = useState(false);
+  /** 🔍 Поиск только по разделу (30.11.2026): карточки, очередь, «в работе», лента. */
+  const [q, setQ] = useState("");
 
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 6000); return () => clearTimeout(t); }, [toast]);
@@ -58,8 +61,12 @@ export default function RbxrubyBoard() {
   const sendIds = (ids: string[], rate?: number) => { setSel(new Set()); void b.send(ids, rate); };
   const goodRate = Math.min(board.goodRate, board.rate);
   const fireFunded = board.fire.ids.filter((id) => fundedOf(board, id));
-  const hotBuy = board.hot.filter(canBuyNow);
-  const hotRest = board.hot.filter((c) => !canBuyNow(c));
+  const qn = boardQuery(q);
+  const view = filterBoard(board, qn);
+  const dv = qn ? { ...d, feed: d.feed.filter((f) => boardFeedMatches(f, qn)), active: d.active.filter((a) => boardFeedMatches(a, qn)) } : d;
+  const found = qn ? boardFoundCount(view) : 0;
+  const hotBuy = view.hot.filter(canBuyNow);
+  const hotRest = view.hot.filter((c) => !canBuyNow(c));
 
   return (
     <div className={st.board}>
@@ -100,6 +107,15 @@ export default function RbxrubyBoard() {
         </div>
         <button type="button" className={st.ghostBtn} aria-expanded={rules} onClick={() => setRules((v) => !v)}>{rules ? "Скрыть правила" : "Правила"}</button>
       </header>
+      <div className={st.searchRow} role="search">
+        <label className={st.search}>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") setQ(""); }}
+            placeholder="Найти в автовыкупе: код ВБ, ник, номинал, продавец" aria-label="Поиск по разделу «Автовыкуп»" />
+          {q && <button type="button" className={st.searchClear} onClick={() => setQ("")} aria-label="Очистить поиск">✕</button>}
+        </label>
+        {qn && <span className={st.muted}>{found ? `${found} ${plural(found, "заказ", "заказа", "заказов")} в разделе` : "в разделе не нашлось"}{dv.feed.length ? ` · в ленте ${dv.feed.length}` : ""}</span>}
+      </div>
       {rules && (
         <section className={st.card} aria-label="Правила автовыкупа">
           <RbxrubySettingsForm data={d} save={(p) => b.settings(p)} onDry={d.mode !== "dry" ? () => void b.mode("dry") : undefined} />
@@ -170,7 +186,7 @@ export default function RbxrubyBoard() {
           <h3>Ноют — можно выкупить · {hotBuy.length}</h3>
           <span className={st.muted}>«Ебут мозги» и «Спрашивают», порядок как в «Приоритете»</span>
         </div>
-        {hotBuy.length === 0 && <div className={st.note}>{board.hot.length ? "Из тех, кто ноет, через RBXRUBY сейчас не выкупить никого — они ниже." : "Сейчас никто не торопит."}</div>}
+        {hotBuy.length === 0 && <div className={st.note}>{qn ? (view.hot.length ? "Среди найденных ноющих через RBXRUBY сейчас не выкупить никого — они ниже." : "Среди ноющих не нашлось.") : board.hot.length ? "Из тех, кто ноет, через RBXRUBY сейчас не выкупить никого — они ниже." : "Сейчас никто не торопит."}</div>}
         <div className={st.hotGrid}>
           {hotBuy.map((c) => (
             <HotCard key={c.id} c={c} ceiling={board.rate} now={now} sending={b.sending.has(c.id)} busy={b.busy}
@@ -191,7 +207,7 @@ export default function RbxrubyBoard() {
                 </span>
                 {c.plan.kind !== "busy" && (
                   <button type="button" className={cn(st.starBtn, st.starSm, c.priority && st.starOn)} disabled={b.busy} onClick={() => void b.priority(c.id, !c.priority)}
-                    aria-pressed={c.priority} aria-label={c.priority ? "Опустить" : "Поднять — выкупать первым"}><Star on={c.priority} /></button>
+                    aria-pressed={c.priority} aria-label={c.priority ? "Опустить" : "Поднять — выкупать первым"}><RaiseIcon on={c.priority} /></button>
                 )}
               </div>
             ))}
@@ -200,14 +216,15 @@ export default function RbxrubyBoard() {
       </section>
 
       <div className={st.columns}>
-        <Queue board={board} filter={filter} setFilter={setFilter} sel={sel} setSel={setSel} b={b} arm={arm} confirm={confirm} onSend={sendIds} />
+        <Queue board={view} filter={filter} setFilter={setFilter} sel={sel} setSel={setSel} b={b} arm={arm} confirm={confirm} onSend={sendIds} />
         <div className={st.side}>
-          <Active d={d} now={now} />
+          <Active d={dv} now={now} />
           <Market d={d} board={board} onRate={(rate) => void b.settings({ maxRate: rate })} />
           <Noms board={board} />
           <Chart d={d} />
+          <RateStats d={d} />
           <Sellers board={board} />
-          <Feed d={d} />
+          <Feed d={dv} />
         </div>
       </div>
     </div>
@@ -253,19 +270,14 @@ function planCls(c: RbxrubyBoardCardView) {
   return p.kind === "ok" ? (!p.funded ? st.planWarn : p.good ? st.planGood : st.planOk) : p.kind === "wait" ? st.planWarn : p.kind === "busy" ? st.planBusy : st.planBad;
 }
 
-function Star({ on }: { on: boolean }) {
-  return (
-    <svg width="17" height="17" viewBox="0 0 24 24" fill={on ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2" strokeLinejoin="round" aria-hidden="true">
-      <path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z" />
-    </svg>
-  );
-}
 
-/* ── карточка «ноют» ── */
+/* ── карточка «ноют» (она же — в «Ебут мозги»/«Спрашивают» на главной, 30.11.2026) ── */
 
-function HotCard({ c, ceiling, now, sending, busy, onBuy, onPin }: {
+export function HotCard({ c, ceiling, now, sending, busy, onBuy, onPin, tools }: {
   c: RbxrubyBoardCardView; ceiling: number; now: number; sending: boolean; busy: boolean;
   onBuy: (rate?: number) => void; onPin: () => void;
+  /** Ручные кнопки «Приоритета» под карточкой: ⧉ ID, «Опустить», «Выкуплено». */
+  tools?: ReactNode;
 }) {
   const p = c.plan;
   return (
@@ -274,7 +286,7 @@ function HotCard({ c, ceiling, now, sending, busy, onBuy, onPin }: {
         <div className={st.hotTitle}>
           <span className={st.amount}>{num(c.amount)} R$</span>
           <span className={cn(st.lane, LANE_CLS[c.lane] ?? st.laneQueue)}>{laneLabel(c.lane)}</span>
-          {c.priority && <span className={cn(st.lane, st.lanePinned)}>⚡ поднят</span>}
+          {c.priority && <span className={cn(st.lane, st.lanePinned, st.laneIcon)}><RaiseIcon size={13} on /> поднят</span>}
         </div>
         <span className={cn(st.age, ageCls(c.ageH))}>{ageLabel(c.ageH)}<small>ждёт</small></span>
       </div>
@@ -296,13 +308,28 @@ function HotCard({ c, ceiling, now, sending, busy, onBuy, onPin }: {
         {p.kind !== "busy" && (
           <button type="button" className={cn(st.starBtn, c.priority && st.starOn)} disabled={busy} onClick={onPin}
             aria-pressed={c.priority} aria-label={c.priority ? "Опустить в общую очередь" : "Поднять — выкупать первым"} title={c.priority ? "Опустить" : "Поднять — выкупать первым"}>
-            <Star on={c.priority} />
+            <RaiseIcon on={c.priority} />
           </button>
         )}
       </div>
+      {tools && <div className={st.hotTools}>{tools}</div>}
     </article>
   );
 }
+
+/** Кнопка под карточкой «ноют» на главной. `tick` — «Выкуплено», прижата вправо. */
+export function HotTool({ children, onClick, disabled, tick, label }: { children: ReactNode; onClick: () => void; disabled?: boolean; tick?: boolean; label?: string }) {
+  return <button type="button" className={cn(st.hotTool, tick && st.hotToolTick)} onClick={onClick} disabled={disabled} aria-label={label} title={label}>{children}</button>;
+}
+
+/** «✓ Выкупаю … через N с · Отменить» на месте кнопок карточки. */
+export function HotUndo({ text, onUndo }: { text: string; onUndo: () => void }) {
+  return <span className={st.hotUndo}>{text}<button type="button" className={st.hotTool} onClick={onUndo}>Отменить</button></span>;
+}
+
+/** Сетка карточек — та же, что в «Автовыкупе». */
+export const hotGridClass = st.hotGrid;
+export const hotNoteClass = st.hotNote;
 
 /* ── очередь ── */
 
@@ -321,7 +348,7 @@ function Queue({ board, filter, setFilter, sel, setSel, b, arm, confirm, onSend 
     return m;
   }, [board]);
   const sections: Array<{ key: string; title: string; sub: string; rows: RbxrubyBoardCardView[]; cls: string; empty: string; pinned?: boolean }> = [
-    { key: "pinned", title: `Поднятые · ${board.pinned.length}`, sub: "уходят первыми, в этом порядке. ★ на любом заказе — сюда, ↑↓ — порядок", rows: board.pinned, cls: st.secPinned, empty: "Пусто. Нажмите ★ — заказ уйдёт первым на следующем проходе.", pinned: true },
+    { key: "pinned", title: `Поднятые · ${board.pinned.length}`, sub: "уходят первыми, в этом порядке. «Поднять» на любом заказе — сюда, ↑↓ — порядок", rows: board.pinned, cls: st.secPinned, empty: "Пусто. Нажмите «Поднять» (↑) — заказ уйдёт первым на следующем проходе.", pinned: true },
     { key: "queue", title: `Дальше по очереди · ${board.queue.length}`, sub: "не дошло → прямые → ноют → спрашивают → остальные по возрасту", rows: board.queue.filter(pass), cls: st.secQueue, empty: "Нет заказов под этот фильтр." },
     { key: "waiting", title: `Ждут продавца · ${board.waiting.length}`, sub: `нет продавца ≤ ${board.rate}, который возьмёт пасс целиком`, rows: board.waiting.filter(pass), cls: st.secWait, empty: "Никто не ждёт." },
     { key: "manual", title: `Руками — RBXRUBY не возьмёт · ${board.manual.length}`, sub: "причина в строке", rows: board.manual.filter(pass), cls: st.secManual, empty: "Таких нет." },
@@ -364,7 +391,7 @@ function Queue({ board, filter, setFilter, sel, setSel, b, arm, confirm, onSend 
               )}
               {c.plan.kind !== "busy" && (
                 <button type="button" className={cn(st.starBtn, st.starSm, c.priority && st.starOn)} disabled={b.busy} onClick={() => void b.priority(c.id, !c.priority)}
-                  aria-pressed={c.priority} aria-label={c.priority ? "Опустить" : "Поднять — выкупать первым"}><Star on={c.priority} /></button>
+                  aria-pressed={c.priority} aria-label={c.priority ? "Опустить" : "Поднять — выкупать первым"}><RaiseIcon on={c.priority} /></button>
               )}
               {b.sending.has(c.id) ? <span className={st.sending}><span className={st.spinner} aria-hidden="true" /></span>
                 : c.plan.kind === "ok" ? <button type="button" className={cn(st.blueBtn, st.sm)} onClick={() => onSend([c.id])}>Выкупить</button>
@@ -558,6 +585,56 @@ function Chart({ d }: { d: RbxrubyOverviewView }) {
         <text x="0" y={H + 15} fill="#8a8a94" fontSize="11">{hhmm(h[0].at)}</text>
         <text x={W - 40} y={H + 15} fill="#8a8a94" fontSize="11">сейчас</text>
       </svg>
+    </section>
+  );
+}
+
+/** 📈 Курс ниже порога ловца (30.11.2026, владелец: «сколько раз курс был ниже 3»). */
+function RateStats({ d }: { d: RbxrubyOverviewView }) {
+  const r = d.rate;
+  const buckets = (d.total.byRate ?? []).filter((b) => b.n > 0);
+  if (!r && !buckets.length) return null;
+  const since = r ? new Date(r.since).toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit" }) : null;
+  return (
+    <section className={st.card} aria-label="Статистика курса">
+      <div className={st.cardHead}>
+        <div><h2>Курс ниже {r?.below ?? 3}</h2><span className={st.muted}>продавец, который берёт за раз от {num(r?.minPass ?? 715)} R$ · считаем с {since ?? "—"}</span></div>
+        {r?.now && <span className={cn(st.lane, st.laneDirect)}>сейчас ниже {r.below}</span>}
+      </div>
+      {r && (
+        <div className={st.rateGrid}>
+          {([["Сегодня", r.today], ["7 дней", r.week], ["Всё время", r.all]] as const).map(([label, p]) => (
+            <div key={label} className={st.rateCell}>
+              <span className={st.muted}>{label}</span>
+              <b>{timesLabel(p.episodes)}</b>
+              <small>{p.minutes ? `≈ ${minutesLabel(p.minutes)}` : "ни минуты"}{p.low != null ? ` · лучший ${p.low}` : ""}</small>
+            </div>
+          ))}
+        </div>
+      )}
+      {r && r.recent.length > 0 && (
+        <div className={st.rateList}>
+          {r.recent.slice(0, 6).map((e) => (
+            <div key={e.from} className={st.rateRow}>
+              <span>{episodeLabel(e)}</span>
+              <b>{e.best}</b>
+              <span className={st.muted}>до {num(e.maxOne)} R$ за раз</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {buckets.length > 0 && (
+        <div className={st.rateList}>
+          <span className={st.muted}>Наши выкупы по курсу · всё время</span>
+          {buckets.map((b) => (
+            <div key={b.label} className={st.rateRow}>
+              <span>{b.label}</span>
+              <b>{b.n}</b>
+              <span className={st.muted}>{num(b.robux)} R$ · {fmtUsd(b.usd)}</span>
+            </div>
+          ))}
+        </div>
+      )}
     </section>
   );
 }

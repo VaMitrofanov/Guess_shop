@@ -138,8 +138,8 @@ export default function CommandPalette({
         list.push({
           id: "cmd-priority",
           label: cursorOrder.priorityAt
-            ? `⚡ Вернуть ${cursorOrder.wbCode} в общую очередь`
-            : `⚡ Выкупать ${cursorOrder.wbCode} первым`,
+            ? `↓ Опустить ${cursorOrder.wbCode} в общую очередь`
+            : `↑ Поднять ${cursorOrder.wbCode} — выкупать первым`,
           hint: "P",
           run: () => void onCommand("priority"),
         });

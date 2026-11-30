@@ -1207,7 +1207,7 @@ html.twa-route-active [contenteditable="true"] {
   flex: 0 0 auto; min-width: 62px; padding: 3px 8px; border-radius: 999px;
   font-size: 14px; font-weight: 800; text-align: center; white-space: nowrap;
 }
-.twa-first-why.is-pinned { color: #ffd60a; background: rgba(255,214,10,.15); }
+.twa-first-why.is-pinned { color: #bef264; background: rgba(190,242,100,.15); }
 .twa-first-why.is-direct { color: #9db8ff; background: rgba(10,132,255,.16); }
 .twa-first-why.is-rebuy { color: #ff375f; background: rgba(255,55,95,.16); }
 .twa-first-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
@@ -1933,7 +1933,7 @@ html.twa-route-active [contenteditable="true"] {
 .twa-oc-prio {
   flex: 0 0 auto; display: inline-flex; align-items: center; gap: 3px;
   padding: 2px 7px; border-radius: 999px;
-  background: rgba(255,214,10,.16); color: #ffd60a;
+  background: rgba(190,242,100,.16); color: #bef264;
   font-size: 14px; font-weight: 700; letter-spacing: .01em; white-space: nowrap;
 }
 .twa-oc-chev { flex: 0 0 auto; color: #777181; font-size: 14px; font-style: normal; }
