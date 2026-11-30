@@ -73,7 +73,7 @@ import {
   recordAutocreateTrace,
 } from "../shared/gamepass-autocreate";
 import { GAME_LINK_HOWTO, keyCreateSuccessText, keyCreateVerdict } from "../shared/gamepass-create-messages";
-import { adminTargets, adminTargetsForNotice, groupSafeMarkup, replyToRootFor } from "../shared/admin-route";
+import { adminTargets, adminTargetsForNotice, chronicleInChat, groupSafeMarkup, replyToRootFor } from "../shared/admin-route";
 import { parseGamepassRef, parseGamepassUrl } from "../shared/gamepass-id";
 import { noteProbableNick } from "../shared/nick";
 import { placeGuideUrl, placeStepsText, PLACE_STEPS, STUDIO_DOWNLOAD_URL } from "../shared/no-place";
@@ -1187,7 +1187,8 @@ export function registerStart(bot: Telegraf): void {
           isNew: userIsNew,
         }).catch(() => false)
       : false;
-    if (provisionalCreated && !foldedIntoDbsCard && provisionalOrder?.status === "AWAITING_GAMEPASS") {
+    // «Код активирован» — хроника, в беседы с 30.11.2026 не пишется (chronicleInChat).
+    if (provisionalCreated && !foldedIntoDbsCard && provisionalOrder?.status === "AWAITING_GAMEPASS" && chronicleInChat()) {
       try {
         const tgDisplay = ctx.from.username ? `@${ctx.from.username}` : escapeHtml(ctx.from.first_name || "Пользователь");
         // Единый язык уведомлений админам. Мяч на стороне покупателя — он ушёл
@@ -3781,7 +3782,7 @@ async function sendPlaceHelpTg(
     buyer: `${ctx.from.username ? `@${ctx.from.username}` : ctx.from.first_name ?? ""} (ID: ${tgIdNum})`,
   };
   void recordPlaceHelp(db as unknown as PlaceHelpClient, shown);
-  if (shouldNotifyPlaceHelp(`tg:${tgIdNum}`)) {
+  if (chronicleInChat() && shouldNotifyPlaceHelp(`tg:${tgIdNum}`)) {
     const card = placeHelpAdminText(shown);
     void adminTargets("action", { loud: true }).then((targets) =>
       Promise.allSettled(targets.map((t) => tgSend(t.chatId, card, t.extra))));
@@ -5190,7 +5191,8 @@ async function handleWbCodeTextEntry(bot: Telegraf, ctx: any, tgId: string, text
     console.error("[TG] Text-entry provisional order creation failed:", err);
   }
 
-  if (provisionalCreated) {
+  // «Код активирован» — хроника, в беседы с 30.11.2026 не пишется (chronicleInChat).
+  if (provisionalCreated && chronicleInChat()) {
     try {
       const tgDisplay = ctx.from.username ? `@${ctx.from.username}` : escapeHtml(ctx.from.first_name || "Пользователь");
       const notifySource = await resolveWbOrderSource(db, wbCode.code);

@@ -66,7 +66,7 @@ import {
   recordAutocreateTrace,
 } from "../shared/gamepass-autocreate";
 import { GAME_LINK_HOWTO, keyCreateSuccessText, keyCreateVerdict } from "../shared/gamepass-create-messages";
-import { adminTargets, adminTargetsForNotice, replyToRootFor } from "../shared/admin-route";
+import { adminTargets, adminTargetsForNotice, chronicleInChat, replyToRootFor } from "../shared/admin-route";
 import { parseGamepassRef, parseGamepassUrl } from "../shared/gamepass-id";
 import { enforceVkInlineKbLimits } from "../shared/vk-kb";
 import { tryVkCodesShop } from "./codes-shop";
@@ -2829,7 +2829,8 @@ async function handleRefActivation(
       }).catch(() => false)
     : false;
 
-  if (provisionalCreated && !foldedIntoDbsCard) {
+  // «Код активирован» — хроника, в беседы с 30.11.2026 не пишется (chronicleInChat).
+  if (provisionalCreated && !foldedIntoDbsCard && chronicleInChat()) {
     try {
       const notifySource = await resolveWbOrderSource(db, wbCode.code);
       // Единый язык уведомлений админам. Мяч на стороне покупателя: 🟡 «waiting».
@@ -4068,7 +4069,7 @@ async function sendPlaceHelpVk(
 ): Promise<void> {
   const shown = { via: "vk-bot" as const, verdict, ...info, buyer: `vk.com/id${vkUserId}` };
   void recordPlaceHelp(db as unknown as PlaceHelpClient, shown);
-  if (shouldNotifyPlaceHelp(`vk:${vkUserId}`)) {
+  if (chronicleInChat() && shouldNotifyPlaceHelp(`vk:${vkUserId}`)) {
     const card = placeHelpAdminText(shown);
     void adminTargets("action", { loud: true }).then((targets) =>
       Promise.allSettled(targets.map((t) => tgSend(t.chatId, card, t.extra))));

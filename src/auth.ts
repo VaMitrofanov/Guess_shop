@@ -4,7 +4,7 @@ import { PrismaAdapter } from "@auth/prisma-adapter";
 import { prisma } from "@/lib/prisma";
 import bcrypt from "bcryptjs";
 import { sendTelegramMessage, sendTelegramMessageId } from "@/lib/telegram";
-import { adminTargets, groupSafeMarkup, replyToRootFor } from "../bots/shared/admin-route";
+import { adminTargets, chronicleInChat, groupSafeMarkup, replyToRootFor } from "../bots/shared/admin-route";
 import { verifyVkIdUser } from "@/lib/vk-id";
 import { findOrCreateVerifiedIdentity } from "@/lib/user-identity";
 import { verifyTelegramLogin } from "@/lib/telegram-login";
@@ -397,6 +397,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                   }).catch(() => false)
                 : false;
               if (isActiveActivation && !foldedIntoDbsCard) {
+                // «Код активирован» — хроника, с 30.11.2026 в беседы не пишется.
+                if (chronicleInChat()) {
                 const denomination = wbCodeRecord?.denomination ?? 0;
                 const passPrice    = denomination > 0 ? Math.ceil(denomination / 0.7) : null;
                 // Единый язык уведомлений админам. Мяч на стороне покупателя —
@@ -419,6 +421,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                     [{ text: "📊 Открыть в дашборде", web_app: { url: twaUrl } }],
                   ],
                 };
+                }
               } else if (!foldedIntoDbsCard && shouldSendLoginNotif(vkId)) {
                 /* Карточка входа — только для входа БЕЗ активации кода.
                  *

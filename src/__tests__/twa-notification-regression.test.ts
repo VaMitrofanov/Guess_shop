@@ -13,7 +13,9 @@ describe("TWA and admin notification regressions", () => {
     // К идемпотентности добавился второй гард: у DBS-заказа активация кода
     // уходит строкой в таймлайн живой карточки, а не вторым сообщением о том
     // же заказе (единая нить заказа, 02.09.2026).
-    expect(source).toContain('if (provisionalCreated && !foldedIntoDbsCard && provisionalOrder?.status === "AWAITING_GAMEPASS")');
+    // С 30.11.2026 «код активирован» — хроника и в беседы не пишется вовсе
+    // (`chronicleInChat`, вернуть — ADMIN_CHRONICLE=on).
+    expect(source).toContain('if (provisionalCreated && !foldedIntoDbsCard && provisionalOrder?.status === "AWAITING_GAMEPASS" && chronicleInChat())');
     // С 05.09.2026 вход несёт ещё и личность покупателя: имя, ссылку и «новый
     // ли он» — они стали строкой в самой карточке вместо отдельного сообщения.
     expect(source).toContain('noteDbsBuyerSignedIn(db, code, "TG", {');

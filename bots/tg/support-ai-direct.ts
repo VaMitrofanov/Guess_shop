@@ -64,7 +64,8 @@ export function buildSupportMessages(req: SupportAiRequest): Anthropic.MessagePa
     { role: "user", content: req.context },
     ...req.turns.map((t) => ({
       role: t.role,
-      content: t.role === "assistant" ? `[поддержка] ${t.text}` : t.text,
+      // Ответ живого менеджера помечен «[менеджер]» (30.11.2026) — модель не путает его со своим.
+      content: t.role === "assistant" && !t.text.startsWith("[менеджер]") ? `[поддержка] ${t.text}` : t.text,
     }) as Anthropic.MessageParam),
   ];
   if (messages.length < 2 || messages[messages.length - 1].role !== "user") return null;

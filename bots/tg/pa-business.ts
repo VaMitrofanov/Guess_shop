@@ -18,7 +18,7 @@ import type { Telegraf } from "telegraf";
 import { db } from "../shared/db";
 import { isRepeatEtaQuestion } from "../shared/robux-eta";
 import { isOrderStatusQuestion, paBotRedirectReply, paOrderReply } from "../shared/pa-business-reply";
-import { handleWithAi, handledDuringHandoff, operatorReplied, paAiMode, registerPaAiAdmin, rememberTurn } from "./pa-ai";
+import { handleWithAi, handledDuringHandoff, operatorReplied, paAiMode, registerPaAiAdmin, rememberOperatorTurn, rememberTurn } from "./pa-ai";
 import { registerPaGroup } from "./pa-group";
 import { registerReleaseNotes } from "./release-notes";
 import { registerWatchList } from "./watch-list";
@@ -34,7 +34,12 @@ import { setPaRatingSender } from "./pa-desk-worker";
 import { RATING_KEYBOARD, RATING_TEXT, ratingThanks, recordRatingVote } from "../shared/pa-rating";
 import { CODE_VIAS } from "../shared/order-contacts";
 
-const OPERATOR_QUIET_MS = 30 * 60_000;
+/**
+ * Сколько ИИ молчит после реплики менеджера. 30.11.2026: 30 → 10 мин (HWCNGCD —
+ * менеджер ответил раз и ушёл, клиент полчаса ждал). ИИ теперь видит реплики
+ * менеджера и не спорит с ними, так что подхватывать разговор можно раньше.
+ */
+const OPERATOR_QUIET_MS = 10 * 60_000;
 
 /** Чат → когда в нём последний раз писал оператор (память процесса). */
 const operatorAt = new Map<number, number>();
@@ -198,7 +203,7 @@ export function registerPaBusiness(bot: Telegraf): void {
         if (!msg.sender_business_bot && !isOrderPin) {
           operatorAt.set(msg.chat.id, Date.now());
           operatorReplied(msg.chat.id, (msg.text ?? msg.caption ?? "").trim());
-          rememberTurn(msg.chat.id, "assistant", (msg.text ?? msg.caption ?? "").trim());
+          rememberOperatorTurn(msg.chat.id, (msg.text ?? msg.caption ?? "").trim());
         }
         return;
       }

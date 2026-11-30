@@ -25,6 +25,7 @@ import type { Telegraf } from "telegraf";
 import { db } from "../shared/db";
 import { ADMIN_IDS } from "../shared/admin";
 import { escapeHtml } from "../shared/notify";
+import { adminTargets } from "../shared/admin-route";
 import { heldLabel } from "../shared/notify-format";
 import { aiLogRecord, recallTurns } from "../shared/support-ai-log";
 import { screenshotFact } from "../shared/support-ai-facts";
@@ -36,13 +37,14 @@ import { loadSupportCustomer } from "../shared/support-ai-context";
 import { twaOrderRows } from "./twa-order-link";
 import { resetSupportModeCache, type SupportAiMode, type SupportChannelKey } from "../shared/support-ai";
 import { decideSupportDirect, supportAiCallsToday } from "./support-ai-direct";
-import { reactPaMessage } from "./pa-desk-worker";
+import { paChatTranscript, reactPaMessage } from "./pa-desk-worker";
+import { CREDENTIALS_MASK, OPERATOR_MARK, looksLikeCredentials } from "../shared/pa-desk";
 
 export type PaAiMode = "on" | "dry" | "off";
 const STREAM = "pa-support";
 const DAILY_CAP = 300;
-/** Сколько последних сообщений чата помним и отдаём модели. */
-const HISTORY = 12;
+/** Сколько последних сообщений чата помним и отдаём модели (30.11.2026: 12 → 24 — менеджер пишет короткими сериями). */
+const HISTORY = 24;
 /** После передачи человеку бот молчит в чате столько (или пока не ответит оператор). */
 const HANDOFF_QUIET_MS = 6 * 3600_000;
 
@@ -65,10 +67,37 @@ let outOfMoneyNotified = 0;
 export function rememberTurn(chatId: number, role: Turn["role"], text: string) {
   if (!text.trim()) return;
   const list = history.get(chatId) ?? [];
-  list.push({ role, text: text.slice(0, 1500), at: Date.now() });
+  // Логин и пароль в ответ на просьбу о входе — не в память, не в модель и не в примеры (30.11.2026).
+  const lastOut = role === "user" ? [...list].reverse().find((t) => t.role === "assistant")?.text ?? null : null;
+  const safe = role === "user" && looksLikeCredentials(text, lastOut) ? CREDENTIALS_MASK : text;
+  list.push({ role, text: safe.slice(0, 1500), at: Date.now() });
   while (list.length > HISTORY) list.shift();
   history.set(chatId, list);
   if (history.size > 2000) history.delete(history.keys().next().value as number);
+}
+
+/** Реплика менеджера в память чата — с пометкой, чтобы модель не приняла её за свою (30.11.2026). */
+export function rememberOperatorTurn(chatId: number, text: string) {
+  if (text.trim()) rememberTurn(chatId, "assistant", `${OPERATOR_MARK} ${text.trim()}`);
+}
+
+/** Разговор того же человека с ботом @RobloxBankBot за 3 суток — воркер PA не начинает заново (HWCNGCD). */
+async function botTalkBlock(chatId: number, orderCodes: string[]): Promise<string> {
+  const turns = await recallTurns(db, "tg_bot", `tg:${chatId}`, 72 * 3600_000, 8);
+  const asked = orderCodes.length
+    ? await db.orderEvent.findMany({
+        where: { type: "SUPPORT_REQUEST_DELIVERED", createdAt: { gte: new Date(Date.now() - 72 * 3600_000) }, order: { wbCode: { in: orderCodes } } },
+        orderBy: { createdAt: "desc" }, take: 2, select: { payload: true },
+      }).catch(() => [])
+    : [];
+  const lines = turns.map((t) => `${t.role === "user" ? "покупатель" : "бот"}: ${t.text.slice(0, 400)}`);
+  for (const e of asked.reverse()) {
+    const p = (e.payload ?? {}) as { text?: string; via?: string };
+    if (p.text) lines.push(`покупатель → в поддержку из бота: ${String(p.text).slice(0, 300)}`);
+  }
+  return lines.length
+    ? `\nРАЗГОВОР ЭТОГО ЖЕ ЧЕЛОВЕКА С БОТОМ @RobloxBankBot (последние 3 суток; это уже было — продолжай с этого места, не спрашивай заново):\n${lines.join("\n")}`
+    : "";
 }
 
 /** Оператор написал в чат — передача закрыта, бот снова может отвечать позже. */
@@ -199,14 +228,27 @@ export async function handleWithAi(bot: Telegraf, m: PaIncoming): Promise<boolea
   const api = (method: string, payload: Record<string, unknown>) =>
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (bot.telegram as any).callApi(method, payload);
-  const text = m.text || (m.photoFileId ? "[прислал скриншот]" : m.hasMedia ? "[прислал файл без текста]" : "");
-  if (!text) return true;
-  // 🧠 После рестарта память пуста — поднять разговор из журнала (27.11.2026).
-  if (!history.has(m.chatId)) {
+  const rawText = m.text || (m.photoFileId ? "[прислал скриншот]" : m.hasMedia ? "[прислал файл без текста]" : "");
+  if (!rawText) return true;
+  // 🧠 Переписка прямо из Telegram (30.11.2026, HWCNGCD): с ответами менеджера и
+  // после рестарта. Не вышло за 5 с — память процесса / журнал, как раньше.
+  const live = await Promise.race([
+    paChatTranscript(String(m.chatId)).catch(() => null),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), 5000)),
+  ]);
+  if (live?.length) history.set(m.chatId, live.slice(-HISTORY));
+  else if (!history.has(m.chatId)) {
+    // 🧠 После рестарта память пуста — поднять разговор из журнала (27.11.2026).
     const past = await recallTurns(db, "tg_pa", `tg:${m.chatId}`);
     if (past.length) history.set(m.chatId, past.slice(-HISTORY));
   }
-  rememberTurn(m.chatId, "user", text);
+  const turnsNow = history.get(m.chatId) ?? [];
+  const tail = turnsNow[turnsNow.length - 1];
+  const prevOut = [...turnsNow].reverse().find((t) => t.role === "assistant")?.text ?? null;
+  const text = looksLikeCredentials(rawText, prevOut) ? CREDENTIALS_MASK : rawText;
+  // Текущее сообщение уже в переписке из Telegram — заменить его подпись (скриншот), а не задвоить.
+  if (live?.length && tail?.role === "user" && Date.now() - tail.at < 180_000) tail.text = text;
+  else rememberTurn(m.chatId, "user", text);
   // Передача человеку переживает рестарт (28.11.2026): иначе после каждого
   // деплоя тот же покупатель снова получал карточку «🆘 Нужен человек».
   if (!handedOff.has(m.chatId)) {
@@ -224,7 +266,9 @@ export async function handleWithAi(bot: Telegraf, m: PaIncoming): Promise<boolea
   const addedHead = `➕ <b>${escapeHtml(m.fromName)}</b> дописал${m.username ? ` (@${escapeHtml(m.username)})` : ""}:\n💬 «${escapeHtml(text.slice(0, 600))}»`;
 
   const user = await db.user.findUnique({ where: { tgId: String(m.fromId) }, select: { id: true, name: true } });
-  const { context, orders, codeOrders } = await loadSupportCustomer(db, { userId: user?.id, name: user?.name ?? m.fromName });
+  const customer = await loadSupportCustomer(db, { userId: user?.id, name: user?.name ?? m.fromName });
+  const { orders, codeOrders } = customer;
+  const context = `${customer.context}${await botTalkBlock(m.chatId, orders.map((o) => o.wbCode)).catch(() => "")}`;
   const image = m.photoFileId ? await loadPhoto(bot, m.photoFileId) : undefined;
   // 📷 Распознавание Pending на скрине (27.11.2026) — фактом в данные покупателя.
   const ocrLine = image ? await screenshotFact(image.data, orders[0]?.amount, orders[0]?.robloxUsername) : null;
@@ -271,8 +315,15 @@ export async function handleWithAi(bot: Telegraf, m: PaIncoming): Promise<boolea
     known: `${context}\n${(history.get(m.chatId) ?? []).map((t) => t.text).join("\n")}`,
   };
   const guarded = guardDecision(raw, text, "tg_pa", guardOpts);
+  // 🔐 Прислал данные для входа — дальше нужен человек (войти, создать плейс и пасс):
+  // всегда передача с карточкой, даже если модель хотела ответить сама (30.11.2026).
+  const creds = text === CREDENTIALS_MASK;
+  const credsDecision = creds && guarded.action !== "escalate"
+    ? { ...guarded, action: "escalate" as const, category: "gamepass_problem" as const, draft: guarded.reply || guarded.draft, reply: "" }
+    : guarded;
   // 🤖 Воркер отвечает сам вместо передачи (`workerDecides`); пока чат у человека — нет.
-  const d = handed ? guarded : workerDecides(guarded, text, "tg_pa", guardOpts);
+  const d = handed || creds ? credsDecision : workerDecides(guarded, text, "tg_pa", guardOpts);
+  if (creds) d.summary = `🔐 Прислал данные для входа (в самом чате @RobloxBank_PA, сюда не копируем) — войти, создать плейс и пасс. ${d.summary || ""}`.trim();
   void aiLogRecord(db, {
     // Пока чат у человека, ответ модели — лишь черновик: в статистике это передача, не «сам».
     channel: "tg_pa", action: handed && d.action === "reply" ? "escalate" : d.action, mode: mode as "on" | "dry", category: d.category,
@@ -315,8 +366,9 @@ export async function handleWithAi(bot: Telegraf, m: PaIncoming): Promise<boolea
     await api("sendMessage", { business_connection_id: m.connId, chat_id: m.chatId, text: d.reply });
     await api("readBusinessMessage", { business_connection_id: m.connId, chat_id: m.chatId, message_id: m.messageId }).catch(() => undefined);
     rememberTurn(m.chatId, "assistant", d.reply);
-    // Журнал: каждый ответ ИИ виден админам, без звука (26.11.2026).
-    await card(bot, `🤖 <b>@RobloxBank_PA: ответил сам</b> · ${CATEGORY_RU[d.category]}\n${who}\n${orderLine}\n\n${quote}\n\n🤖 ${escapeHtml(d.reply)}`, undefined, "test", true);
+    // Журнал «ответил сам» (26.11.2026) с 30.11.2026 в беседу не пишется: ответ
+    // лежит в AiSupportLog, итог дня — строкой в утренней сводке. Вернуть — AI_JOURNAL=on.
+    if (aiJournalInChat()) await card(bot, `🤖 <b>@RobloxBank_PA: ответил сам</b> · ${CATEGORY_RU[d.category]}\n${who}\n${orderLine}\n\n${quote}\n\n🤖 ${escapeHtml(d.reply)}`, undefined, "test", true);
     return true;
   }
 
@@ -374,8 +426,24 @@ function scheduleSilentFallback(bot: Telegraf, id: string, chatId: number): void
 }
 
 /**
+ * Тема беседы админов, куда на деле уходит карточка (30.11.2026, «WB трахат»
+ * 6 → 3): журнал ИИ и апдейты — в «Сводки и апдейты». Поддержка уезжает в
+ * беседу уведов («Сделать», см. `card`), здесь её тема — запасная.
+ */
+export const PA_TOPIC_HOME: Partial<Record<PaTopic, PaTopic>> = { test: "digest", updates: "digest" };
+export function paThread(s: Pick<PaSettings, "topics">, topic: PaTopic): number | undefined {
+  return s.topics[PA_TOPIC_HOME[topic] ?? topic] ?? s.topics[topic];
+}
+
+/** Журнал «ИИ ответил сам» карточками в беседу — только по env (с 30.11.2026 выключен). */
+export const aiJournalInChat = (): boolean => process.env.AI_JOURNAL === "on";
+
+/**
  * Карточка в беседу админов — в нужную тему, если беседа с темами (или, если
- * беседу не назначили, — каждому админу в личку).
+ * беседу не назначили, — каждому админу в личку). Поддержка (30.11.2026) —
+ * в тему «Сделать» беседы уведов: все «ИИ передал вам» из всех каналов в
+ * одном месте. Только в беседу — копию в личку @RobloxBank_PA не шлём: эти
+ * чаты аккаунт и так видит у себя.
  */
 export async function card(
   bot: Telegraf,
@@ -385,16 +453,27 @@ export async function card(
   silent = false,
 ) {
   const s = await loadSettings();
-  const targets = s.chatId ? [s.chatId] : ADMIN_IDS.map(Number);
-  const thread = s.chatId ? s.topics[topic] : undefined;
   // Заказ в карточке — сразу кнопка «открыть в TWA» (сводкам не нужна: там списки).
   const twa = topic === "digest" || topic === "updates" ? [] : await twaOrderRows(bot.botInfo?.username, html);
   const keyboard = [...(inline ?? []), ...twa];
-  const extra = {
+  const base = {
     parse_mode: "HTML" as const,
     link_preview_options: { is_disabled: true },
-    ...(thread ? { message_thread_id: thread } : {}),
     ...(keyboard.length ? { reply_markup: { inline_keyboard: keyboard } } : {}),
+  };
+  if (topic === "support") {
+    const todo = (await adminTargets("action", { loud: !silent }).catch(() => [])).find((t) => t.group);
+    if (todo) {
+      await bot.telegram.sendMessage(todo.chatId, html.slice(0, 4000), { ...base, ...todo.extra }).catch((e: unknown) =>
+        console.warn("[pa-ai] карточка в «Сделать»:", e instanceof Error ? e.message : e));
+      return;
+    }
+  }
+  const targets = s.chatId ? [s.chatId] : ADMIN_IDS.map(Number);
+  const thread = s.chatId ? paThread(s, topic) : undefined;
+  const extra = {
+    ...base,
+    ...(thread ? { message_thread_id: thread } : {}),
     ...(silent ? { disable_notification: true } : {}),
   };
   await Promise.allSettled(targets.map((t) => bot.telegram.sendMessage(t, html.slice(0, 4000), extra)));

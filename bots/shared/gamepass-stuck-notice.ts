@@ -15,7 +15,7 @@
 
 import { tgSend, escapeHtml } from "./notify";
 import { formatAdminNotice, orderRef } from "./notify-format";
-import { adminTargetsForNotice, replyToRootFor, twaStartappUrl } from "./admin-route";
+import { adminTargetsForNotice, chronicleInChat, replyToRootFor, twaStartappUrl } from "./admin-route";
 import { orderThreadRoots } from "./order-thread";
 import { recordBuyerDeadEnd, type BuyerStepClient } from "./buyer-step";
 
@@ -101,7 +101,8 @@ export async function reportGamepassFail(
       void recordBuyerDeadEnd(db, { wbCode: input.wbCode, via: input.via, reason: input.fail.reason });
     }
     const attempts = noteGamepassFail(input.userKey, input.fail);
-    if (!attempts) return;
+    // «Застрял на геймпассе» — хроника: с 30.11.2026 в беседы не пишется (строка в ленте заказа есть).
+    if (!attempts || !chronicleInChat()) return;
     const buyerHtml = typeof input.buyerHtml === "function"
       ? await input.buyerHtml().catch(() => null)
       : input.buyerHtml;

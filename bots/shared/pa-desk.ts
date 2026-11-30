@@ -6,19 +6,23 @@
    решаем:
    • метку — имя контакта «Анна · ZT8BW8D · 500 · ждём пасс» (видят все, кто
      сидит в аккаунте);
-   • папку — 🆕 Новые / ⏳ К выкупу / ⚠️ Проблемы / ✅ Готово.
+   • папку — 🆕 Новые / 🎮 Ждём пасс / ⏳ К выкупу / ⚠️ Проблемы / ✅ Готово.
 
    Модуль чистый: заказы → решение. Сеть (Telegram) и база — в воркере
    `bots/tg/pa-desk-worker.ts`. Бот никому не пишет: только переименовывает
    контакты и раскладывает чаты по папкам.
    ───────────────────────────────────────────────────────────────────────── */
 
-export type DeskFolder = "NEW" | "QUEUE" | "PROBLEM" | "DONE" | "REVIEW";
+export type DeskFolder = "NEW" | "PASS" | "QUEUE" | "PROBLEM" | "DONE" | "REVIEW";
 
 /** Папки аккаунта: id фиксированы, чтобы обновлять свои, а не плодить новые.
  *  Название папки у Telegram — не длиннее 12 символов. */
 export const DESK_FOLDERS: Record<DeskFolder, { id: number; title: string; emoticon: string }> = {
   NEW: { id: 201, title: "Новые", emoticon: "🆕" },
+  // 30.11.2026 (владелец): в «К выкупу» лежали и те, у кого пасса ещё нет, — их
+  // выкупить нельзя. Теперь «К выкупу» — только готовые (пасс есть или код
+  // оплачен), а кто пасс ещё не прислал — своя папка.
+  PASS: { id: 208, title: "Ждём пасс", emoticon: "🎮" },
   QUEUE: { id: 202, title: "К выкупу", emoticon: "⏳" },
   PROBLEM: { id: 203, title: "Проблемы", emoticon: "⚠️" },
   DONE: { id: 204, title: "Готово", emoticon: "✅" },
@@ -66,6 +70,8 @@ export interface DeskDecision {
 // Заказы кодов Robux (17.11.2026) — те же статусы, что в закрепе (`pa-pin.ts`):
 // оплаченный и ещё не выданный код ждёт нас, как заказ «к выкупу».
 const ACTIVE = new Set(["AWAITING_GAMEPASS", "PENDING", "IN_PROGRESS", "ERROR", "CODE_PAID"]);
+/** Ход за нами: можно выкупить (пасс есть) или выдать код. AWAITING_GAMEPASS — ход за покупателем. */
+const READY = new Set(["PENDING", "IN_PROGRESS", "CODE_PAID"]);
 
 const STAGE: Record<string, string> = {
   AWAITING_GAMEPASS: "ждём пасс",
@@ -81,16 +87,19 @@ const STAGE: Record<string, string> = {
 const isProblem = (o: DeskOrder) => Boolean(o.heldAt) || o.status === "ERROR" || (o.openFlags && ACTIVE.has(o.status));
 
 /**
- * Решение по одному чату. Главный заказ — проблемный, иначе активный, иначе
- * самый свежий; остальные — счётчиком «+2».
+ * Решение по одному чату. Главный заказ — проблемный, иначе готовый к выкупу,
+ * иначе ждущий пасс, иначе самый свежий; остальные — счётчиком «+2».
+ * Папка: проблема → «Проблемы»; хоть один заказ можно выкупить → «К выкупу»;
+ * все живые ждут пасс → «Ждём пасс»; иначе «Готово».
  */
 export function deskDecision(orders: DeskOrder[]): DeskDecision {
   if (orders.length === 0) return { folder: "NEW", tag: null };
   const byNew = [...orders].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-  const main = byNew.find(isProblem) ?? byNew.find((o) => ACTIVE.has(o.status)) ?? byNew[0];
+  const main = byNew.find(isProblem) ?? byNew.find((o) => READY.has(o.status)) ?? byNew.find((o) => ACTIVE.has(o.status)) ?? byNew[0];
   const folder: DeskFolder = byNew.some(isProblem) ? "PROBLEM"
-    : byNew.some((o) => ACTIVE.has(o.status)) ? "QUEUE"
-      : "DONE";
+    : byNew.some((o) => READY.has(o.status)) ? "QUEUE"
+      : byNew.some((o) => ACTIVE.has(o.status)) ? "PASS"
+        : "DONE";
   const stage = main.heldAt ? "заморожен" : STAGE[main.status] ?? main.status.toLowerCase();
   const more = orders.length > 1 ? ` · +${orders.length - 1}` : "";
   return { folder, tag: `${main.wbCode} · ${main.amount} · ${stage}${more}` };
@@ -223,4 +232,63 @@ export function heartTarget(newestFirst: HeartMsg[]): number | null {
   if (kinds.some((k) => k === null)) return null;
   if (!kinds.includes("thanks")) return null; // одно «ок» — не повод для ❤️
   return 0;
+}
+
+/* ── 🧠 Переписка чата для ИИ (30.11.2026, HWCNGCD) ──────────────────────────
+   Модель видела только память процесса: 12 реплик, пустую после рестарта, где
+   ответ менеджера ничем не отличался от своего. В HWCNGCD менеджер попросил
+   данные для входа, а через 3 часа воркер написал «пароль присылать не нужно».
+   Теперь воркер берёт последние сообщения прямо из Telegram: что написал бот
+   (через Business) — «поддержка», что написал человек из аккаунта — «[менеджер]».
+   Ответ покупателя на просьбу о входе (логин/пароль) в модель и журнал не идёт. */
+
+export interface ChatMsg {
+  out: boolean;
+  text: string | null;
+  /** Ушло от бота через Business-подключение (ИИ, шаблон), а не руками. */
+  viaBot: boolean;
+  /** Фото, файл, голос — без текста. */
+  media: boolean;
+  /** Unix-секунды. */
+  date: number;
+}
+
+export interface ChatTurn { role: "user" | "assistant"; text: string; at: number }
+
+export const OPERATOR_MARK = "[менеджер]";
+export const CREDENTIALS_MASK = "[прислал данные для входа — скрыто]";
+
+const ASKS_LOGIN_RE = /логин|парол|данные для входа|войти в (ваш )?аккаунт|вход в аккаунт/i;
+
+/**
+ * Сообщение покупателя похоже на присланные логин и пароль — в ответ на нашу
+ * просьбу о входе. Вопрос («мне прислать пароль?») — не данные.
+ */
+export function looksLikeCredentials(text: string, previousOut: string | null): boolean {
+  const t = text.trim();
+  if (!t || !previousOut || !ASKS_LOGIN_RE.test(previousOut)) return false;
+  if (/[?¿]/.test(t) || t.length > 160) return false;
+  if (/(логин|login|парол|password|пасс?ворд)\s*[:\-–—]/i.test(t)) return true;
+  const words = t.split(/\s+/).filter(Boolean);
+  // «IKEA8043 qwerty12» или по строке на логин и пароль: 2–3 «слова» без кириллицы.
+  return words.length >= 2 && words.length <= 4 && words.every((w) => !/[а-яё]/i.test(w)) && words.some((w) => /\d/.test(w) || /[A-Z]/.test(w));
+}
+
+/** Сообщения чата (от свежего к старому, как отдаёт getMessages) → реплики для модели. */
+export function transcriptTurns(newestFirst: ChatMsg[]): ChatTurn[] {
+  const out: ChatTurn[] = [];
+  let lastOut: string | null = null;
+  for (const m of [...newestFirst].reverse()) {
+    const raw = (m.text ?? "").trim() || (m.media ? "[фото/файл]" : "");
+    if (!raw) continue;
+    // Закреп «📌 Ваш заказ» ставит автоматика — для модели это шум.
+    if (m.out && /^📌 Ваш(и)? заказ/.test(raw)) continue;
+    if (m.out) {
+      lastOut = raw;
+      out.push({ role: "assistant", text: m.viaBot ? raw : `${OPERATOR_MARK} ${raw}`, at: m.date * 1000 });
+      continue;
+    }
+    out.push({ role: "user", text: looksLikeCredentials(raw, lastOut) ? CREDENTIALS_MASK : raw, at: m.date * 1000 });
+  }
+  return out;
 }

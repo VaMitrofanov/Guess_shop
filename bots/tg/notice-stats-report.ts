@@ -1,6 +1,6 @@
 import type { Telegraf } from "telegraf";
 import { db } from "../shared/db";
-import { ADMIN_TOPIC_KEYS, adminTargets, adminTopicName, loadAdminRoute } from "../shared/admin-route";
+import { HOME_TOPIC_KEYS, adminTargets, adminTopicName, loadAdminRoute } from "../shared/admin-route";
 import { formatAdminNotice } from "../shared/notify-format";
 import { tgSend } from "../shared/notify";
 import { NOTICE_STATS_STREAM, flushNoticeStats, mskDay, type NoticeDay } from "../shared/notice-stats";
@@ -62,7 +62,8 @@ async function tick(): Promise<void> {
   if (!d) return;
 
   const cfg = await loadAdminRoute();
-  const names = await Promise.all(ADMIN_TOPIC_KEYS.map(async (topic) => ({
+  // Старые темы переехали в темы-дома (30.11.2026) — считаем по дому.
+  const names = await Promise.all(HOME_TOPIC_KEYS.map(async (topic) => ({
     key: `${cfg.chatId}#${cfg.topics[topic]}`,
     name: await adminTopicName(topic),
   })));

@@ -40,7 +40,8 @@ export function rememberVkOutbox(peer: number, text: string): void {
 
 async function card(html: string): Promise<void> {
   const target = await supportCardTarget(db);
-  const thread = target.chatId ? target.topics.test : undefined;
+  // Тема «ИИ — журнал» закрыта 30.11.2026 — тестовые карточки в «Сводки и апдейты».
+  const thread = target.chatId ? target.topics.digest ?? target.topics.test : undefined;
   const ids = target.chatId ? [target.chatId] : ADMIN_IDS;
   await Promise.allSettled(ids.map((id) => tgSend(id, html.slice(0, 4000), {
     parse_mode: "HTML",

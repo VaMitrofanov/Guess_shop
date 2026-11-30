@@ -18,10 +18,16 @@ import { supportCardTarget, supportChannelMode } from "./support-ai";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = any;
 
-/** Карточка в тему журнала ИИ. `silent` — без звука (ответил сам). Сбой — не беда. */
+/**
+ * Карточка журнала ИИ. `silent` — «ответил сам»: с 30.11.2026 (владелец, «журнал
+ * ~60 в день → одна строка») в беседу не идёт — ответы лежат в AiSupportLog, итог
+ * дня строкой в утренней сводке. Вернуть — env `AI_JOURNAL=on`. Остальное — в
+ * «Сводки и апдейты» (тема «ИИ — журнал» закрыта). Сбой — не беда.
+ */
 export async function aiLogCard(db: Db, html: string, opts: { silent?: boolean; keyboard?: Array<Array<{ text: string; callback_data: string }>> } = {}): Promise<void> {
+  if (opts.silent && process.env.AI_JOURNAL !== "on") return;
   const target = await supportCardTarget(db).catch(() => ({ chatId: null, topics: {} as Record<string, number> }));
-  const thread = target.chatId ? target.topics.test : undefined;
+  const thread = target.chatId ? target.topics.digest ?? target.topics.test : undefined;
   const ids = target.chatId ? [target.chatId] : ADMIN_IDS;
   await Promise.allSettled(ids.map((id) => tgSend(id, html.slice(0, 4000), {
     parse_mode: "HTML",

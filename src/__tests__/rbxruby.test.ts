@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { rbxrubyOrderId, rbxrubyReserveUsd, verifyRbxrubySign } from "@/lib/rbxruby";
+import { rbxrubyCreateGamepassOrder, rbxrubyOrderId, rbxrubyReserveUsd, verifyRbxrubySign } from "@/lib/rbxruby";
 
 describe("RBXRUBY", () => {
   const key = "test-key";
@@ -18,6 +18,26 @@ describe("RBXRUBY", () => {
 
   it("резерв: 715 R$ по 3.8 = $2.717 (факт 2LNBMZS $2.574 — по курсу продавца)", () => {
     expect(rbxrubyReserveUsd(715, 3.8)).toBe(2.717);
+  });
+
+  it("предзаказ: maxRate уходит в заказ с шагом 0.1, без него — курс кабинета", async () => {
+    const was = { key: process.env.RBXRUBY_API_KEY, fetch: global.fetch };
+    process.env.RBXRUBY_API_KEY = "k";
+    const bodies: Array<Record<string, unknown>> = [];
+    global.fetch = (async (_url: string, init: { body: string }) => {
+      bodies.push(JSON.parse(init.body));
+      return new Response(JSON.stringify({ success: true, data: { orderId: "rb-X", status: "Pending", robuxAmount: 715, robloxUsername: "n" } }), { status: 200 });
+    }) as unknown as typeof fetch;
+    try {
+      const base = { orderId: "rb-X", robloxUsername: "n", robuxAmount: 715, placeId: 1, gamepassId: 2 };
+      expect((await rbxrubyCreateGamepassOrder({ ...base, maxRate: 3.04 })).status).toBe("Pending");
+      await rbxrubyCreateGamepassOrder(base);
+      expect(bodies[0].maxRate).toBe(3);
+      expect("maxRate" in bodies[1]).toBe(false);
+    } finally {
+      process.env.RBXRUBY_API_KEY = was.key;
+      global.fetch = was.fetch;
+    }
   });
 
   it("id заказа у площадки стабилен", () => {

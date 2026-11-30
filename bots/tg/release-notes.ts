@@ -16,7 +16,7 @@ import type { Telegraf } from "telegraf";
 import { db } from "../shared/db";
 import { ADMIN_IDS } from "../shared/admin";
 import { TG_CAPTION_LIMIT, findNote, formatAdminUpdate, noteIsDue, unsentNotes, visibleText, vkPostText, type ReleaseNote } from "../shared/release-notes";
-import { card, loadSettings } from "./pa-ai";
+import { card, loadSettings, paThread } from "./pa-ai";
 
 /** Обложки лежат в bots/shared/assets/updates (копируются в образ вместе с bots/shared). */
 const COVERS_DIR = path.resolve(__dirname, "../shared/assets/updates");
@@ -117,7 +117,7 @@ export async function deliverReleaseNotes(bot: Telegraf): Promise<number> {
  */
 async function sendPublicPreview(bot: Telegraf, note: ReleaseNote): Promise<void> {
   const s = await loadSettings();
-  const thread = s.topics.updates;
+  const thread = paThread(s, "updates"); // «Апдейты» → «Сводки и апдейты» (30.11.2026)
   if (!s.chatId) return;
   const where = thread ? { message_thread_id: thread } : {};
   await bot.telegram.sendMessage(s.chatId, "📣 <b>Пост для клиентов</b> — так он выйдет в канале. В ВК — тот же текст без разметки, с карточкой сайта.", { parse_mode: "HTML", ...where });

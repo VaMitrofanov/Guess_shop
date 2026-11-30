@@ -5,8 +5,10 @@ import crypto from "node:crypto";
  *
  * Площадка сама выкупает геймпасс покупателя у своих продавцов; мы платим
  * долларами с баланса мерчанта. Цена резервируется при создании заказа:
- * `(цена пасса / 1000) × макс. курс мерчанта`, итог — по курсу продавца,
- * остаток возвращается на баланс. Коридор курса задаётся ТОЛЬКО в кабинете.
+ * `(цена пасса / 1000) × макс. курс`, итог — по курсу продавца, остаток
+ * возвращается на баланс. Макс. курс — из кабинета или `maxRate` в самом заказе
+ * (шаг 0.1, доки 30.11.2026). Нет продавца ≤ курса — заказ `Pending` (деньги
+ * зарезервированы) и сам станет `Queued`, когда продавец появится: предзаказ.
  *
  * Ключ — env `RBXRUBY_API_KEY` (заголовок `api-key`). В репозиторий не пишется.
  */
@@ -100,8 +102,11 @@ export async function rbxrubyCreateGamepassOrder(input: {
   robuxAmount: number;
   placeId: number;
   gamepassId: number;
+  /** Потолок курса этого заказа ($ за 1000 R$, шаг 0.1). Нет — курс из кабинета. */
+  maxRate?: number;
 }): Promise<RbxrubyOrder> {
-  const r = await call<{ success: boolean; data: RbxrubyOrder }>("POST", "/orders/gamepass", input);
+  const body = { ...input, ...(input.maxRate ? { maxRate: Math.round(input.maxRate * 10) / 10 } : {}) };
+  const r = await call<{ success: boolean; data: RbxrubyOrder }>("POST", "/orders/gamepass", body);
   return r.data;
 }
 
@@ -109,7 +114,7 @@ export async function rbxrubyOrderInfo(orderId: string): Promise<RbxrubyOrder> {
   return call("POST", "/orders/info", { orderId });
 }
 
-/** Только для Queued/Error (Pending — 422). Резерв возвращается на баланс. */
+/** Для Pending, Queued и Error (иначе 422). Резерв возвращается на баланс. */
 export async function rbxrubyCancel(orderId: string): Promise<RbxrubyOrder> {
   return call("POST", "/orders/cancel", { orderId });
 }

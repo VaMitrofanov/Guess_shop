@@ -48,6 +48,10 @@ export function exampleWorthKeeping(question: string, answer: string, channel?: 
   const a = answer.trim();
   if (q.length < 6 || a.length < 25 || a.length > 1200) return false;
   if (/rbx-|api[_ -]?key|парол|password|логин|\b\d{6}\b|•••|[A-Z0-9]{4,5}-[A-Z0-9]{4,5}-[A-Z0-9]{4,5}/i.test(`${q} ${a}`)) return false;
+  // Ключ Open Cloud «Сделайте за меня» — длинная base64-строка без «rbx-» (30.11.2026: такой лёг в библиотеку).
+  if (/[A-Za-z0-9+/=_-]{60,}/.test(`${q} ${a}`)) return false;
+  // Ответ на присланные данные для входа — и вопрос, и сам ответ про чужой аккаунт.
+  if (q.includes("[прислал данные для входа")) return false;
   if (/^📌|^Передали ваш вопрос коллеге|^Чат с покупателем по товару/.test(a)) return false;
   if (/отзыв/i.test(a) && /исправ|измени|удал|поправ|убер|смен|после\s+того\s+как/i.test(a)) return false;
   if (/манипуляц|уголовк|не\s+реагирую|очевидно|обманыва|врёте|врете|всего\s+доброго\s+и\s+удачных/i.test(a)) return false;

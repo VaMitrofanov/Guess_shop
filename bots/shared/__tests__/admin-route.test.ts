@@ -155,3 +155,38 @@ describe("тихие часы (16.11.2026)", () => {
     }
   });
 });
+
+describe("переезд тем (30.11.2026: «Уведы» 9 → 5)", () => {
+  it("старые темы падают в тему-дом, звук и копия в личку — по виду уведа", async () => {
+    const WITH_DM = { ...GROUP, metadata: { ...GROUP.metadata, topics: { ...GROUP.metadata.topics, codes: 17, watch: 18 }, dmIds: ["555"] } };
+    const { adminTargets } = await load(WITH_DM);
+    const [buyout] = await adminTargets("buyout");
+    expect(buyout.key).toBe("-1001#10"); // «К выкупу» → «Сделать»
+    const codes = await adminTargets("codes");
+    expect(codes.map((t) => t.key)).toEqual(["-1001#12", "555"]); // «Коды» → «Прямые и коды», копия в личку PA остаётся
+    expect((await adminTargets("watch"))[0].key).toBe("-1001#16"); // «Уебки» → «Особые и Уебки»
+    const [system] = await adminTargets("system", { loud: false });
+    expect(system.key).toBe("-1001#11"); // «Система» → «Лента и система»
+    expect(system.extra).toMatchObject({ disable_notification: true });
+  });
+
+  it("дома ещё нет — старая тема", async () => {
+    const { adminTargets } = await load({ cursor: "-1001", metadata: { topics: { buyout: 14 } } });
+    expect((await adminTargets("buyout"))[0].key).toBe("-1001#14");
+  });
+
+  it("беседа создаёт только темы-дома", async () => {
+    const { HOME_TOPIC_KEYS } = await load(null);
+    expect(HOME_TOPIC_KEYS).toEqual(["cases", "direct", "action", "reviews", "feed"]);
+  });
+
+  it("хроника «покупатель сделал Х» в беседы не идёт, пока не включили", async () => {
+    const { chronicleInChat } = await load(null);
+    const was = process.env.ADMIN_CHRONICLE;
+    delete process.env.ADMIN_CHRONICLE;
+    expect(chronicleInChat()).toBe(false);
+    process.env.ADMIN_CHRONICLE = "on";
+    expect(chronicleInChat()).toBe(true);
+    if (was === undefined) delete process.env.ADMIN_CHRONICLE; else process.env.ADMIN_CHRONICLE = was;
+  });
+});

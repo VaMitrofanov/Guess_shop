@@ -79,7 +79,18 @@ type CursorMeta = {
   /** 📈 Курс ниже порога ловца: дни и эпизоды (30.11.2026, `rbxruby-rate-stats`). */
   rateStats?: RateStats;
   settings?: RbxrubySettings;
+  /**
+   * ⏳ Предзаказ (30.11.2026, владелец: «отправить пару заказов на тест»): заявка
+   * на разовую отправку без живого продавца — площадка держит заказ в `Pending`
+   * и сама выкупит его, когда появится продавец ≤ `rate`. Тик выполняет заявку
+   * один раз и кладёт итог в `preorderLog`.
+   */
+  preorder?: PreorderRequest | null;
+  preorderLog?: { at: string; rate: number; by: string; results: Array<{ code: string; ok: boolean; message: string }> };
+  /** Последний пуш «на балансе меньше порога» — не чаще раза в 6 ч; сброс, когда пополнили. */
+  lowBalanceAlert?: { at: string; balance: number } | null;
 };
+export type PreorderRequest = { ids?: string[]; lanes?: string[]; count?: number; rate?: number; by?: string };
 export type RbxrubySnapshot = {
   at: string;
   balance: number | null;
@@ -546,6 +557,13 @@ async function runTickOnce(): Promise<TickReport> {
     report.error = `${report.error ? report.error + "; " : ""}hold-cancel: ${e instanceof Error ? e.message : e}`;
   }
 
+  // 1в. Разовая заявка на предзаказ (`meta.preorder`) — до новых, чтобы баланс ниже был уже за вычетом резерва.
+  try {
+    await runPreorderRequest();
+  } catch (e) {
+    report.error = `${report.error ? report.error + "; " : ""}preorder: ${e instanceof Error ? e.message : e}`;
+  }
+
   // 2. Новые.
   try {
     const [balance, stock] = await Promise.all([rbxrubyBalance(), rbxrubyDetailedStock()]);
@@ -649,7 +667,8 @@ async function runTickOnce(): Promise<TickReport> {
         report.caught = caught.map((x) => x.code);
         if (caught.length) {
           const best = Math.min(...cheap.map((r) => r.rate));
-          await alert("buyout", formatAdminNotice({
+          // Итог автоматики, делать нечего — в тихую ленту (30.11.2026, «увед = задача»).
+          await alert("feed", formatAdminNotice({
             marker: "progress", zone: "ВЫКУП", title: `Ловец курса: курс ${best} — отправил ${caught.length}`,
             lines: [
               caught.slice(0, 10).map((x) => `<code>${esc(x.code)}</code> ${num0(x.amount)} R$`).join(" · ") + (caught.length > 10 ? ` · ещё ${caught.length - 10}` : ""),
@@ -668,9 +687,90 @@ async function runTickOnce(): Promise<TickReport> {
   void _m;
   const now = new Date().toISOString();
   const extra = report.balance != null ? await stockHistoryPatch(lastStock, now).catch(() => ({})) : {};
-  await writeMeta({ snapshot: { at: now, balance: report.balance ?? null, stock: lastStock, report: rest }, ...extra }).catch(() => {});
+  const low = await lowBalancePatch(report.balance).catch(() => ({}));
+  await writeMeta({ snapshot: { at: now, balance: report.balance ?? null, stock: lastStock, report: rest }, ...extra, ...low }).catch(() => {});
   void runRbxrubyAudit().catch(() => null); // раз в 30 мин, в фоне — тик не ждёт
   return report;
+}
+
+/**
+ * ⏳ Предзаказ по заявке (30.11.2026). Заявка — `meta.preorder`: конкретные заказы
+ * (`ids` — id или коды) или первые `count` из групп `lanes` в порядке «Первым делом».
+ * Проверки те же, что у отправки (заморозка, пасс, цена, плейс, деньги и лимиты
+ * суток), кроме «есть продавец сейчас»: его ждёт площадка. Курс — `rate` (по
+ * умолчанию потолок из настроек) уходит в заказ как `maxRate`, дороже площадка
+ * не купит. Дальше заказ ведёт обычный синк: `Pending`/`Queued` — «в RBXRUBY»,
+ * `Completed` — выкуплен и закрыт у нас, как любой выкуп RBXRUBY.
+ */
+async function runPreorderRequest(): Promise<void> {
+  const meta = await readMeta();
+  const req = meta.preorder;
+  if (!req) return;
+  // Сначала снимаем заявку: второй тик или рестарт не отправит её дважды.
+  await writeMeta({ preorder: null });
+  const rate = req.rate && Number.isFinite(req.rate) ? Math.min(6, Math.max(1, Math.round(req.rate * 10) / 10)) : maxRate();
+  const by = (req.by ?? "заявка").slice(0, 40);
+  const results: Array<{ code: string; ok: boolean; message: string }> = [];
+  if (process.env.RBXRUBY_MODE?.trim().toLowerCase() === "off") {
+    results.push({ code: "—", ok: false, message: "RBXRUBY выключен рубильником (RBXRUBY_MODE=off)" });
+  } else {
+    let money = await rbxrubyBalance();
+    let spentUsd = await spentUsd24h();
+    const todays = await prisma.orderEvent.findMany({ where: { type: RBXRUBY_SUBMIT, createdAt: { gte: new Date(Date.now() - 24 * 3600_000) } }, select: { payload: true } });
+    let spentRobux = todays.reduce((sum, e) => sum + (Number((e.payload as { passPrice?: number })?.passPrice) || 0), 0);
+    const ids = new Set((req.ids ?? []).map(String));
+    const lanes = new Set((req.lanes ?? []).map(String));
+    const want = Math.min(10, Math.max(1, Math.round(req.count ?? (ids.size || 1))));
+    const pool = (await loadCandidates(400, { all: true }))
+      .filter((c) => (ids.size ? ids.has(c.id) || ids.has(c.wbCode) : !lanes.size || lanes.has(c.lane)));
+    let sent = 0;
+    let looked = 0;
+    for (const c of pool) {
+      if (sent >= want || looked >= 25) break;
+      looked += 1;
+      const prep = await prepare(c, [], money, rate, { fresh: true, preorder: true });
+      if (!prep.ok) {
+        results.push({ code: c.wbCode, ok: false, message: prep.reason });
+        if (prep.stop) break;
+        continue;
+      }
+      const short = moneyShortWhy(prep.reserve, prep.pass.passPrice, money, spentUsd, spentRobux);
+      if (short) { results.push({ code: c.wbCode, ok: false, message: short }); break; }
+      const ok = await submit(c, prep.pass, `preorder:${by}`, c.attempt ?? 1, { maxRate: rate, preorder: true });
+      results.push({ code: c.wbCode, ok, message: ok ? `предзаказ ≤ ${rate}, пасс ${prep.pass.passPrice} R$, резерв ~$${prep.reserve}` : "RBXRUBY не принял — см. заметку заказа" });
+      if (!ok) continue;
+      sent += 1;
+      money -= prep.reserve;
+      spentUsd += prep.reserve;
+      spentRobux += prep.pass.passPrice;
+    }
+    if (!pool.length) results.push({ code: "—", ok: false, message: "под заявку не нашлось заказов в «К выкупу»" });
+  }
+  await writeMeta({ preorderLog: { at: new Date().toISOString(), rate, by, results: results.slice(0, 30) } });
+  console.log(`[rbxruby] предзаказ (${by}, ≤${rate}): ${results.map((r) => `${r.code} ${r.ok ? "✓" : "✗"} ${r.message}`).join("; ")}`);
+}
+
+/**
+ * 💸 Баланс RBXRUBY ниже порога (`RBXRUBY_LOW_BALANCE`, $10) — пуш в «Сделать» не
+ * чаще раза в 6 ч, пока не пополнят (30.11.2026: ночь 29→30 у площадки лежало до
+ * 447 тыс. R$ по ≤3, а у нас $0.17 — и пуш шёл, только когда продавец уже был).
+ */
+async function lowBalancePatch(balance: number | null | undefined): Promise<Partial<CursorMeta>> {
+  if (balance == null) return {};
+  const floor = num("RBXRUBY_LOW_BALANCE", 10);
+  const meta = await readMeta();
+  if (balance >= floor) return meta.lowBalanceAlert ? { lowBalanceAlert: null } : {};
+  const last = meta.lowBalanceAlert ? new Date(meta.lowBalanceAlert.at).getTime() : 0;
+  if (Date.now() - last < 6 * 3600_000) return {};
+  await alert("action", formatAdminNotice({
+    marker: "action", zone: "ВЫКУП", title: `RBXRUBY: на балансе $${balance}`,
+    lines: [
+      `Меньше $${floor}: как только появится продавец, автовыкупу будет не на что брать.`,
+      "Пополните баланс RBXRUBY.",
+    ],
+    next: null,
+  }));
+  return { lowBalanceAlert: { at: new Date().toISOString(), balance } };
 }
 
 /** Самый дешёвый пасс заказа — 715 R$ (номинал 500): меньше этого продавец нам бесполезен. */
@@ -703,8 +803,9 @@ async function stockHistoryPatch(stock: Stock, now: string): Promise<Partial<Cur
   if (point.maxInstant >= need && prevMax < need && Date.now() - lastAlert > 3600_000) {
     const best = usable.filter((r) => r.maxInstantOrder >= need).sort((a, b) => a.rate - b.rate)[0];
     const mode = await rbxrubyMode();
-    await alert("buyout", formatAdminNotice({
-      marker: "action", zone: "ВЫКУП", title: "RBXRUBY: появился продавец",
+    // Автовыкуп включён — заказы уйдут сами, это к сведению (тихая лента); на паузе — задача.
+    await alert(mode === "on" ? "feed" : "buyout", formatAdminNotice({
+      marker: mode === "on" ? "progress" : "action", zone: "ВЫКУП", title: "RBXRUBY: появился продавец",
       lines: [
         `Один продавец до <b>${num0(point.maxInstant)} R$</b>${best ? ` по курсу <b>${best.rate}</b>` : ""} · всего ≤${maxRate()}: ${num0(point.usable)} R$`,
         mode === "on" ? "Автовыкуп включён — заказы уйдут сами." : `Автовыкуп: ${mode === "dry" ? "тест" : "пауза"} — включите в плашке RBXRUBY.`,
@@ -760,7 +861,7 @@ type Prepared =
   | { ok: false; reason: string; stop?: boolean };
 
 /** Все проверки перед отправкой одного заказа (их же проходит кнопка «Отправить сейчас»). */
-async function prepare(c: Candidate, usable: Stock, money: number, ceiling = maxRate(), opts: { fresh?: boolean } = {}): Promise<Prepared> {
+async function prepare(c: Candidate, usable: Stock, money: number, ceiling = maxRate(), opts: { fresh?: boolean; preorder?: boolean } = {}): Promise<Prepared> {
   if (c.blockedWhy) return { ok: false, reason: c.blockedWhy };
   // Пасс, у которого недавно не нашли плейс/ник, не проверяем заново каждую минуту:
   // эти проверки ходят в Roblox десятки секунд и задерживали весь проход. Кнопку человека
@@ -775,6 +876,12 @@ async function prepare(c: Candidate, usable: Stock, money: number, ceiling = max
     return { ok: false, reason: pass.reason };
   }
   passMiss.delete(c.gamepassId);
+  if (opts.preorder) {
+    // Предзаказ: продавца ждёт сама площадка, курс задаём в заказе — резерв по нему.
+    const reserve = rbxrubyReserveUsd(pass.passPrice, ceiling);
+    if (reserve > money) return { ok: false, reason: `баланс $${money} < $${reserve}`, stop: true };
+    return { ok: true, pass, reserve };
+  }
   // Пасс покупает ОДИН продавец ≤ нашего курса. Берём ёмкость из `usable` и списываем её:
   // второй пасс в том же проходе не уйдёт, если тот же продавец его уже не потянет —
   // иначе RBXRUBY отдаст его продавцу дороже (до курса из кабинета).
@@ -795,7 +902,7 @@ const MISS_TTL_MS = 30 * 60_000; // 29.11: покупатель открыл и�
 const MAX_FRESH_CHECKS = 8;
 const passMiss = new Map<string, { at: number; reason: string }>();
 
-async function submit(c: Candidate, pass: Extract<PassCheck, { ok: true }>, actor: string, attempt = 1): Promise<boolean> {
+async function submit(c: Candidate, pass: Extract<PassCheck, { ok: true }>, actor: string, attempt = 1, opts: { maxRate?: number; preorder?: boolean } = {}): Promise<boolean> {
   // У части разбитого заказа свой id: rb-<код>-p<номер части>.
   const extId = c.part ? rbxrubyOrderId(`${c.wbCode}-p${c.part.position + 1}`, attempt) : rbxrubyOrderId(c.wbCode, attempt);
   // Админ взял заказ руками между выборкой и отправкой — бронь побеждает (до записи
@@ -812,6 +919,7 @@ async function submit(c: Candidate, pass: Extract<PassCheck, { ok: true }>, acto
         orderId: c.id, type: RBXRUBY_SUBMIT, idempotencyKey: `rbxruby:submit:${extId}`,
         payload: {
           extId, passPrice: pass.passPrice, placeId: pass.placeId, owner: pass.owner, gamepassId: c.gamepassId, actor, at: new Date().toISOString(),
+          ...(opts.maxRate ? { maxRate: opts.maxRate } : {}), ...(opts.preorder ? { preorder: true } : {}),
           ...(c.part ? { partId: c.part.id, partPosition: c.part.position, partCount: c.part.count, partAmount: c.amount } : {}),
         },
       },
@@ -832,9 +940,10 @@ async function submit(c: Candidate, pass: Extract<PassCheck, { ok: true }>, acto
     const created = await rbxrubyCreateGamepassOrder({
       orderId: extId, robloxUsername: pass.owner, robuxAmount: pass.passPrice,
       placeId: pass.placeId, gamepassId: Number(c.gamepassId),
+      ...(opts.maxRate ? { maxRate: opts.maxRate } : {}),
     });
-    await recordOrderStatusChange({ orderId: c.id, from: "PENDING", to: "IN_PROGRESS", actor: "worker:rbxruby", extra: { extId, status: created.status } });
-    await addNote(c.id, `отправлен в RBXRUBY (${created.status}), ${pass.passPrice} R$${c.part ? ` — часть ${c.part.position + 1}/${c.part.count}` : ""}`);
+    await recordOrderStatusChange({ orderId: c.id, from: "PENDING", to: "IN_PROGRESS", actor: "worker:rbxruby", extra: { extId, status: created.status, ...(opts.preorder ? { preorder: true, maxRate: opts.maxRate } : {}) } });
+    await addNote(c.id, `${opts.preorder ? `предзаказ в RBXRUBY по ≤ ${opts.maxRate} (${created.status === "Pending" ? "ждёт продавца" : created.status})` : `отправлен в RBXRUBY (${created.status})`}, ${pass.passPrice} R$${c.part ? ` — часть ${c.part.position + 1}/${c.part.count}` : ""}`);
     return true;
   } catch (e) {
     const msg = e instanceof RbxrubyError ? `${e.status} ${e.message}` : String(e);
@@ -911,11 +1020,15 @@ export async function applyRbxrubyState(orderId: string, info: RbxrubyOrder): Pr
   if (RBXRUBY_OPEN.includes(info.status)) {
     // Человек закрыл/отклонил/заморозил заказ, пока площадка ждёт продавца, — снимаем у неё.
     if (order.status !== "IN_PROGRESS" || order.heldAt) {
-      if (info.status === "Queued") {
-        await rbxrubyCancel(info.orderId).catch(() => {});
-        await recordResult(orderId, info.orderId, { status: "Cancelled", error: { message: `у нас заказ ${order.status}${order.heldAt ? " (заморожен)" : ""}` } });
-        return "failed";
+      // Площадка отменяет и Pending, и Queued (доки 30.11.2026). Отмена не прошла —
+      // итог НЕ пишем: иначе синк перестанет смотреть заказ, а площадка его выкупит.
+      try {
+        await rbxrubyCancel(info.orderId);
+      } catch {
+        return "open";
       }
+      await recordResult(orderId, info.orderId, { status: "Cancelled", error: { message: `у нас заказ ${order.status}${order.heldAt ? " (заморожен)" : ""}` } });
+      return "failed";
     }
     return "open";
   }
@@ -1994,7 +2107,7 @@ export async function reorderRaised(orderIds: string[]): Promise<number> {
   return n;
 }
 
-/** «Отменить у RBXRUBY»: площадка позволяет только Queued/Error. */
+/** «Отменить у RBXRUBY»: площадка позволяет Pending, Queued и Error. */
 export async function cancelAtRbxruby(orderId: string, by: string, opts: { exclude?: boolean } = {}): Promise<{ ok: boolean; message: string }> {
   // Заморозка отменяет без «не отдавать»: после разморозки заказ снова уйдёт сам (повтор попыток).
   const exclude = opts.exclude ?? true;
@@ -2010,6 +2123,6 @@ export async function cancelAtRbxruby(orderId: string, by: string, opts: { exclu
     return { ok: true, message: "отменён, резерв вернулся" };
   } catch (e) {
     const msg = e instanceof RbxrubyError ? e.message : String(e);
-    return { ok: false, message: e instanceof RbxrubyError && e.status === 422 ? "RBXRUBY ищет продавца (Pending) — отменить пока нельзя" : msg };
+    return { ok: false, message: e instanceof RbxrubyError && e.status === 422 ? `RBXRUBY уже выкупает заказ — отменить нельзя (${msg})` : msg };
   }
 }

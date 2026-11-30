@@ -1,7 +1,7 @@
 /**
  * Разметка чатов поддержки @RobloxBank_PA (12.11.2026).
  */
-import { answeredByReaction, badReviewMark, deskDecision, heartTarget, isThanksLike, type HeartMsg, isDeskLabel, nextContactName, type DeskOrder } from "../pa-desk";
+import { answeredByReaction, badReviewMark, deskDecision, heartTarget, isThanksLike, type HeartMsg, isDeskLabel, nextContactName, type DeskOrder, looksLikeCredentials, transcriptTurns, CREDENTIALS_MASK, type ChatMsg } from "../pa-desk";
 
 const o = (over: Partial<DeskOrder> = {}): DeskOrder => ({
   wbCode: "ZT8BW8D", amount: 500, status: "COMPLETED", createdAt: new Date("2026-11-10T10:00:00Z"),
@@ -22,7 +22,21 @@ describe("deskDecision", () => {
       o({ wbCode: "NEWDONE", createdAt: new Date("2026-11-12T10:00:00Z") }),
       o({ wbCode: "WAITGP1", status: "AWAITING_GAMEPASS", amount: 1000 }),
     ]);
-    expect(d).toEqual({ folder: "QUEUE", tag: "WAITGP1 · 1000 · ждём пасс · +1" });
+    expect(d).toEqual({ folder: "PASS", tag: "WAITGP1 · 1000 · ждём пасс · +1" });
+  });
+
+  it("без пасса — «Ждём пасс», а не «К выкупу» (владелец 30.11.2026)", () => {
+    expect(deskDecision([o({ status: "AWAITING_GAMEPASS" })]).folder).toBe("PASS");
+    expect(deskDecision([o({ status: "PENDING" })]).folder).toBe("QUEUE");
+    expect(deskDecision([o({ status: "IN_PROGRESS" })]).folder).toBe("QUEUE");
+  });
+
+  it("есть и готовый, и без пасса — «К выкупу», метка про готовый", () => {
+    const d = deskDecision([
+      o({ wbCode: "WAITGP2", status: "AWAITING_GAMEPASS", createdAt: new Date("2026-11-12T10:00:00Z") }),
+      o({ wbCode: "READY01", status: "PENDING", amount: 800 }),
+    ]);
+    expect(d).toEqual({ folder: "QUEUE", tag: "READY01 · 800 · к выкупу · +1" });
   });
 
   it("заморозка или ошибка — «Проблемы», метка про проблемный заказ", () => {
@@ -144,4 +158,36 @@ describe("isBuyIntent — 💸 Прямые", () => {
   const { isBuyIntent } = jest.requireActual("../pa-desk") as typeof import("../pa-desk");
   it.each(["Хочу купить робуксы", "сколько стоит 1000?", "Можно ли заказать ещё", "хочу ещё 500", "а цена какая", "есть коды?"])("да: %s", (t) => expect(isBuyIntent(t)).toBe(true));
   it.each(["где мои робуксы?", "спасибо, пришли", "не могу создать геймпасс"])("нет: %s", (t) => expect(isBuyIntent(t)).toBe(false));
+});
+
+describe("переписка для ИИ (HWCNGCD, 30.11.2026)", () => {
+  const m = (over: Partial<ChatMsg>): ChatMsg => ({ out: false, text: "", viaBot: false, media: false, date: 1_764_000_000, ...over });
+
+  it("реплика менеджера помечена, ответ бота — нет; закреп выкинут; порядок — от старых к новым", () => {
+    const turns = transcriptTurns([
+      m({ text: "Мне нужно написать свой ник и пароль?", date: 4 }),
+      m({ out: true, text: "Тогда на выбор: либо мы сделаем сами, но надо войти в ваш аккаунт", date: 3 }),
+      m({ out: true, viaBot: true, text: "Здравствуйте! Заказ на 500 R$ ждёт геймпасс.", date: 2 }),
+      m({ out: true, viaBot: true, text: "📌 Ваш заказ\n500 R$", date: 1 }),
+      m({ media: true, date: 0 }),
+    ]);
+    expect(turns.map((t) => [t.role, t.text])).toEqual([
+      ["user", "[фото/файл]"],
+      ["assistant", "Здравствуйте! Заказ на 500 R$ ждёт геймпасс."],
+      ["assistant", "[менеджер] Тогда на выбор: либо мы сделаем сами, но надо войти в ваш аккаунт"],
+      ["user", "Мне нужно написать свой ник и пароль?"],
+    ]);
+  });
+
+  it("логин и пароль после просьбы о входе скрыты, вопрос про пароль — нет", () => {
+    const ask = "Пришлите, пожалуйста, логин и пароль от аккаунта Roblox";
+    expect(looksLikeCredentials("IKEA8043 qwerty123", ask)).toBe(true);
+    expect(looksLikeCredentials("логин: IKEA8043\nпароль: Kitty2015", ask)).toBe(true);
+    expect(looksLikeCredentials("Мне нужно написать свой ник и пароль?", ask)).toBe(false);
+    expect(looksLikeCredentials("хорошо сейчас пришлю", ask)).toBe(false);
+    // Без просьбы о входе — обычное сообщение (ник и пасс, например).
+    expect(looksLikeCredentials("IKEA8043 1875981605", "Пришлите ссылку на геймпасс")).toBe(false);
+    const turns = transcriptTurns([m({ text: "IKEA8043 qwerty123", date: 2 }), m({ out: true, text: ask, date: 1 })]);
+    expect(turns[1].text).toBe(CREDENTIALS_MASK);
+  });
 });

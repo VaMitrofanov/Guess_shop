@@ -64,6 +64,9 @@ describe("примеры операторов для ИИ", () => {
   it("секреты и мусор не храним", () => {
     expect(exampleWorthKeeping("где робуксы?", "Заказ в очереди, выкупим и напишем.")).toBe(true);
     expect(exampleWorthKeeping("вот ключ", "Спасибо, ключ rbx-abcdef получили")).toBe(false);
+    // Ключ Open Cloud без «rbx-» (30.11.2026 такой лёг в библиотеку).
+    expect(exampleWorthKeeping(`Получилось\nТам длинный ключ\n11Ja2NikV0Sb3pEKCi2ODkdXq+b+eEk3JNXrYYLNiElKZAkdZXlKaGJHY2lPaUpTVXpJMU5p`, "Ключ приняли, но у вас нет плейса, видимо новый аккаунт")).toBe(false);
+    expect(exampleWorthKeeping("[прислал данные для входа — скрыто]", "Спасибо, получили! Менеджер зайдёт и всё настроит.")).toBe(false);
     expect(exampleWorthKeeping("код", "Код 123456 принят, спасибо")).toBe(false);
     expect(exampleWorthKeeping("ок", "Спасибо!")).toBe(false);
   });

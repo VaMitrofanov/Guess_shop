@@ -28,7 +28,7 @@ import type { Dialog } from "telegram/tl/custom/dialog";
 import { db } from "../shared/db";
 import { setAdminDm } from "../shared/admin-route";
 import { openFlags } from "../shared/order-flags";
-import { DESK_FOLDERS, DIRECT_FOLDER, isBuyIntent, answeredByReaction, badReviewMark, deskDecision, heartTarget, isThanksLike, nextContactName, type DeskFolder, type DeskOrder } from "../shared/pa-desk";
+import { DESK_FOLDERS, DIRECT_FOLDER, isBuyIntent, answeredByReaction, badReviewMark, deskDecision, heartTarget, isThanksLike, nextContactName, transcriptTurns, type ChatTurn, type DeskFolder, type DeskOrder } from "../shared/pa-desk";
 import { BAD_REVIEW_STARS_SQL } from "../shared/vk-dialog-labels";
 import { CODE_PIN_STATUS, pinText, pinWorthCreating, type PinOrder } from "../shared/pa-pin";
 import { chatTurns, formatResponseStats, summarizeTurns, type ChatMsg, type ResponseStats } from "./pa-response-stats";
@@ -99,7 +99,7 @@ const ARCHIVE_CAP = 100;
  * тег был только у «Проблем», которой цвет поставили руками). Цвет, выбранный
  * оператором в приложении, сохраняем.
  */
-const FOLDER_COLOR: Record<DeskFolder, number> = { NEW: 5, QUEUE: 2, PROBLEM: 1, DONE: 3, REVIEW: 6 };
+const FOLDER_COLOR: Record<DeskFolder, number> = { NEW: 5, PASS: 5, QUEUE: 2, PROBLEM: 1, DONE: 3, REVIEW: 6 };
 /**
  * «⏰ Без ответа» — не этап заказа, а «кому мы должны ответить»: последнее
  * сообщение в чате от покупателя, ждёт дольше `WAIT_MIN` и не старше `WAIT_MAX_H`.
@@ -213,8 +213,8 @@ async function sweepOnce(mode: Mode): Promise<PaDeskResult> {
     for (const r of rows) if (r.stars != null) badStars.set(r.userId, Number(r.stars));
   }
 
-  const result: PaDeskResult = { chats: dialogs.length, linked: 0, renamed: 0, folders: { NEW: 0, QUEUE: 0, PROBLEM: 0, DONE: 0, REVIEW: 0 }, waiting: 0, foldersUpdated: 0, archived: 0, pinsCreated: 0, pinsUpdated: 0 };
-  const members: Record<DeskFolder, Dialog[]> = { NEW: [], QUEUE: [], PROBLEM: [], DONE: [], REVIEW: [] };
+  const result: PaDeskResult = { chats: dialogs.length, linked: 0, renamed: 0, folders: { NEW: 0, PASS: 0, QUEUE: 0, PROBLEM: 0, DONE: 0, REVIEW: 0 }, waiting: 0, foldersUpdated: 0, archived: 0, pinsCreated: 0, pinsUpdated: 0 };
+  const members: Record<DeskFolder, Dialog[]> = { NEW: [], PASS: [], QUEUE: [], PROBLEM: [], DONE: [], REVIEW: [] };
 
   for (const d of dialogs) {
     const u = d.entity as Api.User;
@@ -382,6 +382,32 @@ export async function reactPaMessage(tgId: string, messageId: number, emoji: str
   if (!peer) return false;
   await tg.invoke(new Api.messages.SendReaction({ peer, msgId: messageId, reaction: [new Api.ReactionEmoji({ emoticon: emoji })] }));
   return true;
+}
+
+/**
+ * 🧠 Последние сообщения чата для ИИ-воркера (30.11.2026, HWCNGCD): и клиент, и
+ * бот, и менеджер — прямо из Telegram, а не из памяти процесса. `null` — аккаунт
+ * выключен или чат не нашёлся (тогда воркер берёт свою память, как раньше).
+ */
+export async function paChatTranscript(tgId: string, limit = 24): Promise<ChatTurn[] | null> {
+  if (paDeskMode() === "off") return null;
+  const tg = await getClient();
+  let peer = await tg.getInputEntity(Number(tgId)).catch(() => null);
+  if (!peer) {
+    const d = (await tg.getDialogs({ limit: 50 })).find((x: Dialog) =>
+      x.isUser && x.entity instanceof Api.User && String(x.entity.id) === tgId);
+    peer = d?.inputEntity ?? null;
+  }
+  if (!peer) return null;
+  const msgs = await tg.getMessages(peer, { limit });
+  return transcriptTurns(msgs.map((m) => ({
+    out: Boolean(m.out),
+    text: m.message ?? null,
+    // Сообщение от бота через Business-подключение помечено его id (слой 177+).
+    viaBot: Boolean((m as unknown as { viaBusinessBotId?: unknown }).viaBusinessBotId),
+    media: Boolean(m.media) && !(m.media instanceof Api.MessageMediaWebPage),
+    date: m.date ?? 0,
+  })));
 }
 
 /* ── 📌 Закреп заказа в диалоге (15.11.2026) ─────────────────────────────── */
@@ -828,7 +854,7 @@ async function registerPaDm(): Promise<void> {
 /* ── Порядок папок и био (при старте, 13.11.2026) ───────────────────────── */
 
 /** Сначала «кому ответить» и «проблемы», «Готово» — в конце; чужие папки — после наших. */
-const FOLDER_ORDER = [WAIT_FOLDER.id, DIRECT_FOLDER.id, DESK_FOLDERS.PROBLEM.id, DESK_FOLDERS.NEW.id, DESK_FOLDERS.QUEUE.id, DESK_FOLDERS.REVIEW.id, DESK_FOLDERS.DONE.id];
+const FOLDER_ORDER = [WAIT_FOLDER.id, DIRECT_FOLDER.id, DESK_FOLDERS.PROBLEM.id, DESK_FOLDERS.NEW.id, DESK_FOLDERS.QUEUE.id, DESK_FOLDERS.PASS.id, DESK_FOLDERS.REVIEW.id, DESK_FOLDERS.DONE.id];
 /** Био — только если пустое: своё оператора не перетираем. Не длиннее 70 символов. */
 const PA_BIO = "Поддержка RobloxBank 💙 Заказ, статус и инструкция — в @RobloxBankBot";
 

@@ -46,12 +46,13 @@ export type AdminTopic =
  * Порядок = порядок создания (владелец: особые заказы первыми, потом прямые).
  */
 export const ADMIN_TOPICS: Record<AdminTopic, { title: string; icon: string; color: number; silent: boolean; hello: string }> = {
-  cases: { title: "Особые заказы", icon: "❗️", color: 0xFF93B2, silent: false, hello: "Договорённости и особые случаи по заказам — то, что должны знать все админы." },
-  direct: { title: "Прямые заказы", icon: "🛒", color: 0xFFD67E, silent: false, hello: "Всё по прямым заказам — бот и сайт, без WB: заявки, скриншоты оплаты, карточки к выкупу, отмены." },
-  action: { title: "Нужно действие", icon: "🔥", color: 0xFB6F5F, silent: false, hello: "Только то, где нужен человек: код не дошёл, возврат открыт, пасс подменили, нет плейса, обращения покупателей. Всё остальное — в «Лента заказов»." },
+  // 30.11.2026 (владелец, «Уведы» 9 → 5): «Особые» и «Уебки» — одна тема.
+  cases: { title: "Особые и Уебки", icon: "❗️", color: 0xFF93B2, silent: false, hello: "Договорённости и особые случаи по заказам, плюс «Уебки» — проблемные покупатели: всё, что они делают, приходит сюда. Поставить: /watch КОД причина · снять: /unwatch КОД · список: /watchlist" },
+  direct: { title: "Прямые и коды", icon: "💰", color: 0xFFD67E, silent: false, hello: "Деньги мимо WB — прямые заказы (бот, сайт) и коды Robux: заявки, оплаты, скриншоты, выдача и открытие кодов, возвраты. Выдать код: кнопка «🎟 Выдать код» под уведом → пришлите код ответом. /codes — кто ждёт код." },
+  action: { title: "Сделать", icon: "🔥", color: 0xFB6F5F, silent: false, hello: "Только задачи для человека: ИИ передал вам (из всех каналов — бот, ВК, чаты WB, @RobloxBank_PA), карточки к выкупу руками, код не дошёл, возврат, пасс подменили. Хроника «покупатель сделал Х» сюда не идёт — она в карточке заказа и в TWA." },
   buyout: { title: "К выкупу", icon: "💸", color: 0x8EEE98, silent: false, hello: "Карточки заказов WB к выкупу с кнопками «Выкупить», «ВЫКУПЛЕНО», «ОШИБКА». Прямые заказы — в «Прямые заказы»." },
   reviews: { title: "Отзывы и вопросы", icon: "⭐️", color: 0xCB86DB, silent: false, hello: "Отзывы и вопросы с Wildberries, скриншоты отзывов за бонус." },
-  feed: { title: "Лента заказов", icon: "📰", color: 0x6FB9F0, silent: true, hello: "Тихая лента: живые карточки DBS (правятся на месте) и раз в сутки, в 09:00 МСК, — сводка того, где делать ничего не нужно (выкупы, пассы по ключу). Звук можно выключить." },
+  feed: { title: "Лента и система", icon: "📰", color: 0x6FB9F0, silent: true, hello: "Тихая лента: живые карточки DBS (правятся на месте), раз в сутки в 09:00 МСК — сводка того, где делать ничего не нужно, и система (бот, сервер, токены WB). Звук — только на срочном." },
   system: { title: "Система", icon: "💻", color: 0xFB6F5F, silent: true, hello: "Упал бот, сервер, токены WB, кончаются карточки. Звук — только на срочном." },
   // 16.11.2026: алерт «оплачен — выдать код» терялся в «Нужно действие» (а потом
   // и вовсе не доходил — CODE-827TX8XJ). У кодов — своя тема, со звуком.
@@ -60,6 +61,30 @@ export const ADMIN_TOPICS: Record<AdminTopic, { title: string; icon: string; col
 };
 
 export const ADMIN_TOPIC_KEYS = Object.keys(ADMIN_TOPICS) as AdminTopic[];
+
+/**
+ * Куда переехала тема (30.11.2026, владелец: «Уведы» 9 → 5). Вид уведа
+ * (`AdminTopic`) остаётся прежним — звук, копия в личку PA и тексты считаются
+ * по нему, — меняется только тема беседы, в которую он падает. Старые темы
+ * бот один раз закрывает с подписью «переехало в …» (`pa-group.ts`).
+ */
+export const TOPIC_HOME: Partial<Record<AdminTopic, AdminTopic>> = {
+  buyout: "action",
+  codes: "direct",
+  watch: "cases",
+  system: "feed",
+};
+export const homeTopic = (topic: AdminTopic): AdminTopic => TOPIC_HOME[topic] ?? topic;
+/** Темы, которые живут в беседе (их бот создаёт и называет). */
+export const HOME_TOPIC_KEYS = ADMIN_TOPIC_KEYS.filter((k) => !TOPIC_HOME[k]);
+
+/**
+ * Хроника «покупатель сделал Х» (30.11.2026, владелец: «не засорять ленту
+ * уведами клиент сделал то-то»): код активирован, застрял на пассе или плейсе.
+ * В беседы не пишется — всё это строками в карточке заказа и в TWA.
+ * Вернуть — env `ADMIN_CHRONICLE=on`.
+ */
+export const chronicleInChat = (): boolean => process.env.ADMIN_CHRONICLE === "on";
 
 type Marker = "progress" | "waiting" | "action" | "urgent" | "done" | "cancelled" | "idle";
 type Zone = "DBS" | "ПРЯМОЙ" | "WB" | "САЙТ" | "ВЫКУП" | "ОТЗЫВ" | "ПОДДЕРЖКА" | "СИСТЕМА";
@@ -182,8 +207,9 @@ export async function saveTopicLook(db: { wbSyncCursor: { findUnique: CursorDb["
 /** Имя темы беседы уведомлений: как назвали в Telegram, иначе из кода. */
 export async function adminTopicName(topic: AdminTopic): Promise<string> {
   const cfg = await loadAdminRoute();
-  const thread = cfg.topics[topic];
-  return (cfg.chatId && thread ? cfg.looks[`${cfg.chatId}#${thread}`]?.name : undefined) ?? ADMIN_TOPICS[topic].title;
+  const home = homeTopic(topic);
+  const thread = cfg.topics[home] ?? cfg.topics[topic];
+  return (cfg.chatId && thread ? cfg.looks[`${cfg.chatId}#${thread}`]?.name : undefined) ?? ADMIN_TOPICS[cfg.topics[home] ? home : topic].title;
 }
 
 /** Сбросить кэш (после создания тем). */
@@ -206,7 +232,8 @@ export async function adminTargets(
 ): Promise<AdminTarget[]> {
   const cfg = await loadAdminRoute();
   if (cfg.off.includes(topic)) return [];
-  const thread = cfg.topics[topic];
+  // Тема переехала (30.11.2026) — в тему-дом; дома ещё нет — в старую.
+  const thread = cfg.topics[homeTopic(topic)] ?? cfg.topics[topic];
   // Ночью звук только у 🔴 (16.11.2026): остальное приходит молча и ждёт утра.
   const hush = !opts.urgent && isQuietHour(opts.now);
   if (cfg.chatId && thread) {

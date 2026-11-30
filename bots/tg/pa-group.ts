@@ -27,7 +27,7 @@ import { profileText, recentBadReviewsWithBuyers, whoIs } from "../shared/buyer-
 import { PA_AI_MODEL, plain } from "../shared/pa-ai-support";
 import { card, loadSettings, saveSettings, type PaTopic } from "./pa-ai";
 import { saveIdea } from "./ideas-worker";
-import { ADMIN_NOTIFY_STREAM, ADMIN_TOPICS, ADMIN_TOPIC_KEYS, loadAdminRoute, resetAdminRouteCache, saveTopicLook } from "../shared/admin-route";
+import { ADMIN_NOTIFY_STREAM, ADMIN_TOPICS, HOME_TOPIC_KEYS, TOPIC_HOME, loadAdminRoute, resetAdminRouteCache, saveTopicLook, type AdminTopic } from "../shared/admin-route";
 import { pendingPaymentDetails, pendingRejectionReason, pendingReviewRejectReason } from "./session";
 
 /* ── Беседа уведомлений (14.11.2026) ────────────────────────────────────────
@@ -49,7 +49,7 @@ async function saveNotifyRoute(patch: { chatId?: number; topics?: Record<string,
   resetAdminRouteCache();
 }
 
-/** Создать недостающие темы беседы уведомлений — в порядке ADMIN_TOPICS. */
+/** Создать недостающие темы беседы уведомлений — в порядке ADMIN_TOPICS (только темы-дома). */
 export async function ensureNotifyTopics(telegram: Telegraf["telegram"]): Promise<string[]> {
   const cfg = await loadAdminRoute(true);
   if (!cfg.chatId) return [];
@@ -58,7 +58,7 @@ export async function ensureNotifyTopics(telegram: Telegraf["telegram"]): Promis
   if (!chat?.is_forum) return [];
   const topics: Record<string, number> = { ...(cfg.topics as Record<string, number>) };
   const created: string[] = [];
-  for (const key of ADMIN_TOPIC_KEYS) {
+  for (const key of HOME_TOPIC_KEYS) {
     if (topics[key]) continue;
     const t = ADMIN_TOPICS[key];
     try {
@@ -154,7 +154,78 @@ async function syncTopicLooks(telegram: Telegraf["telegram"]): Promise<void> {
   };
   const s = await loadSettings(true);
   if (s.chatId) for (const t of TOPICS) await fix(s.chatId, s.topics[t.key], t.name, t.icon);
-  if (route.chatId) for (const key of ADMIN_TOPIC_KEYS) await fix(route.chatId, route.topics[key], ADMIN_TOPICS[key].title, ADMIN_TOPICS[key].icon);
+  if (route.chatId) for (const key of HOME_TOPIC_KEYS) await fix(route.chatId, route.topics[key], ADMIN_TOPICS[key].title, ADMIN_TOPICS[key].icon);
+}
+
+/** Ссылка на тему форума: t.me/c/<id без -100>/<тема>. */
+function topicLink(chatId: number | string, thread: number): string {
+  return `https://t.me/c/${String(chatId).replace(/^-100/, "")}/${thread}`;
+}
+
+/** Темы «WB трахат», которые закрылись 30.11.2026, и куда всё переехало. */
+const PA_RETIRED: Array<{ key: PaTopic; to: "notify-action" | "digest" }> = [
+  { key: "support", to: "notify-action" },
+  { key: "test", to: "digest" },
+  { key: "updates", to: "digest" },
+];
+
+/**
+ * Переезд тем (30.11.2026, владелец: «Уведы» 9 → 5, «WB трахат» 6 → 3). Один
+ * раз на тему: в старую — «переехало в …» со ссылкой и закрыть, в новую —
+ * «теперь здесь же …». Сделанное помнится в `admin-notify.metadata.retiredTopics`
+ * (`<чат>#<тема>`), так что рестарт ничего не повторит. Сообщения истории
+ * остаются читаемыми.
+ */
+async function retireTopics(telegram: Telegraf["telegram"]): Promise<void> {
+  const route = await loadAdminRoute(true);
+  const s = await loadSettings(true);
+  type Job = { chatId: number | string; thread: number; oldName: string; homeChat: number | string; homeThread: number; homeName: string };
+  const jobs: Job[] = [];
+  if (route.chatId) {
+    for (const [key, home] of Object.entries(TOPIC_HOME) as Array<[AdminTopic, AdminTopic]>) {
+      const thread = route.topics[key];
+      const homeThread = route.topics[home];
+      if (thread && homeThread && thread !== homeThread) {
+        jobs.push({ chatId: route.chatId, thread, oldName: route.looks[`${route.chatId}#${thread}`]?.name ?? ADMIN_TOPICS[key].title, homeChat: route.chatId, homeThread, homeName: ADMIN_TOPICS[home].title });
+      }
+    }
+  }
+  if (s.chatId) {
+    for (const r of PA_RETIRED) {
+      const thread = s.topics[r.key];
+      const home = r.to === "digest"
+        ? (s.topics.digest ? { chat: s.chatId, thread: s.topics.digest, name: "Сводки и апдейты" } : null)
+        : (route.chatId && route.topics.action ? { chat: route.chatId, thread: route.topics.action, name: ADMIN_TOPICS.action.title } : null);
+      const oldName = { support: "Поддержка", test: "ИИ — журнал", updates: "Апдейты" }[r.key as "support" | "test" | "updates"];
+      if (thread && home) jobs.push({ chatId: s.chatId, thread, oldName, homeChat: home.chat, homeThread: home.thread, homeName: home.name });
+    }
+  }
+  if (!jobs.length) return;
+  const row = await db.wbSyncCursor.findUnique({ where: { stream: ADMIN_NOTIFY_STREAM } }).catch(() => null);
+  const meta = (row?.metadata ?? {}) as Record<string, unknown>;
+  const done = new Set(Array.isArray(meta.retiredTopics) ? (meta.retiredTopics as unknown[]).map(String) : []);
+  const fresh = jobs.filter((j) => !done.has(`${j.chatId}#${j.thread}`));
+  if (!fresh.length) return;
+  for (const j of fresh) {
+    const where = String(j.homeChat) === String(j.chatId) ? `«${j.homeName}»` : `«${j.homeName}» беседы уведов`;
+    try {
+      await telegram.sendMessage(j.chatId, `📦 Тема закрыта: всё, что приходило сюда, теперь в ${where} — ${topicLink(j.homeChat, j.homeThread)}`, { message_thread_id: j.thread, link_preview_options: { is_disabled: true } });
+      await telegram.sendMessage(j.homeChat, `↪️ Сюда переехала тема «${j.oldName}».`, { message_thread_id: j.homeThread, disable_notification: true });
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await (telegram as any).callApi("closeForumTopic", { chat_id: j.chatId, message_thread_id: j.thread }).catch((e: unknown) => {
+        if (!/TOPIC_NOT_MODIFIED|TOPIC_CLOSED/i.test(String(e))) throw e;
+      });
+      done.add(`${j.chatId}#${j.thread}`);
+      console.log(`[topics] «${j.oldName}» закрыта → ${where}`);
+    } catch (e) {
+      console.warn(`[topics] «${j.oldName}» не закрылась:`, e instanceof Error ? e.message : e);
+    }
+  }
+  const latest = await db.wbSyncCursor.findUnique({ where: { stream: ADMIN_NOTIFY_STREAM } }).catch(() => null);
+  const metadata = { ...((latest?.metadata ?? {}) as Record<string, unknown>), retiredTopics: [...done] };
+  await db.wbSyncCursor.update({ where: { stream: ADMIN_NOTIFY_STREAM }, data: { metadata: metadata as never } }).catch((e: unknown) =>
+    console.warn("[topics] переезд не запомнился:", e instanceof Error ? e.message : e));
+  resetAdminRouteCache();
 }
 
 /** Ждёт ли бот от этого админа текст после нажатия кнопки (причина отказа и т.п.). */
@@ -520,11 +591,10 @@ export function startSilentWeekly(bot: Telegraf) {
 // ── Регистрация ──────────────────────────────────────────────────────────────
 
 const TOPICS: Array<{ key: PaTopic; name: string; icon: string; color: number; hello: string }> = [
-  { key: "support", name: "Поддержка", icon: "❓", color: 0xff93b2, hello: "Сюда бот присылает обращения из @RobloxBank_PA, где нужен человек: карточка с сутью, заказом и черновиком ответа. «📤 Отправить черновик» — ответ уйдёт покупателю от имени поддержки." },
-  { key: "test", name: "ИИ — журнал", icon: "🤖", color: 0xffd67e, hello: "Журнал ИИ-поддержки: каждый ответ, который ИИ отправил сам (без звука), и тестовые карточки режима dry. Передачи человеку — в своих темах, со звуком." },
-  { key: "digest", name: "Сводки", icon: "📈", color: 0x6fb9f0, hello: "Каждое утро в 09:00 МСК — итоги вчера и что горит сейчас. По запросу — /digest." },
+  // 30.11.2026: «Поддержка» → «Сделать» беседы уведов, «ИИ — журнал» и
+  // «Апдейты» → сюда, в «Сводки и апдейты» (retireTopics закрывает старые).
+  { key: "digest", name: "Сводки и апдейты", icon: "📈", color: 0x6fb9f0, hello: "Каждое утро в 09:00 МСК — итоги вчера (и ИИ-поддержка одной строкой) и что горит сейчас; разбор судьи ИИ; крупные апдейты с кнопками «Опубликовать в канал и ВК». По запросу — /digest." },
   { key: "ideas", name: "Фичи и баги", icon: "💡", color: 0xffd67e, hello: "Пишите сюда фичи, баги и идеи — одним сообщением на штуку, можно со скриншотом. Бот ставит 👀 — записал, и через минуту отвечает карточкой задачи #N. Уточнение — ответом на своё сообщение или карточку." },
-  { key: "updates", name: "Апдейты", icon: "🎉", color: 0x8eee98, hello: "Сюда бот присылает короткую выжимку по крупным апдейтам: новые функции и изменения в работе — без мелочей вроде «поменяли кнопку». Если у апдейта есть пост для клиентов, под ним кнопки «Опубликовать в канал и ВК» и «Не публиковать»." },
   { key: "assistant", name: "Ассистент", icon: "🤖", color: 0x8eee98, hello: "Спрашивайте здесь обычным текстом — отвечу по базе: «что с ZT8BW8D», «кто ждёт пасс больше 2 дней», «сколько выкупили вчера», «найди заказы Анны», «открытые риски». Я только смотрю — ничего не меняю. В других темах зовите через @RobloxBankBot." },
 ];
 
@@ -533,6 +603,7 @@ export function registerPaGroup(bot: Telegraf): void {
     void ensureNotifyTopics(bot.telegram)
       .then(() => ensurePaTopics(bot.telegram))
       .then(() => syncTopicLooks(bot.telegram))
+      .then(() => retireTopics(bot.telegram))
       .then(() => setGroupCommands(bot.telegram))
       .catch(() => undefined);
   }, 15_000);
@@ -565,7 +636,7 @@ export function registerPaGroup(bot: Telegraf): void {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const chat = await ctx.telegram.getChat(ctx.chat.id).catch(() => null) as any;
     if (!chat?.is_forum) {
-      await ctx.reply("Беседа назначена чатом поддержки ✅\n\nЧтобы навести порядок по темам: настройки беседы → «Темы» (Topics) → включить, потом снова /support_setup. Бот создаст темы «🆘 Поддержка», «🧪 Тест ИИ», «📊 Сводки», «🤖 Ассистент» и разложит всё по ним.");
+      await ctx.reply("Беседа назначена чатом поддержки ✅\n\nЧтобы навести порядок по темам: настройки беседы → «Темы» (Topics) → включить, потом снова /support_setup. Бот создаст темы «📈 Сводки и апдейты», «💡 Фичи и баги», «🤖 Ассистент». Обращения, где нужен человек, идут в «Сделать» беседы уведов.");
       return;
     }
     const s = await loadSettings(true);
