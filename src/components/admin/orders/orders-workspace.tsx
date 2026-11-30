@@ -1545,7 +1545,7 @@ function OrderRow({
       <span className={styles.flag} style={{ color: flag ? TONE_COLOR[flag.tone] : "var(--o-muted)" }} title={flag?.text}>
         <StateWord order={order} />
         {order.heldAt || (!flag && orderStateWord(order)) ? null : (flag?.text ?? "—")}
-        {!flag && order.rbx?.label && <small className={order.rbx.auto ? styles.rbxMarkAuto : styles.rbxMark}>{order.rbx.auto ? "🤖 " : "руками: "}{order.rbx.label}</small>}
+        {order.rbx?.label && <small className={order.rbx.auto ? styles.rbxMarkAuto : styles.rbxMark}>{order.rbx.auto ? "🤖 " : "руками: "}{order.rbx.label}</small>}
       </span>
       <span className={styles.gpid}>{parts.length > 0 ? `${parts.length} ID пассов` : ids ?? "—"}</span>
       <span className={styles.rowActions}>
@@ -1649,7 +1649,7 @@ function QueueCard({
         <span>{num(order.amount)} чистыми</span>
         <span>{clientLabel(order)}</span>
         {flag && <span className={styles.flag} style={{ color: TONE_COLOR[flag.tone] }}>{flag.text}</span>}
-        {!flag && order.rbx?.label && <span className={order.rbx.auto ? styles.rbxMarkAuto : styles.rbxMark}>{order.rbx.auto ? "🤖 " : "руками: "}{order.rbx.label}</span>}
+        {order.rbx?.label && <span className={order.rbx.auto ? styles.rbxMarkAuto : styles.rbxMark}>{order.rbx.auto ? "🤖 " : "руками: "}{order.rbx.label}</span>}
       </div>
       {/* Ряд действий рисуется и без главного действия: «⚡ вперёд очереди»
           нужно ровно там, где заказ ничем не закрыть прямо сейчас. */}

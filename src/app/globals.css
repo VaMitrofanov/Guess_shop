@@ -2516,25 +2516,28 @@ html { scroll-behavior: smooth; }
    мягко мерцает: по строке проходит блик, рамка дышит цветом раздела RBXRUBY. Класс ставит
    `RB_BUYNOW` (rbxruby-view.ts) по `canBuyNowCard` / `canBuyNowRow` / `rbx.now`.
    Рамка — `outline`, а не тень: тень у строки заказа занята курсором клавиатуры. */
+/* Яркость подобрана на проде 30.11 по живой карточке: 1 px и блик .11 на тёмном фоне не читались. */
 @keyframes rb-buynow-ring {
-  0%, 100% { outline-color: rgba(74, 222, 128, .28); }
-  50% { outline-color: rgba(74, 222, 128, .72); }
+  0%, 100% { outline-color: rgba(74, 222, 128, .35); }
+  50% { outline-color: rgba(74, 222, 128, .9); }
 }
 @keyframes rb-buynow-sheen {
-  0% { background-position: 170% 0; }
-  60%, 100% { background-position: -70% 0; }
+  0% { background-position: 170% 0, 0 0; }
+  60%, 100% { background-position: -70% 0, 0 0; }
 }
 .rb-buynow {
   position: relative;
-  outline: 1px solid rgba(74, 222, 128, .28);
-  outline-offset: -1px;
-  animation: rb-buynow-ring 3.2s ease-in-out infinite;
+  outline: 1.5px solid rgba(74, 222, 128, .35);
+  outline-offset: -1.5px;
+  animation: rb-buynow-ring 2.8s ease-in-out infinite;
 }
 .rb-buynow::after {
   content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
-  background: linear-gradient(105deg, transparent 38%, rgba(134, 239, 172, .11) 50%, transparent 62%) no-repeat;
-  background-size: 240% 100%;
-  animation: rb-buynow-sheen 4.4s ease-in-out infinite;
+  background:
+    linear-gradient(105deg, transparent 36%, rgba(134, 239, 172, .16) 50%, transparent 64%) no-repeat,
+    linear-gradient(rgba(74, 222, 128, .05), rgba(74, 222, 128, .05));
+  background-size: 240% 100%, 100% 100%;
+  animation: rb-buynow-sheen 3.6s ease-in-out infinite;
 }
 @media (prefers-reduced-motion: reduce) {
   .rb-buynow, .rb-buynow::after { animation: none; }
