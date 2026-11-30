@@ -1924,6 +1924,14 @@ html.twa-route-active [contenteditable="true"] {
 }
 /* Меток бывает много (первый, корзина, возврат, отзыв, код) — переносятся, а не
    распирают карточку и шторку: в одну строку им нужно было 521 px при 372 (11.11). */
+/* ⏱ «Кольцо в эстафете» (30.11.2026): сводка слева, капсула+кольцо справа. */
+.twa-oc-open.has-wait { flex-direction: row; align-items: center; gap: 10px; }
+.twa-oc-sum { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.twa-os-wait { margin: 10px 0 4px; }
+.twa-oldest { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0 0 12px; }
+.twa-oldest-tile { display: grid; justify-items: center; gap: 6px; padding: 12px 4px 10px; border: 1px solid rgba(255,255,255,.09); border-radius: 16px; background: rgba(41,34,57,.75); color: #f7f5ff; font-family: inherit; }
+.twa-oldest-tile b { font: 600 14px/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .01em; }
+.twa-oldest-tile small { color: rgba(170,164,184,.8); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .twa-oc-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
 .twa-oc-top > b { flex: 0 0 auto; font-size: 12px; font-weight: 700; letter-spacing: .025em; text-transform: uppercase; }
 .twa-oc-top > small { flex: 0 0 auto; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }

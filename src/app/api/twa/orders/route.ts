@@ -547,7 +547,7 @@ export async function GET(req: NextRequest) {
               COUNT(*)::int AS "ALL",
               ${countable.map(k => `COUNT(*) FILTER (WHERE ${TAB_SQL[k]})::int AS "${k}"`).join(",\n              ")},
               ${summable.map(k => `COALESCE(SUM(amount) FILTER (WHERE ${TAB_SQL[k]}), 0)::int AS "SUM_${k}"`).join(",\n              ")},
-              MIN("pendingAt") FILTER (WHERE ${TAB_SQL.BUYOUT}) AS "OLDEST_BUYOUT",
+              MIN(COALESCE("readyAt", "pendingAt")) FILTER (WHERE ${TAB_SQL.BUYOUT}) AS "OLDEST_BUYOUT",
               MIN("createdAt") FILTER (WHERE ${TAB_SQL.AWAITING_LINK}) AS "OLDEST_AWAITING_LINK",
               MIN("createdAt") FILTER (WHERE ${TAB_SQL.STALE_LINK}) AS "OLDEST_STALE_LINK"
             FROM "WbOrder"

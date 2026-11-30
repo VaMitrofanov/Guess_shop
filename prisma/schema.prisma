@@ -545,6 +545,10 @@ model WbOrder {
   rebuyReason            String?
   rebuyBy                String?
   pendingAt              DateTime?
+  /// ⏱ Заказ стал выкупаемым (пришёл пасс/ключ) — граница «у покупателя» / «у нас»
+  /// (30.11.2026). Ставит триггер БД `WbOrder_ready_at` из pendingAt один раз и
+  /// заново, только если мяч возвращался покупателю; «Вернуть в очередь» не сбрасывает.
+  readyAt                DateTime?
   takenAt                DateTime?
   remindersSent          Int               @default(0)
   isFavorite             Boolean           @default(false)

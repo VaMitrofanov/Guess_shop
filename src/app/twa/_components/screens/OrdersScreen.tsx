@@ -32,8 +32,10 @@ import {
   primaryActionFor as sharedPrimaryAction,
   packDuplicates,
   readinessFor,
+  waitSplit,
   type Tone,
 } from "@/lib/order-presentation";
+import { WaitCard, WaitHair, WaitRelay } from "@/components/wait-ring";
 import { HOLD_PRESETS, parseAdminNote } from "@/lib/order-hold";
 import { MAX_SPLIT_PARTS } from "@/lib/order-gamepass-split";
 import { canOrderAction, ORDER_ACTION_OFF_LABEL, ORDER_ACTIONS } from "@/lib/order-actions";
@@ -158,6 +160,8 @@ interface Order {
   createdAt: string;
   updatedAt: string;
   pendingAt: string | null;
+  /** ⏱ Стал выкупаемым (пришёл пасс/ключ) — граница «у покупателя» / «у нас» (30.11.2026). */
+  readyAt?: string | null;
   /** Момент выкупа. Приходил на клиент и раньше, но не был описан типом — и
    *  потому не рисовался нигде: «выкуплен или нет» приходилось выяснять по
    *  серой строке «выкуп: вручную» (49ANALQ, владелец, 08.09.2026). */
@@ -2679,7 +2683,11 @@ function OrderCard({
   // так точнее, сколько покупатель ждёт выкупа (владелец, 30.11.2026). Второе время — когда
   // ввели код — остаётся в шторке, если отличается.
   const inBuyoutQueue = !!order.pendingAt && ["PENDING", "IN_PROGRESS"].includes(order.status);
-  const timeRef = inBuyoutQueue ? order.pendingAt! : order.createdAt;
+  const timeRef = inBuyoutQueue ? (order.readyAt ?? order.pendingAt!) : order.createdAt;
+  /* ⏱ Два времени (30.11.2026, «кольцо в эстафете»): у покупателя — серой капсулой,
+     у нас — кольцом справа в строке и большим кольцом в шторке. */
+  const wait = waitSplit({ status: order.status, createdAt: order.createdAt, pendingAt: order.pendingAt, readyAt: order.readyAt ?? null, completedAt: order.completedAt });
+  const showWait = wait.state !== "none";
   /* У закрытого заказа возраст отвечает не на тот вопрос. «6д 2ч» на выкупленном
      читается как «висит шестой день», хотя спрашивают всегда одно: КОГДА выкупили.
      Поэтому у него на месте возраста стоит дата выкупа. */
@@ -2867,7 +2875,7 @@ function OrderCard({
      «WB DBS» — по два раза. Сама шторка — портал в body: position:fixed внутри
      iOS-скролла ленты глючит (containing block + layout shift). */
   const sourceMeta = SOURCE_BADGE_META[order.orderSource];
-  const codeAge = inBuyoutQueue && fmtAge(order.createdAt) !== fmtAge(timeRef) ? fmtAge(order.createdAt) : null;
+  const codeAge = !showWait && inBuyoutQueue && fmtAge(order.createdAt) !== fmtAge(timeRef) ? fmtAge(order.createdAt) : null;
   const summary = () => (
     <>
       <span className="twa-oc-top">
@@ -2876,7 +2884,7 @@ function OrderCard({
         </b>
         {boughtAt ? (
           <small style={{ color: C.green, fontWeight: 700 }}>✅ выкуплен {fmtTxDate(boughtAt)}</small>
-        ) : (
+        ) : !showWait && (
           <small style={{ color: isDoneState ? C.textTertiary : ageColor(timeRef) }}>{fmtAge(timeRef)}</small>
         )}
         {showBell && <span className="twa-oc-bell">🔔 {reminders}/3</span>}
@@ -3059,14 +3067,14 @@ function OrderCard({
       <div
         role="button"
         tabIndex={0}
-        className="twa-oc-open twa-press-sm"
+        className={`twa-oc-open twa-press-sm${showWait ? " has-wait" : ""}`}
         aria-expanded={expanded}
         onClick={() => { haptic.select(); setExpanded(value => !value); }}
         onKeyDown={e => {
           if (e.key === "Enter" || e.key === " ") { e.preventDefault(); haptic.select(); setExpanded(v => !v); }
         }}
       >
-        {summary()}
+        {showWait ? <><span className="twa-oc-sum">{summary()}</span><WaitRelay split={wait} /></> : summary()}
       </div>
 
       {/* Три цели: главное действие · ID пасса · «···». Ни одной ниже 36 px. */}
@@ -3115,6 +3123,7 @@ function OrderCard({
           </button>
         )}
       </div>
+      {showWait && <WaitHair split={wait} />}
     </article>
 
     <ConfirmBuyoutSheet
@@ -3205,7 +3214,7 @@ function OrderCard({
           {tabBadge && tabBadge.label !== sourceMeta?.label && <b style={{ color: tabBadge.color }}>{tabBadge.label}</b>}
           {boughtAt ? (
             <small style={{ color: C.green, fontWeight: 700 }}>✅ выкуплен {fmtTxDate(boughtAt)}</small>
-          ) : (
+          ) : !showWait && (
             <small style={{ color: isDoneState ? C.textTertiary : ageColor(timeRef) }}>{fmtAge(timeRef)}</small>
           )}
           {showBell && <span className="twa-oc-bell">🔔 {reminders}/3</span>}
@@ -3234,6 +3243,7 @@ function OrderCard({
             {codeAge && <span>код введён {codeAge} назад</span>}
           </span>
         </span>
+        {showWait && <div className="twa-os-wait"><WaitCard split={wait} /></div>}
         {order.status !== "REJECTED" && order.status !== "COMPLETED" && <JourneyTrack journey={journey} labeled />}
       </div>
 

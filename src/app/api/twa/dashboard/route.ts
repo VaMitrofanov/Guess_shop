@@ -106,9 +106,9 @@ async function loadCore() {
         COALESCE(SUM(amount), 0)::int AS "clean",
         COALESCE(SUM(CEIL(amount / 0.7)), 0)::int AS "gross",
         COUNT(*) FILTER (
-          WHERE COALESCE("pendingAt", "createdAt") <= NOW() - INTERVAL '${ATTENTION_BUYOUT_HOURS} hours'
+          WHERE COALESCE("readyAt", "pendingAt", "createdAt") <= NOW() - INTERVAL '${ATTENTION_BUYOUT_HOURS} hours'
         )::int AS "overdue",
-        MIN(COALESCE("pendingAt", "createdAt")) AS "oldestAt"
+        MIN(COALESCE("readyAt", "pendingAt", "createdAt")) AS "oldestAt"
       FROM "WbOrder"
       WHERE "isTest" = false AND ${BUYOUT_QUEUE_SQL}
       GROUP BY 1
@@ -301,7 +301,21 @@ export async function GET(req: NextRequest) {
     daily.push({ date: d.toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit" }), count: day.length, sum: day.reduce((a, o) => a + o.priceWithDisc, 0) });
   }
 
+  /* ⏱ «Старейшие» плитками с кольцом (30.11.2026): дольше всех ждут у нас — от
+     момента, когда пришёл пасс или ключ (`readyAt`), а не от ввода кода. */
+  const oldestQueue = await prisma.$queryRawUnsafe<Array<{ wbCode: string; amount: number; status: string; createdAt: Date; pendingAt: Date | null; readyAt: Date | null }>>(`
+    SELECT "wbCode", "amount", "status"::text AS "status", "createdAt", "pendingAt", "readyAt"
+      FROM "WbOrder"
+     WHERE "isTest" = false AND ${BUYOUT_QUEUE_SQL}
+     ORDER BY COALESCE("readyAt", "pendingAt", "createdAt") ASC
+     LIMIT 4
+  `).catch(() => []);
+
   return NextResponse.json({
+    oldestQueue: oldestQueue.map((o) => ({
+      wbCode: o.wbCode, amount: o.amount, status: o.status,
+      createdAt: o.createdAt.toISOString(), pendingAt: o.pendingAt?.toISOString() ?? null, readyAt: o.readyAt?.toISOString() ?? null,
+    })),
     today:   { orders: todayOrders.length, sum: Math.round(todayOrders.reduce((a, o) => a + o.priceWithDisc, 0)), sales: todaySales.length },
     week:    { orders: weekOrders.length, sum: Math.round(weekOrders.reduce((a, o) => a + o.priceWithDisc, 0)) },
     prevWeek:{ orders: prevWOrders.length, sum: Math.round(prevWOrders.reduce((a, o) => a + o.priceWithDisc, 0)) },

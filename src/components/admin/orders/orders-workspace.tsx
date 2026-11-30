@@ -27,7 +27,7 @@ import FirstInLinePanel from "@/components/admin/first-in-line/first-in-line-pan
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  ageBasis, ageTone, canComplete, fmtAge, grossOf, isHeld, laneOf,
+  ageBasis, ageTone, canComplete, fmtAge, grossOf, isHeld, laneOf, waitSplit,
   LANE_META, canRebuy, orderBadge, orderFlag, packDuplicates, primaryActionFor,
 } from "@/lib/order-presentation";
 import type { LaneId } from "@/lib/order-presentation";
@@ -45,6 +45,7 @@ import {
 import styles from "./orders.module.css";
 import { RB_BUYNOW, type RbxrubySplitCounts, type RbxrubyView } from "@/lib/rbxruby-view";
 import { FAVORITE_MARK, FavoriteIcon, RAISE_MARK, RaiseIcon } from "@/components/icons/order-marks";
+import { WaitRelay } from "@/components/wait-ring";
 import { HOLD_KINDS, HOLD_KIND_META, type HoldKind } from "@/lib/hold-kinds-meta";
 
 const PAGE_SIZE = 50;
@@ -1494,6 +1495,7 @@ function OrderRow({
   const flag = orderFlag(order, live, order.remindersSent ?? 0, { splitProgress: true, packDupIn });
   const action = primaryActionFor(order, live);
   const basis = ageBasis(order);
+  const wait = waitSplit(order);
   const ids = gamepassIdOf(order);
   const parts = order.splitGamepasses ?? [];
 
@@ -1539,7 +1541,10 @@ function OrderRow({
       <span className={styles.client}>{clientLabel(order)}</span>
       <span className={styles.money}>{num(grossOf(order.amount))}<small>R$</small></span>
       <span className={styles.moneyDim}>{num(order.amount)}</span>
-      <span className={styles.age} style={{ color: TONE_COLOR[ageTone(basis)] }}>{fmtAge(basis)}</span>
+      {/* ⏱ «Кольцо в эстафете» (30.11.2026): у покупателя — капсулой, у нас — кольцом. */}
+      {wait.state !== "none"
+        ? <span className={styles.age}><WaitRelay split={wait} size={44} fontSize={12} /></span>
+        : <span className={styles.age} style={{ color: TONE_COLOR[ageTone(basis)] }}>{fmtAge(basis)}</span>}
       {/* 🏷 Сигналы (пометки, заморозка) — первыми в колонке «что с заказом»:
           это и есть его состояние, а не приписка к коду. */}
       <span className={styles.flag} style={{ color: flag ? TONE_COLOR[flag.tone] : "var(--o-muted)" }} title={flag?.text}>

@@ -1,5 +1,7 @@
 "use client";
 
+import { fmtSpan, waitSplit } from "@/lib/order-presentation";
+import { WaitRing } from "@/components/wait-ring";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ChevronRight,
@@ -58,6 +60,8 @@ interface Lane {
 type DbsSnapshot = WbDeliveryQueueSnapshot;
 
 interface DashData {
+  /** ⏱ Дольше всех ждут у нас — плитки с кольцом (30.11.2026). */
+  oldestQueue?: Array<{ wbCode: string; amount: number; status: string; createdAt: string; pendingAt: string | null; readyAt: string | null }>;
   today: { orders: number; sum: number; sales: number };
   week: { orders: number; sum: number };
   prevWeek: { orders: number; sum: number };
@@ -235,6 +239,23 @@ export default function Dashboard({
         <div className="twa-liquid-alert">
           <CircleAlert size={19} />
           <div><strong>WB API недоступен</strong><span>Очереди из БД работают{data.tokenPresent === false ? " · токен WB не задан" : ""}</span></div>
+        </div>
+      )}
+
+      {/* ⏱ Старейшие в очереди — плитки «кольцо в эстафете» (30.11.2026): в кольце —
+          сколько заказ уже у нас, под кодом серым — сколько был у покупателя. */}
+      {(data.oldestQueue?.length ?? 0) > 0 && (
+        <div className="twa-oldest" role="list" aria-label="Старейшие в очереди">
+          {data.oldestQueue!.map(o => {
+            const split = waitSplit({ status: o.status, createdAt: o.createdAt, pendingAt: o.pendingAt, readyAt: o.readyAt, completedAt: null });
+            return (
+              <button key={o.wbCode} type="button" role="listitem" className="twa-oldest-tile twa-press-sm" onClick={() => onOpenOrders?.(o.wbCode)}>
+                <WaitRing split={split} size={56} />
+                <b>{o.wbCode}</b>
+                <small>+{fmtSpan(split.clientMs)}</small>
+              </button>
+            );
+          })}
         </div>
       )}
 

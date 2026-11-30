@@ -35,6 +35,9 @@ export interface PresentableOrder {
   buyoutErrorCode: string | null;
   createdAt: string;
   pendingAt: string | null;
+  /** ⏱ Стал выкупаемым (пришёл пасс/ключ) — граница «у покупателя» / «у нас» (30.11.2026). */
+  readyAt?: string | null;
+  completedAt?: string | null;
   robloxUsername: string | null;
   gpWatchDeclinedAt?: string | null;
   remindersSent?: number | null;
@@ -93,11 +96,87 @@ export function ageTone(iso: string | null | undefined): Tone {
   return "red";
 }
 
-/** Возраст, относящийся к делу: в очереди выкупа — с момента попадания в неё. */
-export function ageBasis(order: Pick<PresentableOrder, "status" | "pendingAt" | "createdAt">): string {
-  return ["PENDING", "IN_PROGRESS"].includes(order.status) && order.pendingAt
-    ? order.pendingAt
+/**
+ * Возраст, относящийся к делу: в очереди выкупа — с момента, когда заказ стал
+ * выкупаемым (`readyAt`; его не сбрасывают «Вернуть в очередь» и «Не дошло»),
+ * без него — с попадания в очередь (`pendingAt`).
+ */
+export function ageBasis(order: Pick<PresentableOrder, "status" | "pendingAt" | "createdAt" | "readyAt">): string {
+  return ["PENDING", "IN_PROGRESS"].includes(order.status) && (order.readyAt || order.pendingAt)
+    ? (order.readyAt || order.pendingAt)!
     : order.createdAt;
+}
+
+/* ── Два времени ожидания (30.11.2026, владелец: «кольцо в эстафете») ─────────
+   У заказа две части пути: у покупателя — от появления в базе до момента, когда
+   пришёл пасс или ключ (`readyAt`), и у нас — от этого момента до сейчас (или до
+   выкупа). Первая — серая и тихая, вторая — цветная, цвет по той же шкале, что
+   `ageTone`. Пасса ещё нет — мяч у покупателя: пунктир без срочного цвета.
+   ────────────────────────────────────────────────────────────────────────── */
+
+export type WaitState = "ours" | "client" | "done" | "none";
+export interface WaitSplit {
+  state: WaitState;
+  /** Сколько у покупателя, мс (для `client` — до сейчас). */
+  clientMs: number;
+  /** Сколько у нас, мс; null — пасса ещё нет. */
+  oursMs: number | null;
+  /** Доля «у нас» на кольце и волоске, % — не меньше 15 и не больше 85, чтобы читались обе части. */
+  oursShare: number;
+  tone: Tone;
+  createdAt: string;
+  readyAt: string | null;
+}
+
+/** Компактно для кольца: «<1м», «50м», «5ч», «1д 3ч», с трёх суток — «12д». */
+export function fmtSpan(ms: number): string {
+  const mins = Math.max(0, ms) / 60_000;
+  if (mins < 1) return "<1м";
+  if (mins < 60) return `${Math.floor(mins)}м`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}ч`;
+  const days = Math.floor(hours / 24);
+  const rest = hours % 24;
+  return days >= 3 || rest === 0 ? `${days}д` : `${days}д ${rest}ч`;
+}
+
+function toneOfMs(ms: number): Tone {
+  const mins = ms / 60_000;
+  if (mins < 120) return "green";
+  if (mins < 720) return "yellow";
+  if (mins < 1440) return "orange";
+  return "red";
+}
+
+const READY_STATUSES = ["PENDING", "IN_PROGRESS", "ERROR"];
+
+export function waitSplit(
+  order: Pick<PresentableOrder, "status" | "createdAt" | "pendingAt" | "readyAt" | "completedAt">,
+  now: number = Date.now(),
+): WaitSplit {
+  const created = new Date(order.createdAt).getTime();
+  const readyIso = order.readyAt || order.pendingAt || null;
+  const ready = readyIso ? Math.max(created, new Date(readyIso).getTime()) : null;
+  const base = { createdAt: order.createdAt, readyAt: readyIso };
+  const share = (client: number, ours: number) => {
+    const total = client + ours;
+    const raw = total > 0 ? (ours / total) * 100 : 50;
+    return Math.round(Math.min(85, Math.max(15, raw)));
+  };
+  if (order.status === "AWAITING_GAMEPASS") {
+    return { ...base, readyAt: null, state: "client", clientMs: now - created, oursMs: null, oursShare: 0, tone: "muted" };
+  }
+  if (READY_STATUSES.includes(order.status) && ready !== null) {
+    const clientMs = ready - created;
+    const oursMs = now - ready;
+    return { ...base, state: "ours", clientMs, oursMs, oursShare: share(clientMs, oursMs), tone: toneOfMs(oursMs) };
+  }
+  if (order.status === "COMPLETED" && ready !== null && order.completedAt) {
+    const clientMs = ready - created;
+    const oursMs = Math.max(0, new Date(order.completedAt).getTime() - ready);
+    return { ...base, state: "done", clientMs, oursMs, oursShare: share(clientMs, oursMs), tone: "muted" };
+  }
+  return { ...base, state: "none", clientMs: now - created, oursMs: null, oursShare: 0, tone: "muted" };
 }
 
 /* ── Бейдж состояния ─────────────────────────────────────────────────────── */

@@ -103,7 +103,7 @@ export async function loadFirstInLine(): Promise<FirstInLine> {
       SELECT "id", "wbCode", "robloxUsername", "amount",
              ${BUYOUT_LANE_SQL} AS "lane",
              "status",
-             COALESCE("pendingAt", "createdAt") AS "since",
+             COALESCE("readyAt", "pendingAt", "createdAt") AS "since",
              "createdAt",
              "gamepassId",
              "isDirectOrder",

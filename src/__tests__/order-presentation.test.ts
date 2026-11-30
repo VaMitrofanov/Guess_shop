@@ -1,6 +1,7 @@
 import {
   ageBasis, ageTone, canComplete, fmtAge, grossOf, isHeld, laneOf,
   orderBadge, orderFlag, primaryActionFor, type PresentableOrder,
+  fmtSpan, waitSplit,
 } from "@/lib/order-presentation";
 
 const base: PresentableOrder = {
@@ -140,5 +141,51 @@ describe("полоса источника", () => {
     expect(laneOf({ orderSource: "WB_DBS", isDirectOrder: false })).toBe("WB_DBS");
     expect(laneOf({ orderSource: "DIRECT", isDirectOrder: true })).toBe("DIRECT");
     expect(laneOf({ orderSource: "WB", isDirectOrder: false })).toBe("WB");
+  });
+});
+
+describe("два времени ожидания (30.11.2026, «кольцо в эстафете»)", () => {
+  const now = Date.now();
+  const at = (h: number) => new Date(now - h * 3600_000).toISOString();
+
+  it("в очереди: у покупателя — до readyAt, у нас — от него; «Вернуть в очередь» (pendingAt) не сбрасывает", () => {
+    const w = waitSplit(order({ createdAt: at(30), readyAt: at(5), pendingAt: at(1) }), now);
+    expect(w.state).toBe("ours");
+    expect(fmtSpan(w.clientMs)).toBe("1д 1ч");
+    expect(fmtSpan(w.oursMs!)).toBe("5ч");
+    expect(w.tone).toBe("yellow");
+    expect(ageBasis(order({ readyAt: at(5), pendingAt: at(1) }))).toBe(at(5));
+  });
+
+  it("без readyAt — от pendingAt, как раньше", () => {
+    const w = waitSplit(order({ createdAt: at(9), pendingAt: at(4), readyAt: null }), now);
+    expect(fmtSpan(w.oursMs!)).toBe("4ч");
+    expect(fmtSpan(w.clientMs)).toBe("5ч");
+  });
+
+  it("пасса нет — мяч у покупателя: без срочного цвета", () => {
+    const w = waitSplit(order({ status: "AWAITING_GAMEPASS", createdAt: at(28), pendingAt: null }), now);
+    expect(w.state).toBe("client");
+    expect(w.oursMs).toBeNull();
+    expect(w.tone).toBe("muted");
+  });
+
+  it("выкуплен: наша часть — до выкупа", () => {
+    const w = waitSplit(order({ status: "COMPLETED", createdAt: at(10), readyAt: at(8), completedAt: at(2) }), now);
+    expect(w.state).toBe("done");
+    expect(fmtSpan(w.oursMs!)).toBe("6ч");
+  });
+
+  it("доля на кольце — от 15 до 85 %, чтобы читались обе части", () => {
+    expect(waitSplit(order({ createdAt: at(24 * 9), readyAt: at(1) }), now).oursShare).toBe(15);
+    expect(waitSplit(order({ createdAt: at(30), readyAt: at(29.9) }), now).oursShare).toBe(85);
+  });
+
+  it("компактный формат для кольца", () => {
+    expect(fmtSpan(20_000)).toBe("<1м");
+    expect(fmtSpan(50 * 60_000)).toBe("50м");
+    expect(fmtSpan(27 * 3600_000)).toBe("1д 3ч");
+    expect(fmtSpan(24 * 3600_000)).toBe("1д");
+    expect(fmtSpan(12 * 24 * 3600_000 + 5 * 3600_000)).toBe("12д");
   });
 });

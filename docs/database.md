@@ -202,7 +202,12 @@ chat event остаётся только маска. `replySign` тоже server
 1000 R$ при выкупе), `saleAmountKopecks`, `purchaseRobuxAmount`,
 `purchaseRateUsdPer1k`, `purchaseUsdToRub`, `purchaseCostKopecks`, `profitKopecks`
 (immutable snapshots точной прибыли новых DIRECT/AVITO),
-`pendingAt` (момент попадания в «К выкупу» — для сортировки), `rejectionReason`,
+`pendingAt` (момент попадания в «К выкупу» — для сортировки; переписывают «Вернуть в очередь» и
+«Не дошло»), `readyAt` (2026-11-30, миграция `20261130_order_ready_at` — заказ стал выкупаемым:
+пришёл пасс/ключ; граница «у покупателя» / «у нас». Ставит **триггер БД** `WbOrder_ready_at`
+(функция `wb_order_ready_at`) из `pendingAt` один раз и заново только при возврате мяча покупателю
+— переход в PENDING из AWAITING_GAMEPASS/REJECTED; код его не пишет. Старые заказы заполнены из
+`AUDIT_GAMEPASS_SUBMITTED`/`pendingAt`), `rejectionReason`,
 `paidAt` (2026-07-06, миграция `20260706_add_paid_at`) — момент подтверждения оплаты
 прямого заказа (`pay_ok:` в TG); DIR без `paidAt` исключён из всех путей выкупа
 (гейт — `docs/twa-admin.md`); бэкфилл: DIR в PENDING/IN_PROGRESS/COMPLETED → `updatedAt`.

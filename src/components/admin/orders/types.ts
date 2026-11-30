@@ -49,6 +49,8 @@ export interface AdminOrder {
   createdAt: string;
   updatedAt: string;
   pendingAt: string | null;
+  /** ⏱ Стал выкупаемым (пришёл пасс/ключ) — граница «у покупателя» / «у нас» (30.11.2026). */
+  readyAt?: string | null;
   completedAt?: string | null;
   /** Кто нажал «Выкуплено» (у автовыкупа пусто — там `purchaserUsername`). */
   completedBy?: string | null;

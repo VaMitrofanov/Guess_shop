@@ -10,7 +10,7 @@ import BasketChip from "./basket-chip";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ageBasis, ageTone, canRebuy, fmtAge, grossOf, laneOf, LANE_META, orderBadge, orderFlag,
+  ageBasis, ageTone, canRebuy, fmtAge, grossOf, laneOf, LANE_META, orderBadge, orderFlag, waitSplit,
   primaryActionFor, nextStepFor, sourceLabel,
 } from "@/lib/order-presentation";
 import { classifyGamepasses, type FitPass, type GamepassFitGroups, type PickerPass } from "@/lib/gamepass-fit";
@@ -22,6 +22,7 @@ import { buyerJourney, type JourneyEventRow, type JourneyNext } from "@/lib/buye
 import { BuyerJourneyPanel, JourneySteps } from "./buyer-journey-panel";
 import { RbxrubyOrderBox } from "@/components/admin/rbxruby/rbxruby-panel";
 import { hasGamepassTool, type GamepassToolId } from "@/lib/gamepass-tools";
+import { WaitCard } from "@/components/wait-ring";
 import { AdminOrder, LiveCheck, TONE_COLOR, clientLabel, contactHref, copyText, gamepassIdOf, gamepassIdsOf, num, rub } from "./types";
 import styles from "./orders.module.css";
 import { FavoriteIcon, RaiseIcon } from "@/components/icons/order-marks";
@@ -560,6 +561,9 @@ export default function OrderDossier({
             )}
 
             <OrderPlaceBox order={order} post={post} onToast={onToast} onChanged={onChanged} />
+
+            {/* ⏱ Два времени — «кольцо в эстафете» (30.11.2026), как в TWA. */}
+            {waitSplit(order).state !== "none" && <div style={{ margin: "4px 0 14px" }}><WaitCard split={waitSplit(order)} /></div>}
 
             <div className={styles.kv}>
               <div><div className={styles.kvKey}>Грязные</div><div className={styles.kvValue}>{num(grossOf(order.amount))}<small>R$</small></div></div>

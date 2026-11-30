@@ -323,10 +323,10 @@ export function rbxrubyBlockingFlag(order: { flags?: unknown }): string | null {
 }
 
 /** Почему правила (группы/номиналы/возраст) не пускают заказ в автовыкуп; null — пускают. */
-function settingsWhy(r: { amount: number; createdAt: Date; pendingAt?: Date | null }, lane: string): string | null {
+function settingsWhy(r: { amount: number; createdAt: Date; pendingAt?: Date | null; readyAt?: Date | null }, lane: string): string | null {
   if (cfg.nominals.length > 0 && !cfg.nominals.includes(r.amount)) return `номинал ${r.amount} R$ выключен в правилах`;
-  // «Ждёт» — с добавления геймпасса, а не с ввода кода (владелец, 30.11.2026).
-  if (cfg.minAgeHours > 0 && (r.pendingAt ?? r.createdAt).getTime() > Date.now() - cfg.minAgeHours * 3600_000) return `моложе ${cfg.minAgeHours} ч — по правилам ждёт`;
+  // «Ждёт» — с момента, когда пришёл пасс/ключ (`readyAt`), а не с ввода кода (владелец, 30.11.2026).
+  if (cfg.minAgeHours > 0 && (r.readyAt ?? r.pendingAt ?? r.createdAt).getTime() > Date.now() - cfg.minAgeHours * 3600_000) return `моложе ${cfg.minAgeHours} ч — по правилам ждёт`;
   if (!(cfg.lanes as string[]).includes(lane)) return "группа выключена в правилах";
   return null;
 }
@@ -367,7 +367,7 @@ async function loadCandidates(limit: number, opts: { all?: boolean; first?: Firs
       },
       orderBy: [{ priorityAt: { sort: "desc", nulls: "last" } }, { isDirectOrder: "desc" }, { createdAt: "asc" }],
       take: opts.all ? 1000 : 300,
-      select: { id: true, wbCode: true, amount: true, gamepassId: true, status: true, createdAt: true, pendingAt: true, flags: true, robloxUsername: true, priorityAt: true, _count: { select: { splitGamepasses: true } } },
+      select: { id: true, wbCode: true, amount: true, gamepassId: true, status: true, createdAt: true, pendingAt: true, readyAt: true, flags: true, robloxUsername: true, priorityAt: true, _count: { select: { splitGamepasses: true } } },
     }),
     opts.first !== undefined ? Promise.resolve(opts.first) : loadFirstInLine().catch(() => null),
   ]);
@@ -389,7 +389,7 @@ async function loadCandidates(limit: number, opts: { all?: boolean; first?: Firs
     if (out.length >= limit) break;
     const lane = laneOf(r.id);
     const blockedWhy = rbxrubyBlockingFlag(r);
-    const extra = { lane, orderAmount: r.amount, createdAt: r.createdAt, waitingSince: r.pendingAt ?? r.createdAt, robloxUsername: r.robloxUsername, priority: Boolean(r.priorityAt), settingsWhy: settingsWhy(r, lane), ...(blockedWhy ? { blockedWhy } : {}) };
+    const extra = { lane, orderAmount: r.amount, createdAt: r.createdAt, waitingSince: r.readyAt ?? r.pendingAt ?? r.createdAt, robloxUsername: r.robloxUsername, priority: Boolean(r.priorityAt), settingsWhy: settingsWhy(r, lane), ...(blockedWhy ? { blockedWhy } : {}) };
     if (r._count.splitGamepasses > 0) {
       const part = await nextSplitPart(r.id);
       if (part) out.push({ id: r.id, wbCode: r.wbCode, amount: part.amount, gamepassId: part.gamepassId, status: String(r.status), part: { id: part.id, position: part.position, count: part.count }, attempt: part.attempt, ...extra });
