@@ -15,6 +15,7 @@ import { HOME_RATES, homeBackground, homeTodo, rateCalc, type HomeStrip } from "
 import { SECTION_COLORS, type SectionId } from "@/lib/section-colors";
 import type { FirstFilter } from "@/lib/first-in-line-view";
 import { C } from "./theme";
+import { SpecRing, SplitChip } from "@/components/wait-ring";
 import { haptic } from "./haptics";
 import { toast } from "./Toast";
 
@@ -176,7 +177,7 @@ function FavoritesTwa({ auth, onOpen, onAll }: { auth: Record<string, string>; o
                   <b style={{ marginLeft: "auto", fontSize: 17, fontWeight: 800 }}>{num(f.amount)} R$</b>
                 </span>
                 <span style={{ fontSize: 15, fontWeight: 700, color: f.state.color }}>{f.state.label}</span>
-                <span style={{ fontSize: 14, color: C.textSecondary, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.nick ? `@${f.nick}` : "ник не указан"}{f.direct ? " · прямой" : ""} · {f.age}</span>
+                <span style={{ fontSize: 14, color: C.textSecondary, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{f.nick ? `@${f.nick}` : "ник не указан"}{f.direct ? " · прямой" : ""} · {f.wait.state !== "none" ? <SplitChip split={f.wait} /> : f.age}</span>
                 {f.note && <span style={{ fontSize: 14, color: C.textSecondary, overflow: "hidden", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>{f.note}</span>}
               </button>
               <button type="button" className="twa-press-sm" onClick={() => void unstar(f.id, f.code)} aria-label={`Убрать ${f.code} из избранного`}
@@ -217,6 +218,8 @@ function StripTwa({ strip: s, open, onTap, plan, onChanged }: {
           <b style={{ fontSize: 18, fontWeight: 700 }}>{s.title}</b>
           <span style={{ fontSize: 14, color: C.textSecondary, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.line}</span>
         </span>
+        {/* ⏱ Самый старый в полосе — кольцом (01.12.2026, «кольца везде»). */}
+        <SpecRing spec={s.ring} size={48} />
         <b style={{ fontSize: 24, fontWeight: 800, color: c.accent }}>{s.count ?? "—"}</b>
         <ChevronRight size={18} color={C.textTertiary} aria-hidden="true" style={{ transform: open ? "rotate(90deg)" : undefined, transition: "transform .15s" }} />
       </button>

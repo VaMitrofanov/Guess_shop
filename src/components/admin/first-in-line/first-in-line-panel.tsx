@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Check } from "lucide-react";
-import { ageTone, fmtAge, type Tone } from "@/lib/order-presentation";
+import { waitSplit, type Tone } from "@/lib/order-presentation";
+import { SERVICE_HEX, TimerRing, WaitRing } from "@/components/wait-ring";
 import type { FirstInLine, FirstInLineOrder } from "@/types/first-in-line";
 import {
   FIRST_UNDO_MS,
-  firstAgeBasis,
   firstCopyableIds,
   firstCopyToast,
   firstGroupTotal,
@@ -365,7 +365,7 @@ export default function FirstInLinePanel({
             const ready = firstReadiness(order, order.gamepassIds.length > 0 ? (order.id in live ? live[order.id] : undefined) : undefined);
             const meta = firstMetaLine(order);
             const note = firstNoteText(order);
-            const basis = firstAgeBasis(order);
+            const wait = waitSplit({ status: order.status, createdAt: order.createdAt, pendingAt: order.since, readyAt: order.since, completedAt: null });
             const deadline = pending[order.id];
             const left = deadline ? Math.max(1, Math.ceil((deadline - now) / 1000)) : 0;
             return (
@@ -390,7 +390,8 @@ export default function FirstInLinePanel({
                 </div>
                 {deadline ? (
                   <div className={styles.undoBox}>
-                    <span>✓ Выкупаю {order.wbCode} через {left} с…</span>
+                    <TimerRing share={(left * 1000 / FIRST_UNDO_MS) * 100} text={`${left}с`} color={SERVICE_HEX} size={36} fontSize={12} label={`выкуп через ${left} с`} />
+                    <span>✓ Выкупаю {order.wbCode}…</span>
                     <button type="button" className={styles.undo} onClick={() => undoComplete(order)}>Отменить</button>
                   </div>
                 ) : noteEdit?.id === order.id ? (
@@ -418,8 +419,8 @@ export default function FirstInLinePanel({
                   </button>
                 )}
                 <span className={styles.amount} title={`${num(order.gross)} грязными → ${num(order.amount)} R$ клиенту`}>{num(order.gross)} R$</span>
-                <span className={cn(styles.age, TONE_CLASS[ageTone(basis)])}
-                  title={order.reason === "rebuy" ? "Ждёт с создания заказа" : "В очереди"}>{fmtAge(basis)}</span>
+                {/* ⏱ Кольцо вместо «1д 3ч» текстом (01.12.2026, «кольца везде»). */}
+                <span className={styles.age}><WaitRing split={wait} size={44} fontSize={12} /></span>
                 <span className={styles.rbx}>
                   <RbxrubyRowAction
                     row={rbx.plan?.rows[order.id]}

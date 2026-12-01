@@ -8,6 +8,7 @@ import BottomSheet from "./BottomSheet";
 import { useRbxrubyPlan } from "@/lib/use-rbxruby-plan";
 import { useRbxrubyBoard } from "@/lib/use-rbxruby-board";
 import { RaiseIcon } from "@/components/icons/order-marks";
+import { SERVICE_HEX, SpanRing, TimerRing } from "@/components/wait-ring";
 import { rbxrubyTheory } from "@/lib/home-sections";
 import {
   LANES, LANE_LABEL, MARKET_SCALE, MARKET_TICKS, NOMINALS, RATE_PRESETS,
@@ -218,7 +219,8 @@ export function RbxrubyBoardTwa({ token }: { token: string }) {
             {d.envOff ? "Рубильник" : d.mode === "dry" ? "Пробный" : "Пауза"}
           </button>
         </div>
-        {live && <span style={{ fontSize: 15, fontWeight: 700, fontVariantNumeric: "tabular-nums", padding: "0 6px", color: C.textSecondary }}>0:{String(Math.min(59, left ?? 0)).padStart(2, "0")}</span>}
+        {/* ⏱ Служебный «отсчёт» до прохода — голубым (01.12.2026, «кольца везде»). */}
+        {live && <TimerRing share={(Math.min(60, left ?? 0) / 60) * 100} text={`${Math.min(59, left ?? 0)}с`} color={SERVICE_HEX} size={44} fontSize={14} label={`до прохода ${Math.min(59, left ?? 0)} с`} />}
         <button type="button" onClick={() => { haptic.select(); setRules(true); }} style={{ font: "inherit", fontSize: 15, fontWeight: 600, minHeight: 44, padding: "0 12px", borderRadius: 12, border: 0, background: "rgba(255,255,255,0.10)", color: C.textPrimary }}>Правила</button>
       </div>
 
@@ -400,8 +402,8 @@ export function RbxrubyBoardTwa({ token }: { token: string }) {
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
           {activeRows.map((a) => (
             <div key={a.orderId} role="button" tabIndex={0} onClick={() => openOrder(a.code)} onKeyDown={(e) => { if (e.key === "Enter") openOrder(a.code); }} style={{ display: "flex", alignItems: "center", gap: 10, padding: 12, borderRadius: 14, border: `1px solid ${C.blue}`, cursor: "pointer" }}>
-              <span className="rbx-spin" aria-hidden="true" />
-              <span style={{ display: "flex", flexDirection: "column" }}><b>{a.code} · {partAmountLabel(a.amount, a.part)}</b><span style={{ fontSize: 14, color: C.textSecondary }}>ищет продавца {agoLabel(a.at, now)}</span></span>
+              <SpanRing since={a.at} now={now} size={48} />
+              <span style={{ display: "flex", flexDirection: "column" }}><b>{a.code} · {partAmountLabel(a.amount, a.part)}</b><span style={{ fontSize: 14, color: C.textSecondary }}>ищет продавца</span></span>
             </div>
           ))}
           {feed.length === 0 && activeRows.length === 0 && <div style={{ fontSize: 15, color: C.textSecondary }}>{qn ? "В ленте не нашлось." : "Пока ничего."}</div>}

@@ -565,8 +565,8 @@ export default function OrderDossier({
 
             <OrderPlaceBox order={order} post={post} onToast={onToast} onChanged={onChanged} />
 
-            {/* ⏱ Два времени — «кольцо в эстафете» (30.11.2026), как в TWA. */}
-            {waitSplit(order).state !== "none" && <div style={{ margin: "4px 0 14px" }}><WaitCard split={waitSplit(order)} /></div>}
+            {/* ⏱ Кольцо, как в TWA (30.11.2026; 01.12 — выкупленный зелёный, «✓ когда · кто»). */}
+            {waitSplit(order).state !== "none" && <div style={{ margin: "4px 0 14px" }}><WaitCard split={waitSplit(order)} by={order.purchaserUsername ?? order.completedBy ?? null} /></div>}
 
             <div className={styles.kv}>
               <div><div className={styles.kvKey}>Грязные</div><div className={styles.kvValue}>{num(grossOf(order.amount))}<small>R$</small></div></div>

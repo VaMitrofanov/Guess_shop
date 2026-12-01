@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { C } from "./theme";
-import { ageColor, fmtAge } from "./age";
 import { haptic } from "./haptics";
 import { toast } from "./Toast";
 import { copyText } from "./clipboard";
@@ -12,10 +11,10 @@ import { canBuyNowRow, nagCardOf, RB_BUYNOW, rbxrubyBadge } from "@/lib/rbxruby-
 import { useRbxrubyPlan } from "@/lib/use-rbxruby-plan";
 import { useRbxrubyBoard } from "@/lib/use-rbxruby-board";
 import { HotCardTwa, RbxrubyRowTwa, RbxrubyStripTwa } from "./RbxrubyTwa";
-import type { Tone } from "@/lib/order-presentation";
+import { waitSplit, type Tone } from "@/lib/order-presentation";
+import { SERVICE_HEX, TimerRing, WaitRing } from "@/components/wait-ring";
 import type { FirstInLine, FirstInLineOrder } from "@/types/first-in-line";
 import {
-  firstAgeBasis,
   firstCopyableIds,
   firstCopyToast,
   firstGroupTotal,
@@ -25,6 +24,7 @@ import {
   firstRushLine,
   firstVisibleGroups,
   FIRST_GROUPS,
+  FIRST_UNDO_MS,
   type FirstFilter,
   type FirstLive,
 } from "@/lib/first-in-line-view";
@@ -388,7 +388,7 @@ export default function FirstInLineBlock({
             const ready = firstReadiness(order, order.gamepassIds.length > 0 ? (order.id in live ? live[order.id] : undefined) : undefined);
             const meta = firstMetaLine(order);
             const note = firstNoteText(order);
-            const basis = firstAgeBasis(order);
+            const wait = waitSplit({ status: order.status, createdAt: order.createdAt, pendingAt: order.since, readyAt: order.since, completedAt: null });
             const deadline = pending[order.id];
             const left = deadline ? Math.max(1, Math.ceil((deadline - now) / 1000)) : 0;
             return (
@@ -400,7 +400,8 @@ export default function FirstInLineBlock({
                     <small>{order.robloxUsername ?? "ник не указан"}</small>
                   </span>
                   <b className="twa-first-sum">{robux(order.gross)}</b>
-                  <span className="twa-first-age" style={{ color: ageColor(basis) }}>{fmtAge(basis)}</span>
+                  {/* ⏱ Кольцо вместо «1д 3ч» текстом (01.12.2026, «кольца везде»). */}
+                  <WaitRing split={wait} size={48} />
                 </button>
                 {(ready || meta || order.rush || order.rbxruby) && (
                   <div className="twa-first-meta">
@@ -420,7 +421,8 @@ export default function FirstInLineBlock({
                 )}
                 {deadline ? (
                   <div className="twa-first-tools">
-                    <span className="twa-first-undo-text">✓ Выкупаю {order.wbCode} через {left} с…</span>
+                    <TimerRing share={(left * 1000 / FIRST_UNDO_MS) * 100} text={`${left}с`} color={SERVICE_HEX} size={44} fontSize={14} label={`выкуп через ${left} с`} />
+                    <span className="twa-first-undo-text">✓ Выкупаю {order.wbCode}…</span>
                     <button type="button" className="twa-first-undo twa-press-sm" onClick={() => undoComplete(order)}>Отменить</button>
                   </div>
                 ) : (

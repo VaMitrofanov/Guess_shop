@@ -18,6 +18,7 @@ import { SECTION_COLORS, type SectionId } from "@/lib/section-colors";
 import type { FirstFilter } from "@/lib/first-in-line-view";
 import { cn } from "@/lib/utils";
 import styles from "./home-v3.module.css";
+import { SpecRing, SplitChip } from "@/components/wait-ring";
 
 /* ─────────────────────────────────────────────────────────────────────────────
    Главная «Сейчас» — версия 3 мокапа (29.11.2026): поиск → автовыкуп с
@@ -155,6 +156,8 @@ function Strip({ strip: s, open, onToggle, plan, onToast, onChanged }: {
           <b>{s.title}</b>
           <span>{s.line}</span>
         </span>
+        {/* ⏱ Самый старый в полосе — кольцом (01.12.2026, «кольца везде»). */}
+        <SpecRing spec={s.ring} size={52} />
         <span className={styles.count}>
           <b style={{ color: c.accent }}>{s.count ?? "—"}</b>
           <small>{s.unit}</small>
@@ -217,7 +220,7 @@ function Favorites({ onToast }: { onToast: (text: string, error?: boolean) => vo
               <button type="button" className={styles.favMain} onClick={() => router.push(`/admin/orders?slice=FAVORITES&order=${encodeURIComponent(f.id)}`)}>
                 <span className={styles.favTop}><b className={styles.favCode}>{f.code}</b><b>{num(f.amount)} R$</b></span>
                 <span className={styles.favState} style={{ color: f.state.color }}>{f.state.label}</span>
-                <span className={styles.favMeta}>{f.nick ? `@${f.nick}` : "ник не указан"}{f.direct ? " · прямой" : ""} · {f.age}</span>
+                <span className={styles.favMeta}>{f.nick ? `@${f.nick}` : "ник не указан"}{f.direct ? " · прямой" : ""} · {f.wait.state !== "none" ? <SplitChip split={f.wait} /> : f.age}</span>
                 {f.note && <span className={styles.favNote}>{f.note}</span>}
               </button>
               <button type="button" className={styles.favStar} style={{ color: c.accent }} onClick={() => void unstar(f.id, f.code)}

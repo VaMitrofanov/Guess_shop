@@ -1927,7 +1927,22 @@ html.twa-route-active [contenteditable="true"] {
 /* ⏱ «Кольцо в эстафете» (30.11.2026): сводка слева, капсула+кольцо справа. */
 .twa-oc-open.has-wait { flex-direction: row; align-items: center; gap: 10px; }
 .twa-oc-sum { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.twa-os-wait { margin: 10px 0 4px; }
+/* ⏱ Паспорт с кольцом (01.12.2026, «кольца везде»): кольцо слева, справа ник, сумма и моменты. */
+.twa-os-pass2 { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 16px; align-items: center; margin: 6px 0 4px; }
+.twa-os-pass2-r { display: flex; flex-direction: column; gap: 7px; min-width: 0; }
+.twa-os-pass2-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; min-width: 0; }
+.twa-os-pass2-nick { min-width: 0; padding: 0; border: 0; background: none; color: #f7f5ff; font-family: inherit; font-size: 24px; font-weight: 700; letter-spacing: -.02em; line-height: 1.15; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.twa-os-pass2-nick i { margin-left: 6px; color: #8e8a99; font-size: 15px; font-style: normal; font-weight: 500; }
+.twa-os-pass2-nick.is-dim { color: #8e8a99; font-size: 18px; font-weight: 600; }
+.twa-os-pass2-sum { flex: none; color: #f7f5ff; font-size: 22px; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.twa-os-pass2-sum small { margin-left: 3px; color: #a8f0be; font-size: 14px; font-weight: 700; }
+/* Пасс и цена одной строкой: слева ID (копировать), справа цена (открыть пасс). */
+.twa-blk-pair { gap: 0; padding: 0; }
+.twa-blk-pair-id { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 6px 0 14px; border: 0; background: transparent; color: inherit; font-family: inherit; text-align: left; }
+.twa-blk-pair-id > i, .twa-blk-pair-price > i { flex: none; color: #aaa4b8; font-size: 16px; font-style: normal; }
+.twa-blk-pair-price { flex: none; display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 14px 0 12px; border-left: 1px solid rgba(255,255,255,.06); color: inherit; text-decoration: none; }
+.twa-blk-pair-price .twa-blk-v { flex: none; }
+.twa-blk-v.is-ok { color: #6ee58d; }
 .twa-oldest { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0 0 12px; }
 .twa-oldest-tile { display: grid; justify-items: center; gap: 6px; padding: 12px 4px 10px; border: 1px solid rgba(255,255,255,.09); border-radius: 16px; background: rgba(41,34,57,.75); color: #f7f5ff; font-family: inherit; }
 .twa-oldest-tile b { font: 600 14px/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .01em; }
@@ -2023,6 +2038,8 @@ html.twa-route-active [contenteditable="true"] {
 .twa-oc-rail { position: absolute; left: 0; top: 9px; bottom: 9px; width: 3px; border-radius: 0 3px 3px 0; }
 .twa-glass-order.has-rail .twa-oc-open { padding-left: 15px; }
 .twa-glass-order.is-done-state { opacity: .8; }
+/* ✅ Выкупленный не гаснет, а зеленеет — его ищут глазами (владелец, 01.12.2026). */
+.twa-glass-order.is-bought { opacity: 1; outline: 1px solid rgba(48,209,88,.38); outline-offset: -1px; }
 
 /* ── Меню «···» ─────────────────────────────────────────────────────────── */
 .twa-oc-menu-head { display: flex; align-items: baseline; gap: 8px; padding: 2px 4px 10px; }

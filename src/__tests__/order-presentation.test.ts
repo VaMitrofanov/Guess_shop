@@ -1,7 +1,7 @@
 import {
   ageBasis, ageTone, canComplete, fmtAge, grossOf, isHeld, laneOf,
   orderBadge, orderFlag, primaryActionFor, type PresentableOrder,
-  fmtSpan, waitSplit,
+  fmtSpan, waitSplit, spanView, countdownView, fmtLeft,
 } from "@/lib/order-presentation";
 
 const base: PresentableOrder = {
@@ -181,11 +181,39 @@ describe("два времени ожидания (30.11.2026, «кольцо в 
     expect(waitSplit(order({ createdAt: at(30), readyAt: at(29.9) }), now).oursShare).toBe(85);
   });
 
+  it("выкуплен без отметки «стал нашим» — всё равно «готово» (зелёное кольцо)", () => {
+    const w = waitSplit(order({ status: "COMPLETED", createdAt: at(10), readyAt: null, pendingAt: null, completedAt: at(2) }), now);
+    expect(w.state).toBe("done");
+    expect(w.oursMs).toBeNull();
+    expect(w.doneAt).toBe(at(2));
+  });
+
   it("компактный формат для кольца", () => {
     expect(fmtSpan(20_000)).toBe("<1м");
     expect(fmtSpan(50 * 60_000)).toBe("50м");
     expect(fmtSpan(27 * 3600_000)).toBe("1д 3ч");
     expect(fmtSpan(24 * 3600_000)).toBe("1д");
     expect(fmtSpan(12 * 24 * 3600_000 + 5 * 3600_000)).toBe("12д");
+  });
+});
+
+describe("«сутки» и «отсчёт» (01.12.2026, «кольца везде»)", () => {
+  const now = Date.now();
+  const ago = (h: number) => new Date(now - h * 3600_000).toISOString();
+  const ahead = (h: number) => new Date(now + h * 3600_000).toISOString();
+
+  it("сутки: дуга замыкается за 24 ч, цвет — та же шкала", () => {
+    expect(spanView(ago(3), now)).toMatchObject({ share: 13, tone: "yellow" });
+    expect(spanView(ago(0.5), now)).toMatchObject({ share: 3, tone: "green" });
+    expect(spanView(ago(30), now)).toMatchObject({ share: 100, tone: "red" });
+    expect(spanView(null, now)).toBeNull();
+  });
+
+  it("отсчёт: цвет по остатку, вышло — красное замкнутое кольцо с минусом", () => {
+    expect(countdownView(ahead(18), ago(6), now)).toMatchObject({ share: 75, tone: "green", over: false });
+    expect(countdownView(ahead(1), ago(23), now)).toMatchObject({ tone: "orange", over: false });
+    const late = countdownView(ago(2), ago(26), now)!;
+    expect(late).toMatchObject({ share: 100, tone: "red", over: true });
+    expect(fmtLeft(late.leftMs)).toBe("−2ч");
   });
 });

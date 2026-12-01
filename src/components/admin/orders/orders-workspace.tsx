@@ -45,7 +45,7 @@ import {
 import styles from "./orders.module.css";
 import { RB_BUYNOW, type RbxrubySplitCounts, type RbxrubyView } from "@/lib/rbxruby-view";
 import { FAVORITE_MARK, FavoriteIcon, RAISE_MARK, RaiseIcon } from "@/components/icons/order-marks";
-import { WaitRelay } from "@/components/wait-ring";
+import { WaitRelay, WaitRing } from "@/components/wait-ring";
 import { HOLD_KINDS, HOLD_KIND_META, type HoldKind } from "@/lib/hold-kinds-meta";
 
 const PAGE_SIZE = 50;
@@ -1618,6 +1618,7 @@ function QueueCard({
   const flag = orderFlag(order, live, order.remindersSent ?? 0, { splitProgress: true, packDupIn });
   const action = primaryActionFor(order, live);
   const basis = ageBasis(order);
+  const wait = waitSplit(order);
 
   return (
     <div
@@ -1637,7 +1638,10 @@ function QueueCard({
         <span style={{ color: TONE_COLOR[LANE_META[lane].tone] }}>{LANE_META[lane].label}</span>
         {order.priorityAt && !isClosed(order) && <span className={styles.prioTag}><RaiseIcon size={13} on /> первый</span>}
         {order.isFavorite && <span className={styles.fav} title="В избранном"><FavoriteIcon size={13} on /></span>}
-        <span className={styles.age} style={{ color: TONE_COLOR[ageTone(basis)] }}>{fmtAge(basis)}</span>
+        {/* ⏱ Кольцо и на телефоне (01.12.2026, «кольца везде»); выкупленный — зелёное с галочкой. */}
+        {wait.state !== "none"
+          ? <WaitRing split={wait} size={36} fontSize={11} />
+          : <span className={styles.age} style={{ color: TONE_COLOR[ageTone(basis)] }}>{fmtAge(basis)}</span>}
         {badge && <span style={{ color: TONE_COLOR[badge.tone] }}>{badge.label}</span>}
         <BasketChip risk={order.risk} />
         <StateWord order={order} />

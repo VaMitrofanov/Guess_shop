@@ -116,6 +116,7 @@ export function ageBasis(order: Pick<PresentableOrder, "status" | "pendingAt" | 
 
 export type WaitState = "ours" | "client" | "done" | "none";
 export interface WaitSplit {
+  /** `done` — выкуплен: зелёное замкнутое кольцо с галочкой (01.12.2026). */
   state: WaitState;
   /** Сколько у покупателя, мс (для `client` — до сейчас). */
   clientMs: number;
@@ -126,6 +127,8 @@ export interface WaitSplit {
   tone: Tone;
   createdAt: string;
   readyAt: string | null;
+  /** Когда выкуплен (только у `done`). */
+  doneAt: string | null;
 }
 
 /** Компактно для кольца: «<1м», «50м», «5ч», «1д 3ч», с трёх суток — «12д». */
@@ -157,7 +160,7 @@ export function waitSplit(
   const created = new Date(order.createdAt).getTime();
   const readyIso = order.readyAt || order.pendingAt || null;
   const ready = readyIso ? Math.max(created, new Date(readyIso).getTime()) : null;
-  const base = { createdAt: order.createdAt, readyAt: readyIso };
+  const base = { createdAt: order.createdAt, readyAt: readyIso, doneAt: order.status === "COMPLETED" ? order.completedAt ?? null : null };
   const share = (client: number, ours: number) => {
     const total = client + ours;
     const raw = total > 0 ? (ours / total) * 100 : 50;
@@ -174,10 +177,70 @@ export function waitSplit(
   if (order.status === "COMPLETED" && ready !== null && order.completedAt) {
     const clientMs = ready - created;
     const oursMs = Math.max(0, new Date(order.completedAt).getTime() - ready);
-    return { ...base, state: "done", clientMs, oursMs, oursShare: share(clientMs, oursMs), tone: "muted" };
+    return { ...base, state: "done", clientMs, oursMs, oursShare: share(clientMs, oursMs), tone: "green" };
+  }
+  /* Выкупленный без отметки «стал нашим» (старые заказы) — всё равно «готово»:
+     зелёное кольцо с галочкой ищут глазами в ленте (владелец, 01.12.2026). */
+  if (order.status === "COMPLETED") {
+    return { ...base, readyAt: null, state: "done", clientMs: 0, oursMs: null, oursShare: 100, tone: "green" };
   }
   return { ...base, state: "none", clientMs: now - created, oursMs: null, oursShare: 0, tone: "muted" };
 }
+
+/* ── Ещё два вида колец (01.12.2026, «кольца везде») ─────────────────────────
+   «Сутки» — ждёт нас, а передачи мяча не было (код оплачен, ВК ждёт ответа):
+   дуга замыкается за 24 часа — ровно когда цвет становится красным.
+   «Отсчёт» — сколько осталось до срока: дуга тает, время вышло — красное
+   замкнутое кольцо с минусом. Цвет — по остатку, а не по прошедшему.
+   ────────────────────────────────────────────────────────────────────────── */
+
+const DAY_MS = 86_400_000;
+
+export interface SpanView {
+  ms: number;
+  /** Доля суток на дуге, % (не меньше 3, чтобы дуга была видна). */
+  share: number;
+  tone: Tone;
+}
+
+export function spanView(sinceIso: string | null | undefined, now: number = Date.now()): SpanView | null {
+  if (!sinceIso) return null;
+  const ms = Math.max(0, now - new Date(sinceIso).getTime());
+  return { ms, share: Math.round(Math.min(100, Math.max(3, (ms / DAY_MS) * 100))), tone: toneOfMs(ms) };
+}
+
+export interface CountdownView {
+  /** Сколько осталось, мс; меньше нуля — срок прошёл. */
+  leftMs: number;
+  /** Доля остатка на дуге, %; 100 у просроченного (кольцо замкнуто). */
+  share: number;
+  over: boolean;
+  tone: Tone;
+}
+
+/** `startIso` — когда отсчёт начался (без него окно — сутки до срока). */
+export function countdownView(
+  dueIso: string | null | undefined,
+  startIso: string | null | undefined,
+  now: number = Date.now(),
+): CountdownView | null {
+  if (!dueIso) return null;
+  const due = new Date(dueIso).getTime();
+  const start = startIso ? new Date(startIso).getTime() : due - DAY_MS;
+  const total = Math.max(60_000, due - start);
+  const leftMs = due - now;
+  if (leftMs < 0) return { leftMs, share: 100, over: true, tone: "red" };
+  const share = Math.round(Math.min(100, Math.max(3, (leftMs / total) * 100)));
+  return { leftMs, share, over: false, tone: share > 50 ? "green" : share > 25 ? "yellow" : "orange" };
+}
+
+/** Какое кольцо нарисовать у полосы/плитки — чистые данные для экранов. */
+export type RingSpec =
+  | { kind: "span"; since: string }
+  | { kind: "relay"; status: string; createdAt: string; since: string };
+
+/** «54м», «1д 3ч», просрочено — «−2ч». */
+export const fmtLeft = (ms: number): string => (ms < 0 ? `−${fmtSpan(-ms)}` : fmtSpan(ms));
 
 /* ── Бейдж состояния ─────────────────────────────────────────────────────── */
 

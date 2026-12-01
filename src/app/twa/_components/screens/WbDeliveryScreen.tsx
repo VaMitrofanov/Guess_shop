@@ -42,6 +42,7 @@ import OrderSheet from "../OrderSheet";
 import { toast } from "../Toast";
 import { copyText } from "../clipboard";
 import css from "./WbDeliveryScreen.module.css";
+import { CountdownRing } from "@/components/wait-ring";
 
 export type WbDeliveryFocus = "waitingCode" | "readyReceive" | "attention" | "inBot" | "notActivated";
 
@@ -367,6 +368,8 @@ export default function WbDeliveryScreen({ token, initialFocus, initialQuery }: 
 function OrderRow({ order, onOpen }: { order: WbDeliveryOrderDto; onOpen: () => void }) {
   const hint = WB_FUNNEL_HINT[order.funnelStep];
   const due = dueLabel(order.deliveryTo);
+  /* ⏱ «Отсчёт» до срока WB (01.12.2026, «кольца везде»): кольцо тает, вышло — красное с минусом. */
+  const ticking = !order.completedAt && !!due;
   return (
     <button type="button" className={`${css.orderCard} ${css[`stage_${order.stage}`] ?? ""}`} onClick={onOpen}>
       <div className={css.cardTop}><span>{orderSubtitle(order)}</span><time>{dateTime(order.updatedAt)}</time></div>
@@ -378,10 +381,10 @@ function OrderRow({ order, onOpen }: { order: WbDeliveryOrderDto; onOpen: () => 
             {order.denomination ? `${order.denomination.toLocaleString("ru-RU")} R$` : "нет номинала"}
             {/* Срок показываем только пока доставка не закрыта: у закрытой он
                 уже неважен, а красная строка на ней читалась бы как проблема. */}
-            {!order.completedAt && due && <> · <b style={{ color: due.overdue ? "#ff8c84" : "#ffbe5c" }}>{due.text}</b></>}
+            {ticking && <> · <b style={{ color: due.overdue ? "#ff8c84" : "#ffbe5c" }}>{due.overdue ? "срок WB прошёл" : "до срока WB"}</b></>}
           </p>
         </div>
-        <ChevronRight />
+        {ticking ? <CountdownRing due={order.deliveryTo} start={order.deliveryFrom ?? order.firstSeenAt} size={48} /> : <ChevronRight />}
       </div>
       <div className={css.cardFooter}>
         <span><MessageCircle /> {order.chatReady ? "чат открыт" : "ждём чат"}</span>

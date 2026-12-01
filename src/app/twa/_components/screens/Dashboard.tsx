@@ -1,7 +1,7 @@
 "use client";
 
 import { fmtSpan, waitSplit } from "@/lib/order-presentation";
-import { WaitRing } from "@/components/wait-ring";
+import { SpanChip, SpanRing, WaitChip, WaitRing } from "@/components/wait-ring";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ChevronRight,
@@ -13,7 +13,7 @@ import {
   Zap,
 } from "lucide-react";
 import { C } from "../theme";
-import { ageColor, fmtAge } from "../age";
+import { fmtAge } from "../age";
 import { haptic } from "../haptics";
 import { toast } from "../Toast";
 import type { PendingCodeOrders } from "@/lib/code-orders-pending";
@@ -287,9 +287,11 @@ export default function Dashboard({
         {codeOrders?.toIssue.map(code => (
           <div key={code.publicId} className="twa-prio-row is-col">
             <div className="twa-prio-line">
+              {/* ⏱ «Сутки» (01.12.2026): сколько код ждёт выдачи с оплаты. */}
+              <SpanRing since={code.paidAt} size={52} />
               <span>
                 <strong>{code.publicId} · {robux(code.denomination)} R$</strong>
-                <small>оплачен {code.paidAt ? `${fmtAge(code.paidAt)} назад` : "—"} · {code.channel === "SITE" ? "сайт" : code.channel}{code.gift ? " · подарок" : ""}</small>
+                <small>{code.paidAt ? "" : "не оплачен · "}{code.channel === "SITE" ? "сайт" : code.channel}{code.gift ? " · подарок" : ""}</small>
               </span>
               {issuing?.id !== code.publicId && (
                 <button type="button" className="twa-press-sm" onClick={() => { haptic.select(); setIssuing({ id: code.publicId, value: "" }); }}>
@@ -324,9 +326,10 @@ export default function Dashboard({
         {directRows.map(row => (
           <div key={row.id}>
             <button type="button" className="twa-prio-row twa-press-sm" onClick={() => { haptic.select(); onOpenOrders?.(row.wbCode); }}>
+              <WaitRing split={waitSplit({ status: row.status, createdAt: row.createdAt, pendingAt: row.since, readyAt: row.since, completedAt: null })} size={52} />
               <span>
                 <strong>{row.robloxUsername ?? "ник не указан"} · {robux(row.amount)} R$</strong>
-                <small>{row.wbCode} · ждёт {fmtAge(row.since)}{row.gamepassIds.length === 0 ? " · пасса нет" : ""}</small>
+                <small>{row.wbCode}{row.gamepassIds.length === 0 ? " · пасса нет" : ""}</small>
               </span>
               <ChevronRight size={18} />
             </button>
@@ -385,7 +388,7 @@ export default function Dashboard({
         )}
         <div className="twa-ori-till">
           <button type="button" className="twa-ori-till-main twa-press-sm" onClick={() => openOrders("BUYOUT")}>
-            <span className="twa-ori-l">К выкупу{buyout.orders > 0 && <> · старейший <b style={{ color: ageColor(buyout.oldestAt) }}>{fmtAge(buyout.oldestAt)}</b></>}</span>
+            <span className="twa-ori-l">К выкупу{buyout.orders > 0 && <> · старейший <SpanChip since={buyout.oldestAt} /></>}</span>
             <strong>{robux(buyout.gross)}<small> R$</small> <em>· {buyout.orders} {plural(buyout.orders, "заказ", "заказа", "заказов")}</em></strong>
             <span className="twa-ori-s">
               клиентам {robux(buyout.clean)}
@@ -406,7 +409,7 @@ export default function Dashboard({
             onClick={() => { haptic.select(); onOpenDelivery?.(dbs.needsUs > 0 ? "readyReceive" : "waitingCode"); }}>
             <span className="twa-ori-l">WB Доставка</span>
             <strong>{dbs.needsUs > 0 ? dbs.needsUs : dbs.unclosed}</strong>
-            <span className="twa-ori-s">{dbs.needsUs > 0 ? "ждут нашего хода" : "ждут покупателя"}{dbs.overdue > 0 ? ` · ${dbs.overdue} просрочено` : dbsOldest ? ` · ${fmtAge(dbsOldest)}` : ""}</span>
+            <span className="twa-ori-s">{dbs.needsUs > 0 ? "ждут нашего хода" : "ждут покупателя"}{dbs.overdue > 0 ? ` · ${dbs.overdue} просрочено` : dbsOldest ? <> · <SpanChip since={dbsOldest} /></> : ""}</span>
           </button>
         )}
         {(data.openClaims?.total ?? 0) > 0 && (
@@ -431,7 +434,7 @@ export default function Dashboard({
             onClick={() => { haptic.select(); setVkOpen(open => !open); }}>
             <span className="twa-ori-l">Ответить в ВК</span>
             <strong>{vkHuman.total}</strong>
-            <span className="twa-ori-s">{vkHuman.oldestAt ? `дольше всех ${fmtAge(vkHuman.oldestAt)}` : "нужен человек"}</span>
+            <span className="twa-ori-s">{vkHuman.oldestAt ? <>дольше всех <SpanChip since={vkHuman.oldestAt} /></> : "нужен человек"}</span>
           </button>
         )}
         {inbox.total > 0 && (
@@ -444,7 +447,7 @@ export default function Dashboard({
         <button type="button" className="twa-ori-tile twa-press-sm" onClick={() => openOrders(awaitingLink.stale > 0 ? "STALE_LINK" : "AWAITING_LINK")}>
           <span className="twa-ori-l">Ждут пасс</span>
           <strong>{awaitingLink.total}</strong>
-          <span className="twa-ori-s">{awaitingLink.stale > 0 ? `молчат ${awaitingLink.stale} · пишет ${awaitingLink.total - awaitingLink.stale}` : `старейший ${fmtAge(awaitingLink.oldestAt)}`}</span>
+          <span className="twa-ori-s">{awaitingLink.stale > 0 ? `молчат ${awaitingLink.stale} · пишет ${awaitingLink.total - awaitingLink.stale}` : <>старейший <WaitChip since={awaitingLink.oldestAt} /></>}</span>
         </button>
         {dbs && dbs.inBot > 0 && (
           <button type="button" className="twa-ori-tile twa-press-sm" onClick={() => { haptic.select(); onOpenDelivery?.("inBot"); }}>
@@ -457,7 +460,7 @@ export default function Dashboard({
           <button type="button" className="twa-ori-tile is-orange twa-press-sm" onClick={() => { haptic.select(); onOpenDelivery?.("notActivated"); }}>
             <span className="twa-ori-l">Коды не открыты</span>
             <strong>{dbs.funnel.notActivated}</strong>
-            <span className="twa-ori-s">{dbs.funnel.notActivatedOldestAt ? `старейшему ${fmtAge(dbs.funnel.notActivatedOldestAt)}` : "напоминания кончились"}</span>
+            <span className="twa-ori-s">{dbs.funnel.notActivatedOldestAt ? <>старейшему <SpanChip since={dbs.funnel.notActivatedOldestAt} /></> : "напоминания кончились"}</span>
           </button>
         )}
         {held.count > 0 && (
@@ -479,7 +482,7 @@ export default function Dashboard({
               <div>
                 <strong>{item.name ?? `VK ${item.vkId}`} · {item.wbCode}</strong>
                 <small>
-                  {item.quote ? `«${item.quote}»` : "без текста"} · <b style={{ color: ageColor(item.at) }}>{fmtAge(item.at)}</b>
+                  {item.quote ? `«${item.quote}»` : "без текста"} · <SpanChip since={item.at} />
                 </small>
               </div>
               <ExternalLink size={17} />

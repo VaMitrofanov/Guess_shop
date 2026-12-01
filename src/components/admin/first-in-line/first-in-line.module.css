@@ -134,7 +134,7 @@
   background: rgba(255, 255, 255, .08); color: #fff; font-weight: 700;
 }
 .amount { grid-area: amount; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
-.age { grid-area: age; text-align: right; font-weight: 650; font-variant-numeric: tabular-nums; }
+.age { grid-area: age; display: flex; justify-content: flex-end; align-items: center; font-weight: 650; font-variant-numeric: tabular-nums; }
 .copy {
   grid-area: copy; min-width: 72px; height: 30px; padding: 0 8px; white-space: nowrap;
   display: grid; place-items: center; border: 1px solid var(--f-line); border-radius: 8px;

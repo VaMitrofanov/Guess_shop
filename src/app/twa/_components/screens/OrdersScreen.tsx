@@ -36,7 +36,7 @@ import {
   waitSplit,
   type Tone,
 } from "@/lib/order-presentation";
-import { WaitCard, WaitHair, WaitRelay } from "@/components/wait-ring";
+import { WaitHair, WaitMoments, WaitRelay, WaitRing, type StepState } from "@/components/wait-ring";
 import { HOLD_PRESETS, parseAdminNote } from "@/lib/order-hold";
 import { MAX_SPLIT_PARTS } from "@/lib/order-gamepass-split";
 import { canOrderAction, ORDER_ACTION_OFF_LABEL, ORDER_ACTIONS } from "@/lib/order-actions";
@@ -62,7 +62,7 @@ type OrderStatus = "AWAITING_PAYMENT" | "PAYMENT_PENDING" | "AWAITING_GAMEPASS" 
 import type { FilterTab } from "@/lib/order-queue";
 import SignalsBoard from "../SignalsBoard";
 import { forgetRecentSearches, loadRecentSearches, rememberRecentSearch } from "@/lib/recent-searches";
-import { buyerJourney, type JourneyEventRow, type JourneyNext } from "@/lib/buyer-journey";
+import { buyerJourney, journeySinceText, type JourneyEventRow, type JourneyNext } from "@/lib/buyer-journey";
 import type { BuyerStepKind } from "../../../../../bots/shared/buyer-step";
 import { JourneyBlock, JourneyHistorySheet, JourneyTrack } from "../BuyerJourney";
 import type { LaneId, OrderNarrow, OrderSlice, OrderSlicesPayload, SliceKey } from "@/lib/order-slices";
@@ -601,13 +601,15 @@ type ActionResult = { ok: boolean; error?: string };
 /* ✅ Выкуплен — одна строка: когда и кто (16.11.2026, владелец: «нам не надо
    объяснять себе, что робуксы в пути»). Повтор уведомления — в «···»; здесь
    кнопка появляется, только если уведомление клиенту НЕ дошло. */
-function BuyoutBlock({ order, by, onResend, resendBusy }: { order: Order; by: string | null; onResend: () => void; resendBusy: boolean }) {
+function BuyoutBlock({ order, by, onResend, resendBusy, compact = false }: { order: Order; by: string | null; onResend: () => void; resendBusy: boolean; compact?: boolean }) {
   const sum = buildBuyoutSummary(order as unknown as BuyoutOrderInput);
   if (!sum) return null;
   const noticeFailed = sum.rows.some(r => r.key === "notice" && r.tone === "red");
+  /* С кольцом в паспорте «✓ когда · кто» уже стоит под ником — здесь остаётся только беда. */
+  if (compact && !noticeFailed) return null;
   return (
     <section aria-label="Заказ выкуплен" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-      <ReadyLineTwa text={`Выкуплен ${sum.when}`} side={by ?? undefined} />
+      {!compact && <ReadyLineTwa text={`Выкуплен ${sum.when}`} side={by ?? undefined} />}
       {noticeFailed && (
         <button type="button" className="twa-press-sm" disabled={resendBusy}
           onClick={e => { e.stopPropagation(); onResend(); }}
@@ -1445,9 +1447,10 @@ function pluralPurchases(n: number): string {
   return `${n} покупок`;
 }
 
+/** МСК, как моменты у кольца: «выкуплен 07:20» в строке и «✓ 03:20» в шторке расходились по поясу телефона (01.12.2026). */
 function fmtTxDate(iso: string): string {
   const d = new Date(iso);
-  return d.toLocaleDateString("ru-RU", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })
+  return d.toLocaleDateString("ru-RU", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Moscow" })
     .replace(",", "");
 }
 
@@ -2743,6 +2746,11 @@ function OrderCard({
     () => buyerJourney(journeyOrder, order.journeyEvents ?? [], live),
     [journeyOrder, order.journeyEvents, live],
   );
+  /* ⏱ Пока ждём покупателя, кольцо — из пяти долек пути (01.12.2026, «кольца везде»):
+     видно, на каком шаге застрял, без полосы шагов под ником. */
+  const waitSteps: StepState[] | null = wait.state === "client" ? journey.steps.map(step => step.state) : null;
+  const waitSince = journeySinceText(journey);
+  const waitText = `${journey.now.text}${waitSince ? ` · ${waitSince}` : ""}`;
   const [historyOpen, setHistoryOpen] = useState(false);
   /* «Следующий шаг»: пассы ника — раскрыть инструмент в шторке; часть
      инструкции — шторка «📨» с уже выбранным пунктом; написать — личка. */
@@ -3058,7 +3066,7 @@ function OrderCard({
   return (
     <>
     <article
-      className={`twa-glass-order${exiting ? " twa-card-exit" : ""}${railColor ? " has-rail" : ""}${isDoneState ? " is-done-state" : ""}${readiness.ready && !railColor ? " is-ready" : ""}${order.rbx?.now ? ` ${RB_BUYNOW}` : ""}`}
+      className={`twa-glass-order${exiting ? " twa-card-exit" : ""}${railColor ? " has-rail" : ""}${isDoneState ? " is-done-state" : ""}${order.status === "COMPLETED" ? " is-bought" : ""}${readiness.ready && !railColor ? " is-ready" : ""}${order.rbx?.now ? ` ${RB_BUYNOW}` : ""}`}
       style={{ background: C.card, borderRadius: 16, overflow: "hidden", boxShadow: SHADOW.card, position: "relative" }}
     >
       {railColor && <span className="twa-oc-rail" style={{ background: railColor }} />}
@@ -3075,7 +3083,7 @@ function OrderCard({
           if (e.key === "Enter" || e.key === " ") { e.preventDefault(); haptic.select(); setExpanded(v => !v); }
         }}
       >
-        {showWait ? <><span className="twa-oc-sum">{summary()}</span><WaitRelay split={wait} /></> : summary()}
+        {showWait ? <><span className="twa-oc-sum">{summary()}</span><WaitRelay split={wait} steps={waitSteps} /></> : summary()}
       </div>
 
       {/* Три цели: главное действие · ID пасса · «···». Ни одной ниже 36 px. */}
@@ -3213,11 +3221,12 @@ function OrderCard({
         <span className="twa-oc-top">
           {sourceMeta && <b style={{ color: sourceMeta.color }}>{sourceMeta.label}</b>}
           {tabBadge && tabBadge.label !== sourceMeta?.label && <b style={{ color: tabBadge.color }}>{tabBadge.label}</b>}
-          {boughtAt ? (
+          {/* С кольцом в паспорте «выкуплен когда · кто» — третьим моментом под ником. */}
+          {!showWait && (boughtAt ? (
             <small style={{ color: C.green, fontWeight: 700 }}>✅ выкуплен {fmtTxDate(boughtAt)}</small>
-          ) : !showWait && (
+          ) : (
             <small style={{ color: isDoneState ? C.textTertiary : ageColor(timeRef) }}>{fmtAge(timeRef)}</small>
-          )}
+          ))}
           {showBell && <span className="twa-oc-bell">🔔 {reminders}/3</span>}
           {order.priorityAt && <span className="twa-oc-prio" title="Поднят — выкупать первым"><RaiseIcon size={14} on /> первый</span>}
         {/* ★ Избранное видно в ленте (30.11.2026): до этого — только счётчик вкладки, и заказ терялся. */}
@@ -3236,16 +3245,39 @@ function OrderCard({
         </span>
         {/* Паспорт (16.11.2026): ник крупно слева, сумма справа — нашли по коду
             и сразу видим, чей заказ и на сколько. */}
-        <span className="twa-os-passport">
-          <strong style={nickIsGuess ? { color: C.yellow } : undefined}>{nick ?? "ник не указан"}</strong>
-          <span className="twa-os-amount">
-            <b>{displayAmount.toLocaleString("ru-RU")}<small>R$</small></b>
-            {displayAmount !== order.amount && <span>клиенту {order.amount.toLocaleString("ru-RU")}</span>}
-            {codeAge && <span>код введён {codeAge} назад</span>}
-          </span>
-        </span>
-        {showWait && <div className="twa-os-wait"><WaitCard split={wait} /></div>}
-        {order.status !== "REJECTED" && order.status !== "COMPLETED" && <JourneyTrack journey={journey} labeled />}
+        {showWait ? (
+          /* Паспорт с кольцом (01.12.2026, мокап «кольца везде»): кольцо слева от ника
+             заменило отдельный блок с большим кольцом, дольки кольца — полосу шагов,
+             ник копируется тапом — строки «Ник» в «Выкупе» больше нет. */
+          <div className="twa-os-pass2">
+            <WaitRing split={wait} size={80} thick={8} steps={waitSteps} />
+            <div className="twa-os-pass2-r">
+              <div className="twa-os-pass2-top">
+                {nick ? (
+                  <button type="button" className="twa-os-pass2-nick twa-press-sm" style={nickIsGuess ? { color: C.yellow } : undefined}
+                    aria-label={`Скопировать ник ${nick}`} onClick={() => copyAnd(nick, "nick", `Ник ${nick} скопирован`)}>
+                    {nick}<i aria-hidden="true">{copied === "nick" ? "✓" : "⧉"}</i>
+                  </button>
+                ) : <strong className="twa-os-pass2-nick is-dim">ник не указан</strong>}
+                <b className="twa-os-pass2-sum">{displayAmount.toLocaleString("ru-RU")}<small>R$</small></b>
+              </div>
+              <WaitMoments split={wait} by={boughtBy} waitingText={waitText}
+                extra={displayAmount !== order.amount ? `клиенту ${order.amount.toLocaleString("ru-RU")}` : undefined} />
+            </div>
+          </div>
+        ) : (
+          <>
+            <span className="twa-os-passport">
+              <strong style={nickIsGuess ? { color: C.yellow } : undefined}>{nick ?? "ник не указан"}</strong>
+              <span className="twa-os-amount">
+                <b>{displayAmount.toLocaleString("ru-RU")}<small>R$</small></b>
+                {displayAmount !== order.amount && <span>клиенту {order.amount.toLocaleString("ru-RU")}</span>}
+                {codeAge && <span>код введён {codeAge} назад</span>}
+              </span>
+            </span>
+            {order.status !== "REJECTED" && order.status !== "COMPLETED" && <JourneyTrack journey={journey} labeled />}
+          </>
+        )}
       </div>
 
       <div className="twa-os-body">
@@ -3266,9 +3298,8 @@ function OrderCard({
           <span aria-hidden="true">🤖</span>RBXRUBY выкупает этот заказ — руками не покупать
         </div>
       )}
-      {!rbxBusy && !isDoneState && !order.heldAt && readiness.ready && !orderNow(order) && (
-        <ReadyLineTwa text="Всё сходится — можно выкупать" />
-      )}
+      {/* «Всё сходится» — одной плашкой в заголовке «Выкупа» (01.12.2026): отдельная
+          зелёная строка повторяла её же. */}
 
       {/* 📣 Покупатель пишет в поддержку — только тогда блок и «Ответ клиенту».
           Молчит — карточка пустая, только выкуп. */}
@@ -3295,7 +3326,7 @@ function OrderCard({
 
         {/* 0. Выкуплен — первым: когда, кто, сколько, дошло ли до клиента. */}
         {order.status === "COMPLETED" && (
-          <BuyoutBlock order={order} by={boughtBy} resendBusy={resendBusy} onResend={() => resendCompletedNotice()} />
+          <BuyoutBlock order={order} by={boughtBy} resendBusy={resendBusy} onResend={() => resendCompletedNotice()} compact={showWait} />
         )}
 
         {/* 🛒 Выкуп (редизайн 11.11.2026, мокап «Карточка заказа — редизайн»): всё,
@@ -3320,7 +3351,8 @@ function OrderCard({
                 <span aria-hidden="true">🛒</span><h4>Выкуп</h4>
                 <em className={`twa-blk-pill ${passState.tone}`}>{passState.icon} {passState.text}</em>
               </div>
-              {nick ? (
+              {/* Ник — крупно в паспорте с кольцом и копируется там же (01.12.2026). */}
+              {!showWait && (nick ? (
                 <button type="button" className={`twa-blk-row twa-press-sm${nickIsGuess ? " is-guess" : ""}`}
                   onClick={() => copyAnd(nick, "nick", `Ник ${nick} скопирован`)}>
                   <span className="twa-blk-l">🎮 {nickIsGuess ? "Ник?" : "Ник"}</span>
@@ -3329,28 +3361,29 @@ function OrderCard({
                 </button>
               ) : (
                 <div className="twa-blk-row"><span className="twa-blk-l">🎮 Ник</span><span className="twa-blk-v is-dim">не указан</span></div>
-              )}
+              ))}
               {split.length > 0 ? (
                 <div className="twa-blk-inset">
                   <SplitPartsBlock parts={split} orderAmount={order.amount} orderId={order.id} token={token} onChanged={onMoved} />
                 </div>
               ) : passId ? (
-                <>
-                  <button type="button" className="twa-blk-row twa-press-sm" aria-label="Скопировать ID пасса"
+                /* Пасс и цена — одной строкой (01.12.2026): слева ID копируется,
+                   справа цена открывает пасс в Roblox. Статус цены — в плашке блока. */
+                <div className="twa-blk-row twa-blk-pair">
+                  <button type="button" className="twa-blk-pair-id twa-press-sm" aria-label="Скопировать ID пасса"
                     onClick={() => void copyPassAndVerify(passId, "ID пасса")}>
-                    <span className="twa-blk-l">🎫 Пасс</span>
+                    <span aria-hidden="true">🎫</span>
                     <span className="twa-blk-v is-mono">{passId}</span>
                     <i aria-hidden="true">{copied === "pass" ? "✓" : "⧉"}</i>
                   </button>
-                  <a className="twa-blk-row" href={`https://www.roblox.com/game-pass/${passId}`} target="_blank" rel="noreferrer">
-                    <span className="twa-blk-l">💰 Цена</span>
+                  <a className="twa-blk-pair-price" href={`https://www.roblox.com/game-pass/${passId}`} target="_blank" rel="noreferrer"
+                    aria-label={live?.isForSale === false ? "Снят с продажи — открыть пасс" : live?.priceMismatch ? "Не та цена — открыть пасс" : "Открыть пасс в Roblox"}>
                     <span className={`twa-blk-v ${passState.tone}`}>
                       {live?.livePrice != null ? `${live.livePrice.toLocaleString("ru-RU")} R$` : `${Math.ceil(order.amount / 0.7).toLocaleString("ru-RU")} R$`}
-                      <small>{live?.isForSale === false ? " · снят с продажи" : live?.priceMismatch ? " · не та цена" : live ? " · в продаже" : ""}</small>
                     </span>
                     <i aria-hidden="true">↗</i>
                   </a>
-                </>
+                </div>
               ) : order.gamepassUrl ? (
                 <a className="twa-blk-row" href={order.gamepassUrl} target="_blank" rel="noreferrer">
                   <span className="twa-blk-l">🔗 Ссылка</span>

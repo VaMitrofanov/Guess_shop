@@ -12,7 +12,7 @@ import type { FirstInLine, FirstInLineOrder } from "@/types/first-in-line";
 import type { PendingCodeOrders } from "@/lib/code-orders-pending";
 import type { RbxrubyOverviewView } from "@/lib/rbxruby-view";
 import type { SectionId } from "@/lib/section-colors";
-import { fmtAge } from "@/lib/order-presentation";
+import { fmtAge, type RingSpec } from "@/lib/order-presentation";
 
 const num = (n: number) => n.toLocaleString("ru-RU");
 
@@ -30,6 +30,8 @@ export interface HomeStrip {
   rbxIds?: string[];
   /** Доля для полоски прогресса (0…1) — только у «В фоне». */
   progress?: number | null;
+  /** ⏱ Кольцо самого старого в полосе (01.12.2026, «кольца везде»): время — в кольце, не в строке. */
+  ring?: RingSpec | null;
 }
 
 export interface HomeInput {
@@ -55,6 +57,12 @@ function groupRows(first: FirstInLine | null, reason: FirstInLineOrder["reason"]
   return (first?.rows ?? []).filter((r) => r.reason === reason);
 }
 
+/** Эстафета самого старого заказа группы («у нас» — с `since`). */
+function oldestRing(rows: FirstInLineOrder[]): RingSpec | null {
+  const o = [...rows].sort((a, b) => a.since.localeCompare(b.since))[0];
+  return o ? { kind: "relay", status: o.status, createdAt: o.createdAt, since: o.since } : null;
+}
+
 /** «Сделать»: порядок — коды, «ебут мозги», прямые, выкупить снова, поднятые. Пустые прячем, кроме кодов и прямых. */
 export function homeTodo(input: HomeInput): HomeStrip[] {
   const { first, codes } = input;
@@ -65,8 +73,9 @@ export function homeTodo(input: HomeInput): HomeStrip[] {
   out.push({
     id: "codes", title: "Коды", count: codeN, unit: "выдать", hot: codeN > 0,
     line: codeN > 0
-      ? `${(codes?.toIssue ?? []).slice(0, 3).map((c) => num(c.denomination)).join(" + ")} R$${codeN > 3 ? " …" : ""} · старейший оплачен ${fmtAge(oldest?.paidAt ?? null)} назад`
+      ? `${(codes?.toIssue ?? []).slice(0, 3).map((c) => num(c.denomination)).join(" + ")} R$${codeN > 3 ? " …" : ""}`
       : "выдавать нечего",
+    ring: codeN > 0 && oldest?.paidAt ? { kind: "span", since: oldest.paidAt } : null,
   });
 
   const rush = groupRows(first, "rush");
@@ -77,6 +86,7 @@ export function homeTodo(input: HomeInput): HomeStrip[] {
     out.push({
       id: "rush", title: "Ебут мозги", count: rushN, unit: orders(rushN), hot: true, group: "rush", rbxIds: ids,
       line: loud ? `громче всех ${loud.wbCode} — ${loud.rush?.count ?? 1} ${plural(loud.rush?.count ?? 1, "сообщение", "сообщения", "сообщений")}` : "торопят",
+      ring: oldestRing(rush),
     });
   }
 
@@ -87,7 +97,8 @@ export function homeTodo(input: HomeInput): HomeStrip[] {
   out.push({
     id: "direct", title: "Прямые", count: directN, unit: "к выкупу", hot: false, group: "direct",
     rbxIds: input.buyable?.(direct.map((r) => r.id)) ?? [],
-    line: oldestDirect ? `${oldestDirect.wbCode} · ${num(oldestDirect.amount)} R$ · ждёт ${fmtAge(oldestDirect.since)}` : "прямых нет",
+    line: oldestDirect ? `${oldestDirect.wbCode} · ${num(oldestDirect.amount)} R$` : "прямых нет",
+    ring: oldestRing(direct),
   });
 
   const rebuyN = first?.rebuy ?? groupRows(first, "rebuy").length;
@@ -96,6 +107,7 @@ export function homeTodo(input: HomeInput): HomeStrip[] {
       id: "rebuy", title: "Выкупить снова", count: rebuyN, unit: orders(rebuyN), hot: false, group: "rebuy",
       rbxIds: input.buyable?.(groupRows(first, "rebuy").map((r) => r.id)) ?? [],
       line: "отмечены выкупленными, но робуксы не дошли",
+      ring: oldestRing(groupRows(first, "rebuy")),
     });
   }
 
@@ -105,6 +117,7 @@ export function homeTodo(input: HomeInput): HomeStrip[] {
       id: "pinned", title: "Подняты вручную", count: pinnedN, unit: orders(pinnedN), hot: false, group: "pinned",
       rbxIds: input.buyable?.(groupRows(first, "pinned").map((r) => r.id)) ?? [],
       line: "выкупать первыми",
+      ring: oldestRing(groupRows(first, "pinned")),
     });
   }
   return out;

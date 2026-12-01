@@ -11,7 +11,8 @@ import {
   TriangleAlert,
   Zap,
 } from "lucide-react";
-import { fmtAge, ageTone, type Tone } from "@/lib/order-presentation";
+import { fmtAge, waitSplit } from "@/lib/order-presentation";
+import { CountdownChip, SpanChip, SpanRing, WaitChip, WaitRing } from "@/components/wait-ring";
 import type { AdminOverview, OverviewFeedRow, OverviewQueueOrder } from "@/types/admin-overview";
 import FirstInLinePanel from "@/components/admin/first-in-line/first-in-line-panel";
 import styles from "./overview.module.css";
@@ -37,18 +38,6 @@ import { cn } from "@/lib/utils";
    оборота, который идёт через WB).
    ───────────────────────────────────────────────────────────────────────── */
 
-const TONE_CLASS: Record<Tone, string> = {
-  green: styles.toneGreen,
-  yellow: styles.toneYellow,
-  orange: styles.toneOrange,
-  red: styles.toneRed,
-  blue: styles.toneBlue,
-  ice: styles.toneIce,
-  accent: styles.toneAccent,
-  muted: styles.toneMuted,
-  pink: styles.tonePink,
-  purple: styles.tonePurple,
-};
 
 const LANE_LABEL: Record<OverviewQueueOrder["lane"], string> = {
   WB: "Wildberries",
@@ -86,19 +75,6 @@ function awayLabel(sinceIso: string): string {
   const days = Math.floor(hours / 24);
   return `${days} ${plural(days, "день", "дня", "дней")}`;
 }
-
-/** «через 54 мин» / «2 д 19 ч назад» — срок WB словами. */
-function dueLabel(iso: string): string {
-  const diff = Date.parse(iso) - Date.now();
-  const mins = Math.round(Math.abs(diff) / 60_000);
-  const body = mins < 60
-    ? `${mins} мин`
-    : mins < 1440
-      ? `${Math.floor(mins / 60)} ч${mins % 60 ? ` ${mins % 60} мин` : ""}`
-      : `${Math.floor(mins / 1440)} ${plural(Math.floor(mins / 1440), "день", "дня", "дней")}`;
-  return diff >= 0 ? `через ${body}` : `${body} назад`;
-}
-
 
 async function post(payload: Record<string, unknown>): Promise<{ ok: boolean; error?: string }> {
   try {
@@ -319,9 +295,11 @@ export default function OverviewScreen({
             </header>
             {data.codeOrders?.toIssue.map((code) => (
               <div key={code.publicId} className={styles.prioRow}>
+                {/* ⏱ «Сутки» (01.12.2026): сколько код ждёт выдачи с оплаты. */}
+                <SpanRing since={code.paidAt} size={44} fontSize={12} />
                 <span>
                   <strong>{code.publicId} · {num(code.denomination)} R$</strong>
-                  <small>оплачен {code.paidAt ? `${fmtAge(code.paidAt)} назад` : "—"} · {code.channel === "SITE" ? "сайт" : code.channel}{code.gift ? " · подарок" : ""}</small>
+                  <small>{code.paidAt ? "" : "не оплачен · "}{code.channel === "SITE" ? "сайт" : code.channel}{code.gift ? " · подарок" : ""}</small>
                 </span>
                 {/* 🎟 Выдача прямо отсюда (16.11.2026): то же ядро, что у бота. */}
                 {issuing?.id === code.publicId ? (
@@ -347,9 +325,10 @@ export default function OverviewScreen({
             </header>
             {directRows.map((row) => (
               <Link key={row.id} className={styles.prioRow} href={`/admin/orders?q=${encodeURIComponent(row.wbCode)}`}>
+                <WaitRing split={waitSplit({ status: row.status, createdAt: row.createdAt, pendingAt: row.since, readyAt: row.since, completedAt: null })} size={44} fontSize={12} />
                 <span>
                   <strong>{row.robloxUsername ?? "ник не указан"} · {num(row.amount)} R$</strong>
-                  <small>{row.wbCode} · ждёт {fmtAge(row.since)}{row.gamepassIds.length === 0 ? " · пасса нет" : ""}</small>
+                  <small>{row.wbCode}{row.gamepassIds.length === 0 ? " · пасса нет" : ""}</small>
                 </span>
                 <RbxDirectAction orderId={row.id} code={row.wbCode} onToast={showToast} onDone={() => void refresh(true)} />
               </Link>
@@ -414,7 +393,7 @@ export default function OverviewScreen({
                   <span className={styles.amount} title={`${num(order.gross)} грязными → ${num(order.amount)} R$ клиенту`}>
                     {num(order.amount)}
                   </span>
-                  <span className={cn(styles.age, TONE_CLASS[ageTone(order.since)])}>{fmtAge(order.since)}</span>
+                  <span className={styles.age}><SpanRing since={order.since} size={36} fontSize={11} /></span>
                   <button
                     type="button"
                     className={styles.tick}
@@ -468,10 +447,10 @@ export default function OverviewScreen({
                 <span className={styles.toneOrange}><b>{dbs.dueSoon}</b> истекает в ближайшие 4 ч</span>
               )}
               {dbs.overdue === 0 && dbs.dueSoon === 0 && dbs.nextDueAt && (
-                <span>ближайший срок <b>{dueLabel(dbs.nextDueAt)}</b></span>
+                <span>ближайший срок <CountdownChip due={dbs.nextDueAt} /></span>
               )}
               {dbsOldest && (
-                <span>старейший <b className={TONE_CLASS[ageTone(dbsOldest)]}>{fmtAge(dbsOldest)}</b></span>
+                <span>старейший <SpanChip since={dbsOldest} /></span>
               )}
             </div>
 
@@ -494,7 +473,7 @@ export default function OverviewScreen({
                       <div className={styles.dbsRowWhy}>
                         {row.deliveryTo && (
                           <b className={overdue ? styles.toneRed : styles.toneOrange}>
-                            {overdue ? `срок WB истёк ${dueLabel(row.deliveryTo)}` : `срок WB ${dueLabel(row.deliveryTo)}`}
+                            срок WB <CountdownChip due={row.deliveryTo} />
                           </b>
                         )}
                         <small>
@@ -559,7 +538,7 @@ export default function OverviewScreen({
               <Link className={cn(styles.laneRow, styles.dbsLost)} href="/admin/wildberries/delivery?focus=notActivated">
                 <span>
                   {dbs.funnel.notActivated} {plural(dbs.funnel.notActivated, "код не открыт", "кода не открыты", "кодов не открыты")}
-                  {dbs.funnel.notActivatedOldestAt && ` · старейшему ${fmtAge(dbs.funnel.notActivatedOldestAt)}`}
+                  {dbs.funnel.notActivatedOldestAt && <> · старейшему <SpanChip since={dbs.funnel.notActivatedOldestAt} /></>}
                 </span>
                 <b>{dbs.funnel.notActivatedNudged > 0 ? `напоминания кончились у ${dbs.funnel.notActivatedNudged}` : "разобрать"}</b>
               </Link>
@@ -601,7 +580,7 @@ export default function OverviewScreen({
           <div className={styles.laneRows}>
             <div className={styles.laneRow}>
               <span>Старейший</span>
-              <b className={TONE_CLASS[ageTone(link.age.oldestAt)]}>{fmtAge(link.age.oldestAt)}</b>
+              <b><WaitChip since={link.age.oldestAt} /></b>
             </div>
             <div className={styles.laneRow}>
               <span>Бот ещё пишет</span>
@@ -621,7 +600,7 @@ export default function OverviewScreen({
               <b>{errors.orders}</b>
             </header>
             <div className={styles.laneMeta}>
-              <span>старейшая <b className={TONE_CLASS[ageTone(errors.age.oldestAt)]}>{fmtAge(errors.age.oldestAt)}</b></span>
+              <span>старейшая <SpanChip since={errors.age.oldestAt} /></span>
             </div>
             <div className={styles.laneRows}>
               {errors.reasons.map(reason => (
@@ -793,7 +772,7 @@ function DiffPanel({
               </strong>
               <small>
                 осталось <b>{num(data.slices.slices.BUYOUT.gross)} R$</b> грязными
-                {data.slices.slices.BUYOUT.age.oldestAt && <> · старейшему <b>{fmtAge(data.slices.slices.BUYOUT.age.oldestAt)}</b></>}
+                {data.slices.slices.BUYOUT.age.oldestAt && <> · старейшему <SpanChip since={data.slices.slices.BUYOUT.age.oldestAt} /></>}
               </small>
             </div>
             <div className={styles.diffTile}>
