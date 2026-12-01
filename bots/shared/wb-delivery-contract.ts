@@ -259,7 +259,7 @@ const WbClaimSchema = z.object({
   id: z.string(),
   srid: OptionalString,
   nm_id: OptionalNumber,
-  /** 1 — на рассмотрении, 2 — решение принято (см. `status_ex`). */
+  /** 0 — на рассмотрении, 1 — отказ, 2 — одобрено (сверено 01.12.2026, `wb-claim-state.ts`). */
   status: OptionalNumber,
   status_ex: OptionalNumber,
   user_comment: OptionalString,
@@ -268,6 +268,8 @@ const WbClaimSchema = z.object({
   /** Название товара и цена, ₽ — для поиска заявки в кабинете (27.11.2026). */
   imt_name: OptionalString,
   price: OptionalNumber,
+  /** Что WB разрешает продавцу по заявке (approvedbs1, autorefund1, rejectcustom…). */
+  actions: OptionalArray(z.string()),
 });
 
 export const WbClaimsResponseSchema = z.object({

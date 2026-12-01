@@ -45,17 +45,21 @@ export function hasOpenClaimFlag(flags: unknown): { at: string; detail: string |
   return f ? { at: f.at, detail: f.detail ?? null } : null;
 }
 
-export default function WbClaimPanel({ code, token, flags, onChanged }: {
+export default function WbClaimPanel({ code, token, flags, onChanged, delivered = false }: {
   code: string;
   token: string;
   flags: unknown;
   onChanged: () => void;
+  /** Заказ уже выкуплен (01.12.2026): робуксы у покупателя, выкупать нечего —
+   *  главное отклонить заявку, иначе WB может вернуть деньги (WPAVGY6, SSN637W). */
+  delivered?: boolean;
 }) {
   const flag = hasOpenClaimFlag(flags);
   const [claim, setClaim] = useState<ClaimView | null | undefined>(undefined);
   const [mode, setMode] = useState<"idle" | "reject" | "refund">("idle");
-  const [reasonIdx, setReasonIdx] = useState(0);
-  const [comment, setComment] = useState(REASONS[0].text);
+  const firstReason = delivered ? 1 : 0;
+  const [reasonIdx, setReasonIdx] = useState(firstReason);
+  const [comment, setComment] = useState(REASONS[firstReason].text);
   const [busy, setBusy] = useState(false);
   /** Итог прямо в блоке: на сайте нет тостов TWA. */
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
@@ -91,8 +95,8 @@ export default function WbClaimPanel({ code, token, flags, onChanged }: {
         haptic.notify("error"); toast(text, "error"); setNote({ ok: false, text });
         return;
       }
-      const text = decision === "reject" ? "Возврат отклонён — заказ в очереди"
-        : decision === "keep" ? "Пометка снята — заказ в очереди, заявку решите в WB"
+      const text = decision === "reject" ? (delivered ? "Возврат отклонён в WB" : "Возврат отклонён — заказ в очереди")
+        : decision === "keep" ? (delivered ? "Пометка снята — заявку решите в WB" : "Пометка снята — заказ в очереди, заявку решите в WB")
         : "Деньги вернутся покупателю — заказ заморожен";
       haptic.notify("success"); toast(text, "success"); setNote({ ok: true, text });
       setMode("idle");
@@ -118,7 +122,7 @@ export default function WbClaimPanel({ code, token, flags, onChanged }: {
         <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
           <strong style={{ fontSize: 17, color: C.textPrimary }}>Просит возврат на WB</strong>
           <span style={{ fontSize: 14, color: C.textSecondary }}>
-            {fmtAge(openedAt)} назад · {claim === undefined ? "смотрим заявку…" : claim?.decided ? (claim.refunded ? "WB вернул деньги" : "WB уже решил") : "ждёт вашего решения"}
+            {fmtAge(openedAt)} назад · {claim === undefined ? "смотрим заявку…" : claim?.decided ? (claim.refunded ? "WB вернул деньги" : "WB отказал") : "ждёт вашего решения"}{delivered ? " · робуксы уже выданы" : ""}
           </span>
         </div>
       </div>
@@ -134,14 +138,14 @@ export default function WbClaimPanel({ code, token, flags, onChanged }: {
             <button type="button" className="twa-press" disabled={busy}
               onClick={() => { haptic.impact("light"); setMode("reject"); }}
               style={{ minHeight: 52, border: 0, borderRadius: 14, background: C.green, color: "#08210f", fontSize: 17, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
-              <Check size={18} aria-hidden="true" /> Отклонить и выкупить
+              <Check size={18} aria-hidden="true" /> {delivered ? "Отклонить: робуксы уже выданы" : "Отклонить и выкупить"}
             </button>
           )}
           {/* Просто выкупить (владелец 27.11.2026): в WB ничего не уходит, заявку админ решает сам. */}
           <button type="button" className="twa-press-sm" disabled={busy}
             onClick={() => { haptic.select(); void send("keep"); }}
             style={{ minHeight: 46, borderRadius: 14, background: "rgba(48,209,88,0.12)", border: `1px solid ${C.green}66`, color: C.green, fontSize: 15, fontWeight: 600 }}>
-            Просто выкупить · заявку решу сам
+            {delivered ? "Решу в кабинете WB · снять пометку" : "Просто выкупить · заявку решу сам"}
           </button>
           {canAct && claim!.canRefund && (
             <button type="button" className="twa-press-sm" disabled={busy}
@@ -151,7 +155,9 @@ export default function WbClaimPanel({ code, token, flags, onChanged }: {
             </button>
           )}
           <span style={{ fontSize: 13, color: C.textSecondary, lineHeight: 1.4 }}>
-            Отказ уходит в WB с вашим комментарием. «Просто выкупить» в WB ничего не шлёт. В обоих случаях заказ в очереди. Возврат подтверждает заявку — заказ замораживается.
+            {delivered
+              ? "Отказ уходит в WB с вашим комментарием. Не ответите — WB может вернуть деньги, а робуксы у покупателя уже есть."
+              : "Отказ уходит в WB с вашим комментарием. «Просто выкупить» в WB ничего не шлёт. В обоих случаях заказ в очереди. Возврат подтверждает заявку — заказ замораживается."}
           </span>
         </>
       )}
@@ -203,7 +209,9 @@ export default function WbClaimPanel({ code, token, flags, onChanged }: {
 
       {claim !== undefined && !canAct && mode === "idle" && (
         <span style={{ fontSize: 14, color: C.textSecondary }}>
-          {claim?.decided ? "Решение по заявке уже принято — пометку можно снять «✓ Договорились»." : "WB не даёт ответить на эту заявку отсюда — решите её в кабинете WB."}
+          {claim?.decided ? "Решение по заявке уже принято — пометку можно снять «✓ Договорились»."
+            : delivered ? "WB не даёт ответить отсюда — откройте заявку в кабинете WB и отклоните: робуксы выданы."
+            : "WB не даёт ответить на эту заявку отсюда — решите её в кабинете WB."}
         </span>
       )}
     </section>

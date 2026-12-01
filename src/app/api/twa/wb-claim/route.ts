@@ -42,8 +42,10 @@ function view(claim: WbClaim | null) {
     id: claim.id,
     openedAt: claim.dt ?? null,
     reason: claim.user_comment ?? null,
-    decided: claim.status === 2,
-    refunded: claim.status === 2 && claim.status_ex === 5,
+    // У WB 0 — рассматривается, 1 — отказ, 2 — одобрено (сверено 01.12.2026;
+    // раньше отказ считался «ещё не решено»).
+    decided: claim.status === 1 || claim.status === 2,
+    refunded: claim.status === 2,
     canReject: Boolean(a.reject),
     canRefund: Boolean(a.refund),
     rejectNeedsComment: a.rejectNeedsComment,

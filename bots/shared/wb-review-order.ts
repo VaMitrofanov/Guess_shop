@@ -10,6 +10,7 @@
 import { attributeFeedbacks, reviewOrderTime, REVIEW_ORDER_WINDOW_MS, type WbFeedback } from "./buyout-gate";
 import { identityLinesFor } from "./buyer-identity";
 import { escapeHtml } from "./notify";
+import { claimState } from "./wb-claim-state";
 import { orderStatusWord } from "./notify-format";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -49,7 +50,7 @@ export async function reviewOrderInfo(db: Db, fb: WbFeedback & { lastOrderShkId?
         { wbCreatedAt: null, firstSeenAt: { gte: new Date(at - REVIEW_ORDER_WINDOW_MS.before), lte: new Date(at + REVIEW_ORDER_WINDOW_MS.after) } },
       ],
     },
-    select: { id: true, nmId: true, wbOrderId: true, wbCreatedAt: true, firstSeenAt: true, buyerName: true, claimOpenedAt: true, cancelledAt: true, wbCode: { select: { code: true } } },
+    select: { id: true, nmId: true, wbOrderId: true, wbCreatedAt: true, firstSeenAt: true, buyerName: true, claimOpenedAt: true, claimStatus: true, claimResolvedAt: true, cancelledAt: true, wbCode: { select: { code: true } } },
     take: 200,
   }).catch(() => []);
   const one = [{ ...fb }];
@@ -65,11 +66,13 @@ export async function reviewOrderInfo(db: Db, fb: WbFeedback & { lastOrderShkId?
     select: { amount: true, status: true, completedAt: true, robloxUsername: true, heldAt: true },
   }).catch(() => null);
   const status = order ? orderStatusWord(order.status) : "код ещё не вводил";
+  // Только живое состояние заявки (01.12.2026): «когда-то была» врало и людям, и ИИ.
+  const claim = claimState(mp);
   const who = await identityLinesFor(db, mp.id, { short: true });
   // Владелец 27.11.2026: главное — копируемый код, статус и дата; остальное — по мере места.
   const head = order?.completedAt ? `выкуплен ${msk(order.completedAt)}` : `${status}${ordered ? ` · ${ordered}` : ""}`;
   const lines = [
-    `📦 <code>${escapeHtml(code)}</code> · <b>${escapeHtml(head)}</b>${order?.heldAt ? " ❄️" : ""}${mp.claimOpenedAt ? " · ↩ возврат" : ""}${mp.cancelledAt ? " · отменён" : ""}`,
+    `📦 <code>${escapeHtml(code)}</code> · <b>${escapeHtml(head)}</b>${order?.heldAt ? " ❄️" : ""}${claim === "open" ? " · ↩ возврат открыт" : claim === "approved" ? " · ↩ возврат одобрен" : ""}${mp.cancelledAt ? " · отменён" : ""}`,
     [order ? `${order.amount} R$` : null, `WB #<code>${escapeHtml(mp.wbOrderId)}</code>`, order?.robloxUsername ? `ник <code>${escapeHtml(order.robloxUsername)}</code>` : null, shk]
       .filter(Boolean).join(" · "),
     ...who,
@@ -77,7 +80,7 @@ export async function reviewOrderInfo(db: Db, fb: WbFeedback & { lastOrderShkId?
   const context = [
     `Заказ ${code}: ${order ? `${order.amount} R$, ${status}` : "покупатель ещё не вводил код заказа"}`,
     order?.completedAt ? `выкуплен ${msk(order.completedAt)}` : null,
-    mp.claimOpenedAt ? "по заказу открыта заявка на возврат на WB" : null,
+    claim === "open" ? "по заказу открыта заявка на возврат на WB" : claim === "approved" ? "возврат на WB одобрен" : null,
     mp.cancelledAt ? "заказ отменён на WB, деньги вернулись" : null,
   ].filter(Boolean).join("; ");
   return { lines, code, context };

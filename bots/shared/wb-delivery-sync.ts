@@ -99,6 +99,7 @@ import { handleWbChatKey, redirectWbBuyerToBot } from "./wb-chat-key";
 import { containsSecretToken } from "./wb-delivery-crypto";
 import { activeHoldCodes, holdByCode, holdForProblem, releaseByCode, type ProblemHoldResult } from "./order-hold";
 import { flagsOf, setFlag, syncClaimFlags } from "./order-flags";
+import { CLAIM_GONE, CLAIM_PENDING, claimStep, pickClaims } from "./wb-claim-state";
 import { GATE_ACTOR, MISATTRIBUTED_ACTOR, attributeFeedbacks, foreignReviewOfHold, isGateReviewHold, matchBadReview, matchFixedReview, reviewOrderTime, runBuyoutGate, REVIEW_ORDER_WINDOW_MS, type DeletedReview, type GateOrder, type WbFeedback } from "./buyout-gate";
 import {
   autoResolveRiskEvents,
@@ -116,7 +117,7 @@ import { revokeGateCode } from "./wb-code-revocation";
 // Живая карточка вынесена в свой модуль: её читают и воркер, и VK-бот, и сайт,
 // а воркер тянет `wb-delivery-api` с `zod`, которого в образе VK-бота нет.
 import { dbsRef, refreshDbsCard } from "./wb-dbs-thread";
-import { notifyBuyerViaWbChat } from "./wb-chat-notify";
+import { notifyBuyerViaWbChat, pendingCheckinHourOk, wbChatPendingCheckinMessage } from "./wb-chat-notify";
 import { resolveWbOrderChat } from "./wb-order-chat";
 import { identityLinesFor } from "./buyer-identity";
 import { escapeHtml } from "./notify";
@@ -139,6 +140,7 @@ const CLIENTS_STREAM = "wb-dbs-clients";
 const REMINDERS_STREAM = "wb-dbs-gate-reminders";
 const CLAIMS_STREAM = "wb-dbs-claims";
 const BUYOUT_GATE_STREAM = "wb-dbs-buyout-gate";
+const PENDING_CHECKIN_STREAM = "wb-dbs-pending-checkin";
 /** Насколько старые DBS-заказы гейт сверяет с плохими отзывами. Дальше отзыв
  *  тёзки уже почти наверняка про другой заказ, а выкупать там давно нечего. */
 const BAD_REVIEW_WINDOW_DAYS = 60;
@@ -2217,10 +2219,9 @@ async function purgeExpiredDeliverySecrets(db: Db) {
  * заявки сохраняем: чаще всего это диагноз продукту, а не жалоба на доставку,
  * и читать его стоит целиком.
  */
-/** Стадия заявки у WB: 2 — решение принято, всё остальное — ещё идёт. */
-const CLAIM_RESOLVED = 2;
-/** `status_ex` решения в пользу покупателя: деньги возвращаются. */
-const CLAIM_REFUND_GRANTED = 5;
+/* Значения `status` заявки — в `wb-claim-state.ts` (0 — рассматривается,
+   1 — отказ, 2 — одобрено; до 01.12.2026 здесь ошибочно считали «2 — решено,
+   остальное идёт», и отказ WB не закрывал заявку никогда). */
 
 /**
  * Гейт выкупа: заморозить заказы с плохим отзывом покупателя и старые висяки.
@@ -2261,12 +2262,20 @@ async function syncBuyoutGate(db: Db, out: WbDeliverySyncResult) {
        и такой замок гейт уже не трогает.
      Те же DBS-заказы окна кормят ленту «Риски» — включая выкупленные: увидеть
      того, кто поставил ★1, нужно и тогда, когда тратить уже нечего. */
-  const [pending, dbsWindow, reviewHoldRows] = await Promise.all([
+  const [pending, liveRows, dbsWindow, reviewHoldRows] = await Promise.all([
     db.wbOrder.findMany({
       where: { status: "PENDING", isTest: false, heldAt: null, gamepassUrl: { not: null } },
       select: { wbCode: true },
       orderBy: { createdAt: "asc" },
       take: 200,
+    }),
+    /* Все невыкупленные — любого возраста (01.12.2026). Окно в 60 дней
+       пропускало старые «ждём пасс»: LDFSTRW (заказ 23.08, ★1 от 23.11) стоял
+       без заморозки, и после пасса его можно было выкупить до следующего свипа. */
+    db.wbOrder.findMany({
+      where: { status: { notIn: ["COMPLETED", "REJECTED"] }, isTest: false, heldAt: null },
+      select: { wbCode: true },
+      take: 2000,
     }),
     db.wbMarketplaceOrder.findMany({
       where: {
@@ -2287,8 +2296,9 @@ async function syncBuyoutGate(db: Db, out: WbDeliverySyncResult) {
   const reviewHoldCodes = new Set(reviewHoldRows.filter(isGateReviewHold).map((h) => h.wbCode));
 
   const dbsByCode = new Map(dbsWindow.flatMap((d) => (d.wbCode?.code ? [[d.wbCode.code, d] as const] : [])));
-  // Замок гейта или PENDING-заказ мог родиться из DBS-заказа старше окна.
-  const missing = [...new Set([...pendingCodes, ...reviewHoldCodes])].filter((c) => !dbsByCode.has(c));
+  // Замок гейта, PENDING или любой живой заказ мог родиться из DBS-заказа старше окна.
+  const liveCodes = liveRows.map((o: { wbCode: string }) => o.wbCode);
+  const missing = [...new Set([...pendingCodes, ...reviewHoldCodes, ...liveCodes])].filter((c) => !dbsByCode.has(c));
   if (missing.length > 0) {
     const extra = await db.wbMarketplaceOrder.findMany({
       where: { wbCode: { code: { in: missing } } },
@@ -2784,71 +2794,81 @@ function claimHoldOutcome(hold: ProblemHoldResult | null): ClaimHoldOutcome {
   return "held";
 }
 
-async function syncBuyerClaims(db: Db, out: WbDeliverySyncResult) {
+async function syncBuyerClaims(db: Db, out: WbDeliverySyncResult, now = new Date()) {
   type SeenClaim = {
     dt: string | undefined; reason: string | undefined; status: number | undefined; statusEx: number | undefined;
     id: string; nmId: number | undefined; orderDt: string | undefined; title: string | undefined; price: number | undefined;
+    actions: string[];
   };
-  const seen = new Map<string, SeenClaim>();
+  // Заявок по одному заказу бывает несколько (отказ → повтор): копим все, дальше
+  // первая даёт момент начала спора, последняя — где он сейчас (`pickClaims`).
+  const bySrid = new Map<string, SeenClaim[]>();
   for (const isArchive of [false, true]) {
-    const page = await fetchBuyerClaims(isArchive);
-    for (const claim of page.claims) {
+    for (const claim of await fetchBuyerClaims(isArchive)) {
       if (!claim.srid) continue;
-      // Заявок по одному заказу может быть несколько (отказ → повтор): держим
-      // самую раннюю, потому что важен момент, когда спор начался.
-      const prev = seen.get(claim.srid);
-      if (!prev || (claim.dt && prev.dt && claim.dt < prev.dt)) {
-        seen.set(claim.srid, {
-          dt: claim.dt,
-          reason: claim.user_comment,
-          status: claim.status,
-          statusEx: claim.status_ex,
-          id: claim.id,
-          nmId: claim.nm_id,
-          orderDt: claim.order_dt,
-          title: claim.imt_name,
-          price: claim.price,
-        });
-      }
+      const list = bySrid.get(claim.srid) ?? [];
+      list.push({
+        dt: claim.dt,
+        reason: claim.user_comment,
+        status: claim.status,
+        statusEx: claim.status_ex,
+        id: claim.id,
+        nmId: claim.nm_id,
+        orderDt: claim.order_dt,
+        title: claim.imt_name,
+        price: claim.price,
+        actions: claim.actions,
+      });
+      bySrid.set(claim.srid, list);
     }
   }
-  if (seen.size === 0) return;
 
+  /* Свои: всё, что WB отдал сейчас, плюс наши незакрытые заявки — их WB мог
+     уже убрать (отозвана или ушла за окно ~14 дней), и это тоже исход. */
   const orders = await db.wbMarketplaceOrder.findMany({
-    where: { rid: { in: [...seen.keys()] } },
+    where: {
+      OR: [
+        ...(bySrid.size ? [{ rid: { in: [...bySrid.keys()] } }] : []),
+        { claimOpenedAt: { not: null }, claimResolvedAt: null, cancelledAt: null },
+      ],
+    },
     select: {
-      id: true, rid: true, wbOrderId: true, claimOpenedAt: true, claimStatus: true,
-      denominationSnapshot: true, buyerName: true,
+      id: true, rid: true, wbOrderId: true, claimOpenedAt: true, claimStatus: true, claimResolvedAt: true,
+      cancelledAt: true, denominationSnapshot: true, buyerName: true,
       wbCode: { select: { code: true } },
     },
   });
 
   for (const order of orders) {
-    const claim = order.rid ? seen.get(order.rid) : undefined;
-    if (!claim) continue;
-    const resolved = claim.status === CLAIM_RESOLVED;
+    const picked = order.rid ? pickClaims(bySrid.get(order.rid) ?? []) : null;
+    const claim = picked?.last;
+    const step = claimStep(order, claim, { now, listsNonEmpty: bySrid.size > 0 });
 
-    if (!order.claimOpenedAt) {
-      const openedAt = wbClaimDate(claim.dt);
+    if (step.kind === "new" && picked && claim) {
+      const openedAt = wbClaimDate(picked.first.dt);
       await db.wbMarketplaceOrder.update({
         where: { id: order.id },
         data: {
           claimOpenedAt: openedAt,
-          claimReason: claim.reason?.slice(0, 500) ?? null,
-          claimStatus: claim.status ?? null,
-          claimResolvedAt: resolved ? new Date() : null,
+          claimReason: (picked.first.reason ?? claim.reason)?.slice(0, 500) ?? null,
+          claimStatus: step.status,
+          claimResolvedAt: step.decided ? now : null,
         },
       });
       await audit(db, order.id, "BUYER_CLAIM_SEEN", `claim:${order.id}`, {
         openedAt: openedAt.toISOString(),
-        reason: claim.reason ?? null,
-        status: claim.status ?? null,
+        reason: picked.first.reason ?? null,
+        status: step.status,
+        // Что WB разрешает продавцу по свежей заявке — пока не знаем, бывает ли
+        // у нерешённой «отклонить» (01.12.2026: у решённых только «вернуть»).
+        actions: claim.actions.join(",") || null,
       });
       out.newClaims += 1;
       /* Заявка = деньги могут уйти покупателю. До 24.10.2026 тут был только
-         алерт, а заказ оставался в очереди выкупа (JR7HTSW). Морозим по КОДУ:
-         заморозка сядет и на заказ, которого ещё нет. */
-      const hold = await claimHold(db, order.wbCode?.code ?? null, "WB_CLAIM", claim.reason ?? null, resolved && claim.statusEx === CLAIM_REFUND_GRANTED, openedAt);
+         алерт, а заказ оставался в очереди выкупа (JR7HTSW). Сейчас (27.11)
+         по нерешённой заявке — пометка, по одобренной — заморозка. Ставим по
+         КОДУ: сядет и на заказ, которого ещё нет. */
+      const hold = await claimHold(db, order.wbCode?.code ?? null, "WB_CLAIM", claim.reason ?? null, step.refunded, openedAt);
       await notifyWbBuyerClaim({
         wbOrderId: order.wbOrderId,
         code: order.wbCode?.code ?? null,
@@ -2862,32 +2882,72 @@ async function syncBuyerClaims(db: Db, out: WbDeliverySyncResult) {
       continue;
     }
 
-    /* Заявку мы уже видели — осталось поймать её ИСХОД. Другого источника нет:
-       статус DBS-заказа меняется только в момент возврата денег, а это от
-       полутора суток (`XKFFJUU`) до восьми (`BJUM4MN`) после решения. */
-    if (!resolved || order.claimStatus === CLAIM_RESOLVED) continue;
-    await db.wbMarketplaceOrder.update({
-      where: { id: order.id },
-      data: { claimStatus: claim.status ?? null, claimResolvedAt: new Date() },
-    });
-    await audit(db, order.id, "BUYER_CLAIM_RESOLVED", `claim-resolved:${order.id}`, {
-      status: claim.status ?? null,
-      statusEx: claim.statusEx ?? null,
-    }).catch(() => {});
-    const refunded = claim.statusEx === CLAIM_REFUND_GRANTED;
-    /* Одобренный возврат обновляет причину заморозки. Отказ заморозку НЕ
-       снимает (решение владельца 24.10.2026): покупатель мог уже уйти, и
-       выкупать ли заказ, решает человек — кнопкой в карточке. */
-    if (refunded) {
-      await claimHold(db, order.wbCode?.code ?? null, "WB_CLAIM", null, true);
+    /* Исход уже известной заявки. Другого источника нет: статус DBS-заказа
+       меняется только в момент возврата денег, а это от полутора суток
+       (`XKFFJUU`) до восьми (`BJUM4MN`) после решения. */
+    if (step.kind === "decided") {
+      await db.wbMarketplaceOrder.update({
+        where: { id: order.id },
+        data: { claimStatus: step.status, claimResolvedAt: now },
+      });
+      // Тип события тот же, что и раньше, — у досье на сайте есть подпись; исход — в payload.
+      await audit(db, order.id, "BUYER_CLAIM_RESOLVED", `claim-${step.status}:${claim?.id ?? order.id}`, {
+        outcome: step.refunded ? "approved" : "rejected",
+        status: claim?.status ?? null,
+        statusEx: claim?.statusEx ?? null,
+      }).catch(() => {});
+      /* Одобрение морозит заказ — деньги уходят. Отказ просто закрывает
+         заявку: пометку «Возврат открыт» гасит `syncClaimFlags`, заказ
+         остаётся в очереди (владелец 27.11: лучше выкупить, чем возвращать).
+         Админам — только одобрение («увед = задача»). */
+      // Заказ уже отменён WB — деньги ушли раньше, звать некого (AGC77PL).
+      if (order.cancelledAt) continue;
+      if (step.refunded) {
+        await claimHold(db, order.wbCode?.code ?? null, "WB_CLAIM", null, true);
+      }
+      notifyWbClaimResolved({
+        wbOrderId: order.wbOrderId,
+        code: order.wbCode?.code ?? null,
+        denomination: order.denominationSnapshot,
+        buyerName: order.buyerName,
+        refunded: step.refunded,
+      });
+      continue;
     }
-    notifyWbClaimResolved({
-      wbOrderId: order.wbOrderId,
-      code: order.wbCode?.code ?? null,
-      denomination: order.denominationSnapshot,
-      buyerName: order.buyerName,
-      refunded,
-    });
+
+    if (step.kind === "gone") {
+      await db.wbMarketplaceOrder.update({
+        where: { id: order.id },
+        data: { claimStatus: CLAIM_GONE, claimResolvedAt: now },
+      });
+      await audit(db, order.id, "BUYER_CLAIM_RESOLVED", `claim-gone:${order.id}:${order.claimOpenedAt?.toISOString() ?? ""}`, {
+        outcome: "gone",
+        status: order.claimStatus ?? null,
+      }).catch(() => {});
+      continue;
+    }
+
+    if (step.kind === "reopened" && claim) {
+      await db.wbMarketplaceOrder.update({
+        where: { id: order.id },
+        data: { claimStatus: CLAIM_PENDING, claimResolvedAt: null },
+      });
+      await audit(db, order.id, "BUYER_CLAIM_SEEN", `claim-reopened:${claim.id}`, {
+        reopened: true,
+        reason: claim.reason ?? null,
+      }).catch(() => {});
+      // Покупатель подал заново — это снова задача: тот же алерт, что и на первую.
+      await notifyWbBuyerClaim({
+        wbOrderId: order.wbOrderId,
+        code: order.wbCode?.code ?? null,
+        denomination: order.denominationSnapshot,
+        buyerName: order.buyerName,
+        reason: claim.reason ?? null,
+        hold: "flagged",
+        search: claimSearchLines({ ...claim, wbOrderId: order.wbOrderId, buyerName: order.buyerName }),
+        who: await identityLinesFor(db, order.id).catch(() => [] as string[]),
+      }).catch(() => undefined);
+    }
   }
 }
 
@@ -2907,6 +2967,67 @@ export function claimSearchLines(c: {
     msk(c.dt) ? `• заявка: ${msk(c.dt)}${typeof c.price === "number" ? ` · ${c.price} ₽` : ""}` : null,
     `• номер заявки: <code>${escapeHtml(c.id)}</code>`,
   ].filter((l): l is string => Boolean(l));
+}
+
+/**
+ * ⏳ Одно сообщение «робуксы у Roblox в Pending» в чат WB — через 20–72 ч
+ * после выкупа, днём по Москве. Не пишем: отменённым, тестовым, тем, кто уже
+ * ответил про робуксы (`ROBUX_SURVEY_*`), и тем, кому «заказ выполнен» и так
+ * ушёл в чат WB (TG/ВК не приняли). Отметка — событие `PENDING_CHECKIN` с
+ * исходом: одна попытка на заказ, даже если WB не принял.
+ */
+const PENDING_CHECKIN_FROM_MS = 20 * 3600_000;
+const PENDING_CHECKIN_TO_MS = 72 * 3600_000;
+const PENDING_CHECKIN_PER_RUN = 15;
+
+async function sendPendingCheckins(db: Db, now = new Date()) {
+  if (process.env.WB_CHAT_SEND_ENABLED !== "true") return;
+  if (!pendingCheckinHourOk(now)) return;
+  const orders = await db.wbOrder.findMany({
+    where: {
+      status: "COMPLETED",
+      isTest: false,
+      completedAt: { gte: new Date(now.getTime() - PENDING_CHECKIN_TO_MS), lte: new Date(now.getTime() - PENDING_CHECKIN_FROM_MS) },
+    },
+    select: { id: true, wbCode: true, amount: true, robloxUsername: true, adminNote: true },
+    orderBy: { completedAt: "asc" },
+    take: 300,
+  });
+  if (orders.length === 0) return;
+  const mps = await db.wbMarketplaceOrder.findMany({
+    where: { wbCode: { code: { in: orders.map((o) => o.wbCode) } }, isTest: false, cancelledAt: null },
+    select: { id: true, wbCode: { select: { code: true } } },
+  });
+  const mpByCode = new Map(mps.flatMap((m) => (m.wbCode?.code ? [[m.wbCode.code, m.id] as const] : [])));
+  const keys = mps.map((m) => `pending-checkin:${m.id}`);
+  const [done, answered] = await Promise.all([
+    db.wbMarketplaceEvent.findMany({ where: { idempotencyKey: { in: keys } }, select: { idempotencyKey: true } }),
+    db.orderEvent.findMany({
+      where: { orderId: { in: orders.map((o) => o.id) }, type: { startsWith: "ROBUX_SURVEY_" } },
+      select: { orderId: true },
+    }),
+  ]);
+  const doneKeys = new Set(done.map((d: { idempotencyKey: string }) => d.idempotencyKey));
+  const answeredIds = new Set(answered.map((a: { orderId: string }) => a.orderId));
+
+  let sent = 0;
+  for (const o of orders) {
+    if (sent >= PENDING_CHECKIN_PER_RUN) break;
+    const mpId = mpByCode.get(o.wbCode);
+    if (!mpId || doneKeys.has(`pending-checkin:${mpId}`) || answeredIds.has(o.id)) continue;
+    // «Заказ выполнен» уже ушёл в чат WB (TG/ВК не приняли) — там всё это сказано.
+    if ((o.adminNote ?? "").includes("чат WB: о выкупе сказали там")) continue;
+    const res = await notifyBuyerViaWbChat(db, o.wbCode, wbChatPendingCheckinMessage(o.amount, o.robloxUsername ?? null));
+    await audit(db, mpId, "PENDING_CHECKIN", `pending-checkin:${mpId}`, {
+      sent: res.sent,
+      reason: res.sent ? null : res.reason,
+    }).catch(() => {});
+    if (res.sent) {
+      sent += 1;
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+    }
+  }
+  if (sent) console.log(`[WbDbsSync] «робуксы в Pending» в чат WB: ${sent}`);
 }
 
 /** Э7: a gate link nobody opened is a paid order we never delivered.
@@ -3129,10 +3250,22 @@ export async function runWbDeliverySync(db: Db, options: { force?: boolean } = {
         console.error(`[WbDbsSync] claims skipped: ${safeErrorCode(error)}`);
       });
       // 🏷 Заявка могла прийти раньше заказа — пометка догоняет его здесь.
-      await syncClaimFlags(db).catch((error) => {
+      const flagged = await syncClaimFlags(db).catch((error) => {
         console.error(`[WbDbsSync] claim flags skipped: ${safeErrorCode(error)}`);
+        return null;
       });
+      if (flagged && (flagged.added || flagged.acked || flagged.reopened)) {
+        console.log(`[WbDbsSync] пометки «Возврат открыт»: +${flagged.added}, снято ${flagged.acked}, снова открыто ${flagged.reopened}`);
+      }
       await touchCursor(db, CLAIMS_STREAM, { lastAttemptAt: new Date(), lastSuccessAt: new Date() });
+    }
+    /* ⏳ «Робуксы в Pending» в чат WB через сутки после выкупа (01.12.2026).
+       Не срочно и не повод валить цикл. Выключатель — WB_PENDING_CHECKIN=off. */
+    if (process.env.WB_PENDING_CHECKIN !== "off" && await streamDue(db, PENDING_CHECKIN_STREAM, 10 * 60_000, force)) {
+      await sendPendingCheckins(db).catch((error) => {
+        console.error(`[WbDbsSync] pending check-in skipped: ${safeErrorCode(error)}`);
+      });
+      await touchCursor(db, PENDING_CHECKIN_STREAM, { lastAttemptAt: new Date(), lastSuccessAt: new Date() });
     }
     /* Гейт выкупа (21.09.2026): морозим заказы с плохим отзывом покупателя и
        старые висяки, чтобы их не выкупили без подтверждения. Раз в 15 минут —

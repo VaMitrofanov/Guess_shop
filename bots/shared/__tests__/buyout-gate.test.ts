@@ -7,6 +7,7 @@
 import {
   GATE_FREEZE_CAP,
   attributeFeedbacks,
+  exactBadReview,
   foreignReviewOfHold,
   NOT_FOREIGN_REVIEW,
   MISATTRIBUTED_ACTOR,
@@ -38,7 +39,7 @@ const feedback = (over: Partial<WbFeedback> = {}): WbFeedback => ({
   productValuation: 1,
   userName: "Юлия",
   productDetails: { nmId: 967431505 },
-  createdDate: "2026-09-20T10:00:00Z",
+  createdDate: "2026-09-20T14:00:00Z", // после заказа (daysAgo(1) = 20.09 12:00): отзыв раньше покупки не бывает
   ...over,
 });
 
@@ -185,7 +186,7 @@ describe("runBuyoutGate", () => {
    (`parentFeedbackId` / `childFeedbackId`). Решает последняя версия. */
 describe("исправленный отзыв", () => {
   // W3QKRAA: ★1 в 08:53, переписан на ★5 в 13:53.
-  const one = feedback({ id: "OLD", createdDate: "2026-09-20T10:00:00Z", childFeedbackId: "NEW" });
+  const one = feedback({ id: "OLD", createdDate: "2026-09-20T14:00:00Z", childFeedbackId: "NEW" });
   const five = feedback({ id: "NEW", productValuation: 5, createdDate: "2026-09-20T15:00:00Z", parentFeedbackId: "OLD" });
 
   it("★1, переписанная на ★5, плохой больше не считается", () => {
@@ -380,6 +381,27 @@ describe("attributeFeedbacks — отзыв к заказу по времени 
     expect(five.orderCodes).toEqual(["K9XZ5UL"]);
     expect(matchFixedReview(gate("K9XZ5UL"), [one, five])?.review.id).toBe("NEW");
     expect(matchFixedReview(gate("8ZJ6BRX"), [one, five])).toBeNull();
+  });
+});
+
+/* 01.12.2026: WB кладёт в отзыв время ПОСЛЕДНЕГО заказа автора — ★1 за старую
+   покупку переезжает на новый заказ того же человека. Отзыв, написанный раньше
+   заказа, о нём ничего не говорит и морозить его не должен. */
+describe("отзыв, написанный до заказа, не морозит вернувшегося покупателя", () => {
+  const NM = 967447850;
+  const old = feedback({
+    id: "OLD1", userName: "Павел", productValuation: 1, productDetails: { nmId: NM },
+    createdDate: "2026-11-01T10:00:00Z", lastOrderCreatedAt: "2026-11-20T08:00:00Z",
+  });
+  const again = order({ wbCode: "AGAIN01", nmId: NM, buyerName: "Павел", createdAt: new Date("2026-11-20T08:00:30Z") });
+
+  it("привязка есть, но заморозки нет; отзыв после заказа — морозит", () => {
+    attributeFeedbacks([old], [{ code: "AGAIN01", nmId: NM, at: new Date("2026-11-20T08:00:20Z"), buyerName: "Павел" }]);
+    expect(old.orderCodes).toEqual(["AGAIN01"]);
+    expect(exactBadReview(again, [old])).toBeNull();
+    expect(decideGate({ ...again, staleCheck: false }, [old], NOW)).toBeNull();
+    const fresh = { ...old, id: "NEW1", createdDate: "2026-11-21T10:00:00Z" };
+    expect(exactBadReview(again, [fresh])?.id).toBe("NEW1");
   });
 });
 

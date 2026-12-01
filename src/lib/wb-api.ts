@@ -825,13 +825,19 @@ const ClaimSchema = z.object({
 const ClaimsSchema = z.object({ claims: z.array(ClaimSchema).optional().default([]) }).passthrough();
 export type WbClaim = z.infer<typeof ClaimSchema>;
 
+/** Последняя заявка по заказу (01.12.2026): заявок бывает несколько (отказ →
+ *  повтор), решает свежая; оба списка — постранично, по 200. */
 export async function findWbClaimBySrid(srid: string): Promise<WbClaim | null> {
+  const hits: WbClaim[] = [];
   for (const archive of ["false", "true"]) {
-    const res = await fetchWb(`https://returns-api.wildberries.ru/api/v1/claims?is_archive=${archive}&limit=200`, ClaimsSchema);
-    const hit = res?.claims.find((c) => c.srid === srid);
-    if (hit) return hit;
+    for (let offset = 0; offset < 2000; offset += 200) {
+      const res = await fetchWb(`https://returns-api.wildberries.ru/api/v1/claims?is_archive=${archive}&limit=200&offset=${offset}`, ClaimsSchema);
+      if (!res) break;
+      hits.push(...res.claims.filter((c) => c.srid === srid));
+      if (res.claims.length < 200) break;
+    }
   }
-  return null;
+  return hits.sort((a, b) => (a.dt ?? "").localeCompare(b.dt ?? "")).at(-1) ?? null;
 }
 
 /** Ответ на заявку. `ok:false` — текст ошибки WB (для тоста). */

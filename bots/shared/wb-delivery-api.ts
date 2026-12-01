@@ -286,11 +286,20 @@ export async function fetchDbsStatuses(orderIds: string[]) {
  * просил деньги назад», а не её текущая стадия.
  */
 export async function fetchBuyerClaims(isArchive: boolean) {
-  return requestJson(
-    "marketplace",
-    `${RETURNS_BASE}/api/v1/claims?is_archive=${isArchive ? "true" : "false"}&limit=200`,
-    WbClaimsResponseSchema,
-  );
+  /* По 200 за страницу. Сейчас в архиве ~25 заявок за 14 дней, но с 01.12.2026
+     пропажа заявки из списка закрывает её (`claimStep` → gone) — недочитанная
+     страница превратила бы одобренный возврат в «заявки больше нет». */
+  const claims: z.infer<typeof WbClaimsResponseSchema>["claims"] = [];
+  for (let offset = 0; offset < 2000; offset += 200) {
+    const page = await requestJson(
+      "marketplace",
+      `${RETURNS_BASE}/api/v1/claims?is_archive=${isArchive ? "true" : "false"}&limit=200&offset=${offset}`,
+      WbClaimsResponseSchema,
+    );
+    claims.push(...page.claims);
+    if (page.claims.length < 200) break;
+  }
+  return claims;
 }
 
 export async function fetchBuyerChats() {

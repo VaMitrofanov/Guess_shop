@@ -344,7 +344,7 @@ export default function OrderDossier({
             ним одним блоком, у каждого своё действие справа. */}
         <NowBlock order={order} onUnhold={onHold} onAck={(flag) => onAckFlag?.(flag)} />
         {/* ↩ Заявка на возврат WB — тот же блок, что в TWA (27.11.2026). */}
-        <WbClaimPanel code={order.wbCode} token="" flags={order.flags} onChanged={onChanged} />
+        <WbClaimPanel code={order.wbCode} token="" flags={order.flags} onChanged={onChanged} delivered={order.status === "COMPLETED"} />
         {/* ID пасса — главное в досье: на компьютере выкупают вставкой ID.
             Крупная плашка, клик (или C) копирует. В TWA на этом месте ник. */}
         {ids.length > 0 && (

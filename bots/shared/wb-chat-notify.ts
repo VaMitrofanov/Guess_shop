@@ -1,4 +1,4 @@
-import { WB_CODES_ARTICLE } from "./robux-eta";
+import { PENDING_INFO_URL, PENDING_ROW, ROBLOX_TRANSACTIONS_URL, WB_CODES_ARTICLE } from "./robux-eta";
 import type { PrismaClient } from "@prisma/client";
 import { sendBuyerChatMessage } from "./wb-delivery-api";
 import { decryptWbSecret, wbDeliveryCryptoReady } from "./wb-delivery-crypto";
@@ -94,6 +94,35 @@ export function wbChatCompletedMessage(amount: number, nick: string | null): str
     `P.S. Хотите в следующий раз без ожидания — возьмите код пополнения: артикул ${WB_CODES_ARTICLE} на WB. ` +
     `Код вводится на roblox.com/redeem, Robux сразу на балансе.\n\n` +
     `Если робуксы не появились — напишите сюда, разберёмся.`
+  );
+}
+
+/**
+ * ⏳ «Робуксы у Roblox в Pending» — через сутки после выкупа, в чат WB
+ * (01.12.2026, владелец: «полезно, сделай»).
+ *
+ * Зачем: «заказ выполнен» уходит в TG/ВК, а отзыв пишут на WB — часто другой
+ * человек (родитель платил, ребёнок в TG). 22 заказа получили ★1 «робуксы не
+ * пришли» через 1–3 недели ПОСЛЕ выкупа, когда робуксы уже стояли в Pending.
+ * Одно сообщение на заказ; срок не называем (26.10.2026), только где смотреть
+ * и что делать, если там меньше. Скриншоты — на нашей странице /pending.
+ */
+/** Пишем днём по Москве (10:00–20:59): это забота, а не будильник. */
+export function pendingCheckinHourOk(now: Date): boolean {
+  const mskHour = (now.getUTCHours() + 3) % 24;
+  return mskHour >= 10 && mskHour < 21;
+}
+
+export function wbChatPendingCheckinMessage(amount: number, nick: string | null): string {
+  const who = nick ? ` на ник ${nick}` : "";
+  return (
+    `Здравствуйте! По вашему заказу: ${amount} R$${who} мы уже отправили — геймпасс выкуплен.\n\n` +
+    `Сейчас робуксы у Roblox в статусе Pending: Roblox сам придерживает каждую покупку геймпасса и потом переводит робуксы на баланс. ` +
+    `Поэтому на балансе их пока не видно — так и должно быть, с нашей стороны всё сделано.\n\n` +
+    `Как проверить: откройте ${ROBLOX_TRANSACTIONS_URL} в браузере (в приложении Roblox этой страницы нет) → вкладка Summary → строка ${PENDING_ROW}. ` +
+    `Там должно быть число не меньше ${amount}.\n\n` +
+    `Скриншоты, где это: ${PENDING_INFO_URL}\n\n` +
+    `Если в этой строке меньше ${amount} — пришлите сюда скриншот страницы, разберёмся.`
   );
 }
 

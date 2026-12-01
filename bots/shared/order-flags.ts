@@ -20,6 +20,8 @@
  * из `bots/shared` (так же, как `order-hold.ts`).
  */
 
+import { CLAIM_AUTO_ACK, claimFlagAction, isClaimAutoAck } from "./wb-claim-state";
+
 export type OrderFlagKind = "CLAIM" | "STALE" | "PARTIAL_REFUND" | "CANCEL_ASK"
   /** 12.11.2026: был плохой отзыв, покупатель (или WB) его удалил — гейт
    *  снял заморозку, а память о ★1 осталась пометкой. */
@@ -143,37 +145,67 @@ export async function ackFlags(
   return { ok: true, acked };
 }
 
+/** Снова открыть пометку, погашенную автоматически (подпись `ackBy`), — человеческую не трогает. */
+export async function reopenFlag(
+  db: any,
+  input: { orderId: string; kind: OrderFlagKind; onlyAckBy: (ackBy: string | null | undefined) => boolean },
+): Promise<boolean> {
+  const order = await db.wbOrder.findUnique({ where: { id: input.orderId }, select: { id: true, flags: true } });
+  if (!order) return false;
+  const flags = flagsOf(order);
+  const flag = flags.find((f) => f.kind === input.kind && f.ackAt && input.onlyAckBy(f.ackBy));
+  if (!flag) return false;
+  delete flag.ackAt;
+  delete flag.ackBy;
+  await db.wbOrder.update({ where: { id: order.id }, data: { flags, flaggedAt: flaggedAtOf(flags) } });
+  return true;
+}
+
 /**
  * Свип: заявки WB → пометка «Возврат открыт» на заказе.
  *
  * Заявка часто приходит раньше, чем бот создаёт заказ по коду, поэтому
  * мало поставить пометку в момент заявки — свип догоняет заказы, родившиеся
- * позже. Два захода в базу на прогон, писать — только недостающее.
+ * позже. 01.12.2026: свип ещё и СНИМАЕТ пометку, когда WB отказал или заявка
+ * пропала из API (`claimFlagAction`), — до этого она висела вечно (8SVDTAE,
+ * 78 дней). Два захода в базу на прогон, писать — только недостающее.
  */
-export async function syncClaimFlags(db: any, now = new Date()): Promise<number> {
+export async function syncClaimFlags(db: any, now = new Date()): Promise<{ added: number; acked: number; reopened: number }> {
+  const out = { added: 0, acked: 0, reopened: 0 };
   const claims = await db.wbMarketplaceOrder.findMany({
     where: {
-      claimOpenedAt: { not: null, gte: new Date(now.getTime() - 90 * 86_400_000) },
+      claimOpenedAt: { not: null, gte: new Date(now.getTime() - 180 * 86_400_000) },
       cancelledAt: null,
       wbCodeId: { not: null },
     },
-    select: { claimOpenedAt: true, claimReason: true, wbCode: { select: { code: true } } },
+    select: { claimOpenedAt: true, claimReason: true, claimStatus: true, claimResolvedAt: true, wbCode: { select: { code: true } } },
     take: 500,
   });
-  const byCode = new Map<string, { at: Date; reason: string | null }>();
-  for (const c of claims) if (c.wbCode?.code) byCode.set(c.wbCode.code, { at: c.claimOpenedAt, reason: c.claimReason });
-  if (byCode.size === 0) return 0;
+  const byCode = new Map<string, { at: Date; reason: string | null; claimStatus: number | null; claimResolvedAt: Date | null }>();
+  for (const c of claims) {
+    if (c.wbCode?.code) byCode.set(c.wbCode.code, { at: c.claimOpenedAt, reason: c.claimReason, claimStatus: c.claimStatus, claimResolvedAt: c.claimResolvedAt });
+  }
+  if (byCode.size === 0) return out;
 
   const orders = await db.wbOrder.findMany({
-    where: { wbCode: { in: [...byCode.keys()] }, status: { notIn: ["COMPLETED", "REJECTED"] } },
-    select: { wbCode: true, flags: true },
+    // Выкупленные тоже (01.12.2026): открытая заявка на выданный заказ — это
+    // деньги, которые ещё можно отстоять отказом в WB.
+    where: { wbCode: { in: [...byCode.keys()] }, status: { not: "REJECTED" } },
+    select: { id: true, wbCode: true, flags: true, status: true },
   });
-  let added = 0;
   for (const o of orders) {
-    if (flagsOf(o).some((f) => f.kind === "CLAIM")) continue;
     const c = byCode.get(o.wbCode)!;
-    const res = await setFlag(db, { wbCode: o.wbCode, kind: "CLAIM", detail: c.reason, at: c.at }).catch(() => null);
-    if (res?.added) added++;
+    const action = claimFlagAction(c, flagsOf(o).find((f) => f.kind === "CLAIM"), o.status === "COMPLETED");
+    if (action === "add") {
+      const res = await setFlag(db, { wbCode: o.wbCode, kind: "CLAIM", detail: c.reason, at: c.at }).catch(() => null);
+      if (res?.added) out.added++;
+    } else if (action === "ack-rejected" || action === "ack-gone") {
+      const actor = action === "ack-gone" ? CLAIM_AUTO_ACK.gone : CLAIM_AUTO_ACK.rejected;
+      const res = await ackFlags(db, { orderId: o.id, actor, kind: "CLAIM" }).catch(() => null);
+      if (res?.acked) out.acked++;
+    } else if (action === "reopen") {
+      if (await reopenFlag(db, { orderId: o.id, kind: "CLAIM", onlyAckBy: isClaimAutoAck }).catch(() => false)) out.reopened++;
+    }
   }
-  return added;
+  return out;
 }

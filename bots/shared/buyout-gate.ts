@@ -245,7 +245,18 @@ export function matchBadReview(order: GateOrder, feedbacks: WbFeedback[]): WbFee
  */
 export function exactBadReview(order: GateOrder, feedbacks: WbFeedback[]): WbFeedback | null {
   const byId = indexById(feedbacks);
-  return buyerCurrentReviews(order, feedbacks, byId).find((f) => isBad(f) && f.orderCodes !== undefined) ?? null;
+  return buyerCurrentReviews(order, feedbacks, byId).find((f) => isBad(f) && f.orderCodes !== undefined && !writtenBeforeOrder(f, order)) ?? null;
+}
+
+/**
+ * Отзыв написан раньше, чем сделан этот заказ (01.12.2026). WB кладёт в отзыв
+ * время ПОСЛЕДНЕГО заказа автора, поэтому ★1 за старую покупку переезжает на
+ * новый заказ того же человека. Вернувшийся покупатель — не повод морозить:
+ * о новом заказе этот отзыв ничего не говорит.
+ */
+function writtenBeforeOrder(f: WbFeedback, order: GateOrder): boolean {
+  const written = f.createdDate ? Date.parse(f.createdDate) : NaN;
+  return Number.isFinite(written) && written < order.createdAt.getTime() - 60_000;
 }
 
 /** Плохой отзыв, переписанный на хороший: последняя версия и худшая из прежних. */

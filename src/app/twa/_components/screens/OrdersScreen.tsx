@@ -3414,7 +3414,7 @@ function OrderCard({
       </div>
 
       {/* ↩ Заявка на возврат WB — решить прямо отсюда (27.11.2026). */}
-      <WbClaimPanel code={order.wbCode} token={token} flags={order.flags} onChanged={onMoved} />
+      <WbClaimPanel code={order.wbCode} token={token} flags={order.flags} onChanged={onMoved} delivered={order.status === "COMPLETED"} />
 
       {/* ── Разделы полной шторки ─────────────────────────────────────────── */}
       <section data-form="gamepass" className="twa-os-sec">
