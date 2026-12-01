@@ -1,6 +1,7 @@
 /* Данные покупателя для ИИ-поддержки — одни для всех каналов. */
 
 import { customerContext, type PaAiOrder } from "./pa-ai-support";
+import { loadReviewProofs, reviewProofAiLine, type ReviewProof } from "./review-proof";
 import { CODE_VIAS, codeOrderContextLine } from "./order-contacts";
 import { NOT_FOREIGN_REVIEW } from "./buyout-gate";
 import { gamepassDiagnosis, orderProblemRu } from "./support-ai-facts";
@@ -105,6 +106,12 @@ export async function loadSupportCustomer(
   const known = Boolean(who.userId) || orders.length > 0;
   // 🔎 Пасс живого заказа — проверка прямо сейчас (27.11.2026). Один заказ, до 7 с.
   const facts: string[] = [];
+  // 🔎 Пруф плохого отзыва у замороженных (01.12.2026): «я не оставлял» — отвечаем фактом WB.
+  const heldCodes = rows.filter((o) => o.heldAt).map((o) => o.wbCode);
+  if (heldCodes.length) {
+    const proofs = await loadReviewProofs(db, heldCodes).catch(() => new Map<string, ReviewProof>());
+    for (const p of proofs.values()) if (p.exact) facts.push(reviewProofAiLine(p));
+  }
   const live = rows.find((o) => ["AWAITING_GAMEPASS", "PENDING", "ERROR"].includes(o.status) && (o.gamepassUrl || (o as { gamepassId?: string | null }).gamepassId));
   if (live && !who.skipLiveChecks) {
     const expected = live.amount <= 1500 ? passPriceFor(live.amount) : null;

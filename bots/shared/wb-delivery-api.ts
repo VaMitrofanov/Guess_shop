@@ -129,6 +129,32 @@ export async function fetchWbSales(dateFrom: Date): Promise<WbSaleRow[]> {
   );
 }
 
+/** Строка отчёта заказов WB: нужны только `srid` и момент заказа. */
+const WbOrderReportRowSchema = z.object({ srid: z.string().optional(), date: z.string().optional() }).passthrough();
+
+/**
+ * Момент каждого заказа по отчёту WB `/supplier/orders` (01.12.2026): srid →
+ * мс UTC. Отчёт отдаёт московское время без зоны, до секунды — ровно то же
+ * время, что WB пишет в отзыв (`lastOrderCreatedAt`). Это второй документ WB
+ * для привязки отзыва к заказу (`applyExactOrderTimes`).
+ */
+export async function fetchWbOrderTimes(dateFrom: Date): Promise<Map<string, number>> {
+  const from = dateFrom.toISOString().slice(0, 19);
+  const rows = await requestJson(
+    "statistics",
+    `https://statistics-api.wildberries.ru/api/v1/supplier/orders?dateFrom=${encodeURIComponent(from)}`,
+    z.array(WbOrderReportRowSchema),
+    { signal: AbortSignal.timeout(90_000) },
+  );
+  const out = new Map<string, number>();
+  for (const row of rows) {
+    if (!row.srid || !row.date) continue;
+    const t = Date.parse(/(?:Z|[+-]\d\d:?\d\d)$/.test(row.date) ? row.date : `${row.date}+03:00`);
+    if (Number.isFinite(t)) out.set(row.srid, t);
+  }
+  return out;
+}
+
 /** Отзыв WB в сыром виде — берём только то, что нужно гейту выкупа. */
 const FeedbackSchema = z.object({
   id: z.string().optional(),

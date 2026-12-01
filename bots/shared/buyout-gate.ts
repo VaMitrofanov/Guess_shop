@@ -63,6 +63,13 @@ export interface WbFeedback {
   /** Коды наших заказов, к которым отзыв отнесён по времени заказа
    *  (`attributeFeedbacks`). Есть поле — решает только оно, имя не смотрим. */
   orderCodes?: string[];
+  /** Привязка подтверждена отчётом заказов WB секунда в секунду
+   *  (`applyExactOrderTimes`, 01.12.2026). `false` — отчёт есть, а секунда ни с
+   *  одним нашим заказом не совпала: такой отзыв НЕ морозит. Нет поля — отчёта
+   *  не было, решает окно (`attributeFeedbacks`). */
+  exactOrder?: boolean;
+  /** ШК покупки автора — у цифровых заказов WB отдаёт 0, сверять нечем. */
+  lastOrderShkId?: number | string | null;
 }
 
 /** Кто разбирает записи «Рисков», приписанные тёзке: по этой подписи их
@@ -98,6 +105,8 @@ export interface ReviewOrderCandidate {
   nmId: number | null;
   at: Date;
   buyerName: string | null;
+  /** `srid` заказа у WB (наш `rid`) — ключ к отчёту заказов `/supplier/orders`. */
+  rid?: string | null;
 }
 
 function feedbackNmId(f: WbFeedback): number {
@@ -153,6 +162,47 @@ export function attributeFeedbacks(feedbacks: WbFeedback[], candidates: ReviewOr
         if (cur.orderCodes) f.orderCodes = cur.orderCodes;
         cur = cur[dir] ? byId.get(cur[dir] as string) : undefined;
       }
+    }
+  }
+}
+
+/**
+ * Точная привязка (01.12.2026): в отзыве WB пишет момент покупки автора
+ * (`lastOrderCreatedAt`), в отчёте заказов WB (`/supplier/orders`) — момент
+ * каждого нашего заказа по `srid`. Совпала секунда и товар — это тот самый
+ * заказ: два документа WB, без окна и без имени. Аудит 01.12: 30 из 30 замков
+ * гейта сошлись секунда в секунду. Корзина (несколько заказов в одну секунду)
+ * — один покупатель, отзыв на все; при разных именах — совпавшее с автором.
+ */
+export function applyExactOrderTimes(
+  feedbacks: WbFeedback[],
+  candidates: ReviewOrderCandidate[],
+  orderTimes: Map<string, number>,
+): void {
+  const bySecond = new Map<string, ReviewOrderCandidate[]>();
+  for (const c of candidates) {
+    if (!c.rid || !c.nmId) continue;
+    const t = orderTimes.get(c.rid);
+    if (t === undefined) continue;
+    const key = `${c.nmId}:${Math.floor(t / 1000)}`;
+    const list = bySecond.get(key) ?? [];
+    list.push(c);
+    bySecond.set(key, list);
+  }
+  for (const f of feedbacks) {
+    const at = reviewOrderTime(f);
+    if (at === null) continue;
+    let hits = bySecond.get(`${feedbackNmId(f)}:${Math.floor(at / 1000)}`) ?? [];
+    if (hits.length > 1) {
+      const named = hits.filter((c) => sameFirstName(c.buyerName, f.userName));
+      if (named.length > 0 && named.length < hits.length) hits = named;
+    }
+    const codes = [...new Set(hits.map((c) => c.code).filter((c): c is string => Boolean(c)))];
+    if (codes.length > 0) {
+      f.orderCodes = codes;
+      f.exactOrder = true;
+    } else {
+      f.exactOrder = false;
     }
   }
 }
@@ -245,7 +295,8 @@ export function matchBadReview(order: GateOrder, feedbacks: WbFeedback[]): WbFee
  */
 export function exactBadReview(order: GateOrder, feedbacks: WbFeedback[]): WbFeedback | null {
   const byId = indexById(feedbacks);
-  return buyerCurrentReviews(order, feedbacks, byId).find((f) => isBad(f) && f.orderCodes !== undefined && !writtenBeforeOrder(f, order)) ?? null;
+  return buyerCurrentReviews(order, feedbacks, byId)
+    .find((f) => isBad(f) && f.orderCodes !== undefined && f.exactOrder !== false && !writtenBeforeOrder(f, order)) ?? null;
 }
 
 /**

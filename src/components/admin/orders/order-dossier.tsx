@@ -33,6 +33,7 @@ import { replyForOrder } from "@/lib/order-reply";
 import { canOrderAction, ORDER_ACTION_OFF_LABEL, ORDER_ACTIONS } from "@/lib/order-actions";
 import OrderPlaceBox from "./order-place";
 import WbClaimPanel from "@/app/twa/_components/WbClaimPanel";
+import ReviewProofPanel from "@/app/twa/_components/ReviewProofPanel";
 
 const TONE_CLASS: Record<BuyoutTone, string> = {
   green: styles.toneGreen, red: styles.toneRed, orange: styles.toneOrange, neutral: styles.toneNeutral, muted: styles.toneMuted,
@@ -345,6 +346,8 @@ export default function OrderDossier({
         <NowBlock order={order} onUnhold={onHold} onAck={(flag) => onAckFlag?.(flag)} />
         {/* ↩ Заявка на возврат WB — тот же блок, что в TWA (27.11.2026). */}
         <WbClaimPanel code={order.wbCode} token="" flags={order.flags} onChanged={onChanged} delivered={order.status === "COMPLETED"} />
+        {/* 🔎 Пруф отзыва — тот же блок, что в TWA (01.12.2026). */}
+        {order.heldAt && <ReviewProofPanel code={order.wbCode} token="" />}
         {/* ID пасса — главное в досье: на компьютере выкупают вставкой ID.
             Крупная плашка, клик (или C) копирует. В TWA на этом месте ник. */}
         {ids.length > 0 && (

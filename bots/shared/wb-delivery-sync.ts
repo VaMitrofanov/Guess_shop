@@ -20,6 +20,7 @@ import {
   fetchBuyerChatEvents,
   fetchBuyerChats,
   fetchBuyerClaims,
+  fetchWbOrderTimes,
   fetchCompletedDbsOrders,
   fetchDbsClients,
   fetchDbsDeliveryDates,
@@ -100,7 +101,8 @@ import { containsSecretToken } from "./wb-delivery-crypto";
 import { activeHoldCodes, holdByCode, holdForProblem, releaseByCode, type ProblemHoldResult } from "./order-hold";
 import { flagsOf, setFlag, syncClaimFlags } from "./order-flags";
 import { CLAIM_GONE, CLAIM_PENDING, claimStep, pickClaims } from "./wb-claim-state";
-import { GATE_ACTOR, MISATTRIBUTED_ACTOR, attributeFeedbacks, foreignReviewOfHold, isGateReviewHold, matchBadReview, matchFixedReview, reviewOrderTime, runBuyoutGate, REVIEW_ORDER_WINDOW_MS, type DeletedReview, type GateOrder, type WbFeedback } from "./buyout-gate";
+import { buildReviewProof, REVIEW_PROOF_STREAM, type ReviewProof } from "./review-proof";
+import { GATE_ACTOR, MISATTRIBUTED_ACTOR, applyExactOrderTimes, attributeFeedbacks, foreignReviewOfHold, isGateReviewHold, matchBadReview, matchFixedReview, reviewOrderTime, runBuyoutGate, REVIEW_ORDER_WINDOW_MS, type DeletedReview, type GateOrder, type WbFeedback } from "./buyout-gate";
 import {
   autoResolveRiskEvents,
   badReviewEvent,
@@ -2242,7 +2244,7 @@ async function buyoutFinished(db: Db, wbCodeId: string | null | undefined): Prom
 }
 
 const DBS_GATE_SELECT = {
-  id: true, nmId: true, buyerName: true, createdAt: true, wbOrderId: true,
+  id: true, nmId: true, buyerName: true, createdAt: true, wbOrderId: true, rid: true,
   denominationSnapshot: true, adminCardMessages: true, cancelledAt: true, isTest: true,
   claimOpenedAt: true, claimReason: true, claimResolvedAt: true,
   wbCode: { select: { code: true } },
@@ -2272,8 +2274,9 @@ async function syncBuyoutGate(db: Db, out: WbDeliverySyncResult) {
     /* Все невыкупленные — любого возраста (01.12.2026). Окно в 60 дней
        пропускало старые «ждём пасс»: LDFSTRW (заказ 23.08, ★1 от 23.11) стоял
        без заморозки, и после пасса его можно было выкупить до следующего свипа. */
+    // И замороженные: их проверять гейту незачем, но пруф отзыва нужен именно им.
     db.wbOrder.findMany({
-      where: { status: { notIn: ["COMPLETED", "REJECTED"] }, isTest: false, heldAt: null },
+      where: { status: { notIn: ["COMPLETED", "REJECTED"] }, isTest: false },
       select: { wbCode: true },
       take: 2000,
     }),
@@ -2373,7 +2376,7 @@ async function syncBuyoutGate(db: Db, out: WbDeliverySyncResult) {
   // Чей отзыв — по времени заказа WB (19.11.2026, см. buyout-gate.ts).
   const attributed = await attributeByOrderTime(db, loaded.feedbacks).catch((error) => {
     console.error(`[WbDbsSync] привязка отзывов к заказам не прошла: ${safeErrorCode(error)}`);
-    return false;
+    return null;
   });
   // Удалённые плохие отзывы — только по полной выдаче (иначе «пропал» = «не пришла страница»).
   const deletedReviews = loaded.complete
@@ -2454,6 +2457,11 @@ async function syncBuyoutGate(db: Db, out: WbDeliverySyncResult) {
     }).catch((error) => {
       console.error(`[WbDbsSync] чужие отзывы не разобраны: ${safeErrorCode(error)}`);
     });
+  }
+
+  if (attributed && loaded.complete) {
+    await writeReviewProofs(db, { now, feedbacks: loaded.feedbacks, codes: allCodes, dbsByCode, orderTimes: attributed.orderTimes })
+      .catch((error) => console.error(`[WbDbsSync] пруфы отзывов не записаны: ${safeErrorCode(error)}`));
   }
 
   await applyDeletedReviews(db, {
@@ -2626,9 +2634,31 @@ async function applyDeletedReviews(db: Db, input: {
  * числе выкупленные, отменённые и без кода: иначе «ближайшим» стал бы чужой.
  * `false` — у отзывов нет времени заказа, привязывать нечего.
  */
-async function attributeByOrderTime(db: Db, feedbacks: WbFeedback[]): Promise<boolean> {
+/** Отчёт заказов WB обновляется раз в ~30 минут — чаще не спрашиваем (лимит статистики — 1 запрос в минуту). */
+const ORDER_TIMES_TTL_MS = 30 * 60_000;
+let orderTimesCache: { at: number; from: number; times: Map<string, number> } | null = null;
+
+async function loadOrderTimes(from: Date): Promise<Map<string, number> | null> {
+  const now = Date.now();
+  if (orderTimesCache && now - orderTimesCache.at < ORDER_TIMES_TTL_MS && orderTimesCache.from <= from.getTime()) {
+    return orderTimesCache.times;
+  }
+  try {
+    const times = await fetchWbOrderTimes(from);
+    if (times.size === 0) return orderTimesCache?.times ?? null;
+    orderTimesCache = { at: now, from: from.getTime(), times };
+    return times;
+  } catch (error) {
+    console.error(`[WbDbsSync] отчёт заказов WB не пришёл — привязка отзывов по окну: ${safeErrorCode(error)}`);
+    return orderTimesCache?.times ?? null;
+  }
+}
+
+/** Привязка отзывов к заказам. `orderTimes` — отчёт заказов WB, если пришёл
+ *  (тогда морозит только совпадение секунда в секунду). `null` — не удалось. */
+async function attributeByOrderTime(db: Db, feedbacks: WbFeedback[]): Promise<{ orderTimes: Map<string, number> | null } | null> {
   const times = feedbacks.map(reviewOrderTime).filter((t): t is number => t !== null);
-  if (times.length === 0) return false;
+  if (times.length === 0) return null;
   const from = new Date(Math.min(...times) - REVIEW_ORDER_WINDOW_MS.before);
   const to = new Date(Math.max(...times) + REVIEW_ORDER_WINDOW_MS.after);
   const rows = await db.wbMarketplaceOrder.findMany({
@@ -2638,16 +2668,55 @@ async function attributeByOrderTime(db: Db, feedbacks: WbFeedback[]): Promise<bo
         { wbCreatedAt: null, firstSeenAt: { gte: from, lte: to } },
       ],
     },
-    select: { nmId: true, wbCreatedAt: true, firstSeenAt: true, buyerName: true, wbCode: { select: { code: true } } },
+    select: { nmId: true, rid: true, wbCreatedAt: true, firstSeenAt: true, buyerName: true, wbCode: { select: { code: true } } },
     take: 20_000,
   });
-  attributeFeedbacks(feedbacks, rows.map((r) => ({
+  const candidates = rows.map((r) => ({
     code: r.wbCode?.code ?? null,
     nmId: r.nmId ?? null,
     at: r.wbCreatedAt ?? r.firstSeenAt,
     buyerName: r.buyerName ?? null,
-  })));
-  return true;
+    rid: r.rid ?? null,
+  }));
+  attributeFeedbacks(feedbacks, candidates);
+  // 01.12.2026: второй документ WB — отчёт заказов. Есть он — морозит только точное совпадение.
+  const orderTimes = await loadOrderTimes(new Date(from.getTime() - 86_400_000));
+  if (orderTimes) applyExactOrderTimes(feedbacks, candidates, orderTimes);
+  return { orderTimes };
+}
+
+/**
+ * 🔎 Пруфы плохих отзывов для карточки и ИИ (`review-proof.ts`): по каждому
+ * живому заказу с привязанным плохим отзывом — сам отзыв, момент покупки из
+ * отзыва и момент заказа в отчёте WB. Перезаписываем целиком: пропавший
+ * отзыв пропадает и из пруфов.
+ */
+async function writeReviewProofs(db: Db, input: {
+  now: Date;
+  feedbacks: WbFeedback[];
+  codes: string[];
+  dbsByCode: Map<string, { wbOrderId: string; rid?: string | null }>;
+  orderTimes: Map<string, number> | null;
+}) {
+  const byId = new Map(input.feedbacks.filter((f) => f.id).map((f) => [f.id as string, f] as const));
+  const items: Record<string, ReviewProof> = {};
+  for (const code of input.codes) {
+    const meta = input.dbsByCode.get(code);
+    if (!meta) continue;
+    const bad = input.feedbacks
+      .filter((f) => Number(f.productValuation ?? 5) <= 3 && f.orderCodes?.includes(code) && f.exactOrder !== false
+        && !(f.childFeedbackId && byId.has(f.childFeedbackId)))
+      .sort((a, b) => String(b.createdDate ?? "").localeCompare(String(a.createdDate ?? "")));
+    if (bad.length === 0) continue;
+    const orderAtMs = meta.rid && input.orderTimes ? input.orderTimes.get(meta.rid) ?? null : null;
+    const proof = buildReviewProof({ code, wbOrderId: meta.wbOrderId, feedback: bad[0], orderAtMs, now: input.now });
+    if (proof) items[code] = proof;
+  }
+  await touchCursor(db, REVIEW_PROOF_STREAM, {
+    metadata: { items, at: input.now.toISOString() },
+    lastAttemptAt: input.now,
+    lastSuccessAt: input.now,
+  });
 }
 
 /**
