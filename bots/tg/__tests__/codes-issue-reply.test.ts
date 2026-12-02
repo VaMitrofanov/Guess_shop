@@ -12,6 +12,18 @@ describe("выдача кода из беседы (16.11.2026)", () => {
     expect(looksLikeGiftCode("ABCD-1234-EFGH\nспасибо")).toBe(false);
   });
 
+  it("код из одних букв — тоже код (02.12.2026, 800 R$ не уходили)", () => {
+    for (const t of ["QWERT-ASDFG-ZXCVB", "qwert-asdfg-zxcvb", "QWERTASDFGZXCVB", "QWERT-ASDFG-ZXCVB\nABCDE-FGHIJ-KLMNO"]) {
+      expect(looksLikeGiftCode(t)).toBe(true);
+    }
+    for (const t of ["ABCDEFGH", "thank you", "THANK YOU VERY MUCH", "ok-ok"]) expect(looksLikeGiftCode(t)).toBe(false);
+  });
+
+  it("ответ на подсказку «Код для …» — любой код из латиницы и цифр", () => {
+    for (const t of ["ABCDEFGH", "QWERTASDF", "abcd efgh"]) expect(looksLikeGiftCode(t, true)).toBe(true);
+    for (const t of ["спасибо", "/issue", "", "ABC"]) expect(looksLikeGiftCode(t, true)).toBe(false);
+  });
+
   it("/issue — номер заказа и код", () => {
     expect(parseIssueCommand("/issue code-827tx8xj ABCD-1234")).toEqual({ publicId: "CODE-827TX8XJ", code: "ABCD-1234" });
     expect(parseIssueCommand("/issue@RobloxBankBot CODE-827TX8XJ 1234")).toEqual({ publicId: "CODE-827TX8XJ", code: "1234" });

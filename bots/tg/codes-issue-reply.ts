@@ -33,13 +33,27 @@ export function normalizeGiftCode(raw: string): string {
 /**
  * Текст похож на сам код: латиница и цифры, без слов вокруг. Набор «2 000 =
  * 2 × 1 000» (20.11.2026) приходит несколькими строками — каждая строка код.
+ *
+ * Цифра в коде НЕ обязательна (02.12.2026): коды поставщика бывают из одних
+ * букв («QWERT-ASDFG-ZXCVB»), и бот отвечал «пришлите только сам код», а 800 R$
+ * клиенту не уходили. `asked` — админ отвечает на подсказку «🎟 Код для …»: он
+ * сам попросил ввод, значит, любой текст из латиницы/цифр — код. Ответ прямо на
+ * алерт без подсказки — без цифр код узнаём по форме (группы через дефис или
+ * слово от 12 знаков), чтобы «thank you» не ушло клиенту кодом.
  */
-export function looksLikeGiftCode(text: string): boolean {
+export function looksLikeGiftCode(text: string, asked = false): boolean {
   const t = text.trim();
   if (!t || t.startsWith("/")) return false;
   const lines = t.split(/[\n,;]+/).map((line) => line.trim()).filter(Boolean);
   if (lines.length === 0 || lines.length > 4) return false;
-  return lines.every((line) => line.split(/\s+/).length <= 4 && CODE_SHAPE.test(normalizeGiftCode(line)) && /\d/.test(line));
+  return lines.every((line) => {
+    const code = normalizeGiftCode(line);
+    if (line.split(/\s+/).length > 4 || !CODE_SHAPE.test(code)) return false;
+    return asked
+      || /\d/.test(line)
+      || /^[A-Z0-9]{3,}(?:-[A-Z0-9]{3,})+$/i.test(line)
+      || (!/\s/.test(line) && code.length >= 12);
+  });
 }
 
 /** `/issue CODE-XXXXXXXX код` → части; иначе null. */
@@ -187,7 +201,7 @@ export function registerCodesIssueReply(bot: Telegraf): void {
       pending = prompts.get(promptKey(ctx.chat.id, replyTo.message_id)) ?? null;
       const publicId = pending?.publicId ?? ORDER_RE.exec(replyTo.text ?? "")?.[0]?.toUpperCase();
       if (!publicId) return next();
-      if (!looksLikeGiftCode(msg.text)) {
+      if (!looksLikeGiftCode(msg.text, Boolean(pending))) {
         // Ответили на подсказку не кодом — подсказать, а не молчать.
         if (pending) await ctx.reply("Пришлите только сам код (латиница и цифры), ответом на подсказку выше.", { disable_notification: true }).catch(() => undefined);
         return pending ? undefined : next();
