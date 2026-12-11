@@ -18,12 +18,12 @@ import { ADMIN_IDS, sendAdminOrderCard } from "../shared/admin";
 import { tgSend, tgDeliveryOutcome, vkSend, vkCanReceive, escapeHtml } from "../shared/notify";
 
 import { searchGamepassesByNick } from "../shared/gamepass-search";
-import { DONOR_NET_CAPACITY } from "../shared/gamepass-plan";
 
 
 
 import { runWbTokenWatch } from "../shared/wb-token-watch";
 import { runParkedKeySweep } from "../shared/parked-key";
+import { runGpAutopickup } from "../shared/gp-autopickup";
 import { sendBuyerAnywhere } from "../shared/wb-chat-key";
 import { runBuyerContactSweep } from "../shared/buyer-contact-sweep";
 import { orderPinMarkupTg, syncOrderPins } from "../shared/order-pin";
@@ -37,7 +37,6 @@ import { applyPaQuickPlan, dumpPaQuickReplies, syncPaQuickReplies } from "./pa-q
 import { runWbChatAiSweep } from "../shared/wb-chat-ai";
 import { startPaDigest, startSilentWeekly } from "./pa-group";
 import { rbxrubyTick } from "../shared/codes-bot-api";
-import { runGameOpenSweep } from "../shared/game-open-sweep";
 
 
 const expectedPrice = (amount: number) => Math.ceil(amount / 0.7);
@@ -90,11 +89,8 @@ export async function runGpWatchTick(bot: Telegraf): Promise<void> {
         robloxUsername: null,            // user hasn't confirmed a different nick
         probableNick: { not: null },
         createdAt: { gte: thirtyDaysAgo },
-        // Заказ больше донора одним пассом не закрыть (2000 → пасс за 2858, а
-        // аккаунт выкупа держит 2143). До 18.11.2026 воркер искал ОДИН пасс на
-        // всю сумму и звал покупателя подтвердить его (DNJZUB5, 2857 R$) —
-        // такие заказы идут только набором частей, их GP-watch не трогает.
-        amount: { lte: DONOR_NET_CAPACITY },
+        // Номинал любой: до 11.12.2026 заказы больше 1500 R$ сюда не попадали
+        // (донорский потолок), и UMFKRCN 16 дней ждал с готовым пассом за 2858.
       },
       orderBy: { probableNickAt: "desc" },
       take: 60, // fetched wide; per-order throttle trims to ~20 actual Roblox checks
@@ -212,6 +208,18 @@ export function startAutoWorkers(bot: Telegraf): void {
   setTimeout(() => runGpWatchTick(bot).catch((e) => console.error("[gp-watch] boot:", e)), 70_000);
   setInterval(() => runGpWatchTick(bot).catch((e) => console.error("[gp-watch] tick:", e)), 60 * 60 * 1000);
 
+  // 👁 Автоподхват (11.12.2026): ник в заказе есть, а пасс так и не прислали —
+  // ищем на аккаунте пасс на сумму или набор из выставленных (`gp-autopickup.ts`).
+  const autopickup = () => runGpAutopickup(db, {
+    sendBuyer: (user, text, wbCode) => sendBuyerAnywhere(db, user, text, wbCode),
+    feed: async (html) => {
+      await Promise.allSettled((await adminTargets("feed", { loud: false })).map((t) => tgSend(t.chatId, html, { parse_mode: "HTML", ...t.extra })));
+    },
+  }).then((r) => { if (r.attached || r.sets) console.log("[gp-autopickup]", JSON.stringify(r)); })
+    .catch((e) => console.error("[gp-autopickup] tick:", e instanceof Error ? e.message : e));
+  setTimeout(autopickup, 240_000);
+  setInterval(autopickup, 60 * 60 * 1000);
+
   // 🔑 Отложенные ключи (27.11.2026): годный ключ, упёршийся в «нет игры» или
   // сбой, применяется сам, как только станет можно (`parked-key.ts`).
   const parkedKeys = () => runParkedKeySweep(db, {
@@ -294,19 +302,8 @@ export function startAutoWorkers(bot: Telegraf): void {
   setTimeout(chatAi, 150_000);
   setInterval(chatAi, 60 * 1000);
 
-  // 🔓 Скрытая игра мешает автовыкупу (29.11.2026): открыть ключом, иначе один раз
-  // объяснить покупателю, как открыть. Только после повторной проверки у Roblox.
-  const gameOpen = () => runGameOpenSweep(db, {
-    sendBuyer: async (user, text) => {
-      if (user.tgId) return Boolean(await tgSend(user.tgId, escapeHtml(text), { parse_mode: "HTML" }));
-      if (user.vkId) return Boolean(await vkSend(user.vkId, text));
-      return false;
-    },
-  })
-    .then((r) => { if (r.opened || r.nudged) console.log(`[game-open] проверено ${r.checked}, открыто ключом ${r.opened}, написали ${r.nudged}`); })
-    .catch((e) => console.error("[game-open] tick:", e instanceof Error ? e.message : e));
-  setTimeout(gameOpen, 420_000);
-  setInterval(gameOpen, 15 * 60 * 1000);
+  // 🔓 Свип «открой игру» (29.11.2026) снят 11.12.2026: закрытая игра выкупу не
+  // мешает — 38 выкупов RBXRUBY и 73 ручных прошли с пассов в закрытых играх.
 
   // 🤖 Автовыкуп через RBXRUBY (28.11.2026): вся логика на Web, тут только тик.
   // Режим RBXRUBY_MODE=off|dry|on задаётся у Web; off — Web отвечает сразу.

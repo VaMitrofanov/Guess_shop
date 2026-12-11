@@ -37,8 +37,6 @@ export function passPriceFor(amount: number): number {
   return Math.ceil(amount / 0.7);
 }
 
-/** Один пасс берём до 1500 R$; больше — несколько пассов, их считает инструкция. */
-const SINGLE_PASS_MAX = 1500;
 
 export type QuestionTopic =
   | "CODE_IN_QUESTION"
@@ -81,7 +79,7 @@ const ANON = "Здесь вопросы анонимные, и найти ваш
 /** Тексты по темам. Короткие: читают их с телефона, а WB режет длинные. */
 export function templateText(topic: QuestionTopic, ctx: { kind: CardKind; amount: number | null }): string {
   const gp = ctx.kind === "gamepass";
-  const single = ctx.amount && ctx.amount <= SINGLE_PASS_MAX ? ctx.amount : null;
+  const single = ctx.amount && ctx.amount > 0 ? ctx.amount : null;
   switch (topic) {
     case "CODE_IN_QUESTION":
       return `Код получения сюда присылать не нужно — вопросы видят все. ${CHAT_HOW} Отправьте код туда, бот ответит за минуту.`;

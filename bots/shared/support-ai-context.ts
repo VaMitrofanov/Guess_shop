@@ -114,7 +114,7 @@ export async function loadSupportCustomer(
   }
   const live = rows.find((o) => ["AWAITING_GAMEPASS", "PENDING", "ERROR"].includes(o.status) && (o.gamepassUrl || (o as { gamepassId?: string | null }).gamepassId));
   if (live && !who.skipLiveChecks) {
-    const expected = live.amount <= 1500 ? passPriceFor(live.amount) : null;
+    const expected = passPriceFor(live.amount);
     const line = await gamepassDiagnosis((live as { gamepassId?: string | null }).gamepassId ?? live.gamepassUrl, expected).catch(() => null);
     if (line) facts.push(`${line} (заказ ${live.wbCode})`);
   }

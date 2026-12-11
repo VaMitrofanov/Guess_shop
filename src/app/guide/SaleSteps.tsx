@@ -11,11 +11,9 @@
 
 import { SaleScreens } from "./guide-steps";
 
-/** До этого номинала заказ закрывается одним пассом (как в `buyer-step`). */
-const SINGLE_PASS_MAX = 1500;
 
 export default function SaleSteps({ amount }: { amount: number }) {
-  const price = amount > 0 && amount <= SINGLE_PASS_MAX ? Math.ceil(amount / 0.7) : null;
+  const price = amount > 0 ? Math.ceil(amount / 0.7) : null;
   return (
     <section className="wbi-rescue" id="sale">
       <span className="k">💰 Продажа и цена</span>
@@ -37,19 +35,6 @@ export default function SaleSteps({ amount }: { amount: number }) {
       </ol>
 
       <SaleScreens />
-
-      {/* 🔓 Открытая игра (29.11.2026): автовыкуп работает только с открытой — без сроков. */}
-      <div className="wbi-ok" style={{ marginTop: 12 }}>
-        <b>Совет: сделай игру открытой — так выкуп пройдёт быстрее.</b>
-        <ol className="wbi-ol" style={{ marginTop: 8 }}>
-          <li>В Creator Hub (create.roblox.com) открой <span className="wbi-pill">Creations</span> и нажми на свою игру.</li>
-          <li>
-            <span className="wbi-pill">Configure</span> → <span className="wbi-pill">Basic Info</span> → в поле{" "}
-            <b>Privacy</b> выбери <span className="wbi-pill">Public</span> → <b>Save</b>.
-          </li>
-          <li>Если Roblox попросит анкету (<b>Questionnaire</b>) — ответь «нет» на все вопросы и сохрани.</li>
-        </ol>
-      </div>
 
       <div className="wbi-ok" style={{ marginTop: 12 }}>
         <b>Сохранил?</b> Вернись в бота и пришли ссылку на геймпасс — проверим и выкупим.

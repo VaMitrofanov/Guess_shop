@@ -7,7 +7,6 @@
    адаптеры (`bots/tg/handlers.ts`, `bots/vk/handlers.ts`).
    ───────────────────────────────────────────────────────────────────────── */
 
-import { singlePassFits } from "./gamepass-plan";
 import { fmtDateRu } from "./robux-eta";
 
 export type FaqStage = "gp" | "queue" | "done" | "none";
@@ -88,10 +87,6 @@ export function stageNextLine(stage: FaqStage, fmt: Fmt): string | null {
  */
 export function personalFaqAnswer(key: string, order: FaqOrder | null | undefined, stage: FaqStage, fmt: Fmt, platform: "tg" | "vk"): string | null {
   if (key === "price" && order && stage === "gp") {
-    if (!singlePassFits(order.amount)) {
-      return `Ваш заказ на ${b(fmt, `${order.amount} R$`)} делится на несколько геймпассов — у каждого своя цена. Точные цены — в вашей инструкции, по шагам.\n\n` +
-        "⚠️ Managed pricing (региональные цены) — выключен, иначе Roblox сам поменяет цену.";
-    }
     return `Для вашего заказа на ${b(fmt, `${order.amount} R$`)} поставьте цену геймпасса ${b(fmt, `${gpPassPrice(order.amount)} R$`)}.\n\n` +
       `Roblox забирает 30% комиссии с продажи, поэтому после выкупа на ваш аккаунт придёт ровно ${order.amount}.\n\n` +
       "⚠️ Managed pricing (региональные цены) — выключен, иначе Roblox сам поменяет цену и выкупить не получится.";
@@ -119,7 +114,7 @@ export function personalFaqAnswer(key: string, order: FaqOrder | null | undefine
   return null;
 }
 
-/** «— 715 R$» к пункту про цену, когда пасс один. */
+/** «— 715 R$» к пункту про цену. */
 export function priceLabelSuffix(order: FaqOrder | null | undefined, stage: FaqStage): string {
-  return order && stage === "gp" && singlePassFits(order.amount) ? ` — ${gpPassPrice(order.amount)} R$` : "";
+  return order && stage === "gp" ? ` — ${gpPassPrice(order.amount)} R$` : "";
 }

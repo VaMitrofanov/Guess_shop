@@ -4,12 +4,10 @@
    Одно место, где живут два решения, которые раньше принимались вразнобой —
    инструкцией на сайте, ботом и админом руками:
 
-   1. **Сколько пассов просить создать под номинал.** Один пасс на 2000 стоит
-      `ceil(2000 / 0.7)` = 2858 R$, и выкупить его может только донор, у
-      которого столько есть целиком. В очереди аккаунты по 2–3 тысячи, поэтому
-      номинал 2000 висел дольше остальных. Пара 2143 + 715 стоит ровно те же
-      2858 (покупатель не теряет ни робукса), но выкупается двумя донорами
-      параллельно. Таблица `SPLIT_PLANS` — единственное место, где это задано.
+   1. **Сколько пассов просить создать под номинал.** Один на всю сумму
+      (11.12.2026). До этого заказ больше 1500 R$ дробился (2000 → 2143 + 715):
+      наши аккаунты-доноры держали по 1500 «чистых». Выкуп давно идёт через
+      площадку, и пасс на 2858 R$ она берёт целиком.
 
    2. **Что делать с тем, что у покупателя уже выставлено.** Раньше страница
       спрашивала «создайте пасс ровно за N» и не смотрела на аккаунт вовсе. При
@@ -48,99 +46,26 @@ export const MIN_SPLIT_PART_ROBUX = 10;
 export const expectedGamepassPrice = (amount: number): number => Math.ceil(amount / 0.7);
 
 /**
- * Ёмкость ОДНОГО донора в робуксах «на руки».
+ * Самая мелкая часть, которую автоматика берёт из уже выставленных пассов.
  *
- * Аккаунты выкупа держат 1500 чистых (≈2143 грязных: `ceil(1500 / 0.7)`), и это
- * не круглая цифра «для удобства», а физический потолок части: пасс дороже
- * донор не купит вовсе. Отсюда же следует, почему 1500 лучше отдавать ОДНИМ
- * пассом: три пасса по 500 стоят 715 × 3 = 2145, пара 1000 + 500 — 2144, и в
- * 2143 не влезает ни та, ни другая (округление цены вверх съедает баланс).
+ * Потолка у части больше нет (11.12.2026): выкуп идёт через площадку (сайт /
+ * RBXRUBY), и она берёт пасс на 2858 R$ целиком — Z6XQ2LL выкуплен одним пассом
+ * за час. Раньше части были не больше 1500 и кратны 500: это держали наши
+ * аккаунты-доноры (1500 «чистых» на аккаунт, огрызки после выкупа). Мельче
+ * 100 R$ (самый мелкий номинал ВБ) пасс в набор не берём — это тестовые и
+ * случайные пассы, ради которых не стоит делать отдельный выкуп.
  */
-export const DONOR_NET_CAPACITY = 1500;
+export const MIN_AUTO_PART_ROBUX = 100;
 
 /**
- * Закрывается ли заказ ОДНИМ пассом.
+ * Годится ли пасс с таким номиналом частью заказа.
  *
- * Пасс дороже донора (2000 R$ → 2858 грязных при потолке 2143) не выкупит ни
- * один наш аккаунт — такой пасс нельзя принимать ни на одном входе. До
- * 29.09.2026 потолок проверялся только у частей набора, а одиночный пасс на
- * всю сумму проходил везде: WEB-7AFD5548810D… (2000 R$) оплатили под пасс за
- * 2858, а EANWU8F и PCMVDH4 стоят в очереди с такими же.
- */
-export function singlePassFits(amount: number): boolean {
-  return Number.isInteger(amount) && amount > 0 && amount <= DONOR_NET_CAPACITY;
-}
-
-/** Покупателю: почему одного пасса мало и какие пассы нужны вместо него. */
-export function splitRequiredMessage(amount: number): string {
-  const chunks = splitIntoDonorChunks(amount);
-  const prices = chunks.map((chunk) => `${expectedGamepassPrice(chunk)} R$`);
-  return (
-    `Заказ на ${amount} R$ одним геймпассом не закрыть: пасс дороже ` +
-    `${expectedGamepassPrice(DONOR_NET_CAPACITY)} R$ мы выкупить не можем. ` +
-    `Нужны геймпассы по ${prices.join(" + ")} (придёт ${chunks.join(" + ")} = ${amount} R$).`
-  );
-}
-
-/**
- * Шаг номинала части. Кратность 500 держит остатки на донорах пригодными:
- * часть на 70 или 430 робуксов оставляет на аккаунте огрызок, которым уже не
- * закрыть ни одну следующую часть.
- */
-export const SPLIT_STEP = 500;
-
-/** Мельче этого автоматика части не делает (руками админ по-прежнему может всё). */
-export const MIN_AUTO_PART_ROBUX = SPLIT_STEP;
-
-/**
- * Разрешён ли такой номинал части.
- *
- * Весь заказ одной частью законен всегда: номиналы 300, 800 и 1200 существуют
- * в каталоге ВБ (и их там больше тысячи), на 500 не делятся, но целиком
- * помещаются в одного донора — дробить их не нужно и нечем.
- *
- * Некратная часть законна в одном случае: заказ больше донора (его всё равно
- * дробить) и часть несёт «хвост» самого заказа (`amount ≡ orderAmount mod 500`).
- * Заказ на 1700 иначе не собрать вовсе — до 24.09.2026 разбивка просила создать
- * 850 + 850, а это же правило их отвергало, и инструкция бесконечно просила
- * создать те же два пасса. Заказ, который влезает в донора (1200), по-прежнему
- * идёт ОДНИМ пассом, а не 500 + 700.
+ * Весь заказ одним пассом — всегда. Часть набора — любая от `MIN_AUTO_PART_ROBUX`
+ * до номинала заказа: какие пассы у покупателя уже есть, такими и собираем.
  */
 export function isAllowedPartAmount(amount: number, orderAmount: number): boolean {
-  if (!Number.isInteger(amount) || amount <= 0) return false;
-  if (amount > Math.min(orderAmount, DONOR_NET_CAPACITY)) return false;
-  if (amount === orderAmount) return true;
-  if (amount < MIN_AUTO_PART_ROBUX) return false;
-  if (amount % SPLIT_STEP === 0) return true;
-  return orderAmount > DONOR_NET_CAPACITY && amount % SPLIT_STEP === orderAmount % SPLIT_STEP;
-}
-
-/**
- * Разложить номинал на части, каждую из которых покупает один донор.
- *
- * Правило: пока номинал влезает в донора — не дробим вовсе; выше — куски по
- * 1500, остаток последней частью. Огрызок мельче шага (1700 → 1500 + 200) не
- * выпускаем: последний кусок вместе с огрызком делится на 1000 + остаток
- * (1700 → 1000 + 700). Так некратной остаётся ровно одна часть, и она
- * проходит `isAllowedPartAmount` — раньше здесь было 850 + 850, которые это
- * правило отвергало, и заказ зацикливался на «создай пассы».
- */
-export function splitIntoDonorChunks(amount: number): number[] {
-  if (!Number.isInteger(amount) || amount <= 0) return [];
-  if (amount <= DONOR_NET_CAPACITY) return [amount];
-  const chunks: number[] = [];
-  let rest = amount;
-  while (rest > DONOR_NET_CAPACITY) {
-    chunks.push(DONOR_NET_CAPACITY);
-    rest -= DONOR_NET_CAPACITY;
-  }
-  if (rest === 0) return chunks;
-  if (rest >= MIN_AUTO_PART_ROBUX) {
-    chunks.push(rest);
-    return chunks;
-  }
-  chunks.pop();
-  return [...chunks, DONOR_NET_CAPACITY - SPLIT_STEP, SPLIT_STEP + rest];
+  if (!Number.isInteger(amount) || amount <= 0 || amount > orderAmount) return false;
+  return amount === orderAmount || amount >= MIN_AUTO_PART_ROBUX;
 }
 
 /**
@@ -153,20 +78,22 @@ export function splitIntoDonorChunks(amount: number): number[] {
 export const MAX_AUTO_PARTS = 4;
 
 /** Номинал, который закрывает пасс с такой ценой: обратная сторона `ceil(x / 0.7)`. */
-export const netFromPrice = (price: number): number => Math.floor(price * 0.7);
+/** На руки после 30 % Roblox. Целочисленно: `2910 * 0.7` во float — 2036.999…, а не 2037. */
+export const netFromPrice = (price: number): number => Math.floor((price * 7) / 10);
 
 export interface PlanOptions {
   /** Сколько частей заказ может получить (по умолчанию `MAX_AUTO_PARTS`). */
   maxParts?: number;
-  /** Разрешена ли раскладка номинала на пару пассов (`SPLIT_PLANS`). */
-  splitPlan?: boolean;
 }
 
-/** Пассы, которые мы просим создать под этот номинал (в робуксах НА РУКИ). */
-export function idealTargetsFor(amount: number, splitPlan = true): number[] {
-  if (!splitPlan) return [amount];
-  const chunks = splitIntoDonorChunks(amount);
-  return chunks.length > 0 ? chunks : [amount];
+/**
+ * Пассы, которые мы просим создать под этот номинал (в робуксах НА РУКИ):
+ * всегда ОДИН на всю сумму — покупателю один пасс проще двух, а выкупает его
+ * площадка целиком. Набор собираем только из того, что уже выставлено
+ * (`planFromOwned`).
+ */
+export function idealTargetsFor(amount: number): number[] {
+  return [amount];
 }
 
 export interface OwnedPass {
@@ -214,9 +141,9 @@ function usableCandidates(owned: readonly OwnedPass[], orderAmount: number): Own
   return owned.filter((pass) => {
     if (pass.isForSale === false) return false;
     if (pass.busyWith) return false;
-    // Кратность 500 и потолок донора — те же, что у создаваемых частей: пасс на
-    // 430 робуксов «подходит» только на бумаге, а выкупать его придётся с
-    // отдельного донора, у которого после этого останется непригодный огрызок.
+    // Цена = сумма заказа (1000 за заказ на 1000) — забытые 30 % комиссии, а не
+    // часть набора: покупателю нужно поправить цену, а не досоздавать 300.
+    if (Math.abs(pass.price - orderAmount) <= 2 && netFromPrice(pass.price) !== orderAmount) return false;
     return isAllowedPartAmount(netFromPrice(pass.price), orderAmount);
   });
 }
@@ -309,8 +236,7 @@ export function planFromOwned(
   options: PlanOptions = {},
 ): CheckPlan {
   const maxParts = options.maxParts ?? MAX_AUTO_PARTS;
-  const splitPlan = options.splitPlan ?? true;
-  const empty: CheckPlan = { kind: "empty", create: idealTargetsFor(orderAmount, splitPlan).map(target) };
+  const empty: CheckPlan = { kind: "empty", create: idealTargetsFor(orderAmount).map(target) };
   if (!Number.isInteger(orderAmount) || orderAmount < MIN_SPLIT_PART_ROBUX) return empty;
 
   const candidates = usableCandidates(owned, orderAmount);
@@ -331,21 +257,13 @@ export function planFromOwned(
   // это уже не «достроить», а сделать заново.
   let bestRest = 0;
   let bestParts = Infinity;
-  // Кандидаты на недостающую часть: кратные шагу и те, что несут «хвост»
-  // заказа (1700 = 1000 + 700) — других частей `isAllowedPartAmount` не пустит.
-  const tail = orderAmount % SPLIT_STEP;
-  const restCandidates: number[] = [];
-  for (let base = MIN_AUTO_PART_ROBUX; base <= orderAmount - MIN_AUTO_PART_ROBUX; base += SPLIT_STEP) {
-    restCandidates.push(base);
-    if (tail > 0 && base + tail <= orderAmount - MIN_AUTO_PART_ROBUX) restCandidates.push(base + tail);
-  }
-  for (const rest of restCandidates) {
-    // Достраиваем только «рабочей» частью в пределах донора.
-    if (!isAllowedPartAmount(rest, orderAmount)) continue;
+  // Недостающая часть — любая годная (`isAllowedPartAmount`): потолка и
+  // кратности больше нет, поэтому перебираем все остатки подряд.
+  for (let rest = orderAmount - MIN_AUTO_PART_ROBUX; rest >= MIN_AUTO_PART_ROBUX; rest--) {
     const covered = table.best[orderAmount - rest];
     if (!Number.isFinite(covered) || covered > maxParts - 1) continue;
     // При равном числе частей берём БОЛЬШИЙ остаток: покупателю в любом случае
-    // создавать один пасс, а нашим донорам достаётся меньше выкупов.
+    // создавать один пасс, а выкупов выходит меньше.
     if (covered < bestParts || (covered === bestParts && rest > bestRest)) {
       bestParts = covered;
       bestRest = rest;
@@ -360,23 +278,14 @@ export function planFromOwned(
 }
 
 /**
- * Набор, который создаём САМИ, когда у нас есть ключ покупателя.
+ * Пассы, которые создаём САМИ по ключу покупателя: один на всю сумму.
  *
- * Отличается от `targetsToCreate` намеренно, и вот почему. Разбор плана
- * экономит РУЧНОЙ труд покупателя: он засчитывает всё, что уже выставлено, и
- * просит создать только недостающее — потому что каждый пасс человек делает
- * руками. С ключом руками не делает никто, и экономить нечего: значение имеет
- * только то, насколько удобно НАМ выкупать.
- *
- * Живой случай (07.09.2026, заказ TST2000): на аккаунте лежал пасс на 20 R$
- * (14 на руки), план его засчитал и попросил создать один пасс на 2838 —
- * получилась пара «2838 + 20» вместо «2143 + 715». Первый выкупается только с
- * крупного донора, второй — это отдельный поход к донору ради 14 робуксов.
- * Поэтому по ключу создаётся ЭТАЛОННЫЙ набор (`SPLIT_PLANS`), а что лежит на
- * аккаунте — не важно: лишний пасс никому не мешает и ничего не стоит.
+ * Что уже лежит на аккаунте, здесь не важно — руками покупатель ничего не
+ * делает, а лишний пасс никому не мешает. До 11.12.2026 по ключу создавался
+ * донорский набор (2000 → 2143 + 715).
  */
-export function createTargetsFor(amount: number, splitPlan = true): CreateTarget[] {
-  return idealTargetsFor(amount, splitPlan).map(target);
+export function createTargetsFor(amount: number): CreateTarget[] {
+  return idealTargetsFor(amount).map(target);
 }
 
 /** Робуксы, которые уже закрыты выставленными пассами. */

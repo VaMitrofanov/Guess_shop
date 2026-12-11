@@ -1,11 +1,19 @@
 /**
- * «Нет игры» в ветке ключа → сразу инструкция «создай плейс» (20.10.2026).
+ * «Нет игры» в ветке ключа → право universe:write ключу, Studio — запасной путь.
+ *
+ * С 11.12.2026 ключ с правом `universe:write` создаёт игру сам
+ * (`createUniverseByKeyDirect` в `roblox.ts`), поэтому этот экран видит только
+ * ключ без этого права. Первым делом просим добавить его ТОМУ ЖЕ ключу: минута,
+ * можно с телефона, ключ сохранён у нас и сработает сам на следующем повторе
+ * (`parked-key.ts`). Studio — для тех, кто хочет сам.
+ *
+ * Ниже — история (20.10.2026): инструкция «создай плейс».
  *
  * Владелец: ответ «у аккаунта нет игры» в шаге ключа бывает часто, и почти
  * всегда это новый аккаунт. У нового аккаунта нет ни одного плейса: Roblox не
  * создаёт его сам, а без плейса геймпасс не сделать ни ключом, ни руками.
- * Плейс создаётся только в Roblox Studio (по API — нельзя, см.
- * `docs/roblox-gamepass-autocreate.md`), это два действия.
+ * До 11.12.2026 плейс создавался только в Roblox Studio (ручка создания опыта
+ * не принимала ключи, см. `docs/roblox-gamepass-autocreate.md`).
  *
  * Вопроса «аккаунт новый?» нет — по решению владельца это просто пояснение
  * («скорее всего аккаунт новый, это нормально»), за которым сразу идут шаги.
@@ -32,12 +40,75 @@ export const PLACE_HELP_EVENT = "BOT_NO_PLACE_HELP";
 
 /**
  * Пояснение — формулировка владельца. У `games_hidden` игра может быть,
- * просто скрыта, поэтому там фраза мягче: «если игры нет».
+ * просто скрыта, поэтому там просим право на инвентарь (`scopeHelp`).
  */
 export function placeHelpInfo(verdictCode?: string | null): string {
-  return verdictCode === "games_hidden"
-    ? "Если своей игры у вас ещё нет — скорее всего, аккаунт новый, и это нормально. Сейчас покажем, как создать плейс раз и навсегда."
-    : "Скорее всего у вас новый аккаунт, и на нём ещё нет плейса — это нормально. Сейчас покажем, как создать его раз и навсегда.";
+  return scopeHelp(verdictCode, "вы").lead;
+}
+
+/** Какое право добавить тому же ключу. */
+export type AddedScope = "universe" | "inventory";
+
+const SCOPE_PICK: Record<AddedScope, { typed: string; system: string; scope: string }> = {
+  universe: { typed: "universe", system: "universe", scope: "universe:write" },
+  inventory: { typed: "inventory", system: "user.inventory-item", scope: "user.inventory-item:read" },
+};
+
+/**
+ * Три шага «добавить право ключу» — без HTML, для ботов и сайта.
+ *
+ * Сверено 11.12.2026 со справкой Roblox (create.roblox.com/docs/cloud/auth/api-keys):
+ * система выбирается в меню **Select API System**, «Repeat this step if you
+ * need to add multiple APIs» — отдельной кнопки «Add API System» справка не
+ * знает, её не называем. Кнопку сохранения правки справка не называет —
+ * пишем «кнопка сохранения внизу (Save)». Ключи лежат на странице
+ * API Extensions (кадр владельца `wb-key-m-app-keys.jpg`, 11.12.2026: список API Keys
+ * под кнопкой Create API Key, не вкладка). ☰ — слева вверху (кадр `wb-key-m-app-home.jpg`).
+ */
+export function addScopeSteps(kind: AddedScope, form: "вы" | "ты" = "вы"): string[] {
+  const p = SCOPE_PICK[kind];
+  const vy = form === "вы";
+  return [
+    `В приложении Roblox: ☰ слева вверху → Create → лупа → «api» → API Extensions → в списке API Keys ${vy ? "нажмите" : "нажми"} на свой ключ.`,
+    `В поле Select API System ${vy ? "напишите" : "напиши"} ${p.typed} и ${vy ? "выберите" : "выбери"} ${p.system}.`,
+    `В его пустой рамке ▾ ${vy ? "отметьте" : "отметь"} ${p.scope} и внизу ${vy ? "нажмите" : "нажми"} кнопку сохранения (Save).`,
+  ];
+}
+
+/** Шаги «добавить ключу право universe:write» — для ботов и сайта, без HTML. */
+export const UNIVERSE_SCOPE_STEPS: readonly string[] = addScopeSteps("universe");
+
+/**
+ * Что сказать, когда годный ключ упёрся в «игр нет» / «игры не видно».
+ *
+ * Одно право тому же ключу — и всё делаем сами. `universe:write` создаёт
+ * новую игру и при «нет», и при «скрыто» (`resolveOrCreateUniverseDirect`),
+ * но по решению владельца (11.12.2026) его просим только у тех, у кого игры
+ * нет; при «скрыто» — право на инвентарь, а `universe:write` — запасным.
+ */
+export function scopeHelp(
+  verdictCode: string | null | undefined,
+  form: "вы" | "ты",
+): { lead: string; steps: string[]; alt: string | null } {
+  const vy = form === "вы";
+  if (verdictCode === "games_hidden") {
+    return {
+      lead: vy
+        ? "Добавьте ключу одно право — user.inventory-item:read, и мы найдём вашу игру сами. Минута, прямо с телефона в приложении Roblox:"
+        : "Добавь ключу одно право — user.inventory-item:read, и мы найдём твою игру сами. Минута, прямо с телефона в приложении Roblox:",
+      steps: addScopeSteps("inventory", form),
+      alt: vy
+        ? "Своей игры нет вовсе? Во 2-м шаге выберите universe и отметьте universe:write — тогда создадим игру сами."
+        : "Своей игры нет вовсе? Во 2-м шаге выбери universe и отметь universe:write — тогда создадим игру сами.",
+    };
+  }
+  return {
+    lead: vy
+      ? "Скорее всего у вас новый аккаунт, и на нём ещё нет игры — это нормально. Создадим её сами: добавьте ключу одно право — universe:write. Минута, прямо с телефона в приложении Roblox:"
+      : "Скорее всего у тебя новый аккаунт, и на нём ещё нет игры — это нормально. Создадим её сами: добавь ключу одно право — universe:write. Минута, прямо с телефона в приложении Roblox:",
+    steps: addScopeSteps("universe", form),
+    alt: null,
+  };
 }
 
 interface PlaceStep {
@@ -77,17 +148,3 @@ export function placeGuideUrl(wbCode?: string | null, nick?: string | null): str
   return `${url}&stage=place`;
 }
 
-/** Шаги текстом — под кадрами (Telegram HTML; для VK — `plainText`). */
-export function placeStepsText(): string {
-  return [
-    "🛠 <b>Как создать плейс — 2 минуты, один раз:</b>",
-    "",
-    "1️⃣ Скачайте <b>Roblox Studio</b> — кнопка ниже. Он работает только на компьютере (Windows или Mac).",
-    "2️⃣ Откройте Studio, войдите в свой аккаунт и нажмите <b>New Experience</b>.",
-    "3️⃣ Сверху <b>File → Publish to Roblox</b>, название любое, нажмите <b>Create</b>.",
-    "",
-    "Готово — больше ничего делать не нужно: ключ у нас сохранён, и как только игра появится, мы сами создадим геймпасс и напишем сюда. Новый ключ делать не нужно.",
-    "",
-    "<i>Компьютера нет? Напишите нам — поможем.</i>",
-  ].join("\n");
-}

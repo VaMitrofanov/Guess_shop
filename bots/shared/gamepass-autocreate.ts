@@ -89,6 +89,8 @@ export async function createPassesByKey(opts: {
   game?: { universeId: string } | { placeId: string } | null;
   /** Повтор отложенного ключа (`parked-key.ts`): ежечасный «игры всё ещё нет» не пишем в /key_stats. */
   quiet?: boolean;
+  /** Код WB заказа — в учёт исходов ключа (11.12.2026). */
+  wbCode?: string | null;
 }): Promise<AutocreateOutcome> {
   const created: AutocreatedPass[] = [];
   const targets = opts.targets
@@ -108,7 +110,7 @@ export async function createPassesByKey(opts: {
     if (!res.ok || !res.gamePassId) {
       const error = res.error ?? "roblox_error";
       console.warn(`[gamepass-autocreate] отказ: ${error} (создано ${created.length})`);
-      if (!opts.quiet) emitKeyOutcome({ result: error, nick: opts.nick });
+      if (!opts.quiet) emitKeyOutcome({ result: error, nick: opts.nick, code: opts.wbCode || null });
       return { created, error };
     }
     created.push({
@@ -119,7 +121,7 @@ export async function createPassesByKey(opts: {
     });
   }
   console.log(`[gamepass-autocreate] создано пассов: ${created.length}`);
-  emitKeyOutcome({ result: "ok", nick: opts.nick });
+  emitKeyOutcome({ result: "ok", nick: opts.nick, code: opts.wbCode || null });
   return { created };
 }
 

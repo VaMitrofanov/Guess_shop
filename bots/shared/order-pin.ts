@@ -60,7 +60,7 @@ export function orderPinText(opts: {
   const b = (s: string) => (html ? `<b>${s}</b>` : s);
   const head = `📌 Заказ ${code} · ${opts.amount.toLocaleString("ru-RU")} R$ · ${PIN_BAR[opts.stage]} ${b(PIN_WORD[opts.stage])}`;
   const nick = opts.nick ? ` · ${html ? `<code>${opts.nick.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</code>` : opts.nick}` : "";
-  const price = opts.amount <= 1500 ? ` — цена ${Math.ceil(opts.amount / 0.7)} R$` : " — по инструкции";
+  const price = ` — цена ${Math.ceil(opts.amount / 0.7)} R$`;
   const day = opts.completedAt ? ` ${DAY_FMT.format(opts.completedAt).replace(".", "")}` : "";
   const steps = opts.stage === "wait"
     ? ["✅ Код активирован", `⏳ ${b(`Геймпасс${price}`)}`, "○ Выкуп", "○ Robux на балансе"]

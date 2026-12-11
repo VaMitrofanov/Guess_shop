@@ -362,7 +362,7 @@ export default function CustomerRobloxKeyCard({
 
           <details className={styles.keyHow}>
             <summary>
-              <ChevronRight size={16} /> Как выпустить ключ за минуту
+              <ChevronRight size={16} /> Как выпустить ключ с телефона за минуту
             </summary>
             <div className={styles.keyHowBody}>
               <div className={styles.keyDev} role="group" aria-label="Устройство">
@@ -371,7 +371,7 @@ export default function CustomerRobloxKeyCard({
               </div>
               <ol>
                 <li>{isMob
-                  ? <>Открой приложение Roblox → три полоски внизу справа → пролистай меню вниз до <b>Create</b>.</>
+                  ? <>Открой приложение Roblox → <b>☰</b> слева вверху → в самом низу меню <b>Create</b>. Компьютер не нужен.</>
                   : <>Зайди на roblox.com и нажми <b>Create</b> в верхнем меню.</>}</li>
                 <li>Нажми <b>лупу</b> справа вверху, напиши <code>api</code> и выбери первый пункт — <b>API Extensions</b>.</li>
                 <li>Синяя кнопка <b>Create API Key</b>. Имя обязательное, но любое — хоть <code>1</code>.</li>

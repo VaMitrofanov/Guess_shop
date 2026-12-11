@@ -4,6 +4,10 @@ import { prisma } from "@/lib/prisma";
 import type { PrismaClientWithWb } from "@/types/prisma-wb";
 import { rateLimit, clientIp } from "@/lib/rate-limit";
 import { REVOKED_CODE_REFUSAL, isRevokedCode } from "@/lib/wb-code-revocation";
+import { noteProbableNickByCode } from "@/lib/capture-nick";
+
+/** Ник Roblox со страницы кода (необязательный, 11.12.2026). */
+const GATE_NICK_RE = /^[A-Za-z0-9_]{3,20}$/;
 
 const db = prisma as unknown as PrismaClientWithWb;
 
@@ -28,6 +32,8 @@ export async function POST(request: Request) {
     const body = await request.json();
     const rawCode: string = (body?.code ?? "").toString().trim().toUpperCase();
     const sessionId: string = body?.sessionId ?? "";
+    const rawNick = typeof body?.nick === "string" ? body.nick.trim().replace(/^@/, "") : "";
+    const gateNick = GATE_NICK_RE.test(rawNick) ? rawNick : null;
 
     if (!rawCode || rawCode.length !== 7 || !/^[A-Z0-9]{7}$/.test(rawCode)) {
       return NextResponse.json(
@@ -104,6 +110,14 @@ export async function POST(request: Request) {
     });
 
     const wbCode = txResult.wbCode;
+
+    // Ник рядом с кодом (11.12.2026, ревью пути клиента): бот после подписки
+    // сразу покажет разбор этого аккаунта. Ник «карандашом» — как любой ник
+    // из поиска (`capture-nick.ts`); подтверждает его только принятый пасс.
+    if (gateNick) {
+      await db.wbCode.update({ where: { id: wbCode.id }, data: { robloxNick: gateNick } }).catch(() => undefined);
+      void noteProbableNickByCode(wbCode.code, gateNick, "gate");
+    }
 
     return NextResponse.json({
       ok: true,

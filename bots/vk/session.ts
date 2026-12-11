@@ -13,7 +13,7 @@
  * On process restart the bot re-derives state from the DB (see handlers.ts).
  */
 
-import { createHeldApiKeyStore } from "../shared/held-api-key";
+import { createHeldApiKeyStore, createKeyOwnerSwitchStore } from "../shared/held-api-key";
 import type { OwnedPass, PlanPart } from "../shared/gamepass-plan";
 import type { GamesVisibility } from "../shared/roblox-owned-games";
 
@@ -66,6 +66,9 @@ const store = new Map<number, VKState>();
 /** Ключ, ждущий ссылку на игру (игры по нику не видны). Только память, 15 минут. */
 export const heldGameKeys = createHeldApiKeyStore();
 
+/** Ключ с другого аккаунта ждёт «робуксы на владельца ключа?» (11.12.2026). */
+export const keyOwnerSwitch = createKeyOwnerSwitchStore();
+
 export function getState(vkUserId: number): VKState | undefined {
   return store.get(vkUserId);
 }
@@ -90,6 +93,8 @@ export interface VkQuestPlan {
   nick: string;
   plan: import("../shared/gamepass-plan").CheckPlan;
   owned: import("../shared/gamepass-plan").OwnedPass[];
+  /** Видны ли игры по нику — от этого зависят права ключа (`key-scopes.ts`). */
+  gamesVisibility?: import("../shared/roblox-owned-games").GamesVisibility | null;
 }
 
 const questStore = new Map<number, VkQuestPlan>();

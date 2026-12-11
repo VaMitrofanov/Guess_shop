@@ -6,16 +6,18 @@
 import { readFileSync } from "fs";
 import { join } from "path";
 
-import { keyCreateVerdict } from "../gamepass-create-messages";
-import { questKeyFailScreen } from "../gamepass-quest";
+import { keyCreateVerdict, keyParkedVerdict } from "../gamepass-create-messages";
+import { QUEST, questKeyFailScreen } from "../gamepass-quest";
 import {
   PLACE_HELP_EVENT,
   PLACE_STEPS,
   STUDIO_DOWNLOAD_URL,
   placeGuideUrl,
+  addScopeSteps,
   placeHelpInfo,
-  placeStepsText,
+  scopeHelp,
   showsPlaceHelp,
+  UNIVERSE_SCOPE_STEPS,
 } from "../no-place";
 import { placeHelpAdminText, recordPlaceHelp, shouldNotifyPlaceHelp } from "../no-place-notice";
 import { buyerStepEventText, buyerStepMessage } from "../buyer-step";
@@ -35,22 +37,63 @@ describe("когда показываем инструкцию по плейсу
     expect(keyCreateVerdict("bad_key").placeHelp).toBeUndefined();
   });
 
-  it("пояснение — формулировка владельца, без вопроса", () => {
+  it("пояснение — без вопроса, и первым делом право тому же ключу", () => {
     expect(placeHelpInfo("no_universe")).toContain("Скорее всего у вас новый аккаунт");
     expect(placeHelpInfo("no_universe")).toContain("это нормально");
-    expect(placeHelpInfo("no_universe")).toContain("раз и навсегда");
-    // У «скрыты» игра может быть — фраза мягче.
-    expect(placeHelpInfo("games_hidden")).toContain("Если своей игры у вас ещё нет");
+    expect(placeHelpInfo("no_universe")).toContain("universe:write");
+    // «Скрыты» — игра, скорее всего, есть: право на инвентарь, universe — запасным.
+    const hidden = scopeHelp("games_hidden", "вы");
+    expect(hidden.lead).toContain("user.inventory-item:read");
+    expect(hidden.steps.join(" ")).toContain("user.inventory-item");
+    expect(hidden.alt).toContain("universe:write");
+    expect(scopeHelp("no_universe", "вы").alt).toBeNull();
   });
 
-  it("экран отказа: пояснение, Studio и шаги — без кнопок «да/нет»", () => {
-    const screen = questKeyFailScreen({ verdict: keyCreateVerdict("no_universe"), wbCode: "AB12CD3", nick: "lox23" });
-    expect(screen.text).toContain("Скорее всего у вас новый аккаунт");
-    const buttons = screen.rows.flat();
-    expect(buttons.some((b) => b.url === STUDIO_DOWNLOAD_URL)).toBe(true);
+  it("шаги — по справке Roblox: поле Select API System, без выдуманных кнопок", () => {
+    for (const kind of ["universe", "inventory"] as const) {
+      for (const form of ["вы", "ты"] as const) {
+        const text = addScopeSteps(kind, form).join(" ");
+        expect(text).toContain("Select API System");
+        expect(text).toContain("API Extensions");
+        expect(text).not.toContain("Add API System");
+        expect(text).not.toContain("вкладка");
+      }
+    }
+    // Путь из приложения — по кадрам владельца 11.12.2026: ☰ слева вверху → Create.
+    expect(addScopeSteps("universe", "вы")[0]).toMatch(/^В приложении Roblox: ☰ слева вверху → Create/);
+    expect(addScopeSteps("universe", "ты")[0]).toContain("нажми на свой ключ");
+    expect(addScopeSteps("universe", "вы")[0]).toContain("нажмите на свой ключ");
+    expect(UNIVERSE_SCOPE_STEPS.join(" ")).toContain("universe:write");
+  });
+
+  it("экран отказа «нет игры»: одно сообщение — право, кнопка «добавил», Studio запасным", () => {
+    const saved = questKeyFailScreen({ verdict: keyParkedVerdict("no_universe"), wbCode: "AB12CD3", nick: "lox23" });
+    expect(saved.text).toContain("Скорее всего у вас новый аккаунт");
+    expect(saved.text).toContain("Select API System");
+    expect(saved.text).toContain("1. ");
+    const buttons = saved.rows.flat();
+    expect(buttons[0].id).toBe(QUEST.keyStored);
     expect(buttons.some((b) => b.url?.includes("stage=place"))).toBe(true);
+    expect(buttons.some((b) => b.url === STUDIO_DOWNLOAD_URL)).toBe(false);
     expect(buttons.some((b) => /Да|Нет/.test(b.label))).toBe(false);
-    expect(screen.rows.length).toBeLessThanOrEqual(6);
+    expect(saved.rows.length).toBeLessThanOrEqual(4);
+    // Studio — последним из ссылок, после кнопки «добавил».
+    expect(buttons.findIndex((b) => b.url?.includes("stage=place"))).toBeGreaterThan(0);
+  });
+
+  it("ключ не сохранён или прямой заказ — без кнопки повтора, просим прислать тот же ключ", () => {
+    const notSaved = questKeyFailScreen({ verdict: keyCreateVerdict("no_universe"), wbCode: "AB12CD3", nick: "lox23" });
+    expect(notSaved.rows.flat().some((b) => b.id === QUEST.keyStored)).toBe(false);
+    expect(notSaved.text).toContain("пришлите этот же ключ");
+    const direct = questKeyFailScreen({ verdict: keyParkedVerdict("no_universe"), wbCode: "", nick: "lox23" });
+    expect(direct.rows.flat().some((b) => b.id === QUEST.keyStored)).toBe(false);
+  });
+
+  it("экран «игры скрыты»: право на инвентарь, ссылка на игру — проще", () => {
+    const screen = questKeyFailScreen({ verdict: keyParkedVerdict("games_hidden"), wbCode: "AB12CD3", nick: "lox23" });
+    expect(screen.text).toContain("user.inventory-item:read");
+    expect(screen.text).toContain("ссылку на игру");
+    expect(screen.rows.flat().some((b) => b.url?.includes("stage=place"))).toBe(false);
   });
 
   it("другие отказы инструкцию по плейсу не показывают", () => {
@@ -67,13 +110,6 @@ describe("шаги и кадры", () => {
       const file = join(root, "public", new URL(step.image).pathname);
       expect(readFileSync(file).length).toBeGreaterThan(10_000);
       expect(step.caption.length).toBeLessThanOrEqual(1024);
-    }
-  });
-
-  it("шаги называют Studio, New Experience и Publish to Roblox", () => {
-    const text = placeStepsText();
-    for (const word of ["Roblox Studio", "New Experience", "Publish to Roblox", "только на компьютере", "ключ у нас сохранён"]) {
-      expect(text).toContain(word);
     }
   });
 

@@ -174,6 +174,7 @@ export type RbxrubyAuditView = {
 
 /** Причина без чисел — чтобы сгруппировать («цена пасса 700 R$, нужна 715» → «цена пасса не та»). */
 export function auditReasonKey(why: string): string {
+  if (/не нашли плейс/.test(why)) return "не нашли плейс с пассом";
   if (/скрыта/.test(why)) return "игра скрыта";
   if (/ник владельца/.test(why)) return "Roblox не отдал ник владельца";
   if (/цена|видит цену/.test(why)) return "цена пасса не та";

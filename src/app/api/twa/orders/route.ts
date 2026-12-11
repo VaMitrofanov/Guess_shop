@@ -75,7 +75,7 @@ import { resolveWbOrderSource } from "../../../../../bots/shared/wb-order-source
 import { gamepassAutocreateEnabled } from "@/lib/gamepass-autocreate-flag";
 import { verifyGamePassKeyViaBridge } from "@/lib/roblox-gamepass-create";
 import { createPassesWithKey } from "@/lib/gamepass-key-create";
-import { createTargetsFor, singlePassFits, splitRequiredMessage } from "@/lib/gamepass-plan";
+import { createTargetsFor } from "@/lib/gamepass-plan";
 import { rememberRobloxApiKey } from "@/lib/roblox-api-key-store";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { notifyAdminsKeyCreated, passNeedsHands } from "@/lib/gamepass-key-admin-notify";
@@ -1192,7 +1192,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "Не удалось подтвердить цену геймпасса или он снят с продажи" }, { status: 400 });
       // Для ручного DIRECT сумма клиенту = цена геймпасса × 70%.
       // Так order.amount совпадает с обычным DIR-прайс-гардом ceil(amount / 0.7).
-      amount = Math.floor(info.price * 0.7);
+      amount = Math.floor((info.price * 7) / 10);
       if (amount < 1) return NextResponse.json({ error: "Цена геймпасса слишком мала" }, { status: 400 });
     }
     if (!amount || !Number.isFinite(amount) || amount < 1)
@@ -2718,7 +2718,7 @@ export async function POST(req: NextRequest) {
     // Набор — ЭТАЛОННЫЙ под номинал (как в боте и в кабинете), а не «чего не
     // хватает на аккаунте»: лишний пасс никому не мешает, а неудобный для
     // выкупа — мешает. У сайтового заказа пасс всегда один.
-    const targets = createTargetsFor(order.amount, order.orderSource !== "SITE");
+    const targets = createTargetsFor(order.amount);
 
     if (body.dryRun === true) {
       return NextResponse.json({
@@ -3430,10 +3430,6 @@ export async function POST(req: NextRequest) {
     const nick = order.probableNick ?? order.robloxUsername;
     if (!nick)
       return NextResponse.json({ error: "У заказа нет вероятного ника" }, { status: 400 });
-    // Заказ больше донора закрывается только набором пассов — звать покупателя
-    // подтверждать один пасс на всю сумму нельзя (DNJZUB5, 18.11.2026).
-    if (!singlePassFits(order.amount))
-      return NextResponse.json({ error: splitRequiredMessage(order.amount) }, { status: 400 });
 
     const search = await searchForSalePassesByNick(nick);
     if (search.status === "user_not_found")

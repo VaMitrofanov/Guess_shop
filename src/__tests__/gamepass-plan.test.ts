@@ -1,9 +1,7 @@
 import {
-  DONOR_NET_CAPACITY,
   MAX_AUTO_PARTS,
   coveredRobux,
   isAllowedPartAmount,
-  splitIntoDonorChunks,
   idealTargetsFor,
   netFromPrice,
   planFromOwned,
@@ -19,35 +17,14 @@ const pass = (id: string, price: number, extra: Partial<OwnedPass> = {}): OwnedP
   ...extra,
 });
 
-describe("разбивка под донора (1500 чистых на аккаунт)", () => {
-  it("номинал, который влезает в донора, не дробится вовсе", () => {
-    for (const amount of [300, 500, 800, 1000, 1200, 1500]) {
+describe("набор без донорского потолка (11.12.2026)", () => {
+  it("эталон — один пасс на всю сумму, любой номинал", () => {
+    for (const amount of [300, 500, 800, 1000, 1200, 1500, 2000, 3200, 5000, 10000]) {
       expect(idealTargetsFor(amount)).toEqual([amount]);
     }
   });
 
-  it("выше донора — куски по 1500, остаток последней частью", () => {
-    expect(splitIntoDonorChunks(2000)).toEqual([1500, 500]);
-    expect(splitIntoDonorChunks(2500)).toEqual([1500, 1000]);
-    expect(splitIntoDonorChunks(3000)).toEqual([1500, 1500]);
-    expect(splitIntoDonorChunks(5000)).toEqual([1500, 1500, 1500, 500]);
-  });
-
-  it("огрызка мельче шага не бывает: 1700 — это 1000 + 700, а не 1500 + 200", () => {
-    expect(splitIntoDonorChunks(1700)).toEqual([1000, 700]);
-    expect(splitIntoDonorChunks(1501)).toEqual([1000, 501]);
-    expect(splitIntoDonorChunks(3200)).toEqual([1500, 1000, 700]);
-    expect(splitIntoDonorChunks(2037)).toEqual([1500, 537]);
-    for (const amount of [1501, 1600, 1700, 2000, 2037, 2100, 2500, 3000, 3200, 5000]) {
-      const parts = splitIntoDonorChunks(amount);
-      expect(parts.reduce((sum, part) => sum + part, 0)).toBe(amount);
-      for (const part of parts) expect(part).toBeLessThanOrEqual(DONOR_NET_CAPACITY);
-    }
-  });
-
-  it("то, что разбивка просит создать, разбор и принимает — без цикла «создай ещё раз»", () => {
-    // До 24.09.2026: 1600 → «создай 800 + 800», созданные пассы отвергались
-    // `isAllowedPartAmount`, и план снова говорил «пусто».
+  it("то, что просим создать, разбор и принимает — без цикла «создай ещё раз»", () => {
     for (const amount of [1501, 1600, 1700, 1800, 2037, 2100, 3200, 5999]) {
       const created = idealTargetsFor(amount).map((part, i) => pass(String(i + 1), expectedGamepassPrice(part)));
       for (const part of idealTargetsFor(amount)) expect(isAllowedPartAmount(part, amount)).toBe(true);
@@ -57,38 +34,20 @@ describe("разбивка под донора (1500 чистых на акка�
     }
   });
 
-  it("некратная часть законна, только если несёт хвост самого заказа", () => {
+  it("часть — от 100 R$ до суммы заказа, без шага 500 и потолка 1500", () => {
     expect(isAllowedPartAmount(700, 1700)).toBe(true);
-    expect(isAllowedPartAmount(700, 2000)).toBe(false);
-    expect(isAllowedPartAmount(700, 1200)).toBe(false); // влезает в донора — одним пассом
-    expect(isAllowedPartAmount(200, 1700)).toBe(false); // мельче шага — огрызок
-  });
-
-  it("разбивка не крадёт у покупателя: сумма цен частей равна цене целого", () => {
-    const split = idealTargetsFor(2000).reduce((sum, part) => sum + expectedGamepassPrice(part), 0);
-    expect(split).toBe(expectedGamepassPrice(2000));
-    expect(split).toBe(2858);
-  });
-
-  it("1500 одним пассом — единственное, что влезает в донора целиком", () => {
-    // Округление цены вверх съедает баланс: 715 × 3 = 2145 и 1429 + 715 = 2144
-    // не помещаются в 2143, которые стоит один пасс на 1500.
-    expect(expectedGamepassPrice(1500)).toBe(2143);
-    expect(expectedGamepassPrice(500) * 3).toBeGreaterThan(expectedGamepassPrice(1500));
-    expect(expectedGamepassPrice(1000) + expectedGamepassPrice(500)).toBeGreaterThan(expectedGamepassPrice(1500));
-  });
-
-  it("часть — либо кратная 500 в пределах донора, либо весь заказ целиком", () => {
-    expect(isAllowedPartAmount(500, 2000)).toBe(true);
-    expect(isAllowedPartAmount(1500, 2000)).toBe(true);
-    expect(isAllowedPartAmount(800, 800)).toBe(true);   // номинал ВБ, дробить нечем
-    expect(isAllowedPartAmount(800, 2000)).toBe(false); // а как ЧАСТЬ — уже огрызок
-    expect(isAllowedPartAmount(430, 2000)).toBe(false);
-    expect(isAllowedPartAmount(2000, 2000)).toBe(false); // больше донора
+    expect(isAllowedPartAmount(700, 2000)).toBe(true);
+    expect(isAllowedPartAmount(800, 2000)).toBe(true);
+    expect(isAllowedPartAmount(430, 2000)).toBe(true);
+    expect(isAllowedPartAmount(2000, 2000)).toBe(true);
+    expect(isAllowedPartAmount(2000, 3000)).toBe(true);
+    expect(isAllowedPartAmount(99, 2000)).toBe(false);  // мелочь — выкуп ради копеек
+    expect(isAllowedPartAmount(50, 50)).toBe(true);     // весь заказ целиком
+    expect(isAllowedPartAmount(2001, 2000)).toBe(false);
   });
 
   it("цена пасса и номинал — обратные друг другу", () => {
-    for (const amount of [300, 500, 800, 1000, 1200, 1500, 2000]) {
+    for (const amount of [300, 500, 800, 1000, 1200, 1500, 2000, 5000]) {
       expect(netFromPrice(expectedGamepassPrice(amount))).toBe(amount);
     }
   });
@@ -133,16 +92,15 @@ describe("planFromOwned", () => {
     expect(coveredRobux(plan)).toBe(2000);
   });
 
-  it("некратная часть в разбивку не берётся, даже когда сумма сошлась бы", () => {
-    // Пасс на 1143 R$ = 800 на руки. Раньше он засчитывался, и заказ на 2000
-    // закрывался парой «800 + 1200»: два донора, и у обоих остаётся огрызок,
-    // которым не закрыть следующую часть. Теперь просим эталонный набор.
+  it("некруглая часть засчитывается: 2000 при пассе на 800 — плюс 1200", () => {
+    // До 11.12.2026 части были кратны 500 (огрызки на донорах). Теперь
+    // засчитываем то, что есть, и просим один пасс на остаток.
     const plan = planFromOwned(2000, [pass("1", 1143)]);
-    expect(plan.kind).toBe("empty");
-    expect(targetsToCreate(plan).map((t) => t.amount)).toEqual([1500, 500]);
+    expect(plan.kind).toBe("build");
+    expect(targetsToCreate(plan).map((t) => t.amount)).toEqual([1200]);
   });
 
-  it("пасс на 700 на руки под тысячу не годится — просим один пасс на 1000", () => {
+  it("цена = сумма заказа (забыли 30 %) не засчитывается — просим один пасс на 1000", () => {
     const plan = planFromOwned(1000, [pass("1", 1000)]);
     expect(plan.kind).toBe("empty");
     expect(targetsToCreate(plan)).toEqual([{ amount: 1000, price: expectedGamepassPrice(1000) }]);
@@ -156,10 +114,10 @@ describe("planFromOwned", () => {
     expect(plan.create).toEqual({ amount: 500, price: expectedGamepassPrice(500) });
   });
 
-  it("пустой аккаунт получает набор с нуля по таблице", () => {
+  it("пустой аккаунт получает один пасс на всю сумму", () => {
     const plan = planFromOwned(2000, []);
     expect(plan.kind).toBe("empty");
-    expect(targetsToCreate(plan).map((t) => t.price)).toEqual([2143, 715]);
+    expect(targetsToCreate(plan).map((t) => t.price)).toEqual([2858]);
     expect(coveredRobux(plan)).toBe(0);
   });
 
@@ -186,7 +144,7 @@ describe("planFromOwned", () => {
   });
 
   it("на сайте набор всегда один пасс: оформление несёт один gamepassId", () => {
-    const site = { maxParts: 1, splitPlan: false } as const;
+    const site = { maxParts: 1 } as const;
     expect(planFromOwned(2000, [], site)).toEqual({
       kind: "empty",
       create: [{ amount: 2000, price: expectedGamepassPrice(2000) }],

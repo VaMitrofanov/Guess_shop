@@ -27,7 +27,7 @@ const PASS_PRICE_TOL = 2;
  */
 export function robuxFromPassPrice(passPrice: number): number {
   if (!Number.isFinite(passPrice) || passPrice <= 0) return 0;
-  return Math.floor(passPrice * 0.7);
+  return Math.floor((passPrice * 7) / 10);
 }
 
 /** Пасс годится под этот объём заказа? */

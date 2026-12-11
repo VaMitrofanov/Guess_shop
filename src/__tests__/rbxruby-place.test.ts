@@ -25,10 +25,14 @@ describe("rootPlaceOf", () => {
     routes["games.roblox.com"] = () => reply({ data: [{ rootPlaceId: 0, name: "[TITLE UNAVAILABLE]" }] });
     expect(await rootPlaceOf("4968487472")).toBe(14375764626);
   });
-  it("закрытая игра — null (RBXRUBY не купит), v1 не спрашиваем", async () => {
-    routes["develop.roblox.com"] = () => reply({ rootPlaceId: 1, privacyType: "Private", isActive: true });
-    routes["games.roblox.com"] = () => reply({ data: [{ rootPlaceId: 1 }] });
-    expect(await rootPlaceOf("1")).toBeNull();
+  // 11.12.2026: закрытая игра RBXRUBY не мешает — 38 из 59 выкупов API были с
+  // закрытых плейсов. До этого здесь было null («RBXRUBY не купит») без проверки.
+  it("закрытая игра — тоже плейс, v1 не спрашиваем", async () => {
+    let v1 = false;
+    routes["develop.roblox.com"] = () => reply({ rootPlaceId: 7, privacyType: "Private", isActive: false });
+    routes["games.roblox.com"] = () => { v1 = true; return reply({ data: [{ rootPlaceId: 0 }] }); };
+    expect(await rootPlaceOf("1")).toBe(7);
+    expect(v1).toBe(false);
   });
   it("develop не ответил — запасной v1; там 0 — null", async () => {
     routes["develop.roblox.com"] = () => reply({}, false);

@@ -34,9 +34,11 @@ describe("guardDecision", () => {
     expect(guardDecision(reply({ reply: "Есть коды на robloxbank.ru" }), "долго", "wb_chat").action).toBe("escalate");
   });
 
-  it("база знаний: коды, потолок пасса 1500, запрет догадок о Roblox", () => {
+  it("база знаний: коды, один пасс на любую сумму, запрет догадок о Roblox", () => {
     expect(PA_AI_SYSTEM).toContain("roblox.com/redeem");
-    expect(PA_AI_SYSTEM).toContain("не больше 1500 R$");
+    // Потолок «1500 на пасс» снят 11.12.2026 — ИИ не должен его называть.
+    expect(PA_AI_SYSTEM).toContain("Один пасс закрывает заказ любой суммы");
+    expect(PA_AI_SYSTEM).not.toMatch(/Один пасс — не больше 1500/);
     expect(PA_AI_SYSTEM).toContain("Строить догадки о Roblox");
   });
 

@@ -341,43 +341,59 @@ describe("воркер зовёт разбор", () => {
   });
 });
 
-/* 20.11.2026 A7NT83T: заказ на 2000 R$ встал в выкуп под ОДИН пасс за 2858 R$,
-   присланный в поддержку. Такой пасс не выкупит ни один аккаунт (потолок 1500),
-   правило NEEDS_SPLIT знали все входы, кроме чата WB и поддержки. */
-describe("заказ больше донора — одиночный пасс не принимаем ни из чата, ни из поддержки", () => {
+/* 20.11.2026 A7NT83T: заказ на 2000 R$ под один пасс за 2858 R$ тогда считался
+   невыкупаемым (потолок донора 1500). С 11.12.2026 выкуп идёт с сайта и потолка
+   нет: Z6XQ2LL — пасс за 2858 выкуплен за час. Набор остаётся там, где у
+   покупателя пассы дешевле заказа. */
+describe("заказ больше 1500: один пасс на всю сумму или набор из частей", () => {
   const big = { ...order, amount: 2000, wbCode: "A7NT83T" };
   const pass2858 = { id: "1595350420", name: "Pass", price: 2858, creatorId: 1, creatorName: "BOBIK_2155", isActive: true };
+  const cursor = () => ({ findUnique: jest.fn().mockResolvedValue(null), upsert: jest.fn() });
 
-  test("чат WB: пасс по цене, но заказ 2000 — не подставляем, оператору причина", async () => {
+  test("чат WB: пасс за 2858 к заказу 2000 — подставляем", async () => {
     mockDetails.mockResolvedValue(pass2858);
-    const db = { ...makeDb({ wbOrder: { findFirst: jest.fn().mockResolvedValue(big), updateMany: jest.fn(), count: jest.fn().mockResolvedValue(0) } }), wbSyncCursor: { findUnique: jest.fn().mockResolvedValue(null), upsert: jest.fn() } };
+    const db = { ...makeDb({ wbOrder: { findFirst: jest.fn().mockResolvedValue(big), updateMany: jest.fn().mockResolvedValue({ count: 1 }), count: jest.fn().mockResolvedValue(0) } }), wbSyncCursor: cursor() };
     const out = await tryAttachGamepassFromChat(asDb(db as never), { ref, wbCode: "A7NT83T", text: "1595350420" });
-    // 28.11.2026: заказ больше 1500 — набор; пасс за 2858 частью быть не может (потолок 1500).
-    expect(out).toMatchObject({ kind: "rejected" });
-    expect((out as { reason: string }).reason).toMatch(/не подходит к набору/);
-    expect(db.wbOrder.updateMany).not.toHaveBeenCalled();
+    expect(out).toMatchObject({ kind: "attached", price: 2858 });
+    expect(db.wbOrder.updateMany).toHaveBeenCalled();
   });
 
-  test("поддержка: не подставляем, покупателю — какой набор прислать", async () => {
+  test("поддержка: пасс за 2858 к заказу 2000 — подставляем", async () => {
     mockDetails.mockResolvedValue(pass2858);
-    const db = { ...makeDb({ wbOrder: { findMany: jest.fn().mockResolvedValue([big]), updateMany: jest.fn(), count: jest.fn().mockResolvedValue(0) } }), wbSyncCursor: { findUnique: jest.fn().mockResolvedValue(null), upsert: jest.fn() } };
+    const db = { ...makeDb({ wbOrder: { findMany: jest.fn().mockResolvedValue([big]), updateMany: jest.fn().mockResolvedValue({ count: 1 }), count: jest.fn().mockResolvedValue(0) } }), wbSyncCursor: cursor() };
     const out = await attachGamepassFromSupport(db as never, { orderIds: ["ord_1"], gamepassId: "1595350420" });
-    expect(out).toMatchObject({ kind: "rejected", toBuyer: true });
-    expect((out as { buyerText?: string }).buyerText).toMatch(/одним геймпассом не закрыть/);
-    expect(db.wbOrder.updateMany).not.toHaveBeenCalled();
+    expect(out.kind).toBe("attached");
   });
 
   test("часть набора (27.11.2026): 2143 к заказу на 2000 → принята, осталось 500", async () => {
     mockDetails.mockResolvedValue({ ...pass2858, price: 2143 });
-    const upsert = jest.fn();
-    const db = { ...makeDb({ wbOrder: { findMany: jest.fn().mockResolvedValue([big]), updateMany: jest.fn(), count: jest.fn().mockResolvedValue(0) } }), wbSyncCursor: { findUnique: jest.fn().mockResolvedValue(null), upsert } };
+    const c = cursor();
+    const db = { ...makeDb({ wbOrder: { findMany: jest.fn().mockResolvedValue([big]), updateMany: jest.fn(), count: jest.fn().mockResolvedValue(0) } }), wbSyncCursor: c };
     const out = await attachGamepassFromSupport(db as never, { orderIds: ["ord_1"], gamepassId: "1595350420" });
     expect(out).toMatchObject({ kind: "partial", remaining: 500, need: [500] });
-    expect(upsert).toHaveBeenCalled();
+    expect(c.upsert).toHaveBeenCalled();
     expect(db.wbOrder.updateMany).not.toHaveBeenCalled();
   });
 
-  test("1500 — ещё одним пассом", async () => {
+  test("чат WB: 1429 к заказу на 2000 → часть 1000, осталось 1000", async () => {
+    mockDetails.mockResolvedValue({ ...pass2858, price: 1429 });
+    const c = cursor();
+    const db = { ...makeDb({ wbOrder: { findFirst: jest.fn().mockResolvedValue(big), updateMany: jest.fn(), count: jest.fn().mockResolvedValue(0) } }), wbSyncCursor: c };
+    await tryAttachGamepassFromChat(asDb(db as never), { ref, wbCode: "A7NT83T", text: "1595350420" });
+    expect(c.upsert).toHaveBeenCalled();
+    expect(db.wbOrder.updateMany).not.toHaveBeenCalled();
+  });
+
+  test("цена = сумма заказа (забыли 30 %) — не часть, а подсказка про цену", async () => {
+    mockDetails.mockResolvedValue({ ...pass2858, price: 2000 });
+    const c = cursor();
+    const db = { ...makeDb({ wbOrder: { findFirst: jest.fn().mockResolvedValue(big), updateMany: jest.fn(), count: jest.fn().mockResolvedValue(0) } }), wbSyncCursor: c };
+    const out = await tryAttachGamepassFromChat(asDb(db as never), { ref, wbCode: "A7NT83T", text: "1595350420" });
+    expect(out.kind).toBe("rejected");
+    expect(c.upsert).not.toHaveBeenCalled();
+  });
+
+  test("1500 — одним пассом", async () => {
     mockDetails.mockResolvedValue({ ...pass2858, price: 2143 });
     const db = makeDb({ wbOrder: { findMany: jest.fn().mockResolvedValue([{ ...big, amount: 1500 }]), updateMany: jest.fn().mockResolvedValue({ count: 1 }), count: jest.fn().mockResolvedValue(0) } });
     const out = await attachGamepassFromSupport(db as never, { orderIds: ["ord_1"], gamepassId: "1595350420" });

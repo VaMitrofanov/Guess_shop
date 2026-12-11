@@ -3,11 +3,9 @@ import { PriceQuoteStatus, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { PRICE_TOL } from "@/lib/purchase-guard";
 import {
-  DONOR_NET_CAPACITY,
   MAX_AUTO_PARTS,
-  SPLIT_STEP,
+  MIN_AUTO_PART_ROBUX,
   isAllowedPartAmount,
-  splitRequiredMessage,
 } from "@/lib/gamepass-plan";
 import { BONUS_REASONS, webOrderBonusKey } from "@/lib/bonus-ledger";
 
@@ -108,10 +106,9 @@ export type CheckoutPart = { gamepassId: string; amount: number };
  * Проверка НАБОРА пассов под заказ сайта — то же, что коридор ВБ делает в
  * `select-gamepass`.
  *
- * Зачем набор вообще: аккаунты выкупа держат 1500 «чистых», и один пасс на
- * 2858 R$ (заказ на 2000) не может купить никто. Коридор давно закрывает такой
- * заказ парой 1500 + 500, а сайт до 13.09.2026 умел только один пасс — и
- * заказы на 2000 с сайта были невыкупаемыми по построению.
+ * Набор нужен, когда у покупателя уже выставлены пассы дешевле заказа
+ * (2 × 1000 на 2000): собираем заказ из них, ничего не создавая. Потолка части
+ * нет с 11.12.2026 — до этого части были кратны 500 и не больше 1500 (доноры).
  *
  * Инвариант тот же и такой же жёсткий: **сумма номиналов частей равна сумме
  * заказа ровно**, без допуска. Цену каждой части сверяет вызывающая сторона
@@ -132,7 +129,7 @@ export function validateCheckoutParts(
     if (!isAllowedPartAmount(part.amount, total)) {
       throw new WebOrderError(
         "PARTS_INVALID",
-        `Часть на ${part.amount} R$ не годится: части кратны ${SPLIT_STEP} R$ и не больше ${DONOR_NET_CAPACITY} R$`,
+        `Часть на ${part.amount} R$ не годится: часть — от ${MIN_AUTO_PART_ROBUX} R$ и не больше заказа`,
       );
     }
   }
@@ -183,16 +180,10 @@ type CreateCanonicalWebOrderInput = {
  */
 export async function createCanonicalWebOrder(input: CreateCanonicalWebOrderInput) {
   const now = input.now ?? new Date();
-  // Второй рубеж после приёма пассов: заказ больше донора пишется ТОЛЬКО
-  // набором. `validateCheckoutParts` до 29.09.2026 здесь не вызывался вовсе, и
-  // WEB-7AFD5548810D… (2000 R$) лёг в базу одним пассом за 2858.
+  // Набор проверяем здесь же, вторым рубежом после приёма пассов. Один пасс
+  // закрывает заказ любого номинала (11.12.2026).
   if (input.parts && input.parts.length > 1) {
     validateCheckoutParts(input.quote, input.parts);
-  } else if (input.quote.requestedRobux + input.quote.bonusRobux > DONOR_NET_CAPACITY) {
-    throw new WebOrderError(
-      "PARTS_INVALID",
-      splitRequiredMessage(input.quote.requestedRobux + input.quote.bonusRobux),
-    );
   }
   const publicId = publicOrderId();
   const rawStatusToken = createStatusToken();

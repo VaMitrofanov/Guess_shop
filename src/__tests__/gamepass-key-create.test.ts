@@ -315,9 +315,10 @@ describe("номинал 2000 по ключу", () => {
     mockOrderUpdate.mockReset().mockResolvedValue({});
   });
 
-  test("пустой аккаунт → на мост уходят ровно 2143 и 715", async () => {
-    const prices = targetsToCreate(planFromOwned(2000, [])).map((t) => t.price);
-    expect(prices).toEqual([2143, 715]);
+  // Набор, а не один пасс: так бывает, когда аккаунт уже держит часть суммы.
+  test("набор из двух цен → на мост уходят ровно 2143 и 715", async () => {
+    expect(targetsToCreate(planFromOwned(2000, [])).map((t) => t.price)).toEqual([2858]);
+    const prices = [2143, 715];
 
     mockCreate
       .mockResolvedValueOnce({ ok: true, gamePassId: 1963665231, priceInRobux: 2143 })

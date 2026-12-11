@@ -4861,7 +4861,7 @@ export default function OrdersScreen({
                         nick: pass.sellerName ?? undefined,
                         // Клиенту уходит 70% цены пасса — та же формула, что в
                         // «Поиск и выкуп»; менеджер может поправить в форме.
-                        amount: Math.floor(pass.price * 0.7),
+                        amount: Math.floor((pass.price * 7) / 10),
                       });
                       setCreateMode("manual");
                       setCreateOpen(true);

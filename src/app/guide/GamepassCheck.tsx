@@ -28,6 +28,7 @@ import { getOrInitSessionId } from "@/lib/wb-session";
 import { tgBotHref, vkBotHref } from "@/lib/bot-links";
 import { parseGamepassRef } from "@/lib/gamepass-id";
 import PlaceSteps from "./PlaceSteps";
+import { keyPitch } from "../../../bots/shared/key-scopes";
 import SaleSteps from "./SaleSteps";
 import {
   coveredRobux,
@@ -106,6 +107,8 @@ export default function GamepassCheck({
   const [phase, setPhase] = useState<Phase>("entry");
   const [stage, setStage] = useState<Stage>("result");
   const [nick, setNick] = useState(initialUsername.trim().replace(/^@/, ""));
+  /** Ключ, который переезжает на ник владельца ключа (`KeyCreate.onSwitchNick`). */
+  const [carryKey, setCarryKey] = useState<string | null>(null);
   const [touched, setTouched] = useState(false);
   const [account, setAccount] = useState<RobloxAccount | null>(null);
   /** Видны ли игры аккаунта: пустой список при «hidden» значит «не видим», а не «нет». */
@@ -122,6 +125,8 @@ export default function GamepassCheck({
    *  — иначе сообщение «готово» исчезает вместе с ним, и человек не понимает,
    *  что произошло. */
   const [keyDone, setKeyDone] = useState(false);
+  /** Ключ принят и отложен (сбой Roblox) — «Создам сам» больше не предлагаем. */
+  const [keyParked, setKeyParked] = useState(false);
 
   const [manualRef, setManualRef] = useState("");
   const [manualBusy, setManualBusy] = useState(false);
@@ -710,7 +715,7 @@ export default function GamepassCheck({
                     <span className="i">🔑</span>
                     <span>
                       <span className="t">Сделайте за меня<span className="wbi-new">НОВОЕ</span></span>
-                      <span className="s">Пришлёшь один ключ из Roblox — создадим сами. Пароль не нужен. Настроил один раз — и про геймпассы можно забыть.</span>
+                      <span className="s">Пришлёшь один ключ из Roblox — создадим сами. Ключ делается прямо с телефона, в приложении Roblox, пароль не нужен. Настроил один раз — и про геймпассы можно забыть.</span>
                       <span className="chip">минута</span>
                     </span>
                     <span className="a" aria-hidden="true">›</span>
@@ -792,7 +797,7 @@ export default function GamepassCheck({
                     <span className="i">🔑</span>
                     <span>
                       <span className="t">Сделаем за тебя</span>
-                      <span className="s">Пришли ключ из Roblox — создадим сами, минута</span>
+                      <span className="s">Пришли ключ из Roblox — создадим сами. С телефона, прямо в приложении, минута</span>
                     </span>
                     <span className="a" aria-hidden="true">›</span>
                   </button>
@@ -808,11 +813,22 @@ export default function GamepassCheck({
                  хватает»: руками тут никто ничего не делает, и подстраиваться
                  под то, что уже лежит на аккаунте, значит получать неудобные
                  для выкупа пассы (см. `createTargetsFor`). */
-              targets={createTargetsFor(amount, !isSite)}
+              targets={createTargetsFor(amount)}
               nick={account?.username ?? nick}
               code={code}
               initialPlatform={initialPlatform}
+              gamesVisibility={gamesVisibility}
+              carriedKey={carryKey ?? undefined}
+              onSwitchNick={(owner, key) => {
+                // Ключ с другого аккаунта (11.12.2026): робуксы — на владельца
+                // ключа. Перепроверяем его ник и возвращаемся в форму с тем же
+                // ключом: она создаст пасс сама.
+                setCarryKey(key);
+                void runCheck(owner).then(() => setStage("key"));
+              }}
+              onSettled={() => setKeyParked(true)}
               onCreated={(passes) => {
+                setCarryKey(null);
                 setKeyDone(true);
                 // Созданный пасс сразу уходит в план: человек жмёт «Подтвердить»,
                 // как после обычной проверки ника, и второй раз ничего не ищет.
@@ -824,7 +840,7 @@ export default function GamepassCheck({
 
           {/* Из ключа всегда открыта дверь в обычную инструкцию: метод новый,
               и упереться в него человек не должен. */}
-          {keyAutoEnabled && phase === "result" && plan && stage === "key" && !keyDone && !orderPlaced && (
+          {keyAutoEnabled && phase === "result" && plan && stage === "key" && !keyDone && !keyParked && !orderPlaced && (
             <div className="wbi-escape">
               <div className="wbi-escape-h">ПЕРЕДУМАЛ ИЛИ НЕ ИДЁТ</div>
               <button className="wbi-opt usual" onClick={() => setStage("manual")}>
@@ -883,7 +899,7 @@ export default function GamepassCheck({
                       <span className="i">🔑</span>
                       <span>
                         <span className="t">Сделаем за тебя</span>
-                        <span className="s">Пришли ключ из Roblox — геймпасс создадим сами, минута</span>
+                        <span className="s">Пришли ключ из Roblox — геймпасс создадим сами. С телефона, прямо в приложении, минута</span>
                       </span>
                       <span className="a" aria-hidden="true">›</span>
                     </button>
@@ -985,20 +1001,20 @@ function emptyHead(visibility: GamesVisibility | null) {
     return {
       k: "🙈 игры скрыты",
       h: "Не видим игры этого аккаунта",
-      s: <><b>Они скрыты настройками приватности Roblox</b>, поэтому по нику их не видно. Если геймпасс уже создан — вставь его Pass ID ниже, найдём его в любой игре. Если ещё нет — создай, это пара минут.</>,
+      s: <><b>Они скрыты настройками приватности Roblox</b>, поэтому по нику их не видно. Это не помеха — из закрытой игры тоже выкупаем. Геймпасс уже создан — подойдёт и его Pass ID.</>,
     };
   }
   if (visibility === "none") {
     return {
       k: "🔍 игры нет",
       h: "У аккаунта нет ни одной игры",
-      s: <><b>Геймпасс — это платная вещь внутри игры в Roblox</b>, а игр у этого аккаунта Roblox не показывает, ни открытых, ни закрытых. Проверь ник или напиши менеджеру — поможем.</>,
+      s: <><b>Робуксы мы отправляем через геймпасс</b>: покупаем его — и Roblox зачисляет робуксы на твой аккаунт. Геймпасс живёт в игре, а игры у этого аккаунта пока нет — ни открытой, ни скрытой. Для нового аккаунта это нормально — игру создадим сами. Аккаунт не твой — нажми «Не тот аккаунт?» выше.</>,
     };
   }
   return {
     k: "🔍 подходящего не нашли",
     h: "На аккаунте нет геймпасса, который мы можем купить",
-    s: <><b>Геймпасс — это платная вещь внутри твоей игры в Roblox.</b> Ты её выставляешь, мы покупаем — Roblox переводит тебе робуксы. Выставленного пасса у тебя пока нет.</>,
+    s: <><b>Робуксы мы отправляем через геймпасс</b>: покупаем его в твоей игре — и Roblox зачисляет робуксы на твой аккаунт. Подходящего пасса у тебя пока нет.</>,
   };
 }
 
@@ -1168,7 +1184,7 @@ function ResultCard({
             {storedKey
               ? "Ключ от твоего аккаунта у нас уже есть — идти в Roblox не нужно."
               : keyEnabled
-                ? "Пришлёшь один ключ из Roblox — найдём твою игру (даже скрытую), создадим пасс и поставим в продажу. Пароль не нужен · минута."
+                ? keyPitch(gamesVisibility, "ты")
                 : "Два способа — выбери любой, результат одинаковый."}
           </div>
         </>

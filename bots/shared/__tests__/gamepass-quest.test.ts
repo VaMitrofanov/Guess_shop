@@ -79,13 +79,23 @@ describe("экран результата", () => {
     expectFitsVk(screen);
   });
 
-  test("некруглый номинал (1200) закрывается ОДНИМ пассом, а не 500 + 700", () => {
-    // Номиналы 300/800/1200 в каталоге ВБ на 500 не делятся, зато целиком
-    // помещаются в одного донора. Пасс покупателя на 500 тут не помощник:
-    // остаток 700 — как раз тот огрызок, из-за которого доноры застревают.
+  test("уже выставленный пасс засчитывается: 1200 = 500 (есть) + 700 (создать)", () => {
+    // До 11.12.2026 части были кратны 500 (доноры), и пасс на 500 к заказу
+    // 1200 не засчитывался. Выкуп идёт с сайта, огрызков нет — берём что есть.
     const plan = planFromOwned(1200, [pass("1", 715)]);
-    expect(plan.kind).toBe("empty");
-    expect(targetsToCreate(plan).map((t) => t.amount)).toEqual([1200]);
+    expect(plan.kind).toBe("build");
+    expect(targetsToCreate(plan).map((t) => t.amount)).toEqual([700]);
+  });
+
+  test("без пассов — один пасс на всю сумму, любой номинал", () => {
+    expect(targetsToCreate(planFromOwned(2000, [])).map((t) => t.price)).toEqual([2858]);
+    expect(targetsToCreate(planFromOwned(5000, [])).map((t) => t.price)).toEqual([7143]);
+  });
+
+  test("два пасса по 1000 на заказ 2000 — набор, ничего не создаём", () => {
+    const plan = planFromOwned(2000, [pass("1", 1429), pass("2", 1429)]);
+    expect(plan.kind === "ready" || plan.kind === "assembled").toBe(true);
+    expect(plan.kind === "empty" ? [] : plan.parts.map((p) => p.amount)).toEqual([1000, 1000]);
   });
 
   test("набор из нескольких частей показывается по строкам с суммой на руки", () => {
@@ -216,18 +226,16 @@ describe("plainText", () => {
 });
 
 describe("что создаём по ключу", () => {
-  test("эталонный набор под номинал, а не «чего не хватает»", () => {
-    // Живой случай 07.09.2026 (TST2000): на аккаунте лежал пасс на 20 R$
-    // (14 на руки). Разбор плана его засчитывал и просил ОДИН пасс на 2838 —
-    // выходила пара «2838 + 20»: первый выкупается только с крупного донора,
-    // второй — отдельный поход к донору ради 14 робуксов. С 13.09.2026 мелочь
-    // не проходит и в план: часть обязана быть кратна 500 и влезать в донора.
+  test("мелочь в план не идёт, по ключу — один пасс на всю сумму", () => {
+    // Живой случай 07.09.2026 (TST2000): пасс на 20 R$ (14 на руки) засчитывался
+    // и выходила пара «2838 + 20» — отдельный выкуп ради 14 робуксов. Часть
+    // набора — от 100 R$ (MIN_AUTO_PART_ROBUX).
     const junk = planFromOwned(2000, [pass("junk", 20, "Мелочь")]);
-    expect(targetsToCreate(junk).map((t) => t.price)).toEqual([2143, 715]);
+    expect(targetsToCreate(junk).map((t) => t.price)).toEqual([2858]);
 
-    // По ключу создаём своё и удобное — руками тут никто ничего не делает.
-    expect(createTargetsFor(2000).map((t) => t.price)).toEqual([2143, 715]);
-    expect(createTargetsFor(2000).map((t) => t.amount)).toEqual([1500, 500]);
+    // Потолка донора нет с 11.12.2026 — ключом создаём один пасс.
+    expect(createTargetsFor(2000).map((t) => t.price)).toEqual([2858]);
+    expect(createTargetsFor(2000).map((t) => t.amount)).toEqual([2000]);
   });
 
   test("созданный набор вытесняет мелочь из плана заказа", () => {
@@ -238,12 +246,9 @@ describe("что создаём по ключу", () => {
     const plan = planFromOwned(2000, owned);
     expect(plan.kind).toBe("ready");
     const parts = plan.kind === "empty" ? [] : plan.parts;
-    // Минимум частей выигрывает: две по 1500 и 500, мелочь не берётся вовсе.
-    expect(parts.map((p) => p.amount)).toEqual([1500, 500]);
+    // Минимум частей выигрывает: один созданный пасс, мелочь не берётся вовсе.
+    expect(parts.map((p) => p.amount)).toEqual([2000]);
     expect(parts.some((p) => p.gamepassId === "junk")).toBe(false);
   });
 
-  test("на сайте набор остаётся из одного пасса — заказ несёт один gamepassId", () => {
-    expect(createTargetsFor(2000, false).map((t) => t.price)).toEqual([2858]);
-  });
 });

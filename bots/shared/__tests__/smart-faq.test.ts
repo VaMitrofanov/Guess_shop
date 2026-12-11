@@ -19,9 +19,9 @@ describe("умный FAQ", () => {
     expect(personalFaqAnswer("price", base, "gp", "plain", "tg")).toContain("715 R$");
   });
 
-  it("большой заказ не получает одну цену", () => {
-    expect(priceLabelSuffix({ ...base, amount: 3000 }, "gp")).toBe("");
-    expect(personalFaqAnswer("price", { ...base, amount: 3000 }, "gp", "plain", "tg")).toContain("несколько геймпассов");
+  it("большой заказ — тоже одна цена (потолка 1500 нет с 11.12.2026)", () => {
+    expect(priceLabelSuffix({ ...base, amount: 3000 }, "gp")).toBe(" — 4286 R$");
+    expect(personalFaqAnswer("price", { ...base, amount: 3000 }, "gp", "plain", "tg")).toContain("4286 R$");
   });
 
   it("шапка показывает заказ и этап, код копируется", () => {

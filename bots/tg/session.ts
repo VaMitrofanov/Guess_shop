@@ -6,7 +6,7 @@
  * replace this with a Redis-backed store.
  */
 
-import { createHeldApiKeyStore } from "../shared/held-api-key";
+import { createHeldApiKeyStore, createKeyOwnerSwitchStore } from "../shared/held-api-key";
 import type { DirectRequote } from "../shared/direct-requote";
 import type { OwnedPass, PlanPart } from "../shared/gamepass-plan";
 import type { GamesVisibility } from "../shared/roblox-owned-games";
@@ -149,6 +149,8 @@ export interface QuestPlanState {
   plan: import("../shared/gamepass-plan").CheckPlan;
   /** Всё, что нашли на аккаунте, — по нему план пересчитывается после ключа. */
   owned: import("../shared/gamepass-plan").OwnedPass[];
+  /** Видны ли игры по нику — от этого зависят права ключа (`key-scopes.ts`). */
+  gamesVisibility?: import("../shared/roblox-owned-games").GamesVisibility | null;
 }
 
 export const questPlans = new Map<number, QuestPlanState>();
@@ -170,3 +172,6 @@ export const pendingDirectKey = new Map<number, { nick: string; targets: number[
 
 /** Ключ, ждущий ссылку на игру (игры по нику не видны). Только память, 15 минут. */
 export const heldGameKeys = createHeldApiKeyStore();
+
+/** Ключ с другого аккаунта ждёт «робуксы на владельца ключа?» (11.12.2026). */
+export const keyOwnerSwitch = createKeyOwnerSwitchStore();

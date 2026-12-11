@@ -62,16 +62,20 @@ describe("canonical web order invariants", () => {
       { gamepassId: "1", amount: 1500 },
       { gamepassId: "2", amount: 400 },
     ])).toThrow(expect.objectContaining({ code: "PARTS_INVALID" }));
-    // Часть не кратна 500 — донор после такой покупки остаётся с огрызком.
+    // Мелочь меньше 100 R$ — отдельный выкуп ради копеек.
     expect(() => validateCheckoutParts(big, [
+      { gamepassId: "1", amount: 1950 },
+      { gamepassId: "2", amount: 50 },
+    ])).toThrow(expect.objectContaining({ code: "PARTS_INVALID" }));
+    // С 11.12.2026 шага 500 и потолка 1500 нет: 1300 + 700 и 2000 + 1000 — законные наборы.
+    expect(validateCheckoutParts(big, [
       { gamepassId: "1", amount: 1300 },
       { gamepassId: "2", amount: 700 },
-    ])).toThrow(expect.objectContaining({ code: "PARTS_INVALID" }));
-    // Часть больше донора — её не купит никто.
-    expect(() => validateCheckoutParts({ requestedRobux: 3000, bonusRobux: 0 }, [
+    ])).toBe(2000);
+    expect(validateCheckoutParts({ requestedRobux: 3000, bonusRobux: 0 }, [
       { gamepassId: "1", amount: 2000 },
       { gamepassId: "2", amount: 1000 },
-    ])).toThrow(expect.objectContaining({ code: "PARTS_INVALID" }));
+    ])).toBe(3000);
     // Одна часть — это не набор, а обычный заказ.
     expect(() => validateCheckoutParts(big, [{ gamepassId: "1", amount: 2000 }]))
       .toThrow(expect.objectContaining({ code: "PARTS_INVALID" }));

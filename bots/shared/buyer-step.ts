@@ -24,7 +24,7 @@
 
 import { parseGamepassUrl } from "./gamepass-id";
 import { parseExperienceRef } from "./roblox-owned-games";
-import { PLACE_HELP_EVENT, placeGuideUrl, placeHelpInfo, STUDIO_DOWNLOAD_URL } from "./no-place";
+import { PLACE_HELP_EVENT, placeGuideUrl, STUDIO_DOWNLOAD_URL } from "./no-place";
 
 /* ── 1. Что прислал покупатель ─────────────────────────────────────────── */
 
@@ -136,8 +136,6 @@ export interface BuyerStepOrder {
 }
 
 const SITE = "https://robloxbank.ru";
-/** До этого номинала заказ закрывается одним пассом (см. разбивку от донора). */
-const SINGLE_PASS_MAX = 1500;
 
 function isCorridorCode(code: string): boolean {
   return /^[A-Za-z0-9]{7}$/.test(code) && !code.startsWith("DIR-") && !code.startsWith("AV-");
@@ -181,7 +179,7 @@ export function buyerStepMessage(kind: BuyerStepKind, order: BuyerStepOrder, cus
   const code = order.wbCode?.trim() ?? "";
   const corridor = !order.isDirectOrder && isCorridorCode(code);
   const head = corridor ? `📦 Заказ по коду ВБ <code>${esc(code)}</code> · <b>${order.amount} R$</b>\n\n` : `📦 Заказ на <b>${order.amount} R$</b>\n\n`;
-  const price = order.amount <= SINGLE_PASS_MAX ? Math.ceil(order.amount / 0.7) : null;
+  const price = order.amount > 0 ? Math.ceil(order.amount / 0.7) : null;
   const priceLine = price ? `Нужен геймпасс за <b>${price} R$</b>.` : "Сколько пассов и по какой цене — бот покажет после ника.";
   const guide = { label: "📖 Моя инструкция", url: buyerGuideUrl(order) };
 
@@ -244,7 +242,9 @@ export function buyerStepMessage(kind: BuyerStepKind, order: BuyerStepOrder, cus
     case "place":
       return {
         html:
-          `${head}🆕 ${placeHelpInfo("no_universe")}\n\n` +
+          `${head}🆕 Скорее всего у вас новый аккаунт, и на нём ещё нет игры — это нормально.\n\n` +
+          `Проще всего — ключ: с правом <b>universe:write</b> мы сами создадим и игру, и геймпасс. Ключ делается прямо с телефона, в приложении Roblox. Шаги — в инструкции, «Сделайте за меня».\n\n` +
+          `Или создайте плейс сами в Roblox Studio:\n` +
           `1️⃣ Скачайте <b>Roblox Studio</b> (только компьютер: Windows или Mac).\n` +
           `2️⃣ Войдите в свой аккаунт и нажмите <b>New Experience</b>.\n` +
           `3️⃣ Сверху <b>File → Publish to Roblox</b>, название любое, <b>Create</b>.\n\n` +
@@ -336,9 +336,27 @@ async function orderIdFor(client: BuyerStepClient, ref: { orderId?: string; wbCo
  * Бот не понял покупателя. Никогда не роняет поток и не хранит то, что
  * могло оказаться ключом: в записи только причина и длина присланного.
  */
+/**
+ * Что человек прислал вместо ожидаемого — ВИД, не содержимое (11.12.2026,
+ * ревью пути клиента: «link_format 59» не говорил, что именно присылают —
+ * ник вместо ссылки, код WB, ключ или вопрос текстом). Сам текст не хранится.
+ */
+export function classifySentInput(raw: string | null | undefined): string {
+  const t = (raw ?? "").trim();
+  if (!t) return "empty";
+  if (/^https?:\/\//i.test(t) || /roblox\.com/i.test(t)) return /roblox\.com/i.test(t) ? "roblox_url" : "url";
+  if (/^[A-Za-z0-9]{7}$/.test(t) && /[0-9]/.test(t) && /[A-Za-z]/.test(t)) return "wb_code";
+  if (t.length >= 100 && !/\s/.test(t)) return "api_key";
+  if (/^\d+$/.test(t)) return "number";
+  if (/^@?[A-Za-z0-9_]{3,20}$/.test(t)) return "nick";
+  if (/[а-яё]/i.test(t)) return "text_ru";
+  if (/\s/.test(t)) return "text";
+  return "other";
+}
+
 export async function recordBuyerDeadEnd(
   client: BuyerStepClient,
-  opts: { orderId?: string; wbCode?: string; via: "tg-bot" | "vk-bot"; reason: DeadEndReason; sentLength?: number },
+  opts: { orderId?: string; wbCode?: string; via: "tg-bot" | "vk-bot"; reason: DeadEndReason; sentLength?: number; sent?: string },
 ): Promise<void> {
   try {
     const orderId = await orderIdFor(client, opts);
@@ -349,7 +367,11 @@ export async function recordBuyerDeadEnd(
         orderId,
         type: BUYER_STEP_EVENT.DEAD_END,
         idempotencyKey: `deadend:${orderId}:${opts.via}:${opts.reason}:${bucket}`,
-        payload: { reason: opts.reason, via: opts.via, sentLength: opts.sentLength ?? null, at: new Date().toISOString() },
+        payload: {
+          reason: opts.reason, via: opts.via, sentLength: opts.sentLength ?? null,
+          ...(opts.sent !== undefined ? { sentKind: classifySentInput(opts.sent) } : {}),
+          at: new Date().toISOString(),
+        },
       },
     });
   } catch (err: unknown) {

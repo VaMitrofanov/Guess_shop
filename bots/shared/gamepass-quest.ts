@@ -23,7 +23,9 @@ import {
   type CreateTarget,
 } from "./gamepass-plan";
 import type { GamesVisibility } from "./roblox-owned-games";
-import { placeGuideUrl, placeHelpInfo, STUDIO_DOWNLOAD_URL } from "./no-place";
+import { placeGuideUrl, scopeHelp } from "./no-place";
+import { keyExtraScope, keyPitch } from "./key-scopes";
+import { GAME_LINK_HOWTO } from "./gamepass-create-messages";
 
 /**
  * Идентификаторы действий. Часть из них — уже живущие в ботах callback'и
@@ -40,6 +42,8 @@ export const QUEST = {
   keyStored: "quest_key_saved",
   /** Вернуться к полю ключа после отказа. */
   keyRetry: "quest_key_retry",
+  /** Ключ с другого аккаунта: робуксы — на владельца ключа (11.12.2026). */
+  keyOwner: "quest_key_owner",
   /** Ввести другой ник (существующий callback ботов). */
   nick: "find_gp",
   /** Перепроверить тот же ник (существующий callback ботов). */
@@ -215,7 +219,7 @@ export function questResultScreen(opts: {
       "",
       storedKey
         ? "✨ Ключ от вашего аккаунта уже у нас — жмите первую кнопку, через минуту всё будет готово."
-        : "🔑 <b>Быстрее всего — сделаем за вас.</b> Пришлёте один ключ из Roblox — найдём вашу игру (даже скрытую), создадим пасс нужной цены и поставим в продажу. Пароль не нужен · минута.",
+        : `🔑 <b>Быстрее всего — сделаем за вас.</b> ${keyPitch(gamesVisibility, "вы")}`,
     );
   } else if (!ready) {
     lines.push("", "Способа два — выберите любой, результат одинаковый.");
@@ -235,20 +239,20 @@ function emptyQuestHead(visibility?: GamesVisibility | null): { k: string; h: st
     return {
       k: "🙈 ИГРЫ СКРЫТЫ",
       h: "Не видим игры этого аккаунта",
-      s: "<b>Они скрыты настройками приватности Roblox</b>, поэтому по нику их не видно. Если геймпасс уже создан — пришлите его Pass ID или ссылку, найдём его в любой игре. Если ещё нет — создайте, это пара минут.",
+      s: "<b>Они скрыты настройками приватности Roblox</b>, поэтому по нику их не видно. Это не помеха — из закрытой игры тоже выкупаем. Геймпасс уже создан — подойдёт и его Pass ID или ссылка.",
     };
   }
   if (visibility === "none") {
     return {
       k: "🔍 ИГРЫ НЕТ",
       h: "У аккаунта нет ни одной игры",
-      s: "<b>Геймпасс — это платная вещь внутри игры в Roblox</b>, а игр у этого аккаунта Roblox не показывает, ни открытых, ни закрытых. Проверьте ник или напишите нам — поможем.",
+      s: "<b>Робуксы мы отправляем через геймпасс</b>: покупаем его — и Roblox зачисляет робуксы на ваш аккаунт. Геймпасс живёт в игре, а игры у этого аккаунта пока нет — ни открытой, ни скрытой. Для нового аккаунта это нормально — игру создадим сами. Ник не тот — нажмите «Другой ник».",
     };
   }
   return {
     k: "🔍 ПОДХОДЯЩЕГО НЕ НАШЛИ",
     h: "На аккаунте нет геймпасса, который мы можем купить",
-    s: "<b>Геймпасс — это платная вещь внутри вашей игры в Roblox.</b> Вы её выставляете, мы покупаем — Roblox переводит вам робуксы. Выставленного пасса у вас пока нет.",
+    s: "<b>Робуксы мы отправляем через геймпасс</b>: покупаем его в вашей игре — и Roblox зачисляет робуксы на ваш аккаунт. Подходящего пасса у вас пока нет.",
   };
 }
 
@@ -285,7 +289,7 @@ export function questForkScreen(opts: {
   if (keyEnabled && storedKey) {
     lines.push("✨ <b>Создать за меня</b> — ключ уже привязан в вашем кабинете, делать ничего не нужно · минута");
   } else if (keyEnabled) {
-    lines.push("🔑 <b>Сделайте за меня</b> — пришлёте один ключ из Roblox, создадим сами. Пароль не нужен · минута. <b>Настроили один раз — и про геймпассы можно забыть</b>");
+    lines.push("🔑 <b>Сделайте за меня</b> — пришлёте один ключ из Roblox, создадим сами. Ключ делается прямо с телефона, в приложении Roblox · минута, пароль не нужен. <b>Настроили один раз — и про геймпассы можно забыть</b>");
   }
   lines.push(
     "📖 <b>Создам сам</b> — покажем каждое нажатие с картинкой · 3–5 минут",
@@ -317,8 +321,9 @@ export function questForkScreen(opts: {
 /** Кадры выпуска ключа под устройство — те же, что в инструкции на сайте. */
 const KEY_FRAMES: Record<"mobile" | "pc", string[]> = {
   mobile: [
-    "https://robloxbank.ru/guide/wb-key-m-menu.jpg",
-    "https://robloxbank.ru/guide/wb-key-m-search.jpg",
+    "https://robloxbank.ru/guide/wb-key-m-app-home.jpg",
+    "https://robloxbank.ru/guide/wb-key-m-app-menu.jpg",
+    "https://robloxbank.ru/guide/wb-key-m-app-search.jpg",
     "https://robloxbank.ru/guide/wb-key-m-createkey.jpg",
     "https://robloxbank.ru/guide/wb-key-m-system.jpg",
     "https://robloxbank.ru/guide/wb-key-m-ops.jpg",
@@ -354,8 +359,11 @@ export function questKeyScreen(opts: {
   /** Куда ведёт «другой способ». По умолчанию — развилка квеста WB; прямой
    *  заказ подставляет свою кнопку, иначе человек уходит в чужой флоу. */
   backTo?: string;
+  /** Что показала проверка ника — от неё зависит второе право ключа (`key-scopes.ts`). */
+  gamesVisibility?: GamesVisibility | null;
 }): QuestScreen {
   const { targets, wbCode, nick, withPhotos = false, platform = "mobile", deleteBy = "bot", backTo } = opts;
+  const extra = keyExtraScope(opts.gamesVisibility);
   const prices = targets.map((t) => t.price);
   const many = prices.length > 1;
 
@@ -363,12 +371,14 @@ export function questKeyScreen(opts: {
     "🔑 СДЕЛАЕМ ЗА ВАС",
     "",
     "<b>Пришлите ключ — остальное на нас</b>",
-    `Нужен один ключ из Roblox, это <b>минута</b>. <b>Пароль от Roblox не нужен</b> и никогда не понадобится.`,
+    platform === "pc"
+      ? "Нужен один ключ из Roblox, это <b>минута</b> (можно и с телефона — прямо в приложении Roblox). <b>Пароль от Roblox не нужен</b> и никогда не понадобится."
+      : "Нужен один ключ из Roblox — он делается <b>прямо с телефона, в приложении Roblox</b>, за минуту, компьютер не нужен. <b>Пароль от Roblox не нужен</b> и никогда не понадобится.",
     "",
     "<b>Что такое ключ?</b> Длинный код из Roblox, как пропуск только в одну комнату: с ним можно увидеть список ваших игр и создать в них геймпасс. Зайти в аккаунт, потратить робуксы или сменить пароль с ним <b>нельзя</b>.",
     "",
     "<b>Как его выпустить:</b>",
-    `1. ${platform === "pc" ? "Откройте <b>Create</b> в верхнем меню roblox.com" : "Три полоски внизу справа → вниз до пункта <b>Create</b>"}`,
+    `1. ${platform === "pc" ? "Откройте <b>Create</b> в верхнем меню roblox.com" : "В приложении Roblox нажмите <b>☰</b> слева вверху → в самом низу меню <b>Create</b>"}`,
     "2. Нажмите <b>лупу</b> и напишите <code>api</code> → первый пункт <b>API Extensions</b>",
     "3. Синяя кнопка <b>Create API Key</b> → имя любое, хоть <code>1</code>",
     "4. В поле <b>Select API System</b> напишите <code>pass</code> → выберите <b>game-passes</b> (соседний <b>legacy</b>-game-passes не подойдёт)",
@@ -377,12 +387,19 @@ export function questKeyScreen(opts: {
     // добавили обе операции, ключ не умеет ничего. Приёмка владельца 07.09.2026.
     `5. ${platform === "pc"
       ? "Ниже появится блок <b>game-passes</b>, а <b>справа от названия</b> — пустая рамка со стрелочкой ▾"
-      : "Ниже появится блок <b>game-passes</b>, а <b>под названием</b> (ниже ползунка) — пустая рамка со стрелочкой ▾"}. Нажми на неё и отметь <b>обе</b> строки: <code>game-pass:read</code> и <code>game-pass:write</code>. Готово выглядит так: в рамке лежат две плашки. Пустая рамка = прав нет, пасс не создастся`,
-    // Второе право (13.11.2026): у ~40 % покупателей инвентарь закрыт, и по нику
-    // их игры не видны. С ним ключ сам находит игру, даже скрытую.
-    "6. <b>Второе право — чтобы мы сами нашли вашу игру:</b> пролистайте ниже блока <b>game-passes</b> → <b>Add API System</b> → напишите <code>inventory</code> → выберите <b>user.inventory-item</b> → в его пустой рамке ▾ отметьте <code>user.inventory-item:read</code>",
-    "   ✅ <b>Проверьте себя:</b> два блока. В <b>game-passes</b> две плашки (read и write), в <b>user.inventory-item</b> одна (read)",
-    "7. <b>Save &amp; Generate Key</b> → галочка <b>I understand the security risks</b> → <b>Copy Key To Clipboard</b>",
+      : "Ниже появится блок <b>game-passes</b>, а <b>под названием</b> (ниже ползунка) — пустая рамка со стрелочкой ▾"}. Нажмите на неё и отметьте <b>обе</b> строки: <code>game-pass:read</code> и <code>game-pass:write</code>. Готово выглядит так: в рамке лежат две плашки. Пустая рамка = прав нет, пасс не создастся`,
+    // Второе право — по проверке ника (11.12.2026, `key-scopes.ts`): игры видны —
+    // не просим ничего; скрыты — inventory read; игры нет — universe:write.
+    ...(extra === "inventory" ? [
+      "6. <b>Второе право — ваша игра скрыта, без него мы её не найдём:</b> снова нажмите поле <b>Select API System</b> (то же, где выбирали game-passes) → напишите <code>inventory</code> → выберите <b>user.inventory-item</b> → в его пустой рамке ▾ отметьте <code>user.inventory-item:read</code>",
+      "   ✅ <b>Проверьте себя:</b> два блока. В <b>game-passes</b> две плашки (read и write), в <b>user.inventory-item</b> одна (read)",
+    ] : extra === "universe" ? [
+      "6. <b>Второе право — игры у вас ещё нет, создадим её сами:</b> снова нажмите поле <b>Select API System</b> (то же, где выбирали game-passes) → напишите <code>universe</code> → выберите <b>universe</b> → в его пустой рамке ▾ отметьте <code>universe:write</code>",
+      "   ✅ <b>Проверьте себя:</b> два блока. В <b>game-passes</b> две плашки (read и write), в <b>universe</b> одна (write)",
+    ] : [
+      "   ✅ <b>Проверьте себя:</b> в рамке <b>game-passes</b> две плашки — read и write. Больше ничего добавлять не нужно",
+    ]),
+    `${extra === "none" ? 6 : 7}. <b>Save &amp; Generate Key</b> → галочка <b>I understand the security risks</b> → <b>Copy Key To Clipboard</b>`,
     "",
     `Пришлите ключ следующим сообщением — создадим ${many ? `два пасса на <b>${prices.join(" и ")} R$</b>` : `пасс на <b>${prices[0] ?? 0} R$</b>`} и сразу поставим в продажу.`,
     "",
@@ -415,17 +432,56 @@ export function questKeyWorkingText(prices: number[]): string {
  * (`gamepass-create-messages.ts`), здесь только кнопки под чат.
  */
 export function questKeyFailScreen(opts: {
-  verdict: { title: string; text: string; retry: boolean; needsGameLink?: boolean; placeHelp?: string };
+  verdict: { title: string; text: string; retry: boolean; needsGameLink?: boolean; placeHelp?: string; done?: boolean; switchTo?: string; saved?: boolean };
   wbCode: string;
   nick?: string;
 }): QuestScreen {
   const { verdict, wbCode, nick } = opts;
   const rows: QuestButton[][] = [];
-  // Игры не видно — почти всегда новый аккаунт без плейса: сразу ведём в
-  // Studio (20.10.2026). Кадры шагов бот присылает следом альбомом.
+  // Ключ принят и отложен, сбой на стороне Roblox (11.12.2026): клиенту делать
+  // нечего — ни «ещё раз», ни «другой ключ», ни инструкции.
+  if (verdict.done) {
+    return { text: [`✅ <b>${verdict.title}</b>`, "", verdict.text].join("\n"), rows };
+  }
+  // Ключ с другого аккаунта: одна кнопка — и заказ уходит на владельца ключа.
+  if (verdict.switchTo) {
+    rows.push([{ id: QUEST.keyOwner, label: `✅ Да, робуксы на ${verdict.switchTo}`, tone: "positive" }]);
+  }
+  // Игры нет или не видно (11.12.2026, сверка инструкции): одно сообщение.
+  // Главное — одно право тому же ключу (можно с телефона); ключ сохранён —
+  // кнопка «добавил» повторяет его сразу. Studio (нужен компьютер) — запасной.
+  // Раньше шли три сообщения: этот экран с «Скачать Studio» первой кнопкой,
+  // альбом кадров Studio и только потом шаги с universe:write.
   if (verdict.placeHelp) {
-    rows.push([{ id: "url", label: "⬇️ Скачать Roblox Studio", url: STUDIO_DOWNLOAD_URL }]);
-    rows.push([{ id: "url", label: "📸 Как создать плейс", url: placeGuideUrl(wbCode, nick) }]);
+    const hidden = verdict.placeHelp === "games_hidden";
+    const help = scopeHelp(verdict.placeHelp, "вы");
+    // Кнопка повтора — только по сохранённому ключу заказа: без кода заказа
+    // (прямой заказ) её обработчику не на что опереться.
+    const canRetry = Boolean(verdict.saved && wbCode);
+    const placeRows: QuestButton[][] = [];
+    if (canRetry) placeRows.push([{ id: QUEST.keyStored, label: "✅ Право добавил — создать", tone: "positive" }]);
+    placeRows.push(hidden
+      ? [{ id: "url", label: "📖 Создам пасс сам (инструкция)", url: guideUrlFor(wbCode, nick) }]
+      : [{ id: "url", label: "🖥 Создам игру сам в Studio (нужен компьютер)", url: placeGuideUrl(wbCode, nick) }]);
+    placeRows.push([{ id: QUEST.fork, label: "↩️ Другой способ", tone: "secondary" }]);
+    const text = [
+      hidden ? `🙈 <b>${verdict.title}</b>` : "🆕 <b>У аккаунта ещё нет игры</b>",
+      "",
+      hidden
+        ? `Игры этого аккаунта скрыты настройками приватности, и ключ их не видит. ${help.lead}`
+        : `Геймпасс живёт внутри игры. ${help.lead}`,
+      ...help.steps.map((step, i) => `${i + 1}. ${step}`),
+      ...(help.alt ? ["", help.alt] : []),
+      "",
+      canRetry
+        ? "Ключ уже у нас — присылать его заново не нужно. Добавили право — жмите «✅ Право добавил — создать»."
+        : "Добавили право — пришлите этот же ключ сюда ещё раз.",
+      "",
+      hidden
+        ? `Или проще — пришлите ссылку на игру: ${GAME_LINK_HOWTO}`
+        : "Игра всё-таки есть? Пришлите ссылку на неё сюда.",
+    ];
+    return { text: text.join("\n"), rows: placeRows };
   }
   // Ключ годный, нужна только ссылка на игру: кнопка «другой ключ» спорила бы
   // с текстом, который прямо говорит «ключ вводить заново не нужно».
@@ -439,12 +495,10 @@ export function questKeyFailScreen(opts: {
   rows.push([{ id: "url", label: "📖 Создам сам (инструкция)", url: guideUrlFor(wbCode, nick) }]);
   rows.push([{ id: QUEST.fork, label: "↩️ Другой способ", tone: "secondary" }]);
 
-  const text = [`❌ <b>${verdict.title}</b>`, "", verdict.text];
-  if (verdict.placeHelp) {
-    text.push("", `🆕 ${placeHelpInfo(verdict.placeHelp)}`);
-    text.push("", "Игра у вас всё-таки есть? Пришлите ссылку на неё следующим сообщением — ключ мы помним 15 минут.");
-  } else if (verdict.needsGameLink) {
-    text.push("", "👇 Пришлите ссылку на игру следующим сообщением — ключ мы помним 15 минут.");
+  // Ключ с другого аккаунта — вопрос, а не ошибка.
+  const text = [`${verdict.switchTo ? "🔁" : "❌"} <b>${verdict.title}</b>`, "", verdict.text];
+  if (verdict.needsGameLink) {
+    text.push("", "👇 Пришлите ссылку на игру следующим сообщением — ключ уже у нас, присылать его заново не нужно.");
   }
   return { text: text.join("\n"), rows };
 }

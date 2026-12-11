@@ -67,7 +67,7 @@ describe("ключ из чата WB", () => {
       sendWb, park, channel: async () => null, apply: jest.fn().mockResolvedValue({ kind: "failed", error: "no_universe" }),
     });
     expect(r).toBe("parked");
-    expect(sendWb.mock.calls[0][1]).toContain("Publish to Roblox");
+    expect(sendWb.mock.calls[0][1]).toContain("universe:write");
   });
 
   it("одно событие — один разбор", async () => {

@@ -164,6 +164,10 @@ export const GUIDE_CSS = `
 .wbi-box.g{border-color:#335fff;box-shadow:0 0 0 1px rgba(0,0,0,.45),0 0 16px rgba(51,95,255,.58);animation:wbi-target-pulse 2.2s ease-in-out infinite}
 .wbi-box.g::after{content:'';position:absolute;left:50%;top:50%;width:18px;height:18px;border:3px solid #fff;border-radius:50%;background:rgba(51,95,255,.82);box-shadow:0 0 0 7px rgba(51,95,255,.2),0 3px 12px rgba(0,0,0,.35);transform:translate(-50%,-50%);animation:wbi-roblox-tap 2.2s cubic-bezier(.22,1,.36,1) infinite}
 .wbi-box.g.nodot::after{content:none}
+/* Прожектор (11.12.2026, кадры владельца): всё вокруг нужной кнопки притушено.
+   Тень одна на кадр — у второй рамки на том же кадре .spot не ставим, иначе фон темнеет дважды. */
+.wbi-box.spot::before{content:'';position:absolute;inset:-3px;border-radius:inherit;box-shadow:0 0 0 2400px rgba(2,5,12,.5);pointer-events:none}
+.wbi-figure.app::before{content:'ПРИЛОЖЕНИЕ ROBLOX'}
 .wbi-box.y{border-color:#f2c14e;box-shadow:0 0 0 1px rgba(0,0,0,.4),0 0 16px rgba(242,193,78,.45)}
 .wbi-tip{position:absolute;transform:translate(-50%,-50%);z-index:3;pointer-events:none;line-height:1;font-weight:850;letter-spacing:.3px;white-space:nowrap;font-size:clamp(13px,2.7cqw,17px);padding:.46em .66em;border-radius:7px;box-shadow:0 3px 10px rgba(0,0,0,.4)}
 .wbi-tip.g{background:#335fff;color:#fff;animation:wbi-tip-float 2.2s ease-in-out infinite}

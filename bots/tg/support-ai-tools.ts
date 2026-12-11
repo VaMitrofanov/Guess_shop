@@ -67,11 +67,6 @@ export const SUPPORT_TOOLS: Anthropic.Tool[] = [
     input_schema: { type: "object", properties: { code: { type: "string" }, reason: { type: "string" } }, required: ["code", "reason"] },
   },
   {
-    name: "check_game_open",
-    description: "Проверить, открыта ли (Public) игра покупателя, где лежит пасс заказа. Открытая игра ускоряет выкуп (автовыкуп работает только с открытыми). ВСЕГДА вызывай перед тем, как говорить покупателю про открытие игры, и на любые жалобы «долго / когда выкуп», если заказ ждёт выкупа. Если скрыта — результат даст шаги, как открыть; сроков не называй.",
-    input_schema: { type: "object", properties: { code: { type: "string" } }, required: ["code"] },
-  },
-  {
     name: "change_nick",
     description: "Покупатель просит поменять ник Roblox в заказе (или пишет «ник не тот» и называет другой). Меняет ник СРАЗУ: проверяет, что аккаунт есть в Roblox; если в заказе стоял пасс старого ника — снимает его (заказ снова ждёт пасс), а если на новом нике уже есть пасс нужной цены — ставит его. Выкупленный/выкупаемый заказ не меняет. Результат скажет, что ответить покупателю.",
     input_schema: { type: "object", properties: { code: { type: "string" }, nick: { type: "string" }, why: { type: "string" } }, required: ["code", "nick"] },
@@ -130,7 +125,7 @@ export async function runSupportTool(name: string, input: Record<string, unknown
       }
       case "check_gamepass": {
         const amount = Number(input.amount) || null;
-        const line = await gamepassDiagnosis(String(input.gamepass ?? ""), amount && amount <= 1500 ? passPriceFor(amount) : null);
+        const line = await gamepassDiagnosis(String(input.gamepass ?? ""), amount ? passPriceFor(amount) : null);
         return line ?? "Roblox сейчас не ответил — проверить пасс не удалось, попробуй позже или позови человека.";
       }
       case "search_passes_by_nick": {
@@ -210,26 +205,6 @@ export async function runSupportTool(name: string, input: Record<string, unknown
           data: { channel: ctx.channel, action: "ignore", mode: "on", category: "complaint", peerKey: `nag:${c}`, orderCode: c, question: `[mark_nag] ${reason}`, tone: "nags" },
         }).catch(() => undefined);
         return "Отметил. Покупателю об этом не пиши.";
-      }
-      case "check_game_open": {
-        const c = normCode(String(input.code ?? ""));
-        const o = await db.wbOrder.findFirst({
-          where: { wbCode: { equals: c, mode: "insensitive" } },
-          select: { status: true, amount: true, gamepassId: true, robloxUsername: true, splitGamepasses: { where: { purchasedAt: null }, select: { gamepassId: true, amount: true }, take: 1 } },
-        }).catch(() => null);
-        if (!o) return "Заказ не найден — find_order.";
-        if (o.status !== "PENDING" && o.status !== "ERROR") return `Заказ в статусе ${o.status} — про открытие игры говорить незачем.`;
-        const part = o.splitGamepasses?.[0];
-        const { passGameVisibility, OPEN_GAME_STEPS, OPEN_GAME_WHY } = await import("../shared/game-visibility");
-        const v = await passGameVisibility(o.robloxUsername, part?.gamepassId ?? o.gamepassId, part?.amount ?? o.amount);
-        if (v === "public") return "Игра ОТКРЫТА — про открытие не говори. Заказ в очереди на выкуп, сроки не называй.";
-        if (v === "unknown") return "Roblox сейчас не ответил — про открытие игры не говори, просто скажи, что заказ в очереди.";
-        return [
-          `Игра покупателя СКРЫТА. Скажи: «${OPEN_GAME_WHY}» — и дай шаги (одним сообщением, просто, без сроков, без «на 10 минут»):`,
-          ...OPEN_GAME_STEPS.map((s, i) => `${i + 1}. ${s}`),
-          "Пасс и цену не трогать. Попроси написать, когда откроет, — тогда снова вызови check_game_open.",
-          ctx.channel === "wb_chat" ? "В чате WB ссылки только на roblox.com / create.roblox.com — это можно." : "",
-        ].filter(Boolean).join("\n");
       }
       case "change_nick": {
         if (ctx.exam) return "(экзамен) Ник был бы сменён.";

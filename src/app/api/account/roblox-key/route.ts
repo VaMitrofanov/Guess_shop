@@ -183,7 +183,7 @@ async function applyToLiveOrder(opts: {
   if (!order) return null;
 
   // У сайтового заказа геймпасс всегда один: разбивку там некуда положить.
-  const targets = createTargetsFor(order.amount, order.orderSource !== "SITE").map((t) => t.price);
+  const targets = createTargetsFor(order.amount).map((t) => t.price);
   if (targets.length === 0) return null;
 
   const outcome = await createPassesWithKey({

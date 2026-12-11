@@ -106,9 +106,9 @@ describe("сообщение «попросить у покупателя»", ()
     expect(buyerGuideUrl({ ...order, wbCode: "DIR-9D0FAFC0", isDirectOrder: true })).toBe("https://robloxbank.ru/guide?source=direct");
   });
 
-  it("цена пасса — только когда заказ закрывается одним пассом", () => {
+  it("цена пасса — на любой номинал (потолка 1500 нет с 11.12.2026)", () => {
     expect(buyerStepMessage("link", order).html).toContain("715 R$");
-    expect(buyerStepMessage("link", { ...order, amount: 3000 }).html).not.toMatch(/за <b>\d+ R\$/);
+    expect(buyerStepMessage("link", { ...order, amount: 3000 }).html).toContain("4286 R$");
   });
 
   it("свой текст экранируется", () => {

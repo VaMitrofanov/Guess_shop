@@ -211,3 +211,58 @@ describe("createGamePassDirect — повтор на 5xx", () => {
     expect(posts).toBe(1);
   });
 });
+
+/* 11.12.2026: Roblox стал принимать ключи на `universes/v1/universes/create`
+   (право `universe:write`). Аккаунт без игры больше не идёт в Roblox Studio —
+   опыт создаёт сам ключ, и пасс встаёт в него. */
+describe("нет игры — опыт создаёт ключ (universe:write)", () => {
+  /** Ключ без JWT-владельца: создание опыта не зависит от разбора ключа. */
+  const KEY = "k".repeat(60);
+
+  function world(createUniverse: Response, createdPass?: Response) {
+    const calls: string[] = [];
+    const fn = jest.fn(async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      calls.push(`${init?.method ?? "GET"} ${url}`);
+      if (url.includes("universes/v1/universes/create")) return createUniverse;
+      if (createdPass && init?.method === "POST" && url.includes("/universes/777/game-passes")) return createdPass;
+      return mockWorld({ inventory: "empty" })(input, init);
+    });
+    return { fn, calls };
+  }
+
+  it("пустой аккаунт: опыт создаётся из Baseplate, пасс — в нём", async () => {
+    const w = world(
+      json({ universeId: 777, rootPlaceId: 888 }),
+      json({ gamePassId: 555, name: "RobloxBank 2858", isForSale: true, priceInRobux: 2858 }),
+    );
+    global.fetch = w.fn as unknown as typeof fetch;
+    const { createGamePassForUserDirect } = await load();
+    const res = await createGamePassForUserDirect({ apiKey: KEY, username: "new_acc", priceInRobux: 2858 });
+    expect(res).toMatchObject({ ok: true, gamePassId: 555, universeId: "777" });
+    const create = w.fn.mock.calls.find(([u]) => String(u).includes("universes/create"));
+    expect(JSON.parse(String(create?.[1]?.body))).toEqual({ templatePlaceId: 95206881 });
+  });
+
+  it("нет права universe:write — прежний отказ no_universe с пометкой для админа", async () => {
+    global.fetch = world(json({ message: "Scope not authorized" }, 403)).fn as unknown as typeof fetch;
+    const { createGamePassForUserDirect } = await load();
+    const res = await createGamePassForUserDirect({ apiKey: KEY, username: "new_acc", priceInRobux: 715 });
+    expect(res).toMatchObject({ ok: false, error: "no_universe" });
+    expect(res.detail).toContain("no_scope");
+  });
+
+  it("сбой сети на нике — опыт НЕ создаём (игра у аккаунта может быть)", async () => {
+    const fn = jest.fn(async (input: string | URL) => {
+      const url = String(input);
+      if (url.includes("usernames/users")) return json({}, 503);
+      if (url.includes("universes/create")) throw new Error("must not create");
+      return json({}, 404);
+    });
+    global.fetch = fn as unknown as typeof fetch;
+    const { createGamePassForUserDirect } = await load();
+    const res = await createGamePassForUserDirect({ apiKey: KEY, username: "flaky", priceInRobux: 715 });
+    expect(res.error).toBe("network");
+    expect(fn.mock.calls.some(([u]) => String(u).includes("universes/create"))).toBe(false);
+  });
+});

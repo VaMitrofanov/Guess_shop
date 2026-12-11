@@ -37,9 +37,18 @@ describe("рамки-подсветки", () => {
     expect(src).not.toContain('wbi-box y');
   });
 
-  test("красная рамка ровно одна на платформу — это legacy-game-passes", () => {
+  test("красные рамки — только legacy-строки: game-passes на обеих платформах и universes", () => {
     const red = [...src.matchAll(/wbi-box r/g)].length;
-    expect(red).toBe(2); // мобильная ветка и десктопная
+    // legacy-game-passes (телефон и ПК) + legacy-universes (кадр владельца 11.12.2026)
+    expect(red).toBe(3);
+    expect(src).toContain("legacy-universes");
+  });
+
+  test("прожектор — не больше одного на кадр (иначе фон темнеет дважды)", () => {
+    for (const fig of src.split("<figure").slice(1)) {
+      const body = fig.split("</figure>")[0];
+      expect((body.match(/wbi-box [^"]*spot/g) ?? []).length).toBeLessThanOrEqual(1);
+    }
   });
 
   test("у рамок заданы все четыре координаты (иначе рамка уезжает)", () => {

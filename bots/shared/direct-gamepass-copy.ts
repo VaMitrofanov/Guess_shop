@@ -17,6 +17,7 @@ import type { DirectRequote } from "./direct-requote";
 const KEY_PITCH_LINES = [
   "🔑 <b>Сделаем за вас</b> — самый быстрый путь",
   "Пришлёте один ключ из Roblox — создадим геймпасс сами, с точной ценой.",
+  "• ключ делается прямо с телефона, в приложении Roblox — компьютер не нужен",
   "• пароль не нужен, ключ отзывается в любой момент",
   "• <b>один раз настроил — и про геймпассы можно забыть</b>: следующие заказы будут создаваться сами",
   "• минута против 3–5 минут ручной возни и цены, которую легко ошибиться",
@@ -61,5 +62,5 @@ export function priceMismatchText(opts: {
 
 /** Сколько чистых R$ несёт пасс — та же формула, что в `direct-requote`. */
 function robuxOf(passRobux: number): number {
-  return Math.floor(passRobux * 0.7);
+  return Math.floor((passRobux * 7) / 10);
 }

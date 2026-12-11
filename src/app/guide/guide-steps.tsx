@@ -336,7 +336,7 @@ export default function GuideSteps({
               <span className="wbi-box g pill" style={{ left: "2.5%", top: "85.4%", width: "34%", height: "5%" }} />
               <span className="wbi-tip g" style={{ left: "56%", top: "87.9%" }}>← НАЖМИ</span>
             </span>
-            <figcaption>В приложении: <b>☰</b> → в самом низу меню <b>Create</b>.</figcaption>
+            <figcaption>В приложении: <b>☰</b> слева вверху → в самом низу меню <b>Create</b>.</figcaption>
           </figure>
         ) : (
           <>

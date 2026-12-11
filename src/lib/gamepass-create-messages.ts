@@ -5,5 +5,5 @@
  * читает ветка «пришли ключ» в TG/VK, а боты в `src/` смотреть не умеют.
  */
 
-export { keyCreateSuccessText, keyCreateVerdict } from "../../bots/shared/gamepass-create-messages";
+export { keyCreateSuccessText, keyCreateVerdict, keyOtherAccountVerdict, keyParkedVerdict, KEY_SAVED_LINE } from "../../bots/shared/gamepass-create-messages";
 export type { KeyCreateVerdict } from "../../bots/shared/gamepass-create-messages";

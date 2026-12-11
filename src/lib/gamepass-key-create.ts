@@ -122,7 +122,7 @@ export async function createPassesWithKey(opts: {
     : false;
 
   // 🔑 Учёт исходов ключа (15.11.2026): видно, почему ключ не сработал.
-  await recordKeyOutcome(prisma, { via: opts.via === "admin-key" ? "admin" : "site", result: failure ?? "ok", nick: opts.nick });
+  await recordKeyOutcome(prisma, { via: opts.via === "admin-key" ? "admin" : "site", result: failure ?? "ok", nick: opts.nick, code: opts.code || null });
   return failure ? { created, error: failure, ...(parked ? { parked: true } : {}) } : { created };
 }
 

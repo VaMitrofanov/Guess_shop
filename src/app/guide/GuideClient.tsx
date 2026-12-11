@@ -140,6 +140,9 @@ const WBG_CSS = `
 .wbg-input::placeholder{color:#46506b;font-weight:700}
 .wbg-input:focus{border-color:var(--gold);box-shadow:0 0 0 3px rgba(201,168,76,.16)}
 .wbg-input.ready{border-color:rgba(0,212,132,.6);box-shadow:0 0 0 3px rgba(0,212,132,.14)}
+.wbg-nick{margin:14px 0 4px}.wbg-nick label{display:block;font-size:15px;font-weight:700;margin-bottom:6px}.wbg-nick small{display:block;font-size:14px;color:var(--rb-muted,#71798c);margin-top:6px}
+.wbg-nick input{width:100%;background:var(--rb-bg);border:1.5px solid color-mix(in srgb,var(--rb-text) 18%,transparent);color:var(--rb-text);border-radius:12px;padding:12px 14px;font-size:17px;font-weight:600;outline:none}
+.wbg-nick input:focus{border-color:#7556e8;box-shadow:0 0 0 3px rgba(117,86,232,.16)}
 .wbg-meta{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:9px;font-size:12.5px;color:var(--mut)}
 .wbg-count{font-weight:800;font-variant-numeric:tabular-nums;color:var(--mut)}
 .wbg-count.ready{color:var(--grn)}
@@ -206,6 +209,11 @@ function persistWbCodeSession(denomination: number, code: string): void {
  * просить «введи код сюда» было бы враньём. */
 function WBGate({ initialCode = "", initialDenomination = 0 }: { initialCode?: string; initialDenomination?: number } = {}) {
   const [code, setCode] = useState(initialCode);
+  /**
+   * Ник Roblox рядом с кодом (11.12.2026, ревью пути клиента). Необязательный:
+   * с ним бот после подписки сразу показывает разбор аккаунта, без «введите ник».
+   */
+  const [gateNick, setGateNick] = useState("");
   /** Код подставлен ссылкой: шаг 1 уже пройден, и весь экран — про контакт. */
   const prefilled = Boolean(initialCode);
   const [loading, setLoading] = useState(false);
@@ -238,7 +246,7 @@ function WBGate({ initialCode = "", initialDenomination = 0 }: { initialCode?: s
     const res = await fetch("/api/wb-code", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code, sessionId: getOrInitSessionId() }),
+      body: JSON.stringify({ code, sessionId: getOrInitSessionId(), ...(gateNick.trim() ? { nick: gateNick.trim() } : {}) }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data?.error ?? "Ошибка отправки");
@@ -383,6 +391,22 @@ function WBGate({ initialCode = "", initialDenomination = 0 }: { initialCode?: s
                   Выбери мессенджер — бот проведёт по шагам, примет геймпасс и будет присылать статус. В следующий раз можно заказать прямо в нём — быстрее и без карты WB.
                 </p>
                 <ConnectivityAssistant />
+
+                <div className="wbg-nick">
+                  <label htmlFor="wbg-nick">Ник в Roblox</label>
+                  <input
+                    id="wbg-nick"
+                    type="text"
+                    value={gateNick}
+                    onChange={(e) => setGateNick(e.target.value.replace(/[^A-Za-z0-9_@]/g, "").slice(0, 21))}
+                    placeholder="Как ты входишь в игру"
+                    autoComplete="off"
+                    autoCapitalize="off"
+                    autoCorrect="off"
+                    spellCheck={false}
+                  />
+                  <small>Необязательно. С ником бот сразу покажет, что есть на твоём аккаунте.</small>
+                </div>
 
                 <div className="wbg-btns">
                   <button

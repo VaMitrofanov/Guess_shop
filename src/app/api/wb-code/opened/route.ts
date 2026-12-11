@@ -12,16 +12,25 @@ import { GUIDE_OPENED_EVENT } from "@/lib/buyer-journey";
  * код только по формату, ответ одинаковый при любом исходе (не оракул кодов).
  */
 const STAGES = new Set(["key", "passid", "place", "sale"]);
+/**
+ * Шаги выпуска ключа (11.12.2026, ревью пути клиента): на каком шаге из пяти
+ * человек бросает. `key-field` — дошёл до поля ключа. Свой рейт-лимит: шаги
+ * листают быстро, и общий (раз в минуту) съел бы их.
+ */
+const KEY_STEPS = new Set(["key-1", "key-2", "key-3", "key-4", "key-5", "key-field"]);
+const KEY_STEP_VIEWED_EVENT = "KEY_STEP_VIEWED";
 
 export async function POST(request: Request) {
   const ip = clientIp(request);
-  if (!rateLimit(`wb-opened:${ip}`, 6, 1 / 60).ok) return NextResponse.json({ ok: true });
-
   const body = await request.json().catch(() => null);
+  const rawStage = String(body?.stage ?? "");
+  const keyStep = KEY_STEPS.has(rawStage);
+  const limit = keyStep ? rateLimit(`wb-opened-step:${ip}`, 12, 1 / 10) : rateLimit(`wb-opened:${ip}`, 6, 1 / 60);
+  if (!limit.ok) return NextResponse.json({ ok: true });
+
   const code = String(body?.code ?? "").trim().toUpperCase();
   if (!/^[A-Z0-9]{7}$/.test(code)) return NextResponse.json({ ok: true });
-  const rawStage = String(body?.stage ?? "");
-  const stage = STAGES.has(rawStage) ? rawStage : "guide";
+  const stage = STAGES.has(rawStage) || keyStep ? rawStage : "guide";
   const ua = request.headers.get("user-agent") ?? "";
   const device = /iphone|ipad|android|mobile/i.test(ua) ? "mobile" : "pc";
 
@@ -33,11 +42,13 @@ export async function POST(request: Request) {
     });
     if (order) {
       const bucket = Math.floor(Date.now() / 3_600_000);
+      // Шаги ключа — своё событие: «Путь покупателя» в карточке их не показывает
+      // (шесть строк «открыл инструкцию» подряд — шум), а разбор воронки читает.
       await prisma.orderEvent.create({
         data: {
           orderId: order.id,
-          type: GUIDE_OPENED_EVENT,
-          idempotencyKey: `guide-open:${order.id}:${stage}:${bucket}`,
+          type: keyStep ? KEY_STEP_VIEWED_EVENT : GUIDE_OPENED_EVENT,
+          idempotencyKey: `${keyStep ? "key-step" : "guide-open"}:${order.id}:${stage}:${bucket}`,
           payload: { stage, device, at: new Date().toISOString() },
         },
       });

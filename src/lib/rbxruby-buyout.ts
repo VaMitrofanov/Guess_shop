@@ -7,7 +7,7 @@ import { auditReasonKey, rbxrubySplitOf } from "@/lib/rbxruby-view";
 import { loadFirstInLine } from "@/lib/first-in-line";
 import { firstAgeBasis } from "@/lib/first-in-line-view";
 import { bridgeConfigured, bridgeGamepassById, bridgeSearchGamepasses } from "@/lib/roblox-bridge";
-import { getGamepassDetails, getRobloxUserById, getUniverseGamepasses, getUserGames } from "@/lib/roblox";
+import { getGamepassDetails, getRobloxUserById, getUniverseGamepasses, getUserGamepasses, getUserGames } from "@/lib/roblox";
 import { buildOrderProfitSnapshot } from "@/lib/order-profit";
 import { recordOrderStatusChange } from "@/lib/order-status-event";
 import { notifyOrderCompleted } from "@/lib/twa-notify";
@@ -408,15 +408,16 @@ type PassCheck =
 /** Пасс живой, на продаже, цена = номиналу, и площадка видит его у владельца. */
 /** Корневой плейс вселенной (игры) — публичный эндпоинт Roblox, отвечает и по скрытым. */
 export async function rootPlaceOf(universeId: string): Promise<number | null> {
-  // 1. develop API: `privacyType` и `rootPlaceId` отдаёт и по играм, которые `games/v1/games`
-  //    прячет как «[TITLE UNAVAILABLE]» (`isContentRestricted`, без анкеты возраста). FSMYG5V,
-  //    29.11.2026: игра открыта, RBXRUBY видит пасс, а мы по v1 считали её скрытой.
+  // 1. develop API: `rootPlaceId` отдаёт и по закрытым играм, и по тем, что `games/v1/games`
+  //    прячет как «[TITLE UNAVAILABLE]» (без анкеты возраста). Закрытая игра RBXRUBY не
+  //    мешает (11.12.2026): все 59 заказов API выкуплены, 38 из них — с закрытых плейсов;
+  //    `orders/gamepass/passes` видит пассы приватного плейса. До этого здесь был отказ
+  //    «правда закрыта — RBXRUBY не купит» — догадка 29.11, не проверенная на данных.
   try {
     const res = await fetch(`https://develop.roblox.com/v1/universes/${encodeURIComponent(universeId)}`, { signal: AbortSignal.timeout(8000), cache: "no-store" });
     if (res.ok) {
-      const u = (await res.json()) as { rootPlaceId?: number; privacyType?: string; isActive?: boolean };
-      if (u.rootPlaceId && u.privacyType === "Public" && u.isActive !== false) return Number(u.rootPlaceId);
-      if (u.privacyType && u.privacyType !== "Public") return null; // правда закрыта — RBXRUBY не купит
+      const u = (await res.json()) as { rootPlaceId?: number };
+      if (u.rootPlaceId) return Number(u.rootPlaceId);
     }
   } catch {
     /* ниже — запасной путь */
@@ -432,7 +433,7 @@ export async function rootPlaceOf(universeId: string): Promise<number | null> {
   }
 }
 
-/** Плейс, на котором висит пасс: по ключу (аудит) → мостом по нику → публичные игры владельца. */
+/** Плейс, на котором висит пасс: по ключу (аудит) → мостом по нику → все игры владельца (и закрытые). */
 async function findPassPlace(owner: string, gamepassId: string): Promise<number | null> {
   // 0. Пасс создали мы по ключу покупателя — игра записана в аудите (universeId),
   //    плейс берём по ней: работает и для скрытых игр, которых нет в поиске.
@@ -448,6 +449,10 @@ async function findPassPlace(owner: string, gamepassId: string): Promise<number 
   const viaNick = await bridgeSearchGamepasses(owner).catch(() => null);
   const hit = viaNick?.gamepasses.find((p) => String(p.gamepassId) === gamepassId && p.placeId);
   if (hit) return hit.placeId;
+  // Все игры владельца — публичные и закрытые из инвентаря плейсов (`roblox-owned-games`).
+  const all = await getUserGamepasses(owner).catch(() => []);
+  const own = all.find((p) => String(p.id) === gamepassId && p.placeId);
+  if (own?.placeId) return Number(own.placeId);
   const games = await getUserGames(owner).catch(() => []);
   for (const g of games.slice(0, 10)) {
     const passes = await getUniverseGamepasses(g.universeId).catch(() => []);
@@ -459,7 +464,7 @@ async function findPassPlace(owner: string, gamepassId: string): Promise<number 
 /** На сколько R$ пасс может быть дороже нужного (переплата покупателю, не недодача). */
 const PASS_PRICE_OVER = 2;
 
-async function checkPass(c: Candidate): Promise<PassCheck> {
+async function checkPass(c: Candidate & { robloxUsername?: string | null }): Promise<PassCheck> {
   if (!bridgeConfigured()) return { ok: false, reason: "мост Roblox не настроен" };
   const gp = await bridgeGamepassById(c.gamepassId);
   const details = gp?.details;
@@ -478,10 +483,14 @@ async function checkPass(c: Candidate): Promise<PassCheck> {
     const u = await getRobloxUserById(String(details.creatorId)).catch(() => null);
     owner = u?.name ?? null;
   }
+  // Roblox иногда не отдаёт владельца (`Creator: null`, LPH2BNU 11.12.2026) — берём ник
+  // из заказа: при приёме пасса туда записан его владелец. Ошибиться безопасно —
+  // RBXRUBY сверит пасс с плейсом этого ника и не найдёт чужой.
+  if (!owner && c.robloxUsername) owner = c.robloxUsername;
   if (!owner) return { ok: false, reason: "Roblox не отдал ник владельца пасса — выкупить руками" };
-  // Плейс: мост по id пасса → поиск пассов по нику (мост) → публичные игры владельца.
+  // Плейс: мост по id пасса → поиск пассов по нику (мост) → все игры владельца.
   if (!placeId) placeId = await findPassPlace(owner, c.gamepassId);
-  if (!placeId) return { ok: false, reason: "игра покупателя скрыта — RBXRUBY не видит пасс, выкупить руками" };
+  if (!placeId) return { ok: false, reason: "не нашли плейс с пассом у владельца — выкупить руками" };
   try {
     const list = await rbxrubyListPasses(owner, placeId);
     const hit = list.passes.find((p) => String(p.passId) === c.gamepassId);
@@ -872,7 +881,7 @@ async function prepare(c: Candidate, usable: Stock, money: number, ceiling = max
   if (guard.held) return { ok: false, reason: guard.reason };
   const pass = await checkPass(c);
   if (!pass.ok) {
-    if (/скрыта|ник владельца|не видит пасс/.test(pass.reason)) passMiss.set(c.gamepassId, { at: Date.now(), reason: pass.reason });
+    if (/скрыта|плейс|ник владельца|не видит пасс/.test(pass.reason)) passMiss.set(c.gamepassId, { at: Date.now(), reason: pass.reason });
     return { ok: false, reason: pass.reason };
   }
   passMiss.delete(c.gamepassId);
@@ -1352,7 +1361,7 @@ async function auditOnce(): Promise<RbxrubyAudit> {
         const check = await checkPass(c).catch((e) => ({ ok: false as const, reason: String(e) }));
         if (!check.ok) {
           why = check.reason;
-          if (/скрыта|ник владельца|не видит пасс/.test(why)) passMiss.set(c.gamepassId, { at: Date.now(), reason: why });
+          if (/скрыта|плейс|ник владельца|не видит пасс/.test(why)) passMiss.set(c.gamepassId, { at: Date.now(), reason: why });
         }
       }
     }
@@ -1736,7 +1745,7 @@ export async function rbxrubyPlan(orderIds: string[], rateOverride?: number): Pr
       partNote = ` (часть ${part.position + 1}/${part.count})`;
     }
     const miss = passMiss.get(gp);
-    if (miss && Date.now() - miss.at < MISS_TTL_MS) { no(/скрыта/.test(miss.reason) ? "игра скрыта — руками" : /ник/.test(miss.reason) ? "нет ника владельца — руками" : miss.reason); continue; }
+    if (miss && Date.now() - miss.at < MISS_TTL_MS) { no(/скрыта|плейс/.test(miss.reason) ? "нет плейса с пассом — руками" : /ник/.test(miss.reason) ? "нет ника владельца — руками" : miss.reason); continue; }
     const row = caps.filter((r) => r.maxInstantOrder >= pass).sort((a, b) => a.rate - b.rate)[0];
     if (!row) { no(`нет продавца ≤ ${rate}`); continue; }
     row.maxInstantOrder -= pass;

@@ -946,7 +946,7 @@ export default function OrderSheet({
                         haptic.impact("light");
                         setGpInput(`https://www.roblox.com/game-pass/${gp.gamepassId}`);
                         setSelectedDirectPass(gp);
-                        if (!editing) setAmount(String(Math.floor(gp.price * 0.7)));
+                        if (!editing) setAmount(String(Math.floor((gp.price * 7) / 10)));
                         setGpFound([]); setGpSearchMsg("");
                       }}
                       style={{

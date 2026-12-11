@@ -163,7 +163,7 @@ export async function applyKeyToOrder(
 ): Promise<KeyApplyResult> {
   const { key, nick, order } = input;
   const now = input.now ?? new Date();
-  const targets = createTargetsFor(order.amount, order.orderSource !== "SITE");
+  const targets = createTargetsFor(order.amount);
   const outcome = await createPassesByKey({ apiKey: key, nick, targets: targets.map((t) => t.price), quiet: input.quiet });
   if (outcome.created.length === 0) return { kind: "failed", error: outcome.error };
 

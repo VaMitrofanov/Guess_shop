@@ -30,3 +30,29 @@ export function createHeldApiKeyStore(): HeldApiKeyStore {
     },
   };
 }
+
+/**
+ * Ключ с другого аккаунта ждёт ответа «робуксы на владельца ключа?»
+ * (11.12.2026). Только память и 15 минут: ключ не лежит дольше, чем человек
+ * думает над одной кнопкой.
+ */
+export interface KeyOwnerSwitch { key: string; owner: string }
+
+export function createKeyOwnerSwitchStore(ttlMs = 15 * 60 * 1000) {
+  const held = new Map<string, KeyOwnerSwitch & { at: number }>();
+  return {
+    hold(userId: string | number, value: KeyOwnerSwitch): void {
+      held.set(String(userId), { ...value, at: Date.now() });
+    },
+    /** Забирает и стирает: кнопка срабатывает один раз. */
+    take(userId: string | number): KeyOwnerSwitch | null {
+      const hit = held.get(String(userId));
+      held.delete(String(userId));
+      if (!hit || Date.now() - hit.at > ttlMs) return null;
+      return { key: hit.key, owner: hit.owner };
+    },
+    drop(userId: string | number): void {
+      held.delete(String(userId));
+    },
+  };
+}

@@ -9,11 +9,9 @@
  */
 
 export {
-  DONOR_NET_CAPACITY,
   MAX_AUTO_PARTS,
   MIN_AUTO_PART_ROBUX,
   MIN_SPLIT_PART_ROBUX,
-  SPLIT_STEP,
   coveredRobux,
   createTargetsFor,
   expectedGamepassPrice,
@@ -21,9 +19,6 @@ export {
   isAllowedPartAmount,
   netFromPrice,
   planFromOwned,
-  singlePassFits,
-  splitIntoDonorChunks,
-  splitRequiredMessage,
   targetsToCreate,
 } from "../../bots/shared/gamepass-plan";
 

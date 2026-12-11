@@ -12,6 +12,7 @@
  */
 
 import { getBrowserGamepassPreflight, getBrowserSession, purchaseGamepassInBrowser } from "./browser-purchase";
+import { apiKeyOwnerId, isOrderNick } from "./api-key-owner";
 import {
   isSellablePass,
   listOwnedUniverses,
@@ -1510,26 +1511,35 @@ async function lookupRobloxUserId(username: string): Promise<number | "not_found
   }
 }
 
+// Владелец ключа из строки ключа — `api-key-owner.ts` (общий с вебом).
+export { apiKeyOwnerId } from "./api-key-owner";
 /**
- * Владелец ключа — без похода в Roblox (13.11.2026).
- *
- * Строка Open Cloud ключа = 48 символов секрета + base64 от JWT, в теле JWT
- * лежит `ownerId`. Подпись не проверяем: ключ всё равно проверит Roblox, а нам
- * нужно только сверить владельца с ником заказа ДО создания пасса. Не разобрали —
- * `null`, и всё идёт по-старому (решает Roblox: чужой опыт → `not_authorized`).
+ * Ник владельца ключа — для «Робуксы на <ник>?» при `key_other_account`
+ * (11.12.2026). Id зашит в строке ключа, ник — публичный профиль Roblox.
+ * Ключ никуда не уходит: в запросе только id.
  */
-export function apiKeyOwnerId(apiKey: string): string | null {
-  const key = apiKey.trim();
-  for (let i = key.indexOf("ZXlK"); i >= 0; i = key.indexOf("ZXlK", i + 1)) {
+export async function keyOwnerName(apiKey: string): Promise<string | null> {
+  const id = apiKeyOwnerId(apiKey);
+  if (!id) return null;
+  // VK-бот живёт в РФ, где Roblox напрямую отвечает через раз, — сначала мост.
+  const bridgeUrl = process.env.VALIDATOR_SOURCE_URL?.trim();
+  if (bridgeUrl) {
     try {
-      const jwt = Buffer.from(key.slice(i), "base64").toString("utf8");
-      const payload = JSON.parse(Buffer.from(jwt.split(".")[1] ?? "", "base64url").toString("utf8"));
-      const owner = String(payload?.ownerId ?? "");
-      if (/^\d{1,20}$/.test(owner)) return owner;
-    } catch { /* следующее вхождение */ }
+      const key = process.env.VALIDATOR_KEY?.trim();
+      const res = await fetch(`${bridgeUrl.replace(/\/+$/, "")}/roblox-user?userId=${encodeURIComponent(id)}`, {
+        headers: { Accept: "application/json", ...(key ? { "x-validator-key": key } : {}) },
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      const body: any = await res.json().catch(() => null);
+      const name = body?.ok === true ? body?.user?.name : null;
+      if (isOrderNick(name)) return name;
+    } catch { /* мост молчит — напрямую */ }
   }
-  return null;
+  const profile = await getRobloxUserProfileDirect({ userId: id }).catch(() => null);
+  const name = profile?.name;
+  return isOrderNick(name) ? name : null;
 }
+
 
 /**
  * Игры владельца ключа — закрытые тоже, при любых настройках приватности (13.11.2026).
@@ -1628,6 +1638,71 @@ export async function resolveUniverseCandidatesDirect(
   const candidates = [...new Set(cands)];
   if (candidates.length > 0) return { candidates };
   return { candidates, failure: explicitFailure ?? nickFailure ?? "no_universe" };
+}
+
+/** Шаблон Baseplate — пустая карта Roblox; из него опыт создаётся ключом. */
+const BASEPLATE_TEMPLATE_PLACE_ID = 95206881;
+/** Опыт, созданный ключом, по владельцу: повтор заказа не плодит игры на аккаунте. */
+const createdUniverseByOwner = new Map<string, { universeId: string; at: number }>();
+const CREATED_UNIVERSE_TTL_MS = 24 * 60 * 60 * 1000;
+
+type UniverseCreate =
+  | { ok: true; universeId: string; rootPlaceId: number }
+  | { ok: false; error: "no_scope" | "bad_key" | "network" | "roblox_error"; httpStatus?: number };
+
+/**
+ * Создать опыт на аккаунте владельца ключа (11.12.2026).
+ *
+ * `POST universes/v1/universes/create` с правом ключа `universe:write`: Roblox
+ * делает копию шаблона (Baseplate), опыт рождается закрытым — выкупу это не
+ * мешает. Так покупатель без игры обходится без Roblox Studio и компьютера.
+ * До 11.12 эта ручка ключи не принимала (401, проба 13.11) — потому раньше
+ * везде была инструкция «создай плейс в Studio».
+ */
+async function createUniverseByKeyDirect(apiKey: string, ownerId: string | null): Promise<UniverseCreate> {
+  if (ownerId) {
+    const memo = createdUniverseByOwner.get(ownerId);
+    if (memo && Date.now() - memo.at < CREATED_UNIVERSE_TTL_MS) return { ok: true, universeId: memo.universeId, rootPlaceId: 0 };
+  }
+  let res: Response;
+  try {
+    res = await fetch("https://apis.roblox.com/universes/v1/universes/create", {
+      method: "POST",
+      headers: { "x-api-key": apiKey, "Content-Type": "application/json" },
+      body: JSON.stringify({ templatePlaceId: BASEPLATE_TEMPLATE_PLACE_ID }),
+      signal: AbortSignal.timeout(TIMEOUT_MS * 2),
+    });
+  } catch {
+    return { ok: false, error: "network" };
+  }
+  if (res.status === 401) return { ok: false, error: "bad_key", httpStatus: 401 };
+  if (res.status === 403) return { ok: false, error: "no_scope", httpStatus: 403 };
+  const body: any = await res.json().catch(() => null);
+  const universeId = body?.universeId != null ? String(body.universeId) : "";
+  if (!res.ok || !/^\d{1,20}$/.test(universeId)) return { ok: false, error: "roblox_error", httpStatus: res.status };
+  if (ownerId) createdUniverseByOwner.set(ownerId, { universeId, at: Date.now() });
+  console.log(`[Roblox/bots] опыт создан ключом: universe ${universeId} (owner ${ownerId ?? "?"})`);
+  return { ok: true, universeId, rootPlaceId: Number(body?.rootPlaceId) || 0 };
+}
+
+/**
+ * Кандидаты, а если игр нет или их не видно — опыт, созданный самим ключом.
+ *
+ * Создаём только на `no_universe` / `games_hidden`: ключ точно принадлежит нику
+ * заказа (иначе `key_other_account` раньше), а игр у аккаунта нет или их не
+ * видно. Нет права `universe:write` — остаётся прежний отказ, и покупателю
+ * предлагают добавить это право тому же ключу.
+ */
+async function resolveOrCreateUniverseDirect(
+  params: Pick<CreateGamePassParams, "universeId" | "placeId" | "username"> & { apiKey?: string },
+): Promise<{ candidates: string[]; failure?: UniverseLookupFailure | "key_other_account"; created?: string; createError?: string }> {
+  const found = await resolveUniverseCandidatesDirect(params);
+  if (found.candidates.length > 0 || !params.apiKey) return found;
+  if (found.failure !== "no_universe" && found.failure !== "games_hidden") return found;
+  const ownerId = apiKeyOwnerId(params.apiKey);
+  const made = await createUniverseByKeyDirect(params.apiKey, ownerId);
+  if (made.ok) return { candidates: [made.universeId], created: made.universeId };
+  return { ...found, createError: made.error };
 }
 
 /** Довести пасс до «в продаже» (PATCH, 204). Подстраховка на случай isForSale=false. */
@@ -1813,9 +1888,9 @@ export async function verifyGamePassKeyDirect(
   if (!params.apiKey || !params.apiKey.trim()) {
     return { ok: false, error: "bad_key", detail: "пустой ключ" };
   }
-  const { candidates, failure } = await resolveUniverseCandidatesDirect(params);
+  const { candidates, failure, createError } = await resolveOrCreateUniverseDirect(params);
   if (candidates.length === 0) {
-    return { ok: false, error: failure ?? "no_universe", detail: "не удалось определить experience" };
+    return { ok: false, error: failure ?? "no_universe", detail: `не удалось определить experience${createError ? ` (создать ключом: ${createError})` : ""}` };
   }
 
   let last: VerifyGamePassKeyResult | null = null;
@@ -1850,6 +1925,15 @@ export async function verifyGamePassKeyDirect(
 
 type ScopeProbe = "ok" | "no_scope" | "bad_key" | "unauthorized" | "network";
 
+/**
+ * Проба права `game-pass:read` — только через `/creator`: эта ручка требует ключ.
+ * Публичный список `game-passes?passView=Full` с 11.12.2026 отвечает 200 даже
+ * без ключа, и проба по нему говорила «читать умеет» любому ключу: покупатель
+ * без прав на пассы вовсе слышал «не хватает одной галочки write».
+ */
+const GAMEPASS_READ_PROBE = (universeId: string) =>
+  `${OPEN_CLOUD_GAMEPASS_BASE}/${universeId}/game-passes/creator?pageSize=1`;
+
 async function probeGamePassScope(
   apiKey: string,
   universeId: string,
@@ -1860,8 +1944,7 @@ async function probeGamePassScope(
   try {
     let res: Response;
     if (op === "read") {
-      res = await fetch(
-        `${OPEN_CLOUD_GAMEPASS_BASE}/${universeId}/game-passes?passView=Full&pageSize=1`,
+      res = await fetch(GAMEPASS_READ_PROBE(universeId),
         { method: "GET", headers: { "x-api-key": apiKey }, signal: controller.signal },
       );
     } else {
@@ -1902,7 +1985,7 @@ async function probeGamePassScope(
 async function canReadGamePassesDirect(apiKey: string, universeId: string): Promise<boolean> {
   try {
     const res = await fetch(
-      `${OPEN_CLOUD_GAMEPASS_BASE}/${universeId}/game-passes?passView=Full&pageSize=1`,
+      GAMEPASS_READ_PROBE(universeId),
       { method: "GET", headers: { "x-api-key": apiKey } },
     );
     return res.ok;
@@ -1925,12 +2008,12 @@ export async function createGamePassForUserDirect(
     return { ok: false, error: "bad_price", detail: `цена вне диапазона: ${params.priceInRobux}` };
   }
   const name = safeGamePassName(params.priceInRobux, params.name);
-  const { candidates, failure } = await resolveUniverseCandidatesDirect(params);
+  const { candidates, failure, createError } = await resolveOrCreateUniverseDirect(params);
   if (candidates.length === 0) {
     return {
       ok: false,
       error: failure ?? "no_universe",
-      detail: `не удалось определить experience (${failure ?? "no_universe"})`,
+      detail: `не удалось определить experience (${failure ?? "no_universe"}${createError ? `; создать ключом: ${createError}` : ""})`,
     };
   }
   let last: CreateGamePassResult | null = null;

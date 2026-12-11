@@ -11,6 +11,8 @@ import {
 } from "@/lib/gamepass-key-create";
 import { MAX_KEY_LEN, looksLikeApiKey } from "../../../../../bots/shared/gamepass-autocreate";
 import { parseExperienceRef } from "../../../../../bots/shared/roblox-owned-games";
+import { apiKeyOwnerId, isOrderNick } from "../../../../../bots/shared/api-key-owner";
+import { getRobloxUserById } from "@/lib/roblox";
 
 /**
  * Создание геймпасса по ключу покупателя (инструкция V2, шаг «вставь ключ»).
@@ -155,8 +157,23 @@ export async function POST(req: NextRequest) {
   const outcome = await createPassesWithKey({ key, nick, code, userId: ownerForNewKey, targets, game });
 
   if (outcome.error) {
-    return NextResponse.json({ ok: false, error: outcome.error, created: outcome.created, ...(outcome.parked ? { parked: true } : {}) });
+    // Ключ с другого аккаунта — называем его, чтобы клиент переключил заказ одной кнопкой.
+    const keyOwner = outcome.error === "key_other_account" ? await keyOwnerName(key) : null;
+    return NextResponse.json({
+      ok: false, error: outcome.error, created: outcome.created,
+      ...(outcome.parked ? { parked: true } : {}),
+      ...(keyOwner ? { keyOwner } : {}),
+    });
   }
   console.log(`[gamepass-create] создано пассов: ${outcome.created.length}`);
   return NextResponse.json({ ok: true, created: outcome.created });
+}
+
+/** Ник владельца ключа (id зашит в строке ключа); сам ключ в Roblox не уходит. */
+async function keyOwnerName(key: string): Promise<string | null> {
+  const id = apiKeyOwnerId(key);
+  if (!id) return null;
+  const user = await getRobloxUserById(id).catch(() => null);
+  const name = user?.name;
+  return isOrderNick(name) ? name : null;
 }

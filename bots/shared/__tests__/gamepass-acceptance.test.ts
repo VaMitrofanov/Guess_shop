@@ -35,18 +35,14 @@ describe("форма набора", () => {
     expect(res).toMatchObject({ ok: false, code: "BAD_SPLIT" });
   });
 
-  // WEB-7AFD5548810D… (29.09.2026): заказ на 2000 оплачен под один пасс за
-  // 2858 — такой пасс не выкупит ни один донор (потолок 2143).
-  test("одиночный пасс на заказ больше донора — отказ NEEDS_SPLIT на любом входе", () => {
-    for (const raw of [null, [], [{ gamepassId: "111", amount: 2000 }]]) {
-      const res = normalizeParts("111", raw, 2000);
-      expect(res).toMatchObject({ ok: false, code: "NEEDS_SPLIT" });
-      if (!res.ok) expect(res.message).toContain("2143 R$ + 715 R$");
+  // До 11.12.2026 заказ больше 1500 одним пассом отклонялся (NEEDS_SPLIT,
+  // потолок донора). Выкуп идёт с сайта — Z6XQ2LL: пасс за 2858 выкуплен за час.
+  test("один пасс закрывает заказ любого номинала", () => {
+    for (const amount of [1500, 2000, 5000, 10000]) {
+      for (const raw of [null, [], [{ gamepassId: "111", amount }]]) {
+        expect(normalizeParts("111", raw, amount)).toMatchObject({ ok: true });
+      }
     }
-  });
-
-  test("ровно 1500 — ещё одним пассом", () => {
-    expect(normalizeParts("111", null, 1500)).toMatchObject({ ok: true });
   });
 
   test("2000 набором 1500 + 500 проходит", () => {
@@ -61,7 +57,7 @@ describe("форма набора", () => {
 });
 
 describe("acceptGamepasses", () => {
-  test("пасс за 2858 на заказ 2000 не принимается даже при верной цене", async () => {
+  test("пасс за 2858 на заказ 2000 принимается (потолка донора нет)", async () => {
     const res = await acceptGamepasses({
       orderAmount: 2000,
       gamepassId: "1",
@@ -69,7 +65,7 @@ describe("acceptGamepasses", () => {
       getDetails: live({ "1": pass(2858) }),
       onUnreachable: "accept",
     });
-    expect(res).toMatchObject({ ok: false, code: "NEEDS_SPLIT" });
+    expect(res.ok).toBe(true);
   });
 
   test("пасс нужной цены принимается, получатель — его владелец", async () => {

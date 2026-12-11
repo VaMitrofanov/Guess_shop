@@ -197,7 +197,7 @@ describe("права ключа: read есть, write нет", () => {
     expect(r.ok).toBe(false);
     expect(r.error).toBe("bad_scope_write");
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(String(fetchMock.mock.calls[1][0])).toContain("game-passes?passView=Full");
+    expect(String(fetchMock.mock.calls[1][0])).toContain("game-passes/creator");
   });
 
   test("403 Scope not authorized + чтение тоже отказ → остаётся bad_scope", async () => {

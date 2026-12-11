@@ -20,7 +20,8 @@ export type KeyOutcomeVia = "tg-bot" | "vk-bot" | "site" | "admin";
 
 export interface KeyOutcomesState {
   days: Record<string, Record<string, number>>;
-  recent: { at: string; via: KeyOutcomeVia; result: string; nick: string | null }[];
+  /** `code` — код WB заказа (11.12.2026): исход ключа можно сверить с заказом. */
+  recent: { at: string; via: KeyOutcomeVia; result: string; nick: string | null; code?: string | null }[];
 }
 
 type CursorClient = {
@@ -35,7 +36,7 @@ export function mskDay(now = new Date()): string {
   return new Date(now.getTime() + 3 * 3_600_000).toISOString().slice(0, 10);
 }
 
-export function applyKeyOutcome(state: KeyOutcomesState | null | undefined, entry: { via: KeyOutcomeVia; result: string; nick?: string | null }, now = new Date()): KeyOutcomesState {
+export function applyKeyOutcome(state: KeyOutcomesState | null | undefined, entry: { via: KeyOutcomeVia; result: string; nick?: string | null; code?: string | null }, now = new Date()): KeyOutcomesState {
   const days = { ...(state?.days ?? {}) };
   const day = mskDay(now);
   const bucket = { ...(days[day] ?? {}) };
@@ -44,12 +45,12 @@ export function applyKeyOutcome(state: KeyOutcomesState | null | undefined, entr
   const keep = Object.keys(days).sort().slice(-KEEP_DAYS);
   const trimmed: KeyOutcomesState["days"] = {};
   for (const key of keep) trimmed[key] = days[key];
-  const recent = [{ at: now.toISOString(), via: entry.via, result: entry.result, nick: entry.nick ?? null }, ...(state?.recent ?? [])].slice(0, KEEP_RECENT);
+  const recent = [{ at: now.toISOString(), via: entry.via, result: entry.result, nick: entry.nick ?? null, ...(entry.code ? { code: entry.code } : {}) }, ...(state?.recent ?? [])].slice(0, KEEP_RECENT);
   return { days: trimmed, recent };
 }
 
 /** Записать исход. Никогда не бросает: учёт не должен ломать выдачу пасса. */
-export async function recordKeyOutcome(db: CursorClient, entry: { via: KeyOutcomeVia; result: string; nick?: string | null }): Promise<void> {
+export async function recordKeyOutcome(db: CursorClient, entry: { via: KeyOutcomeVia; result: string; nick?: string | null; code?: string | null }): Promise<void> {
   try {
     const row = await db.wbSyncCursor.findUnique({ where: { stream: KEY_OUTCOMES_STREAM } });
     const next = applyKeyOutcome((row?.metadata ?? null) as KeyOutcomesState | null, entry);
@@ -79,11 +80,11 @@ export function summarizeKeyOutcomes(state: KeyOutcomesState | null | undefined,
 
 /* Синк для движка в ботах: `gamepass-autocreate.ts` общий с сайтом и не знает
    про базу ботов — бот подключает запись при старте (`setKeyOutcomeSink`). */
-type Sink = (entry: { result: string; nick: string | null }) => void;
+type Sink = (entry: { result: string; nick: string | null; code?: string | null }) => void;
 let sink: Sink | null = null;
 export function setKeyOutcomeSink(next: Sink | null): void {
   sink = next;
 }
-export function emitKeyOutcome(entry: { result: string; nick: string | null }): void {
+export function emitKeyOutcome(entry: { result: string; nick: string | null; code?: string | null }): void {
   try { sink?.(entry); } catch { /* учёт не ломает выдачу */ }
 }
