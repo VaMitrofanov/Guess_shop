@@ -45,3 +45,10 @@ export function vkBotHref(ref?: string | null): string {
   const clean = ref?.trim();
   return `${VK_BOT_URL}?ref=${encodeURIComponent(clean || VK_HELP_REF)}`;
 }
+
+/** Кольцо Pending в ЛК (13.12.2026): «Робуксы на месте» / «Не вижу» открывают
+ * бота сразу на нужном ответе — `ROBUX_SURVEY_STARTS` (TG) и ref `RBXGOT`/`RBXLOW` (ВК). */
+export const ROBUX_SURVEY_LINKS = {
+  got: { tg: `${TG_BOT_URL}?start=rbx_got`, vk: `${VK_BOT_URL}?ref=RBXGOT` },
+  low: { tg: `${TG_BOT_URL}?start=rbx_low`, vk: `${VK_BOT_URL}?ref=RBXLOW` },
+} as const;

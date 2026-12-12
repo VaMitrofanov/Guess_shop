@@ -52,13 +52,14 @@ const mask = (thick: number): CSSProperties => {
   return { position: "absolute", inset: 0, borderRadius: "50%", WebkitMaskImage: m, maskImage: m };
 };
 
-/** Пять долек по часовой с просветами по 6°. */
-function stepsFill(steps: readonly StepState[]): string {
+/** Пять долек по часовой с просветами по 6°. `palette` — цвета для светлой темы сайта. */
+function stepsFill(steps: readonly StepState[], palette?: Partial<Record<StepState, string>>): string {
   const n = steps.length || 1;
   const seg = 360 / n;
   const stops = steps.map((s, i) => {
     const a = i * seg;
-    return `transparent ${a}deg ${a + 3}deg, ${STEP_HEX[s]} ${a + 3}deg ${a + seg - 3}deg, transparent ${a + seg - 3}deg ${a + seg}deg`;
+    const c = palette?.[s] ?? STEP_HEX[s];
+    return `transparent ${a}deg ${a + 3}deg, ${c} ${a + 3}deg ${a + seg - 3}deg, transparent ${a + seg - 3}deg ${a + seg}deg`;
   });
   return `conic-gradient(${stops.join(", ")})`;
 }
@@ -122,6 +123,16 @@ export function WaitRing({ split, size = 56, thick, fontSize, steps }: {
     <Ring size={size} thick={thick} fill={`conic-gradient(${CLIENT} 0 ${grey}%, ${k} ${grey}% 100%)`} color={k} fontSize={fontSize}
       text={text} dotTurn={split.oursMs !== null ? grey / 100 : null} label={`${fmtSpan(split.clientMs)} у покупателя, ${text} у нас`} />
   );
+}
+
+/** Кольцо пути клиента без времени: пять долек Код · Аккаунт · Пасс · Выкуп ·
+ * Робуксы и подпись в центре (13.12.2026, страница кода на сайте — тот же знак,
+ * что в TWA). `palette` переопределяет цвета долек под тему страницы. */
+export function StepsRing({ steps, text, size = 64, label, palette, color = "currentColor", fontSize }: {
+  steps: readonly StepState[]; text: ReactNode; size?: number; label: string;
+  palette?: Partial<Record<StepState, string>>; color?: string; fontSize?: number;
+}) {
+  return <Ring size={size} fill={stepsFill(steps, palette)} color={color} fontSize={fontSize} text={text} label={label} />;
 }
 
 /** Серая капсула «сколько у покупателя» — упирается в кольцо. */

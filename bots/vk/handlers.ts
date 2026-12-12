@@ -1297,42 +1297,17 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
       wbCode: sc.wbCode, via: "vk-bot",
     });
     if (surveyCmd === SURVEY_CMD.got) {
-      // 🎁 Одна карточка: спасибо + отзыв с бонусом + купить напрямую (15.11.2026).
-      const gotUser = await db.user.findUnique({ where: { vkId: String(vkUserId) }, select: { reviewBonusGrantedAt: true } }).catch(() => null);
-      const reviewPending = reviewPitchDue(gotUser, sc.wbCode);
-      const kb = Keyboard.builder();
-      if (reviewPending) kb.textButton({ label: "📸 Прислать отзыв", payload: { command: "review_hint" }, color: "primary" }).row();
-      kb.textButton({ label: "💎 Купить напрямую", payload: { command: "start_direct" }, color: "positive" });
-      await ctx.reply({ message: robuxGotCardText({ reviewPending, bonus: REVIEW_BONUS_AMOUNT, fmt: "plain" }), keyboard: kb.inline() });
+      await replyVkRobuxSurvey(ctx, vkUserId, "got");
       return;
     }
     msgPayload.command = surveyCmd === SURVEY_CMD.pending ? "rbx_pend" : "rbx_low";
   }
   if (msgPayload?.command === "rbx_pend") {
-    // Видит робуксы в Pending — можно просить отзыв (13.12.2026).
-    const [pendUser, pendSc] = await Promise.all([
-      db.user.findUnique({ where: { vkId: String(vkUserId) }, select: { reviewBonusGrantedAt: true } }).catch(() => null),
-      selfCheckContextVk(vkUserId),
-    ]);
-    const askReview = reviewPitchDue(pendUser, pendSc.wbCode);
-    const kb = Keyboard.builder();
-    if (askReview) kb.textButton({ label: "📸 Прислать отзыв", payload: { command: "review_hint" }, color: "primary" }).row();
-    kb.textButton({ label: ROBUX_CONFIRM.label, payload: { command: ROBUX_CONFIRM.command }, color: "positive" });
-    await ctx.reply({
-      message: robuxPendingSeenText("plain", { reviewBonus: askReview ? REVIEW_BONUS_AMOUNT : null }),
-      keyboard: kb.inline(),
-    });
+    await replyVkRobuxSurvey(ctx, vkUserId, "pend");
     return;
   }
   if (msgPayload?.command === "rbx_low") {
-    const sc = await selfCheckContextVk(vkUserId);
-    await openIntake(intakeDb, intakeSubject(vkUserId), {
-      platform: "VK",
-      contextKey: ROBUX_LOW_PENDING_CONTEXT,
-      wbCode: sc.wbCode ?? undefined,
-      denomination: sc.amount ?? undefined,
-    });
-    await ctx.reply(robuxScreenshotRequestText("plain", sc));
+    await replyVkRobuxSurvey(ctx, vkUserId, "low");
     return;
   }
 
@@ -2701,6 +2676,45 @@ async function pinOrderCodeVk(ctx: MessageContext, vkUserId: number, code: strin
   }
 }
 
+/**
+ * «Робуксы поступили» / «вижу в Pending» / «не вижу» — один ответ на кнопку бота
+ * и на ref с сайта (`RBXGOT` / `RBXLOW`, кольцо Pending в ЛК, 13.12.2026).
+ * Отзыв просим, только когда клиент видит робуксы (`reviewPitchDue`).
+ */
+async function replyVkRobuxSurvey(ctx: MessageContext, vkUserId: number, kind: "got" | "pend" | "low"): Promise<void> {
+  const [user, sc] = await Promise.all([
+    db.user.findUnique({ where: { vkId: String(vkUserId) }, select: { reviewBonusGrantedAt: true } }).catch(() => null),
+    selfCheckContextVk(vkUserId),
+  ]);
+  if (kind === "got") {
+    // 🎁 Одна карточка: спасибо + отзыв с бонусом + купить напрямую (15.11.2026).
+    const reviewPending = reviewPitchDue(user, sc.wbCode);
+    const kb = Keyboard.builder();
+    if (reviewPending) kb.textButton({ label: "📸 Прислать отзыв", payload: { command: "review_hint" }, color: "primary" }).row();
+    kb.textButton({ label: "💎 Купить напрямую", payload: { command: "start_direct" }, color: "positive" });
+    await ctx.reply({ message: robuxGotCardText({ reviewPending, bonus: REVIEW_BONUS_AMOUNT, fmt: "plain" }), keyboard: kb.inline() });
+    return;
+  }
+  if (kind === "pend") {
+    const askReview = reviewPitchDue(user, sc.wbCode);
+    const kb = Keyboard.builder();
+    if (askReview) kb.textButton({ label: "📸 Прислать отзыв", payload: { command: "review_hint" }, color: "primary" }).row();
+    kb.textButton({ label: ROBUX_CONFIRM.label, payload: { command: ROBUX_CONFIRM.command }, color: "positive" });
+    await ctx.reply({
+      message: robuxPendingSeenText("plain", { reviewBonus: askReview ? REVIEW_BONUS_AMOUNT : null }),
+      keyboard: kb.inline(),
+    });
+    return;
+  }
+  await openIntake(intakeDb, intakeSubject(vkUserId), {
+    platform: "VK",
+    contextKey: ROBUX_LOW_PENDING_CONTEXT,
+    wbCode: sc.wbCode ?? undefined,
+    denomination: sc.amount ?? undefined,
+  });
+  await ctx.reply(robuxScreenshotRequestText("plain", sc));
+}
+
 async function handleRefActivation(
   ctx: MessageContext,
   vkUserId: number,
@@ -2711,6 +2725,11 @@ async function handleRefActivation(
   // смотрим, нет ли за ним заказа, потом просим то, чем заказ находится.
   if (rawCode === VK_HELP_REF) {
     await handleHelpRef(ctx, vkUserId);
+    return;
+  }
+  // ⏳ Кольцо Pending в ЛК сайта (13.12.2026): те же ответы, что на кнопки бота.
+  if (rawCode === "RBXGOT" || rawCode === "RBXLOW") {
+    await replyVkRobuxSurvey(ctx, vkUserId, rawCode === "RBXGOT" ? "got" : "low");
     return;
   }
 

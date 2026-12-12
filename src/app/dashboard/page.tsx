@@ -40,6 +40,8 @@ import {
 import { ContactEmailCard, TelegramBindCard } from "@/components/account/telegram-bind";
 import ProfileProgress from "@/components/account/profile-progress";
 import OrderTimeline from "@/components/account/order-timeline";
+import PendingRingCard from "@/components/account/pending-ring-card";
+import { latestPendingOrder } from "@/lib/client-path-view";
 import SignOutAction from "@/components/auth/SignOutAction";
 import EmailVerificationAction from "@/components/auth/EmailVerificationAction";
 import styles from "./dashboard.module.css";
@@ -79,6 +81,8 @@ type DashboardOrder = {
   status: string;
   amountRobux: number;
   customer: string | null;
+  /** Выкуплен — с этого момента робуксы у клиента в Pending (кольцо дней в ЛК). */
+  completedAt: Date | null;
   amountKopecks: number | null;
   receiptEmail: string | null;
   payment: {
@@ -293,6 +297,7 @@ export default async function DashboardPage() {
         status: true,
         amount: true,
         robloxUsername: true,
+        completedAt: true,
         orderSource: true,
         paymentAmountKopecks: true,
         receiptEmail: true,
@@ -367,6 +372,7 @@ export default async function DashboardPage() {
       status: order.status,
       amountRobux: order.amount,
       customer: order.robloxUsername,
+      completedAt: order.completedAt,
       amountKopecks: order.paymentAmountKopecks,
       receiptEmail: order.receiptEmail,
       payment: order.paymentAttempts[0] ?? null,
@@ -403,6 +409,8 @@ export default async function DashboardPage() {
   // historical draft.
   const checkoutHref = "/checkout";
   const latestActive = orders.find((order) => customerOrderStatus(order.kind, order.status).active);
+  // ⏳ Выкуплен за последние 30 дней — робуксы в Pending у Roblox: кольцо дней (13.12.2026).
+  const latestPending = latestActive ? null : latestPendingOrder(orders);
   const latestActiveHref = latestActive ? resumeHref(latestActive) : null;
 
   // После A1 админа делает не `User.role`, а проверенная TG-личность из
@@ -474,6 +482,15 @@ export default async function DashboardPage() {
             </section>
           );
         })()}
+
+        {latestPending?.completedAt && (
+          <PendingRingCard
+            amount={latestPending.amountRobux}
+            nick={latestPending.customer}
+            completedAt={latestPending.completedAt}
+            channel={linkedProviders.includes("TG") || !linkedProviders.includes("VK") ? "tg" : "vk"}
+          />
+        )}
 
         <nav className={styles.quickRow} aria-label="Быстрые действия">
           <Link href="/#codes"><KeyRound size={22} aria-hidden="true" /><span>Купить код</span></Link>

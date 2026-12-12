@@ -11,7 +11,7 @@ import { CODE_VIAS, notifyOrderWatchers, statusWord } from "../shared/order-cont
 import { BIND_STALE_TEXT, bindFailureText, consumeBindToken, parseBindStart } from "../shared/bot-bind";
 import { linkOrMergeVerifiedIdentity } from "../shared/account-merge";
 import { codeOrdersStatusText } from "../shared/customer-orders";
-import { Telegraf, Markup } from "telegraf";
+import { Telegraf, Markup, type Context } from "telegraf";
 // telegraf/types re-exports the full typegram surface (official subpath export)
 import type { User as TGUser } from "telegraf/types";
 import { orderPinMarkupTg, orderPinText, recordOrderPin } from "../shared/order-pin";
@@ -690,6 +690,8 @@ const ORDER_DONE_JPG = path.resolve(__dirname, "../shared/assets/brand", COMPLET
 
 /** Диплинк на карточку «Мой заказ»: t.me/RobloxBankBot?start=order. */
 const ORDER_START = "order";
+/** Диплинки кольца Pending в ЛК — `ROBUX_SURVEY_LINKS` в src/lib/bot-links.ts. */
+const ROBUX_SURVEY_STARTS: Record<string, "got" | "low" | undefined> = { rbx_got: "got", rbx_low: "low" };
 
 const startRateLimiter = new Map<string, { attempts: number, resetAt: number }>();
 // Tracks users who recently sent /start with a code — suppresses the duplicate
@@ -737,6 +739,14 @@ export function registerStart(bot: Telegraf): void {
      */
     const helpMode = rawPayload.toLowerCase() === TG_HELP_START;
     if (helpMode) code = "";
+
+    // ⏳ Кольцо Pending в ЛК сайта (13.12.2026): «Робуксы на месте» / «Не вижу» —
+    // те же ответы, что на кнопки бота.
+    const surveyStart = ROBUX_SURVEY_STARTS[rawPayload.toLowerCase()];
+    if (surveyStart) {
+      await replyRobuxSurvey(ctx, tgId, surveyStart);
+      return;
+    }
 
     // 📦 `?start=order` — сразу карточка «Мой заказ» (15.11.2026): по этой ссылке
     // ведут закреп и автоответ в чате поддержки @RobloxBank_PA.
@@ -2042,6 +2052,49 @@ async function replyActiveOrderStage(ctx: any, tgId: string): Promise<boolean> {
 }
 
 /** Заказ для самопроверки «Робуксов нет»: сумма, аккаунт, код. */
+/**
+ * «Робуксы поступили» / «вижу в Pending» / «не вижу» — один ответ на кнопку бота
+ * и на диплинк с сайта (`?start=rbx_got` / `rbx_low`, кольцо Pending в ЛК,
+ * 13.12.2026). Отзыв просим, только когда клиент видит робуксы (`reviewPitchDue`).
+ */
+async function replyRobuxSurvey(ctx: Pick<Context, "reply">, tgId: string, kind: "got" | "pend" | "low"): Promise<void> {
+  const [user, sc] = await Promise.all([
+    db.user.findUnique({ where: { tgId }, select: { reviewBonusGrantedAt: true } }).catch(() => null),
+    selfCheckContextTg(tgId),
+  ]);
+  if (kind === "got") {
+    // 🎁 Одна карточка: спасибо + отзыв с бонусом + купить напрямую (15.11.2026).
+    const reviewPending = reviewPitchDue(user, sc.wbCode);
+    await ctx.reply(robuxGotCardText({ reviewPending, bonus: REVIEW_BONUS_AMOUNT, fmt: "html" }), {
+      parse_mode: "HTML",
+      ...Markup.inlineKeyboard([
+        ...(reviewPending ? [[Markup.button.callback("📸 Прислать отзыв", CB.reviewHint)]] : []),
+        [Markup.button.callback("💎 Купить напрямую", CB.startDirect)],
+      ]),
+    });
+    return;
+  }
+  if (kind === "pend") {
+    const askReview = reviewPitchDue(user, sc.wbCode);
+    await ctx.reply(robuxPendingSeenText("html", { reviewBonus: askReview ? REVIEW_BONUS_AMOUNT : null }), {
+      parse_mode: "HTML",
+      link_preview_options: { is_disabled: true },
+      ...Markup.inlineKeyboard([
+        ...(askReview ? [[Markup.button.callback("📸 Прислать отзыв", CB.reviewHint)]] : []),
+        [Markup.button.callback(ROBUX_CONFIRM.label, ROBUX_CONFIRM.command)],
+      ]),
+    });
+    return;
+  }
+  await openIntake(intakeDb, { tgId }, {
+    platform: "TG",
+    contextKey: ROBUX_LOW_PENDING_CONTEXT,
+    wbCode: sc.wbCode ?? undefined,
+    denomination: sc.amount ?? undefined,
+  });
+  await ctx.reply(robuxScreenshotRequestText("html", sc), { parse_mode: "HTML" });
+}
+
 async function selfCheckContextTg(tgId: string): Promise<SelfCheckContext & { wbCode?: string | null }> {
   try {
     const user = await db.user.findUnique({ where: { tgId }, select: { id: true } });
@@ -6468,48 +6521,19 @@ export function registerCallbacks(bot: Telegraf): void {
       });
       if (data === SURVEY_CMD.got) {
         await ctx.answerCbQuery("Спасибо! 🙌").catch(() => {});
-        // 🎁 Одна карточка: спасибо + отзыв с бонусом + купить напрямую (15.11.2026).
-        const gotUser = await db.user.findUnique({ where: { tgId }, select: { reviewBonusGrantedAt: true } }).catch(() => null);
-        const reviewPending = reviewPitchDue(gotUser, sc.wbCode);
-        await ctx.reply(robuxGotCardText({ reviewPending, bonus: REVIEW_BONUS_AMOUNT, fmt: "html" }), {
-          parse_mode: "HTML",
-          ...Markup.inlineKeyboard([
-            ...(reviewPending ? [[Markup.button.callback("📸 Прислать отзыв", CB.reviewHint)]] : []),
-            [Markup.button.callback("💎 Купить напрямую", CB.startDirect)],
-          ]),
-        });
+        await replyRobuxSurvey(ctx, tgId, "got");
         return;
       }
       data = data === SURVEY_CMD.pending ? "rbx_pend" : "rbx_low";
     }
     if (data === "rbx_pend") {
       await ctx.answerCbQuery().catch(() => {});
-      // Видит робуксы в Pending — можно просить отзыв (13.12.2026).
-      const [pendUser, pendSc] = await Promise.all([
-        db.user.findUnique({ where: { tgId }, select: { reviewBonusGrantedAt: true } }).catch(() => null),
-        selfCheckContextTg(tgId),
-      ]);
-      const askReview = reviewPitchDue(pendUser, pendSc.wbCode);
-      await ctx.reply(robuxPendingSeenText("html", { reviewBonus: askReview ? REVIEW_BONUS_AMOUNT : null }), {
-        parse_mode: "HTML",
-        link_preview_options: { is_disabled: true },
-        ...Markup.inlineKeyboard([
-          ...(askReview ? [[Markup.button.callback("📸 Прислать отзыв", CB.reviewHint)]] : []),
-          [Markup.button.callback(ROBUX_CONFIRM.label, ROBUX_CONFIRM.command)],
-        ]),
-      });
+      await replyRobuxSurvey(ctx, tgId, "pend");
       return;
     }
     if (data === "rbx_low") {
-      const sc = await selfCheckContextTg(tgId);
-      await openIntake(intakeDb, { tgId }, {
-        platform: "TG",
-        contextKey: ROBUX_LOW_PENDING_CONTEXT,
-        wbCode: sc.wbCode ?? undefined,
-        denomination: sc.amount ?? undefined,
-      });
       await ctx.answerCbQuery("Пришлите скриншот 📸").catch(() => {});
-      await ctx.reply(robuxScreenshotRequestText("html", sc), { parse_mode: "HTML" });
+      await replyRobuxSurvey(ctx, tgId, "low");
       return;
     }
 

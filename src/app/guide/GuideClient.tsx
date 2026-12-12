@@ -16,6 +16,7 @@ import VKAuthButton from "@/components/auth/VKAuthButton";
 import WBInstructionV2 from "./WBInstructionV2";
 import type { GuidePlatform } from "@/lib/device-platform";
 import GamepassCheck from "./GamepassCheck";
+import CodeTicket, { AccountConfirm } from "./CodeTicket";
 // Visual components imported directly. None of them tug in heavy deps now
 // (three.js was dropped in favour of CSS gradients), so dynamic chunk
 // splitting just adds round-trips and deploy fragility for zero kB win.
@@ -143,6 +144,18 @@ const WBG_CSS = `
 .wbg-nick{margin:14px 0 4px}.wbg-nick label{display:block;font-size:15px;font-weight:700;margin-bottom:6px}.wbg-nick small{display:block;font-size:14px;color:var(--rb-muted,#71798c);margin-top:6px}
 .wbg-nick input{width:100%;background:var(--rb-bg);border:1.5px solid color-mix(in srgb,var(--rb-text) 18%,transparent);color:var(--rb-text);border-radius:12px;padding:12px 14px;font-size:17px;font-weight:600;outline:none}
 .wbg-nick input:focus{border-color:#7556e8;box-shadow:0 0 0 3px rgba(117,86,232,.16)}
+.wbg-ticket{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;align-items:center;margin-top:20px;padding:14px 16px;border:1px dashed color-mix(in srgb,var(--rb-text) 22%,transparent);border-radius:16px;background:var(--rb-surface)}
+.wbg-ticket-main small{display:block;font-size:14px;color:var(--grn);font-weight:800}.wbg-ticket-main strong{display:block;font-size:22px;letter-spacing:-.02em}.wbg-ticket-main span{display:block;font-size:14px;color:var(--mut);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.08em}
+.wbg-ticket-steps{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px 10px;margin:6px 0 0;padding:0;list-style:none;font-size:14px;color:var(--mut)}
+.wbg-ticket-steps .is-done{color:var(--grn);font-weight:700}.wbg-ticket-steps .is-current{color:var(--gold);font-weight:800}
+.wbg-acc{display:flex;gap:12px;align-items:center;margin-top:10px;padding:12px;border:1.5px solid color-mix(in srgb,var(--rb-text) 14%,transparent);border-radius:14px;background:var(--rb-surface);font-size:15px}
+.wbg-acc-muted{color:var(--mut);gap:10px}.wbg-acc-warn{border-color:rgba(248,113,113,.55);color:#ef4444}
+.wbg-acc-ok{border-color:rgba(69,214,170,.65)}
+.wbg-acc-ava{width:52px;height:52px;flex:none;border-radius:50%;background:color-mix(in srgb,var(--rb-text) 10%,transparent);object-fit:cover}
+.wbg-acc-body{min-width:0;display:flex;flex-direction:column;gap:3px}.wbg-acc-body b{font-size:16px}.wbg-acc-body span{color:var(--mut);font-size:14px;overflow-wrap:anywhere}
+.wbg-acc-btns{display:flex;gap:8px;margin-top:6px;flex-wrap:wrap}
+.wbg-acc-btns button{min-height:40px;padding:8px 14px;border-radius:11px;font-size:15px;font-weight:700;cursor:pointer}
+.wbg-acc-yes{background:#7556e8;color:#fff;border:0}.wbg-acc-no{background:transparent;color:var(--rb-text);border:1.5px solid color-mix(in srgb,var(--rb-text) 20%,transparent)}
 .wbg-meta{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:9px;font-size:12.5px;color:var(--mut)}
 .wbg-count{font-weight:800;font-variant-numeric:tabular-nums;color:var(--mut)}
 .wbg-count.ready{color:var(--grn)}
@@ -214,6 +227,9 @@ function WBGate({ initialCode = "", initialDenomination = 0 }: { initialCode?: s
    * с ним бот после подписки сразу показывает разбор аккаунта, без «введите ник».
    */
   const [gateNick, setGateNick] = useState("");
+  /** «Да, это он» (13.12.2026): аккаунт подтверждён — в билете вторая долька. */
+  const [nickConfirmed, setNickConfirmed] = useState(false);
+  const nickRef = useRef<HTMLInputElement>(null);
   /** Код подставлен ссылкой: шаг 1 уже пройден, и весь экран — про контакт. */
   const prefilled = Boolean(initialCode);
   const [loading, setLoading] = useState(false);
@@ -323,6 +339,10 @@ function WBGate({ initialCode = "", initialDenomination = 0 }: { initialCode?: s
                 : "Два шага — и робуксы у тебя. Это займёт пару минут."}</p>
             </div>
 
+            {prefilled && initialDenomination > 0 && codeReady && (
+              <CodeTicket code={code} denomination={initialDenomination} accountDone={nickConfirmed} />
+            )}
+
             <div className="wbg-hr" style={{ margin: "22px 0" }} />
 
             <form onSubmit={(e) => e.preventDefault()}>
@@ -393,19 +413,27 @@ function WBGate({ initialCode = "", initialDenomination = 0 }: { initialCode?: s
                 <ConnectivityAssistant />
 
                 <div className="wbg-nick">
-                  <label htmlFor="wbg-nick">Ник в Roblox</label>
+                  <label htmlFor="wbg-nick">Ваш ник в Roblox</label>
                   <input
                     id="wbg-nick"
+                    ref={nickRef}
                     type="text"
                     value={gateNick}
-                    onChange={(e) => setGateNick(e.target.value.replace(/[^A-Za-z0-9_@]/g, "").slice(0, 21))}
-                    placeholder="Как ты входишь в игру"
+                    onChange={(e) => { setGateNick(e.target.value.replace(/[^A-Za-z0-9_@]/g, "").slice(0, 21)); setNickConfirmed(false); }}
+                    placeholder="Как вы входите в игру"
                     autoComplete="off"
                     autoCapitalize="off"
                     autoCorrect="off"
                     spellCheck={false}
                   />
-                  <small>Необязательно. С ником бот сразу покажет, что есть на твоём аккаунте.</small>
+                  <AccountConfirm
+                    nick={gateNick}
+                    code={code}
+                    confirmed={nickConfirmed}
+                    onConfirm={(username) => { setGateNick(username); setNickConfirmed(true); }}
+                    onReject={() => { setGateNick(""); setNickConfirmed(false); nickRef.current?.focus(); }}
+                  />
+                  <small>Необязательно. С ником бот сразу покажет, что есть на вашем аккаунте. Пароль от Roblox не нужен.</small>
                 </div>
 
                 <div className="wbg-btns">

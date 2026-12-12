@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { searchGamepassesByNick } from "@/lib/roblox";
+import { getRobloxUserById, searchGamepassesByNick } from "@/lib/roblox";
 import { noteProbableNickByCode } from "@/lib/capture-nick";
 import { parseGamepassRef } from "@/lib/gamepass-id";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
@@ -63,6 +63,14 @@ export async function GET(req: NextRequest) {
       });
     }
     if (wbCode) await noteProbableNickByCode(wbCode, q, "site-search", { passesFound: gamepasses.length, gamesVisibility: games?.visibility });
+    // «Это ваш аккаунт?» (13.12.2026): год создания — родитель узнаёт аккаунт
+    // ребёнка по аватару и возрасту быстрее, чем по нику. Не успел — без года.
+    const created = account?.id
+      ? await Promise.race([
+        getRobloxUserById(account.id).then((u) => (u && typeof u.created === "string" ? u.created : null)).catch(() => null),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 3500)),
+      ])
+      : null;
     // Аккаунт может не приехать (мост без `/roblox-user`), а пассы — приехать.
     // Ветка «пользователя нет» тут была бы ложью: страница просто рисуется без
     // карточки аккаунта, а имя берётся из того, что нашлось.
@@ -72,7 +80,8 @@ export async function GET(req: NextRequest) {
       isDirect: false,
       detectedUsername: account?.username ?? q,
       userExists: true,
-      account: account ?? null,
+      account: account ? { ...account, created } : null,
+      gamesCount: games?.visibility === "ok" ? games.count : null,
       // Пустой список значит разное: «ok» — игры есть, пасса в продаже нет;
       // «hidden» — игры спрятаны настройками приватности, по нику их не видно;
       // «none» — игр у аккаунта нет. Страница говорит по-разному.
