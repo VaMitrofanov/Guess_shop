@@ -1,0 +1,48 @@
+/**
+ * Какие права просить у ключа — ОДИН набор для всех (12.12.2026, владелец).
+ *
+ * «game-pass → write / universe → write, остальное нахуй не нужно». До 12.12
+ * набор зависел от проверки ника: игры видны — только game-passes (read и
+ * write), скрыты — плюс `user.inventory-item:read`, нет — плюс `universe:write`.
+ * Три разных инструкции запутали 3 из 3 клиентов 11.12. Двое выбрали
+ * `universe.commerce-product` вместо `universe`, третий — набор с инвентарём,
+ * и ни один ключ не сработал.
+ *
+ * Теперь всем одно и то же:
+ *   • game-passes → `game-pass:write` — создать пасс;
+ *   • universe → `universe:write` — создать игру, если своей нет или её не видно.
+ * `game-pass:read` не нужен: ключ покупателя 11.12 с ровно этими
+ * двумя строками сам создал игру и пасс. Видна открытая игра — пасс ставим в
+ * неё, лишняя игра на аккаунте не появляется (`resolveOrCreateUniverseDirect`).
+ */
+import type { GamesVisibility } from "./roblox-owned-games";
+
+/** Права ключа — ровно эти две строки, в этом порядке. */
+export const KEY_SCOPES = [
+  { system: "game-passes", scope: "game-pass:write" },
+  { system: "universe", scope: "universe:write" },
+] as const;
+
+/**
+ * Второе право ключа. Тип сохранён ради совместимости экранов: ответ теперь
+ * всегда один — `universe`.
+ */
+export type KeyExtraScope = "universe";
+
+export function keyExtraScope(_visibility?: GamesVisibility | null): KeyExtraScope {
+  return "universe";
+}
+
+/**
+ * Одна строка «почему ключ» под результатом проверки ника. Владелец 11.12.2026:
+ * «обязательно — ключ можно создать с телефона, прямо из приложения».
+ */
+export function keyPitch(visibility: GamesVisibility | null | undefined, form: "вы" | "ты"): string {
+  const vy = form === "вы";
+  const send = vy ? "Пришлёте" : "Пришлёшь";
+  const phone = "Ключ делается прямо с телефона, в приложении Roblox";
+  if (visibility === "none") {
+    return `${send} один ключ из Roblox — создадим ${vy ? "вам" : "тебе"} игру и пасс нужной цены сами. ${phone}: компьютер и Studio не нужны. Пароль не нужен · минута.`;
+  }
+  return `${send} один ключ из Roblox — создадим пасс нужной цены и поставим в продажу, а если игры не видно — создадим и её. ${phone}. Пароль не нужен · минута.`;
+}
