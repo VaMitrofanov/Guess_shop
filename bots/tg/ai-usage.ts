@@ -20,13 +20,43 @@ type Days = Record<string, Record<string, Bucket>>;
 let pending: Days = {};
 let timer: NodeJS.Timeout | null = null;
 
-const mskDay = (t = Date.now()) => new Date(t + MSK).toISOString().slice(0, 10);
+export const mskDay = (t = Date.now()) => new Date(t + MSK).toISOString().slice(0, 10);
+
+/** Траты за сегодняшний день МСК: база из строки расхода + всё, что записали после её чтения. */
+let today = { day: "", base: 0, add: 0, loaded: false };
 
 export function recordUsage(model: string, input: number, output: number, cacheRead: number, cacheWrite: number): void {
   const day = mskDay();
   const b = ((pending[day] ??= {})[model] ??= { calls: 0, in: 0, out: 0, cr: 0, cw: 0 });
   b.calls++; b.in += input; b.out += output; b.cr += cacheRead; b.cw += cacheWrite;
-  timer ??= setTimeout(() => { timer = null; void flush(); }, 60_000);
+  if (today.loaded && today.day === day) today.add += bucketCost(model, { calls: 1, in: input, out: output, cr: cacheRead, cw: cacheWrite });
+  if (!timer) {
+    timer = setTimeout(() => { timer = null; void flush(); }, 60_000);
+    timer.unref?.();
+  }
+}
+
+/**
+ * Сколько ИИ потратил сегодня (МСК), $ — для дневного лимита (`ai-budget.ts`, 13.12.2026).
+ * Вызовы модели идут только из процесса TG-бота, поэтому счёт в памяти точен:
+ * один раз в сутки (и после перезапуска) читаем записанное, дальше прибавляем сами.
+ */
+export async function spentTodayUsd(): Promise<number> {
+  const day = mskDay();
+  if (!today.loaded || today.day !== day) {
+    const row = await db.wbSyncCursor.findUnique({ where: { stream: STREAM } }).catch(() => null);
+    const saved = (((row?.metadata ?? {}) as { days?: Days }).days ?? {})[day] ?? {};
+    const sum = (models: Record<string, Bucket>) => Object.entries(models).reduce((s, [m, b]) => s + bucketCost(m, b), 0);
+    today = { day, base: sum(saved) + sum(pending[day] ?? {}), add: 0, loaded: true };
+  }
+  return today.base + today.add;
+}
+
+/** Расход одного дня из строки, $ (для `/ai_budget`: «вчера»). */
+export async function spentOnDayUsd(day: string): Promise<number> {
+  const row = await db.wbSyncCursor.findUnique({ where: { stream: STREAM } }).catch(() => null);
+  const models = (((row?.metadata ?? {}) as { days?: Days }).days ?? {})[day] ?? {};
+  return Object.entries(models).reduce((s, [m, b]) => s + bucketCost(m, b), 0);
 }
 
 async function flush(): Promise<void> {

@@ -202,6 +202,13 @@ export async function runGpWatchTick(bot: Telegraf): Promise<void> {
 // ─────────────────────────────────────────────────────────────────────────────
 
 export function startAutoWorkers(bot: Telegraf): void {
+  // Пустой баланс ИИ — проба раз в 20 минут, «снова отвечает» само (13.12.2026).
+  if (process.env.ANTHROPIC_API_KEY?.trim()) {
+    void import("./ai-budget").then(async ({ startAiMoneyProbe }) => {
+      const { probeAnthropic } = await import("./support-ai-direct");
+      startAiMoneyProbe(probeAnthropic);
+    }).catch((e) => console.warn("[ai-budget] проба не запущена:", e?.message ?? e));
+  }
   // GP-watcher: hourly cadence (owner 2026-07-04: «каждые 15 мин — часто,
   // я бы сделал каждый час хотя бы»). Boot tick stays at +70s so a fresh
   // deploy proves the worker alive within минуты, не через час.

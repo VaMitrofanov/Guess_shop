@@ -17,6 +17,8 @@
    ───────────────────────────────────────────────────────────────────────── */
 
 import Anthropic from "@anthropic-ai/sdk";
+import { recordUsage } from "./ai-usage";
+import { aiCanSpend } from "./ai-budget";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 import type { Telegraf } from "telegraf";
@@ -149,6 +151,8 @@ async function photoBlock(telegram: Tg, fileId: string | null | undefined) {
 }
 
 async function triage(telegram: Tg, item: Idea) {
+  // Дневной лимит ИИ (13.12.2026): разбор идеи подождёт до завтра.
+  if (!(await aiCanSpend().catch(() => true))) return null;
   const image = await photoBlock(telegram, item.photo);
   const res = await anthropic().messages.parse({
     model: PA_AI_STRONG_MODEL,
@@ -163,6 +167,7 @@ async function triage(telegram: Tg, item: Idea) {
     }],
     output_config: { format: zodOutputFormat(TriageSchema) },
   });
+  recordUsage(PA_AI_STRONG_MODEL, res.usage.input_tokens, res.usage.output_tokens, res.usage.cache_read_input_tokens ?? 0, res.usage.cache_creation_input_tokens ?? 0);
   return res.parsed_output ?? null;
 }
 

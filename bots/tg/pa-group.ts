@@ -19,6 +19,8 @@
 
 import { NOT_FOREIGN_REVIEW } from "../shared/buyout-gate";
 import Anthropic from "@anthropic-ai/sdk";
+import { recordUsage } from "./ai-usage";
+import { aiCanSpend } from "./ai-budget";
 import type { Telegraf } from "telegraf";
 import { db } from "../shared/db";
 import { ADMIN_IDS } from "../shared/admin";
@@ -456,6 +458,7 @@ export async function askAssistant(question: string, history: AssistantTurn[] = 
     ...history.map((t) => ({ role: t.role, content: t.text })),
     { role: "user", content: question },
   ];
+  if (!(await aiCanSpend().catch(() => true))) return "💵 Дневной лимит ИИ исчерпан — отвечу завтра или после /ai_budget N.";
   for (let step = 0; step < 6; step++) {
     const res = await anthropic().messages.create({
       model: PA_AI_MODEL,
@@ -465,6 +468,7 @@ export async function askAssistant(question: string, history: AssistantTurn[] = 
       messages,
       output_config: { effort: "medium" },
     });
+    recordUsage(PA_AI_MODEL, res.usage.input_tokens, res.usage.output_tokens, res.usage.cache_read_input_tokens ?? 0, res.usage.cache_creation_input_tokens ?? 0);
     if (res.stop_reason === "tool_use") {
       messages.push({ role: "assistant", content: res.content });
       const results: Anthropic.ToolResultBlockParam[] = [];
@@ -518,6 +522,7 @@ const DIGEST_SYSTEM = `Ты пишешь утреннюю сводку для к
 export async function buildDigest(): Promise<string> {
   const data = await digestData();
   try {
+    if (!(await aiCanSpend().catch(() => true))) throw new Error("дневной лимит ИИ исчерпан");
     const res = await anthropic().messages.create({
       model: PA_AI_MODEL,
       max_tokens: 1500,
@@ -525,6 +530,7 @@ export async function buildDigest(): Promise<string> {
       messages: [{ role: "user", content: JSON.stringify(data) }],
       output_config: { effort: "low" },
     });
+    recordUsage(PA_AI_MODEL, res.usage.input_tokens, res.usage.output_tokens, res.usage.cache_read_input_tokens ?? 0, res.usage.cache_creation_input_tokens ?? 0);
     const text = plain(res.content.filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join("\n"));
     if (text) return text;
   } catch (error) {

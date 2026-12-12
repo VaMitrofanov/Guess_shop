@@ -14,6 +14,7 @@ import { examplesBlock, loadExampleLibrary, pickExamples } from "../shared/suppo
 import { SUPPORT_TOOLS, runSupportTool } from "./support-ai-tools";
 import { SUPPORT_WORKFLOW } from "../shared/support-workflow";
 import { recordUsage } from "./ai-usage";
+import { aiCanSpend, isCreditError, noteAiOk, noteCreditError } from "./ai-budget";
 
 /** Похожие ответы операторов под этот вопрос (28.11.2026: вся библиотека, не «последние 8»). */
 async function examplesFor(req: SupportAiRequest): Promise<string> {
@@ -58,6 +59,20 @@ export function supportAiCallsToday(channel: SupportChannel): number {
 let client: Anthropic | null = null;
 const anthropic = () => (client ??= new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY!.trim(), maxRetries: 1, timeout: 45_000 }));
 
+/**
+ * Проба баланса (13.12.2026, `ai-budget.ts`): самый дешёвый вызов — Haiku,
+ * одно слово. Бросает исключение, если Anthropic отказал (пустой баланс).
+ */
+export async function probeAnthropic(): Promise<void> {
+  const res = await anthropic().messages.create({
+    model: PA_AI_MODEL,
+    max_tokens: 16,
+    messages: [{ role: "user", content: "ping" }],
+    output_config: { effort: "low" },
+  });
+  recordUsage(PA_AI_MODEL, res.usage.input_tokens, res.usage.output_tokens, res.usage.cache_read_input_tokens ?? 0, res.usage.cache_creation_input_tokens ?? 0);
+}
+
 /** Сообщения для модели: контекст первым, реплики поддержки помечены. */
 export function buildSupportMessages(req: SupportAiRequest): Anthropic.MessageParam[] | null {
   const messages: Anthropic.MessageParam[] = [
@@ -92,6 +107,8 @@ export async function decideSupportDirect(req: SupportAiRequest, opts: { rules?:
   }
   const messages = buildSupportMessages(req);
   if (!messages) return null;
+  // Дневной лимит в $ (13.12.2026): исчерпан — как пустой баланс, вопрос уходит человеку.
+  if (!opts.exam && !(await aiCanSpend().catch(() => true))) return null;
   const rules = opts.rules ? rulesText(opts.rules) : await ownerRules();
   const examples = await examplesFor(req);
   const system: Anthropic.TextBlockParam[] = [
@@ -110,7 +127,8 @@ export async function decideSupportDirect(req: SupportAiRequest, opts: { rules?:
     // Второе мнение (28.11.2026): Haiku хочет звать человека — Sonnet смотрит
     // ту же переписку с теми же инструментами; ответит сам — берём его ответ.
     // Человек стоит дороже вызова Sonnet (~$0.01–0.03).
-    if (d && d !== "out_of_money" && d.action === "escalate" && model === PA_AI_MODEL && !opts.exam) {
+    void noteAiOk();
+    if (d && d !== "out_of_money" && d.action === "escalate" && model === PA_AI_MODEL && !opts.exam && await aiCanSpend().catch(() => false)) {
       const second = await runWithTools(PA_AI_STRONG_MODEL, system, messages, req, opts).catch(() => null);
       if (second && second !== "out_of_money" && second.action === "reply" && second.reply.trim()) {
         console.log(`[support-ai:${req.channel}] второе мнение Sonnet: ответил сам вместо передачи`);
@@ -121,7 +139,10 @@ export async function decideSupportDirect(req: SupportAiRequest, opts: { rules?:
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
     console.warn(`[support-ai:${req.channel}] вызов не прошёл: ${msg.slice(0, 200)}`);
-    if (/credit balance|billing|insufficient/i.test(msg)) return "out_of_money";
+    if (isCreditError(error)) {
+      void noteCreditError();
+      return "out_of_money";
+    }
     return null;
   }
 }

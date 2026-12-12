@@ -62,7 +62,6 @@ export type PaSettings = { chatId: number | null; mode: PaAiMode; topics: Partia
 let settings: PaSettings = { chatId: null, mode: "dry", topics: {}, channels: {}, rules: [], loadedAt: 0 };
 /** Чат → когда последний раз звали человека, потому что ИИ не ответил. */
 const aiSilentNotified = new Map<number, number>();
-let outOfMoneyNotified = 0;
 
 export function rememberTurn(chatId: number, role: Turn["role"], text: string) {
   if (!text.trim()) return;
@@ -278,10 +277,8 @@ export async function handleWithAi(bot: Telegraf, m: PaIncoming): Promise<boolea
     return true;
   }
   if (raw === "out_of_money") {
-    if (Date.now() - outOfMoneyNotified > 6 * 3600_000) {
-      outOfMoneyNotified = Date.now();
-      await card(bot, "⚠️ <b>ИИ-поддержка встала: закончились деньги на счёте Anthropic.</b>\nПополните баланс в console.anthropic.com — пока отвечает старый шаблон «где заказ».");
-    }
+    // Сообщение о пустом балансе — одно на случай и «снова отвечает» после
+    // пополнения: `ai-budget.ts` (13.12.2026), не карточка на каждый вопрос.
     return false;
   }
   if (!raw) {
@@ -517,6 +514,32 @@ export function registerPaAiAdmin(bot: Telegraf): void {
       `• ВКонтакте — ${s.channels.vk_bot ?? "off"} · ${supportAiCallsToday("vk_bot")}\n` +
       `• чаты WB — ${s.channels.wb_chat ?? "off"} · ${supportAiCallsToday("wb_chat")}\n\n` +
       `Сменить: /support_mode on|dry|off · /support_mode bot|vk|wb on|dry|off`,
+    );
+  });
+
+  // Дневной лимит ИИ в $ (13.12.2026, `ai-budget.ts`): «/ai_budget» — показать,
+  // «/ai_budget 3» — поставить $3 в сутки.
+  bot.command("ai_budget", async (ctx) => {
+    if (!isAdmin(ctx.from?.id)) return;
+    const arg = (ctx.message?.text ?? "").split(/\s+/)[1];
+    const { loadAiBudget, setAiBudget } = await import("./ai-budget");
+    const { mskDay, spentOnDayUsd, spentTodayUsd } = await import("./ai-usage");
+    if (arg) {
+      const v = Number(arg.replace(",", ".").replace("$", ""));
+      if (!Number.isFinite(v) || v <= 0) {
+        await ctx.reply("Напишите сумму в долларах на сутки: /ai_budget 3");
+        return;
+      }
+      const st = await setAiBudget(v);
+      await ctx.reply(`✅ Лимит ИИ: $${st.budgetUsd.toFixed(2)} в сутки (МСК).`);
+      return;
+    }
+    const st = await loadAiBudget(true);
+    const [today, yesterday] = await Promise.all([spentTodayUsd(), spentOnDayUsd(mskDay(Date.now() - 86_400_000))]);
+    await ctx.reply(
+      `💵 ИИ сегодня: $${today.toFixed(2)} из $${st.budgetUsd.toFixed(2)} · вчера $${yesterday.toFixed(2)}\n` +
+      (st.outAt ? `⚠️ Баланс Anthropic пуст с ${st.outAt.slice(0, 10)} — проверяю раз в 20 минут.\n` : "Баланс Anthropic: в порядке.\n") +
+      "Поменять лимит: /ai_budget 3",
     );
   });
 

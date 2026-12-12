@@ -32,6 +32,7 @@ import type { SupportChannel } from "../shared/pa-ai-support";
 import { card, loadSettings, saveSettings } from "./pa-ai";
 import { decideSupportDirect } from "./support-ai-direct";
 import { recordUsage, usageLine } from "./ai-usage";
+import { aiCanSpend, isCreditError, noteAiOk, noteCreditError } from "./ai-budget";
 
 export const TEACHER_MODEL = "claude-opus-5-5";
 const STREAM = "ai-teacher";
@@ -135,6 +136,11 @@ async function opusJson<T>(schema: z.ZodType<T>, system: string, user: string, m
   const t0 = Date.now();
   // Обрезка .slice() режет эмодзи пополам — одиночный суррогат ломает JSON запроса (400).
   user = user.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "");
+  // Дневной лимит ИИ (13.12.2026): разбор учителя — не срочный, пропускаем до завтра.
+  if (!(await aiCanSpend().catch(() => true))) {
+    console.log(`[ai-teacher] ${label}: дневной лимит ИИ исчерпан — пропускаю`);
+    return null;
+  }
   console.log(`[ai-teacher] ${label}: запрос (${Math.round(user.length / 1000)}k символов)`);
   const stream = anthropic().messages.stream({
     model: TEACHER_MODEL,
@@ -145,7 +151,11 @@ async function opusJson<T>(schema: z.ZodType<T>, system: string, user: string, m
   });
   const timer = setTimeout(() => stream.abort(), 8 * 60_000);
   try {
-    const msg = await stream.finalMessage();
+    const msg = await stream.finalMessage().catch((error: unknown) => {
+      if (isCreditError(error)) void noteCreditError();
+      throw error;
+    });
+    void noteAiOk();
     recordUsage(TEACHER_MODEL, msg.usage.input_tokens, msg.usage.output_tokens, msg.usage.cache_read_input_tokens ?? 0, msg.usage.cache_creation_input_tokens ?? 0);
     console.log(`[ai-teacher] ${label}: ответ за ${Math.round((Date.now() - t0) / 1000)} с, ${msg.usage.output_tokens} ток., stop=${msg.stop_reason}`);
     const text = msg.content.filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join("");

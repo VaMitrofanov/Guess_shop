@@ -18,6 +18,8 @@
    ───────────────────────────────────────────────────────────────────────── */
 
 import Anthropic from "@anthropic-ai/sdk";
+import { recordUsage } from "./ai-usage";
+import { aiCanSpend, isCreditError, noteCreditError } from "./ai-budget";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 import type { Telegraf } from "telegraf";
@@ -78,6 +80,7 @@ export async function runJudge(sinceMs = 86_400_000): Promise<Judge | null> {
   if (!process.env.ANTHROPIC_API_KEY?.trim()) return null;
   const input = await judgeInput(sinceMs);
   if (!input) return null;
+  if (!(await aiCanSpend().catch(() => true))) return null;
   const res = await anthropic().messages.parse({
     model: PA_AI_STRONG_MODEL,
     max_tokens: 4000,
@@ -87,7 +90,11 @@ export async function runJudge(sinceMs = 86_400_000): Promise<Judge | null> {
     ],
     messages: [{ role: "user", content: input }],
     output_config: { format: zodOutputFormat(JudgeSchema) },
+  }).catch((error: unknown) => {
+    if (isCreditError(error)) void noteCreditError();
+    throw error;
   });
+  recordUsage(PA_AI_STRONG_MODEL, res.usage.input_tokens, res.usage.output_tokens, res.usage.cache_read_input_tokens ?? 0, res.usage.cache_creation_input_tokens ?? 0);
   return res.parsed_output ?? null;
 }
 
