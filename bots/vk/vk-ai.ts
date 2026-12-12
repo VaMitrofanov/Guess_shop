@@ -12,6 +12,7 @@
    Любой сбой модели или моста — `false`, и сообщение идёт старым путём.
    ───────────────────────────────────────────────────────────────────────── */
 
+import { isBotFlowInput } from "../shared/buyer-step";
 import { db } from "../shared/db";
 import { ADMIN_IDS } from "../shared/admin";
 import { escapeHtml, tgSend } from "../shared/notify";
@@ -58,6 +59,8 @@ export interface VkAiDeps {
 
 /** `true` — сообщение обработано ИИ; `false` — пусть работает старая логика. */
 export async function tryVkAi(vkUserId: number, text: string, deps: VkAiDeps, image?: SupportImage): Promise<boolean> {
+  // Код WB, пасс, ключ — работа автомата бота, не ИИ (EPNCB7B, 12.12.2026).
+  if (isBotFlowInput(text)) return false;
   if (!isConversationalText(text)) {
     // Короткий ответ на вопрос самого ИИ (ник, ссылка, «да») — тоже ему.
     if (!memory.has(key(vkUserId))) memory.seed(key(vkUserId), await recallTurns(db, "vk_bot", `vk:${vkUserId}`));
@@ -138,7 +141,7 @@ async function answerVkAi(vkUserId: number, text: string, deps: VkAiDeps, mode: 
   if (d.action === "reply") {
     const answer = plain(d.reply);
     await deps.reply(answer);
-    memory.push(key(vkUserId), "assistant", answer);
+    memory.push(key(vkUserId), "assistant", answer, { ai: true });
     // Журнал: каждый ответ ИИ виден админам, без звука (26.11.2026).
     void aiLogCard(db, `🤖 <b>ВК: ответил сам</b> · ${CATEGORY_RU[d.category]}\n${head}\n\n🤖 ${escapeHtml(answer)}`, { silent: true });
     void recordSupportMetric(db as never, {

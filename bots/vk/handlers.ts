@@ -23,7 +23,7 @@ import {
   isSupportPaused as isSupportPausedStore,
   looksLikeSupportRequest,
   MANAGER_WRITES_REASON,
-  managerWroteAt,
+  humanWroteAt as humanWroteAtStore,
   noteKeyMiss,
   pauseSupport as pauseSupportStore,
   resetKeyMisses,
@@ -80,6 +80,7 @@ import { placeHelpAdminText, recordPlaceHelp, shouldNotifyPlaceHelp, type PlaceH
 import { clearGamepassFails, reportGamepassFail, type GamepassFailReason } from "../shared/gamepass-stuck-notice";
 import { heldOrderBuyerText, isOrderHeld } from "../shared/held-order-notice";
 import { parkRobloxKey } from "../shared/parked-key";
+import { keyNoOrderAdminText, keyNoOrderBuyerText, NO_ORDER_PARK_REASON } from "../shared/key-no-order";
 import { createChangeNickWindow, nickChangeAllowedFor, nickChangeTooLateText } from "../shared/change-nick-window";
 import { reviewClaimViaWeb } from "../shared/codes-bot-api";
 import { classifyBuyerInput, errText, recordBuyerDeadEnd, STRAY_KEY_STATUSES, type BuyerStepClient, type StrayKeyDb } from "../shared/buyer-step";
@@ -212,6 +213,11 @@ const pauseSupport = (vkUserId: number, reason: string, ms?: number) =>
   pauseSupportStore(db as unknown as SupportPauseDb, vkUserId, reason, ms);
 const isSupportPaused = (vkUserId: number) =>
   isSupportPausedStore(db as unknown as SupportPauseDb, vkUserId);
+/** Менеджер ведёт клиента: писал за 3 ч (память или пауза в БД — переживает деплой). */
+const vkManagerOnLine = async (vkUserId: number): Promise<boolean> => {
+  const at = await humanWroteAtStore(db as unknown as SupportPauseDb, vkUserId);
+  return Boolean(at && Date.now() - at <= MANAGER_WINDOW_MS);
+};
 const resumeSupport = (vkUserId: number) =>
   resumeSupportStore(db as unknown as SupportPauseDb, vkUserId);
 
@@ -4099,7 +4105,6 @@ async function handleQuestKey(ctx: MessageContext, vkUserId: number): Promise<vo
     nick: quest.nick,
     gamesVisibility: quest.gamesVisibility,
     // Сообщество ВК не может удалить сообщение человека — просим его самого.
-    deleteBy: "user",
   }), "VK/quest-key");
 }
 
@@ -4156,13 +4161,12 @@ async function routeVkOffKeyInput(
 }
 
 /**
- * Ключ пришёл вне шага ключа. ВК не даёт сообществу удалять сообщения
- * человека, поэтому просим удалить его самого — как и в штатной ветке.
+ * Ключ пришёл вне шага ключа: ищем заказ клиента, ник — из заказа или из
+ * самого ключа. Заказа нет — ключ откладываем на клиента (`key-no-order.ts`).
  */
 async function handleVkStrayApiKey(ctx: MessageContext, vkUserId: number, raw: string): Promise<void> {
-  const deleteHint = "Удалите, пожалуйста, своё сообщение с ключом из чата — он нам больше не нужен в переписке.";
   if (!gamepassAutocreateEnabled()) {
-    await ctx.reply(`Ключ получили, но этот способ сейчас выключен — создайте геймпасс по инструкции (кнопка «Статус»).\n\n${deleteHint}`);
+    await ctx.reply("Ключ получили, но этот способ сейчас выключен — создайте геймпасс по инструкции (кнопка «Статус»).");
     return;
   }
   const user = await strayKeyDb.user.findUnique({ where: { vkId: String(vkUserId) }, select: { id: true, robloxUsername: true } });
@@ -4178,11 +4182,11 @@ async function handleVkStrayApiKey(ctx: MessageContext, vkUserId: number, raw: s
   const order = orders.find((o) => o.wbCode === st?.wbCode) ?? (orders.length === 1 ? orders[0] : null);
   if (!order) {
     if (orders.length > 1) {
-      await ctx.reply(`🔑 Ключ получили. У вас несколько заказов — выберите, для какого он, и пришлите ключ ещё раз.\n\n${deleteHint}`);
+      await ctx.reply("🔑 Ключ получили. У вас несколько заказов — выберите, для какого он, и пришлите ключ ещё раз.");
       await replyOrderPicker(ctx, orders);
       return;
     }
-    await ctx.reply(`🔑 Ключ получили, но сейчас нет заказа, который ждёт геймпасс. Если это ошибка — напишите сюда, ответим.\n\n${deleteHint}`);
+    await handleVkKeyWithoutOrder(ctx, vkUserId, raw);
     return;
   }
 
@@ -4193,7 +4197,7 @@ async function handleVkStrayApiKey(ctx: MessageContext, vkUserId: number, raw: s
   if (!nick) {
     void recordBuyerDeadEnd(stepDb, { orderId: order.id, via: "vk-bot", reason: "key_no_nick" });
     setState(vkUserId, { type: "AWAITING_ROBLOX_NICK", wbCode: order.wbCode, denomination: order.amount });
-    await ctx.reply(`🔑 Ключ получили. Чтобы создать пасс на нужный аккаунт, сначала пришлите свой ник в Roblox — а потом ключ ещё раз.\n\n${deleteHint}`);
+    await ctx.reply("🔑 Ключ получили. Чтобы создать пасс на нужный аккаунт, сначала пришлите свой ник в Roblox — а потом ключ ещё раз.");
     return;
   }
 
@@ -4223,13 +4227,25 @@ async function handleVkStrayApiKey(ctx: MessageContext, vkUserId: number, raw: s
   await handleVkApiKeyInput(ctx, vkUserId, raw, pending);
 }
 
-/**
- * Покупатель прислал Open Cloud ключ.
- *
- * ВК, в отличие от Telegram, не даёт сообществу удалять сообщения человека —
- * поэтому в тексте ветки мы просим удалить его самому, а сами не логируем ключ
- * ни при одном исходе и храним его только зашифрованным.
- */
+/** Ключ есть, заказа нет: сохранить на клиента, ответить по ситуации. */
+async function handleVkKeyWithoutOrder(ctx: MessageContext, vkUserId: number, raw: string): Promise<void> {
+  const key = raw.trim();
+  const nick = await keyOwnerName(key).catch(() => null);
+  const saved = nick
+    ? await parkRobloxKey(db, { key, nick, error: NO_ORDER_PARK_REASON, vkId: vkUserId })
+    : false;
+  if (await vkManagerOnLine(vkUserId)) {
+    await ctx.reply(quietKeyBuyerText("vk"));
+    const card = keyNoOrderAdminText({ via: "vk-bot", buyer: `vk.com/id${vkUserId}`, nick, key, saved });
+    void adminTargets("action", { loud: true }).then((targets) =>
+      Promise.allSettled(targets.map((t) => tgSend(t.chatId, card, t.extra))));
+    console.log(`[VK/stray-key] без заказа при менеджере: сохранён=${saved} (vkUserId=${vkUserId})`);
+    return;
+  }
+  console.log(`[VK/stray-key] без заказа: сохранён=${saved} (vkUserId=${vkUserId})`);
+  await ctx.reply(keyNoOrderBuyerText({ nick, saved }));
+}
+
 /**
  * «✅ Да, робуксы на <владельца ключа>» (11.12.2026). Ник заказа меняется на
  * аккаунт из ключа: перепроверяем его, как будто человек сам прислал этот ник,
@@ -4413,8 +4429,7 @@ async function quietKeyVk(
   info: { wbCode: string | null; nick: string | null; code: string | null; title: string; text: string },
   show: (text: string) => Promise<unknown>,
 ): Promise<boolean> {
-  const at = managerWroteAt(vkUserId);
-  if (!at || Date.now() - at > MANAGER_WINDOW_MS) return false;
+  if (!(await vkManagerOnLine(vkUserId))) return false;
   await show(quietKeyBuyerText("vk"));
   const card = quietKeyAdminText({ via: "vk-bot", wbCode: info.wbCode, nick: info.nick, buyer: `vk.com/id${vkUserId}`, code: info.code, title: info.title, text: info.text });
   void adminTargets("action", { loud: true }).then((targets) =>
@@ -5102,7 +5117,6 @@ async function startVkDirectKey(ctx: MessageContext, vkUserId: number, nickFromP
     wbCode: "",
     nick: flowState.robloxUsername,
     // Сообщество ВК не может удалить сообщение человека — просим его самого.
-    deleteBy: "user",
     backTo: "direct_back",
   }), "VK/direct-key");
 }

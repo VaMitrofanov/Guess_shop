@@ -74,6 +74,21 @@ export function classifyBuyerInput(raw: string): BuyerInput {
   return { kind: "other" };
 }
 
+/** Код с карточки WB: 7 знаков, латиница и цифры (как его копируют — заглавными). */
+const WB_CODE_INPUT_RE = /^(?=.*\d)(?=.*[A-Z])[A-Z0-9]{7}$/;
+
+/**
+ * Ввод, который понимает автомат бота: код WB, ссылка/ID пасса, игра, ключ.
+ * Такой текст ИИ поддержки не перехватывает никогда (12.12.2026, EPNCB7B):
+ * иначе код уходил в ИИ, а не в активацию, и заказ не создавался.
+ */
+export function isBotFlowInput(raw: string): boolean {
+  const value = raw.trim();
+  if (WB_CODE_INPUT_RE.test(value)) return true;
+  if (/^\d{6,}$/.test(value)) return true; // голый Pass ID
+  return classifyBuyerInput(value).kind !== "other";
+}
+
 /* ── 2. Что админка просит у покупателя ───────────────────────────────── */
 
 export type BuyerStepKind = "create" | "key" | "link" | "passid" | "sale" | "nick" | "place" | "custom";

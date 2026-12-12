@@ -157,22 +157,39 @@ export function trailingUserText(turns: SupportTurn[]): string {
 }
 
 /** Реплики чата в памяти процесса (ВК): последние 12 на собеседника. */
+type MemTurn = SupportTurn & { at: number; ai?: boolean };
+
 export class TurnMemory {
-  private map = new Map<string, Array<SupportTurn & { at: number }>>();
+  private map = new Map<string, MemTurn[]>();
   constructor(private readonly size = 12, private readonly ttlMs = 6 * 3600_000) {}
-  push(key: string, role: SupportTurn["role"], text: string): void {
+  /**
+   * `ai` — реплику написал сам ИИ. ВК кладёт сюда ВСЕ исходящие сообщества
+   * (бот и менеджер — контекст для модели), и та же реплика ИИ приходит второй
+   * раз событием `message_reply`: повтор не дублируем, признак ИИ сохраняем.
+   */
+  push(key: string, role: SupportTurn["role"], text: string, opts: { ai?: boolean } = {}): void {
     if (!text.trim()) return;
     const now = Date.now();
     const list = (this.map.get(key) ?? []).filter((t) => now - t.at < this.ttlMs);
-    list.push({ role, text: text.slice(0, 1500), at: now });
+    const body = text.slice(0, 1500);
+    if (role === "assistant") {
+      const twin = list.slice(-3).find((t) => t.role === "assistant" && t.text === body && now - t.at < 120_000);
+      if (twin) {
+        if (opts.ai) twin.ai = true;
+        this.map.set(key, list);
+        return;
+      }
+    }
+    list.push({ role, text: body, at: now, ...(opts.ai ? { ai: true } : {}) });
     while (list.length > this.size) list.shift();
     this.map.set(key, list);
     if (this.map.size > 3000) this.map.delete(this.map.keys().next().value as string);
   }
   /** Пусто после рестарта — поднять из журнала (`recallTurns`). */
+  /** Журнал ИИ хранит только ответы самого ИИ — поднимаем их с признаком `ai`. */
   seed(key: string, turns: Array<SupportTurn & { at: number }>): void {
     if (this.map.has(key) || turns.length === 0) return;
-    this.map.set(key, turns.slice(-this.size));
+    this.map.set(key, turns.slice(-this.size).map((t) => (t.role === "assistant" ? { ...t, ai: true } : t)));
   }
   has(key: string): boolean {
     return this.map.has(key);
@@ -181,12 +198,16 @@ export class TurnMemory {
    * Последним говорил ИИ, и он чего-то ждёт («пришлите ник», «получилось?») —
    * короткий ответ (ник, ссылка, «да») тоже его, а не автомата бота (29.11.2026:
    * иначе ник уходил в никуда и диалог обрывался, N2FGRLC).
+   *
+   * Только сам ИИ (12.12.2026): в ВК сюда попадают и реплики бота — «Теперь
+   * отправьте свой код с карточки Wildberries» считалась вопросом ИИ, код
+   * клиента (EPNCB7B) уходил в ИИ, а ИИ без денег передавал его менеджеру.
    */
   awaitsReply(key: string, withinMs = 2 * 3600_000): boolean {
     const list = this.map.get(key) ?? [];
     for (let i = list.length - 1; i >= 0; i--) {
       if (list[i].role === "user") continue;
-      return Date.now() - list[i].at < withinMs && asksSomething(list[i].text);
+      return Boolean(list[i].ai) && Date.now() - list[i].at < withinMs && asksSomething(list[i].text);
     }
     return false;
   }

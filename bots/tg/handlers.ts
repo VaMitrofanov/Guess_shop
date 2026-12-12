@@ -82,6 +82,7 @@ import { placeHelpAdminText, recordPlaceHelp, shouldNotifyPlaceHelp, type PlaceH
 import { clearGamepassFails, reportGamepassFail, type GamepassFailReason } from "../shared/gamepass-stuck-notice";
 import { heldOrderBuyerText, isOrderHeld } from "../shared/held-order-notice";
 import { parkRobloxKey } from "../shared/parked-key";
+import { keyNoOrderAdminText, keyNoOrderBuyerText, NO_ORDER_PARK_REASON } from "../shared/key-no-order";
 import { createChangeNickWindow, nickChangeAllowedFor, nickChangeTooLateText } from "../shared/change-nick-window";
 import { RBXRUBY_BUSY_TEXT, lockManualBuyBot, rbxrubyOpenFor } from "../shared/rbxruby-guard";
 import { grantReviewBonusTx, processReviewClaim } from "../shared/review-claim";
@@ -2783,7 +2784,7 @@ export function registerText(bot: Telegraf): void {
     // 1y. Ветка ключа: следующий текст — Open Cloud ключ покупателя.
     // Идёт ПЕРЕД ником и ссылкой: ключ — длинная строка, и в разборе ника он
     // получил бы «ник не похож на ник Roblox», а в разборе ссылки — «это не
-    // геймпасс». Сообщение с ключом хендлер удаляет сразу.
+    // геймпасс».
     // Ключ для ПРЯМОГО заказа: своя ветка, потому что возврат идёт не в квест
     // WB, а в итог прямого заказа (у него нет ни кода, ни заказа в базе).
     if (!isAdmin && pendingDirectKey.has(ctx.from.id)) {
@@ -3666,9 +3667,8 @@ async function handleQuestConfirm(bot: Telegraf, ctx: any): Promise<void> {
 /**
  * Ветка ключа: покупатель прислал Open Cloud ключ.
  *
- * Сообщение с ключом удаляется СРАЗУ — в личном чате бот это умеет, и ключ не
- * остаётся висеть в переписке. Дальше ключ живёт только в памяти этого вызова
- * и в шифрованном хранилище; в лог он не попадает ни при одном исходе.
+ * Сообщение с ключом не трогаем (владелец 12.12.2026: ключ не секрет, он даёт
+ * только создать игру и пасс). Сохраняем его зашифрованным, как и раньше.
  */
 /**
  * Бот ждёт ключ, а пришла ссылка на пасс или ник. Отвечаем на то, что
@@ -3701,6 +3701,26 @@ async function routeOffKeyInput(
   return false;
 }
 
+/** Ключ есть, заказа нет: сохранить на клиента, ответить по ситуации (`key-no-order.ts`). */
+async function handleKeyWithoutOrder(ctx: Parameters<typeof handleApiKeyInput>[1], raw: string): Promise<void> {
+  const key = raw.trim();
+  const nick = await keyOwnerName(key).catch(() => null);
+  const saved = nick
+    ? await parkRobloxKey(db, { key, nick, error: NO_ORDER_PARK_REASON, tgId: ctx.from.id })
+    : false;
+  if (await managerActiveTg(ctx.from.id)) {
+    await ctx.reply(quietKeyBuyerText("tg"));
+    const who = `${ctx.from.username ? `@${ctx.from.username}` : ctx.from.first_name ?? ""} (ID: ${ctx.from.id})`;
+    const card = keyNoOrderAdminText({ via: "tg-bot", buyer: who, nick, key, saved });
+    void adminTargets("action", { loud: true }).then((targets) =>
+      Promise.allSettled(targets.map((t) => tgSend(t.chatId, card, t.extra))));
+    console.log(`[TG/stray-key] без заказа при менеджере: сохранён=${saved} (tgId=${ctx.from.id})`);
+    return;
+  }
+  console.log(`[TG/stray-key] без заказа: сохранён=${saved} (tgId=${ctx.from.id})`);
+  await ctx.reply(keyNoOrderBuyerText({ nick, saved }), menuReplyKb());
+}
+
 /**
  * Ключ пришёл вне шага ключа. Заказ и ник — из базы; план аккаунта
  * собирается тем же поиском, что и в шаге ника, и дальше работает
@@ -3708,12 +3728,10 @@ async function routeOffKeyInput(
  */
 async function handleStrayApiKey(bot: Telegraf, ctx: Parameters<typeof handleApiKeyInput>[1], raw: string): Promise<void> {
   const tgIdNum = ctx.from.id;
-  // Ключ — креденшл: убираем из чата первым делом, что бы ни было дальше.
-  try { await ctx.deleteMessage(ctx.message.message_id); } catch { /* нет прав — не беда */ }
 
   if (!gamepassAutocreateEnabled()) {
     await ctx.reply(
-      "Ключ получили и убрали из чата, но этот способ сейчас выключен. Создайте геймпасс по инструкции — кнопка «📦 Мой заказ».",
+      "Ключ получили, но этот способ сейчас выключен. Создайте геймпасс по инструкции — кнопка «📦 Мой заказ».",
       menuReplyKb(),
     );
     return;
@@ -3734,15 +3752,12 @@ async function handleStrayApiKey(bot: Telegraf, ctx: Parameters<typeof handleApi
     if (orders.length > 1) {
       const picker = buildOrderPicker(orders);
       await ctx.reply(
-        "🔑 Ключ получили и убрали из чата. У вас несколько заказов — выберите, для какого он, и пришлите ключ ещё раз.",
+        "🔑 Ключ получили. У вас несколько заказов — выберите, для какого он, и пришлите ключ ещё раз.",
       );
       await ctx.reply(picker.text, { parse_mode: "HTML", link_preview_options: { is_disabled: true }, ...picker.keyboard });
       return;
     }
-    await ctx.reply(
-      "🔑 Ключ получили и убрали из чата, но сейчас нет заказа, который ждёт геймпасс. Если это ошибка — напишите в поддержку.",
-      withSupportKb(undefined, "stray_key"),
-    );
+    await handleKeyWithoutOrder(ctx, raw);
     return;
   }
 
@@ -3757,13 +3772,13 @@ async function handleStrayApiKey(bot: Telegraf, ctx: Parameters<typeof handleApi
     pendingLink.set(tgIdNum, state);
     pendingRobloxNick.set(tgIdNum, state);
     await ctx.reply(
-      "🔑 Ключ получили и убрали из чата. Чтобы создать пасс на нужный аккаунт, сначала пришлите свой <b>ник в Roblox</b> — а потом ключ ещё раз.",
+      "🔑 Ключ получили. Чтобы создать пасс на нужный аккаунт, сначала пришлите свой <b>ник в Roblox</b> — а потом ключ ещё раз.",
       { parse_mode: "HTML" },
     );
     return;
   }
 
-  const working = await ctx.reply(`🔑 Ключ получили и убрали из чата. Смотрю аккаунт <b>${nick}</b>…`, { parse_mode: "HTML" });
+  const working = await ctx.reply(`🔑 Ключ получили. Смотрю аккаунт <b>${nick}</b>…`, { parse_mode: "HTML" });
   let owned: OwnedPass[] = [];
   try {
     const outcome = await searchGamepassesByNick(nick, Math.ceil(order.amount / 0.7));
@@ -3836,11 +3851,6 @@ async function handleApiKeyInput(bot: Telegraf, ctx: any, raw: string): Promise<
   const heldKey = heldGameKeys.get(ctx.from.id);
   const game = heldKey ? parseExperienceRef(raw) : null;
   const key = game && heldKey ? heldKey : raw.trim();
-
-  if (!game) {
-    // Своё сообщение убираем первым делом, ещё до похода в Roblox.
-    try { await ctx.deleteMessage(ctx.message.message_id); } catch { /* нет прав/старое — не беда */ }
-  }
 
   if (!game && !looksLikeApiKey(key)) {
     void recordBuyerDeadEnd(stepDb, { wbCode: pending.wbCode, via: "tg-bot", reason: "key_format", sentLength: key.length, sent: key });
@@ -4048,11 +4058,6 @@ async function handleDirectApiKeyInput(bot: Telegraf, ctx: any, raw: string): Pr
   const heldKey = heldGameKeys.get(ctx.from.id);
   const game = heldKey ? parseExperienceRef(raw) : null;
   const key = game && heldKey ? heldKey : raw.trim();
-
-  // Своё сообщение убираем первым делом, ещё до похода в Roblox.
-  if (!game) {
-    try { await ctx.deleteMessage(ctx.message.message_id); } catch { /* нет прав/старое — не беда */ }
-  }
 
   const backKb = Markup.inlineKeyboard([
     [Markup.button.url("📸 Шаги с картинками", "https://robloxbank.ru/guide?source=direct&stage=key")],

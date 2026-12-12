@@ -86,6 +86,25 @@ export function managerWroteAt(vkUserId: number): number | null {
   return managerAt.get(vkUserId) ?? null;
 }
 
+/**
+ * То же, но переживает рестарт (12.12.2026): деплой стирал `managerAt`, и бот
+ * через минуту после выката спорил с менеджером о ключе (vk.com/id816434737).
+ * Без записи в памяти берём момент последнего продления суточной паузы из БД
+ * (`supportPausedUntil − сутки`): короткая пауза от ИИ сюда не попадает.
+ */
+export async function humanWroteAt(db: SupportPauseDb, vkUserId: number): Promise<number | null> {
+  const mem = managerAt.get(vkUserId);
+  if (mem) return mem;
+  try {
+    const row = await db.user.findUnique({ where: { vkId: String(vkUserId) }, select: { supportPausedUntil: true } });
+    const until = row?.supportPausedUntil ? new Date(row.supportPausedUntil).getTime() : 0;
+    if (!until || until <= Date.now()) return null;
+    return until - SUPPORT_PAUSE_MS;
+  } catch {
+    return null;
+  }
+}
+
 /** Поставить/продлить паузу. Ошибка записи не должна ломать разговор. */
 export async function pauseSupport(db: SupportPauseDb, vkUserId: number, reason: string, ms: number = SUPPORT_PAUSE_MS): Promise<void> {
   const until = new Date(Date.now() + ms);

@@ -167,19 +167,14 @@ describe("ветка ключа", () => {
     expect(screen.text).toContain("в продажу");
   });
 
-  test("говорит, что пароль Roblox не нужен, и что сообщение с ключом уберём", () => {
+  test("говорит, что пароль Roblox не нужен, и не просит удалять сообщение с ключом", () => {
     expect(screen.text).toContain("Пароль от Roblox не нужен");
-    expect(screen.text).toContain("удалим");
+    expect(screen.text).toContain("к аккаунту и паролю доступа не даёт");
+    expect(screen.text).not.toMatch(/удалим|удалите/);
   });
 
-  test("ВК не обещает удалить чужое сообщение — там просим удалить самому", () => {
-    const vk = questKeyScreen({ targets: [{ price: 1429, amount: 1000 }], wbCode: "ABC1234", deleteBy: "user" });
-    expect(vk.text).not.toContain("удалим из переписки");
-    expect(vk.text).toContain("удалите сразу");
-  });
-
-  test("про хранение ключа сказано честно: храним зашифрованным", () => {
-    expect(screen.text).toContain("зашифрованным");
+  test("про хранение ключа сказано честно: храним, чтобы поправить пасс", () => {
+    expect(screen.text).toContain("Храним его");
   });
 
   test("влезает в клавиатуру VK", () => expectFitsVk(screen));

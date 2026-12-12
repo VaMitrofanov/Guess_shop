@@ -106,9 +106,11 @@ describe("ключ обрабатывается раньше ника и ссы�
     expect(key).toBeLessThan(rest);
   });
 
-  test("TG удаляет сообщение с ключом из чата", () => {
+  // Владелец 12.12.2026: ключ не секрет — сообщение клиента с ключом не удаляем
+  // (оно пропадало из переписки, и клиент не понимал, дошёл ли ключ).
+  test("TG не удаляет сообщение клиента с ключом", () => {
     const branch = TG.slice(TG.indexOf("async function handleApiKeyInput"));
-    expect(branch.slice(0, 1200)).toContain("deleteMessage");
+    expect(branch.slice(0, 1500)).not.toContain("ctx.deleteMessage(ctx.message.message_id)");
   });
 });
 
