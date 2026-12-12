@@ -4,7 +4,7 @@ import { BONUS_REASONS, applyBonusDeltaTx, webOrderBonusRevisionRevertKey } from
 
 /**
  * Компенсация бонуса и скидки, списанных при создании web-заказа
- * (ultra-review U3, риск №25 в docs/security.md).
+ * (ultra-review U3, риск №25 в docs/ops/security.md).
  *
  * Бонус и рублёвая скидка списываются в момент создания заказа — до оплаты.
  * Раньше при провале `Init`, отказе банка (`REJECTED`/`CANCELED`) или просто

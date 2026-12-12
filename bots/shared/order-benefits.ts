@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- bot Prisma mirror intentionally uses the generated client through a shared compatibility boundary */
 /**
  * Единая точка изменения бонусного баланса на стороне ботов
- * (ultra-review U3/U4, риск №25 в docs/security.md).
+ * (ultra-review U3/U4, риск №25 в docs/ops/security.md).
  *
  * Зеркало `src/lib/bonus-ledger.ts` + `src/lib/web-order-benefits.ts`: `bots/`
  * и `src/` не импортируют друг друга (см. bots/shared/completed-messages.ts),

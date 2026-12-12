@@ -1,5 +1,5 @@
 /**
- * In-memory token-bucket rate limiter (security risk #2, docs/security.md).
+ * In-memory token-bucket rate limiter (security risk #2, docs/ops/security.md).
  *
  * The Web container is a single Node process, so a module-level Map is a
  * sufficient store — no Redis required. Buckets refill continuously and are

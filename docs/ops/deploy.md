@@ -165,7 +165,7 @@ Shadow закрыт: на первом реальном заказе `WB_CHAT_SE
 кодом, решение принимает человек. **С 21.11.2026 — только при тревожном сигнале** (открыта
 заявка WB или покупатель просил отмену/возврат; `wbAutoReceiveAllowed`); заказ коридора без
 сигналов закрывается сам в любом возрасте, у 800code остались прежние 4 ч (`WB_AUTO_RECEIVE_ORDER_AGE_MS`, разбор — в
-[wb-dbs-delivery-plan.md](wb-dbs-delivery-plan.md)). Правило живёт в коде и флагом не
+[wb-dbs-delivery-plan.md](../wb-dbs-delivery-plan.md)). Правило живёт в коде и флагом не
 регулируется; выключенный `WB_DBS_AUTO_RECEIVE` просто распространяет это поведение на
 все заказы.
 
@@ -174,7 +174,7 @@ Shadow закрыт: на первом реальном заказе `WB_CHAT_SE
 получит свой код не в момент присылки кода доставки, а после того, как оператор закроет
 заказ (своей кнопкой «Завершить» или в кабинете WB — тогда выдачу подхватит проход
 `auto-gate` на следующем цикле после опроса статусов). Подробности —
-[wb-dbs-delivery-plan.md](wb-dbs-delivery-plan.md).
+[wb-dbs-delivery-plan.md](../wb-dbs-delivery-plan.md).
 
 Оба флага не действуют на `isTest`-заказы — демо-сценарий работает в обход них, поэтому
 зелёный демо-прогон **не доказывает**, что реальный заказ поедет. Проверять только на
@@ -737,7 +737,7 @@ systemd-состояние и доступ — только в `HANDOFF.md`.
 `GlobalSettings` через CDP; логины и пароли не хранятся. Драйвер подключается только к уже
 запущенному Chrome и подтверждает успех по ownership **и точной дельте баланса**, а не по
 клику/тексту интерфейса. Очередь строго последовательная. Полный порядок действий и границы — в
-[`roblox-plus-buyout-plan.md`](roblox-plus-buyout-plan.md).
+[`roblox-plus-buyout-plan.md`](../roblox-plus-buyout-plan.md).
 
 Runtime env Web и TG: `ROBLOX_PURCHASE_SERVICE_URL`,
 `ROBLOX_PURCHASE_SERVICE_TOKEN`. URL различается по хосту; token одинаковый и хранится только
@@ -751,7 +751,7 @@ cookie, использованная для authenticated preflight на RF, з�
 операции с donor-cookie должны выполняться внутри одного persistent Chrome на SG и
 сериализоваться с purchase. Direct Node/Web fetch и fallback с RF запрещены. До переноса
 всех call sites и новой canary TWA/Web/partner/auto buyout считаются fail-closed; deploy order
-и acceptance описаны в [`roblox-plus-buyout-plan.md`](roblox-plus-buyout-plan.md).
+и acceptance описаны в [`roblox-plus-buyout-plan.md`](../roblox-plus-buyout-plan.md).
 
 Исправление задеплоено 17.07: SG service имеет Bearer-auth `POST /session`,
 `POST /gamepass-preflight` и `POST /purchase` под одним no-backlog single-flight lock;
@@ -817,7 +817,7 @@ Web-контейнера: `/`, `/faq`, `/reviews`, `/checkout`, `/dashboard`, `/
   Цепочка сейчас: клиент → Traefik (`coolify-proxy`, Let's Encrypt) → контейнер Web/Guide.
   Разделение Web/Guide по путям (`/_next-guide` → Guide) — на Traefik,
   см. `next.config.guide.ts`.
-  ⚠️ Обратная сторона — IP источника публичен (docs/security.md #7).
+  ⚠️ Обратная сторона — IP источника публичен (docs/ops/security.md #7).
 - **Внешние скрипты self-hosted** (`public/vendor/`): `telegram-web-app.js` и
   `vkid-sdk-<ver>.js` отдаются со своего домена, а не с telegram.org / unpkg.com (оба за
   Cloudflare → без VPN у RU-юзеров не грузились). SDK больше не грузятся на каждой витринной

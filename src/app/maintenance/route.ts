@@ -1,6 +1,6 @@
 /**
  * Maintenance page — served via rewrite from src/proxy.ts when
- * MAINTENANCE_MODE=on (see docs/deploy.md, «Режим техработ»).
+ * MAINTENANCE_MODE=on (see docs/ops/deploy.md, «Режим техработ»).
  *
  * A route handler instead of a page.tsx: pages can't control the HTTP
  * status, and the custom status passed to NextResponse.rewrite() in the

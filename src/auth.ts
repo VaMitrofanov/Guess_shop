@@ -196,7 +196,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       credentials: {
         // Raw tokens from VKID.Auth.exchangeCode() — identity is resolved
         // server-side via VK (see src/lib/vk-id.ts). Client-supplied
-        // vk_id/name are no longer accepted (risk #5, docs/security.md).
+        // vk_id/name are no longer accepted (risk #5, docs/ops/security.md).
         access_token: { label: "Access Token", type: "text" },
         id_token: { label: "ID Token", type: "text" },
         wb_code: { label: "WB Code", type: "text" }, // опциональный код защиты
@@ -303,7 +303,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
             /* Настоящий второй аккаунт: владельца у кода нет среди наших
                идентичностей этого человека. Красный остаётся красным — но
                теперь он значит ровно то, что написано (риск №15 в
-               docs/security.md). */
+               docs/ops/security.md). */
             console.warn(`[auth] wb-code ${wbCode} claimed by a different account — login blocked for ${user.id}`);
             try {
               const tgToken = process.env.TG_TOKEN;
@@ -320,7 +320,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
                 lines: [
                   orderRef({ code: wbCode }),
                   `👤 Пытался: ${vkDialogLink(vkId, escapeHtml(name))} · VK ID <code>${vkId}</code>`,
-                  `🕵️ Похоже на код, вскрытый на ПВЗ (риск №15 в docs/security.md)`,
+                  `🕵️ Похоже на код, вскрытый на ПВЗ (риск №15 в docs/ops/security.md)`,
                 ],
                 next: "проверить, кому код принадлежит, и при подтверждении заморозить его",
               });

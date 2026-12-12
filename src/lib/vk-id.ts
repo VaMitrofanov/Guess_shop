@@ -1,5 +1,5 @@
 /**
- * Server-side verification of VK ID users (security risk #5, docs/security.md).
+ * Server-side verification of VK ID users (security risk #5, docs/ops/security.md).
  *
  * The vk-id CredentialsProvider must never trust identity fields from the
  * request body — anyone with a CSRF token could sign in as an arbitrary

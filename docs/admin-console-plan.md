@@ -88,7 +88,7 @@
 | Совпадает с TWA | В TWA уже есть `adminSetVersion()`, обесценивающий токен при смене состава — переносим тот же приём в веб |
 
 **Break-glass:** вход по email+паролю остаётся **только для владельца** — на случай, когда
-Telegram недоступен. Отдельная строка в `docs/security.md`.
+Telegram недоступен. Отдельная строка в `docs/ops/security.md`.
 
 **Обязательное условие:** роль проверяется **на каждом запросе**, а не берётся из JWT.
 Иначе A0.2 переезжает в новую админку вместе с кодом.
@@ -712,5 +712,5 @@ label над value без мелкого uppercase. Mobile app/bottom bars и в
 - [twa-admin.md](twa-admin.md) — что именно умеет TWA сегодня (источник для переноса)
 - [b2b-saas.md](b2b-saas.md) — правила партнёрского контура «Антон»
 - [launch-roadmap.md](launch-roadmap.md) — общий порядок работ и приоритеты запуска
-- [security.md](security.md) — риски №1 (вход в TWA) и №24 (IDOR в кнопках ботов)
+- [security.md](ops/security.md) — риски №1 (вход в TWA) и №24 (IDOR в кнопках ботов)
 - [bot-acquiring-plan.md](bot-acquiring-plan.md) — отложенное направление по ботам

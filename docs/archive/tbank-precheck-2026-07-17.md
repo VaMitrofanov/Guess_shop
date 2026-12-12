@@ -77,7 +77,7 @@ timeline с mobile/offline/error-состояниями. Production остаёт
 вторая умерла на `Running TypeScript ...` c `exit 255` без compile-ошибки. Это тот же
 parallel-build failure mode, что задокументирован для Web→Guide, но здесь Web против Web.
 Упавшая сборка не заменяет работающий контейнер, поэтому прод остался на успешной сборке.
-Правило и диагностика зафиксированы в [deploy.md](../deploy.md#как-деплоить).
+Правило и диагностика зафиксированы в [deploy.md](../ops/deploy.md#как-деплоить).
 
 **Redeploy не потребовался**: прод уже был на нужном коммите. Доказано тремя независимыми
 способами — тег образа `z10ws7m1q45h281zwedmhei4:709f8e82405cfa47fa7b14f71c2f1267037e8591`
@@ -289,6 +289,6 @@ Guide остался на `b6b699f`, и это корректно: `709f8e8` н�
 
 - Общий план: [site-acquiring-master-plan.md](../site-acquiring-master-plan.md).
 - Платежи/ККТ: [payments-and-kkt.md](../payments-and-kkt.md).
-- Риски: [security.md](../security.md).
+- Риски: [security.md](../ops/security.md).
 - Site/guide: [corridor-and-site.md](../corridor-and-site.md).
 - Trello workflow: [trello-workflow.md](../trello-workflow.md).

@@ -2,7 +2,7 @@
  * Contract: every VK host family referenced by the installed VK ID SDK must be
  * whitelisted in the CSP (next-security.ts).
  *
- * Инцидент 2026-07-14 (docs/security.md, риск №16): SDK строит свои
+ * Инцидент 2026-07-14 (docs/ops/security.md, риск №16): SDK строит свои
  * эндпоинты от домена `vk.ru` (id.vk.ru / oauth.vk.ru / api.vk.ru /
  * login.vk.ru), а CSP разрешал только *.vk.com — обмен OAuth-кода молча
  * блокировался браузером, VK-логин был сломан на проде сутки без серверных

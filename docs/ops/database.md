@@ -193,7 +193,7 @@ chat event остаётся только маска. `replySign` тоже server
 сохраняются. После успешного receive envelope заменяется на `PURGED`, а просроченный secret
 до выпуска гейта удаляется. `WbSyncCursor` хранит cursor и cross-process lease;
 `ServiceHeartbeat(serviceKey=wb-dbs-sync)` — liveness. Детальные поля и state axes:
-[wb-dbs-delivery-plan.md](wb-dbs-delivery-plan.md#5-предлагаемая-модель-данных).
+[wb-dbs-delivery-plan.md](../wb-dbs-delivery-plan.md#5-предлагаемая-модель-данных).
 
 ### `WbOrder` — заказы на выкуп
 Ключевые поля: `amount` (**чистые** R$), `gamepassUrl`, `status` (`WbOrderStatus`),
@@ -277,7 +277,7 @@ docs/twa-admin.md). Prisma-клиенты Web и ботов: `transactionOptions
 Перевыкуп (01.11.2026, миграция `20261101_order_rebuy`): `rebuyAt` / `rebuyReason` / `rebuyBy`
 — метка «был выкуплен, но не дошёл, вернули в очередь». Ставится действием `rebuy` вместе с
 `priorityAt`, переживает повторное закрытие как история. Без индекса: читается только вместе
-со строкой заказа. Подробно — [twa-admin.md](twa-admin.md).
+со строкой заказа. Подробно — [twa-admin.md](../twa-admin.md).
 
 Индексы покрывают все вкладки TWA (status+createdAt, favorites, purchaserUsername, orderSource,
 robloxUsername, userId+createdAt, heldAt, priorityAt).
@@ -303,7 +303,7 @@ robloxUsername, userId+createdAt, heldAt, priorityAt).
 не трогая ни одно. За безопасность траты он не отвечает: её держит `assertOrderNotHeld` прямо
 в путях выкупа. Логика — `bots/shared/order-hold.ts` (единственный источник; веб
 переэкспортирует через `src/lib/order-hold.ts`). Подробности —
-[twa-admin.md](twa-admin.md#️-заморозка-заказа--не-выкупать-но-и-не-удалять-30082026).
+[twa-admin.md](../twa-admin.md#️-заморозка-заказа--не-выкупать-но-и-не-удалять-30082026).
 
 #### `WbOrderGamepass` — части разбитого выкупа (28.08.2026)
 Один заказ можно закрыть несколькими геймпассами: три пасса по 1000 R$ вместо одного на 3000.
@@ -326,7 +326,7 @@ robloxUsername, userId+createdAt, heldAt, priorityAt).
 `onDelete: Cascade` — части живут только вместе с заказом. У обычного заказа частей нет, и всё работает по единственному `WbOrder.gamepassId`;
 `WbOrder.gamepassUrl` у разбитого заказа указывает на ТЕКУЩУЮ покупаемую часть, поэтому
 очередь, поиск и уведомления не знают о разбиении вовсе. Подробности —
-[twa-admin.md](twa-admin.md#разбиение-выкупа-несколько-геймпассов-на-один-заказ-28082026).
+[twa-admin.md](../twa-admin.md#разбиение-выкупа-несколько-геймпассов-на-один-заказ-28082026).
 
 ### `DirectIntent` — намерение прямого заказа
 Создаётся только когда есть реквизиты (сумма/бонус/скидка/ник/gamepass). Статус
@@ -452,7 +452,7 @@ audit-event и outbox.
 - `OrderEvent` — append-only события с уникальным idempotency key. С 28.08.2026 сюда же
   пишется след покупателя для разбора споров: `AUDIT_NICK_ENTERED` и
   `AUDIT_GAMEPASS_SUBMITTED` (ключ `audit:<тип>:<orderId>:<ник|ID пасса>`, владелец пасса — по
-  ответу Roblox); см. [twa-admin.md](twa-admin.md).
+  ответу Roblox); см. [twa-admin.md](../twa-admin.md).
 - `OutboxMessage` — durable-доставка (`PENDING/PROCESSING/DELIVERED/DEAD`, attempts,
   `nextAttemptAt`, `lockedAt`, `lastError`). TG-service worker реализует lease, capped
   exponential retry и dead-letter alert; детали — `payments-and-kkt.md`.
@@ -620,7 +620,7 @@ Web-контейнер уже обновился, а БД ещё нет, `/api/t
 
 `Product`, `Order` (`OrderStatus`), `Review`, `FAQ`, `MarketRate`, `RateSnapshot`,
 `WbProductCost`, `WbSettings` — часть старой e-commerce-модели и WB-аналитики. `Order`/`Product`
-относятся к спящему checkout-слою (см. [architecture.md](architecture.md#legacy)).
+относятся к спящему checkout-слою (см. [architecture.md](../architecture.md#legacy)).
 
 ## `PerformanceSample` — PII-free метрики `/admin` (2026-08-04)
 
@@ -676,12 +676,24 @@ payload и тексты ошибок не сохраняются. Client endpoin
 `node scripts/bonus-ledger-audit.mjs` (dry-run по умолчанию).
 
 
-## `RobloxApiKey.lastResult` и номера карточек WB (12.12.2026)
+## Ключ Roblox: состояние, права, созданная игра, исходы; номера карточек WB
 
-- `RobloxApiKey.lastResult`: `ok` / `verified` — рабочий; `parked:<код>` — годный ключ ждёт
-  возможности (свип раз в час); `stale:<код>` — перестал работать; `replaced` — клиент прислал
-  новый. Загрузчик сохранённого ключа пропускает `DEAD_KEY_RESULTS` (`replaced`, `stale:bad_key`,
-  `stale:key_disabled`).
+- `RobloxApiKey.lastResult` — машинный исход: `ok` / `partial` / `verified` — рабочий;
+  `parked:<код>` — годный ключ ждёт возможности (свип раз в час); `stale:<код>` — перестал работать;
+  `replaced` — клиент прислал новый; `parked_expired` — свип сдался. Загрузчик сохранённого ключа
+  пропускает `DEAD_KEY_RESULTS` (`replaced`, `stale:bad_key`, `stale:key_disabled`).
+- `RobloxApiKey.state` (индекс) — состояние по тому же исходу (`keyStateOf`, миграция
+  `20261212_key_state_universe_outcomes` заполнила старые строки тем же правилом): `active`,
+  `parked`, `dead`, `replaced`, `gave_up`, `failed`. Пишется всегда вместе с `lastResult`
+  (`keyResultData`).
+- `RobloxApiKey.scopes String[]` и `introspectedAt` — права ключа по ответу Roblox
+  (`game-pass:write`, `universe:write`, …); пусто — права ещё не читали.
+- `RobloxCreatedUniverse` (`robloxUserId`, `universeId` unique, `rootPlaceId`, `createdAt`;
+  индекс `robloxUserId, createdAt`) — игра, созданная ключом. Перед созданием новой игры бот ищет
+  здесь свою за 24 ч.
+- `RobloxKeyOutcome` (`via`, `result`, `nick`, `code`, `createdAt`) — исход каждой попытки ключа,
+  только insert. Старые счётчики — JSON в `WbSyncCursor` (`key-outcomes`), с 12.12 не растут;
+  `/key_stats` складывает оба источника.
 - Колонки `nmId` (`WbMarketplaceOrder`, отзывы и др.) — `int4`. Карточка `1000code` имеет nmId
   2 401 144 806 > 2 147 483 647: запись падала с `P2020` и останавливала шаг завершённых заказов
   DBS. Сейчас такой номер пишется как `0` (`bots/shared/wb-nmid.ts`), отзывы — `null`; новая

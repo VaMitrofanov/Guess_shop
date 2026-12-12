@@ -368,7 +368,7 @@ worker продолжает тот же заказ, не создавая нов
 - логи содержат внутренний ID, stage, HTTP status, WB error code и request ID, но не body,
   адрес, телефон, текст чата, activation/delivery code или `replySign`.
 
-Полный risk register: [security.md](security.md#wb-dbs-delivery-code).
+Полный risk register: [security.md](ops/security.md#wb-dbs-delivery-code).
 
 ## 12. Наблюдаемость и алерты
 
@@ -1107,7 +1107,7 @@ phoneCode, additionalPhones, additionalPhoneCodes
 ⚠️ Автоматического аннулирования кода **нет**. Семантика `WbCode.isUsed + userId`
 несёт денежный смысл в шести точках активации, и менять её мимоходом опаснее, чем
 показать риск оператору. Остаточный риск зафиксирован в
-[security.md](security.md#wb-dbs-delivery-code).
+[security.md](ops/security.md#wb-dbs-delivery-code).
 
 ### Закрытый заказ обязан оставаться достижимым (08.09.2026)
 

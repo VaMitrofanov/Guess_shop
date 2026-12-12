@@ -54,6 +54,7 @@ next-env.d.ts
 # (SSH hosts, Coolify UUIDs, deploy topology). Public-safe docs live in /docs.
 # PLAN-*.md hold internal automation plans (account-draining etc.) — keep local.
 /HANDOFF.md
+/handoff-archive/
 /PLAN.md
 /PLAN-*.md
 

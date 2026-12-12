@@ -18,8 +18,8 @@
 | Блок | Страница | Пока брать из |
 |---|---|---|
 | Путь клиента | [client-path.md](client-path.md) | — |
-| Ядро заказа (статус, заморозка, пометки) | — | `twa-admin.md`, `database.md` |
-| Геймпасс и ключ | — | `roblox-gamepass-autocreate.md`, `bots.md` |
+| Ядро заказа (статус, заморозка, пометки) | [order-core.md](order-core.md) | заморозка — `twa-admin.md` |
+| Геймпасс и ключ | [gamepass-key.md](gamepass-key.md) | история — `roblox-gamepass-autocreate.md` |
 | Выкуп (руками, RBXRUBY) | — | `rbxruby-buyout.md`, `twa-admin.md` |
 | WB DBS и чат WB | — | `wb-dbs-delivery-plan.md`, `corridor-and-site.md` |
 | Платформа ботов (сессии, уведы, темы) | — | `bots.md` |

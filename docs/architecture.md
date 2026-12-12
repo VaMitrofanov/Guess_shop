@@ -159,7 +159,7 @@ prisma/schema.prisma    схема БД
 > npm run test:bots    # jest --config jest.bots.config.js   → bots/**/__tests__
 > ```
 >
-> Оба входят в release-чеклист (`docs/deploy.md`) и в `npm run gates`. До 26.07 эти 9000+
+> Оба входят в release-чеклист (`docs/ops/deploy.md`) и в `npm run gates`. До 26.07 эти 9000+
 > строк — самый нагруженный код системы — не проверялись ничем, и обе находки ревью по
 > бонусам (U4) и по чужим заказам (U6) пришли именно отсюда.
 

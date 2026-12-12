@@ -14,7 +14,7 @@ import { THEME_BOOT_SCRIPT } from "./src/lib/theme-boot";
  * добавили в боевую политику — и она мгновенно заблокировала все inline-скрипты
  * Next.js: гидратация не запускалась вообще, клиентские страницы (`/login`,
  * `/checkout`) отдавали пустой экран. Убирать `'unsafe-inline'` можно только
- * вместе с переходом на nonce (риск №26, docs/security.md).
+ * вместе с переходом на nonce (риск №26, docs/ops/security.md).
  * Контракт-тест: src/__tests__/theme-boot.test.ts.
  */
 export const THEME_BOOT_CSP_HASH = `'sha256-${createHash("sha256").update(THEME_BOOT_SCRIPT, "utf8").digest("base64")}'`;
@@ -42,7 +42,7 @@ const commonCsp = [
   // endpoints from the vk.ru domain (id.vk.ru / oauth.vk.ru / api.vk.ru /
   // login.vk.ru), NOT vk.com — both families must stay whitelisted or the
   // OAuth code exchange is blocked client-side with no server-side trace
-  // (docs/security.md, риск №16). Contract test: src/__tests__/csp-vk-hosts.test.ts
+  // (docs/ops/security.md, риск №16). Contract test: src/__tests__/csp-vk-hosts.test.ts
   "connect-src 'self' https://id.vk.com https://oauth.vk.com https://api.vk.com https://login.vk.com https://id.vk.ru https://oauth.vk.ru https://api.vk.ru https://login.vk.ru https://telegram.org https://*.rbxcdn.com",
   "frame-src 'self' https://id.vk.com https://oauth.vk.com https://login.vk.com https://id.vk.ru https://oauth.vk.ru https://login.vk.ru https://oauth.telegram.org https://telegram.org",
   "form-action 'self'",
@@ -92,7 +92,7 @@ export function guideReleaseFingerprint(): string {
  * сломается без `unsafe-inline`/`unsafe-eval`, ДО того как их убрать.
  *
  * Enforce включаем отдельным шагом, после чистого отчёта на iPhone, Android,
- * Telegram WebView и VK WebView. Порядок шагов — docs/security.md, риск №26.
+ * Telegram WebView и VK WebView. Порядок шагов — docs/ops/security.md, риск №26.
  */
 const reportOnlyCsp = [
   "default-src 'self'",

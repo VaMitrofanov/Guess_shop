@@ -2662,7 +2662,7 @@ export async function POST(req: NextRequest) {
      в очередь выкупа и уходит сообщение покупателю.
 
      Ключ не возвращается, не логируется и не попадает ни в одну карточку
-     (`docs/security.md`). Доступ — только `requireAdmin` (гейт в начале POST).
+     (`docs/ops/security.md`). Доступ — только `requireAdmin` (гейт в начале POST).
      ──────────────────────────────────────────────────────────────────────── */
   if (action === "create-gamepass-by-key") {
     if (!gamepassAutocreateEnabled())

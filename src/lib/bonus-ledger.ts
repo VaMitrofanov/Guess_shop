@@ -2,7 +2,7 @@ import { Prisma } from "@prisma/client";
 
 /**
  * Единственная точка изменения бонусного баланса (ultra-review U3/U4,
- * риск №25 в docs/security.md).
+ * риск №25 в docs/ops/security.md).
  *
  * До этого `balance` правили в трёх местах разными способами: web-checkout
  * списывал через `decrement` и писал в `BonusLedger`, бот считал

@@ -5,7 +5,7 @@ import { clientIp, rateLimit } from "@/lib/rate-limit";
 /**
  * Вход в TWA-админку.
  *
- * U1 (риск №1 в docs/security.md): раньше здесь был Path 2 — если в теле нет
+ * U1 (риск №1 в docs/ops/security.md): раньше здесь был Path 2 — если в теле нет
  * `initData`, роут брал `userId` как есть и, если он числился в `ADMIN_IDS`,
  * подписывал полноценный admin-JWT. Telegram ID не секретен, поэтому за
  * возвраты денег, выкуп робуксов и слив баланса отвечал публичный

@@ -37,7 +37,7 @@ WB по умолчанию `off`.
 ### <a name="wb-voice-calls"></a>37. Голосовые звонки покупателю (Voximplant) — 🔵 ПЛАН (2026-08-23)
 
 Контур ещё не реализован; риск заведён заранее, потому что затрагивает и ПД, и внешнее
-регулирование. План — [wb-voice-call-plan.md](wb-voice-call-plan.md).
+регулирование. План — [wb-voice-call-plan.md](../wb-voice-call-plan.md).
 
 **Что появляется нового.** До сих пор проект **не имел** телефонов покупателей ни в одной
 точке: `WbDbsClientResponseSchema` (`bots/shared/wb-delivery-contract.ts`) — единственная
@@ -166,7 +166,7 @@ API показала, что `/api/v3/dbs/orders/client` отдаёт `firstName
 отдельные scoped Marketplace/Chat tokens остаются обязательным hardening до массового
 rollout. Создать чат продавцом стабильный официальный API пока не позволяет: UI обязан показывать
 manual fallback, а не вызывать отозванный endpoint. Полная реализация и stop conditions:
-[wb-dbs-delivery-plan.md](wb-dbs-delivery-plan.md).
+[wb-dbs-delivery-plan.md](../wb-dbs-delivery-plan.md).
 
 ### 35. T-Bank перешёл на российские SSL-сертификаты (Минцифры) — ✅ ЗАКРЫТО 2026-08-06
 
@@ -313,7 +313,7 @@ Raw реквизиты находятся только в Web runtime env и в�
 production-эксплуатации fallback бухгалтер/владелец должны подтвердить допустимость получателя,
 кассовый контур, доставку чека и возвратный чек. Raw реквизиты разрешены только в secret
 env/HANDOFF, запрещены в Git/Trello/log/public API. Полный threat model и rollout —
-[bot-acquiring-plan.md](bot-acquiring-plan.md).
+[bot-acquiring-plan.md](../bot-acquiring-plan.md).
 
 ### 30. Служебные bearer-роуты без лимитов — 🟡 ЧАСТИЧНО ЗАКРЫТО (2026-07-28)
 
@@ -831,7 +831,7 @@ headers вне browser service. Отдельный cookie аккаунта-пр�
 контуре и не передаётся donor helpers. SG service, Web→SG и TG→SG прошли readiness smoke с
 тестовой невалидной строкой; до новой cookie и canary 3/3 все денежные автоматические пути
 выключены. План и acceptance — `docs/roblox-plus-buyout-plan.md`,
-deploy-инвариант — `docs/deploy.md`.
+deploy-инвариант — `docs/ops/deploy.md`.
 
 Дополнительный donor guard: buyer-specific preflight возвращает account ID вместе с
 gamepass-данными. Ручной скрипт не может быть выдан с пустым `buyerUserId`, а фоновые
@@ -1779,7 +1779,7 @@ Cookie `wb_code` (path=/, 7 дней) для такого опознания у�
 
 **Гейт выкупа (21.09.2026, в коде):** правила «плохой отзыв → не выкупать» и «старый висяк
 → подтверждение» больше не ручные — `bots/shared/buyout-gate.ts` + `syncBuyoutGate` морозят
-такие заказы автоматически (см. [wb-dbs-delivery-plan.md](wb-dbs-delivery-plan.md#гейт-выкупа-плохой-отзыв-и-старый-висяк-21092026)).
+такие заказы автоматически (см. [wb-dbs-delivery-plan.md](../wb-dbs-delivery-plan.md#гейт-выкупа-плохой-отзыв-и-старый-висяк-21092026)).
 
 **Что изменилось.** До 21.09 ручной Pass ID, чей владелец не совпадал с названным ником,
 был отказом (`OWNER_MISMATCH`) — защита от «вставил чужой номер, робуксы ушли

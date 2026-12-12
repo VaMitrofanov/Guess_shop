@@ -9,7 +9,7 @@ import { formatAdminNotice } from "../../bots/shared/notify-format";
    `thumbnails.roblox.com/v1/users/avatar-3d` с 2025 года отвечает только
    залогиненной сессии (без неё 403 «Invalid authentication data»). Сессия —
    ОТДЕЛЬНЫЙ пустой аккаунт владельца, не донорский (single egress, см.
-   docs/security.md): `ROBLOX_AVATAR_COOKIE` в env Web, значение
+   docs/ops/security.md): `ROBLOX_AVATAR_COOKIE` в env Web, значение
    `.ROBLOSECURITY` с префиксом `_|WARNING…` или без.
 
    Сервер отдаёт браузеру только АДРЕС манифеста (JSON с камерой, рамкой и

@@ -142,7 +142,7 @@ TWA с мусорным Bearer → 401, **заблокированных CSP-н�
 |---|---|---|
 | Боевой ККТ-прогон возвратов (два чека: 400 и 600) | 🔴 открыт с 26.07 | [payments-and-kkt.md](payments-and-kkt.md) |
 | Письменная категория от Т‑Банка | 🔴 открыт | [site-acquiring-master-plan.md](site-acquiring-master-plan.md) §4 |
-| Юрпроверка модели и бренда «Roblox Bank» | 🟡 частично | [security.md](security.md) риск №22 |
+| Юрпроверка модели и бренда «Roblox Bank» | 🟡 частично | [security.md](ops/security.md) риск №22 |
 | Локализация первичной БД в РФ (152-ФЗ) | 🔴 **P0 открыт** | риск №9; Trello `VsFtFKnB` |
 | Возрастная политика и оферта под несовершеннолетних | 🔴 открыт | Trello `YH0YuuUs` |
 
@@ -221,7 +221,7 @@ TWA с мусорным Bearer → 401, **заблокированных CSP-н�
 
 Почему прошло приёмку: `smoke:site` и `smoke-corridor` проверяют HTML, а не исполнение
 скриптов, а server-rendered разметка отдавалась нормально. Исправлено в `6e71853`, инвариант
-закреплён тестом. Детали и вывод для будущего enforce — [security.md](security.md), риск №26.
+закреплён тестом. Детали и вывод для будущего enforce — [security.md](ops/security.md), риск №26.
 
 ### Волна 2 — deploy и приёмка завершены 28.07
 
@@ -347,12 +347,12 @@ D4 (тизер кодов вместо главного CTA), D5 (кликабе
 | Эквайринг, outbox, возвраты, ККТ-матрица | [payments-and-kkt.md](payments-and-kkt.md) |
 | Официальная платёжка Т‑Банка в TG/VK-ботах вместо СБП-QR | [bot-acquiring-plan.md](bot-acquiring-plan.md) |
 | Переезд админки в веб, три админа, вход по Telegram | [admin-console-plan.md](admin-console-plan.md) |
-| Модель угроз и реестр рисков (№1–32) | [security.md](security.md) |
+| Модель угроз и реестр рисков (№1–32) | [security.md](ops/security.md) |
 | ЛК, email/TG/VK identity, доставка почты | [auth-account-readiness-plan.md](auth-account-readiness-plan.md), [email-setup.md](email-setup.md) |
 | WB-гейт, `/guide`, Guide-контейнер | [corridor-and-site.md](corridor-and-site.md) |
 | Боты TG и VK | [bots.md](bots.md) |
 | Админка: desktop `/admin` и TWA | [twa-admin.md](twa-admin.md) |
-| Как деплоится каждый сервис | [deploy.md](deploy.md) |
+| Как деплоится каждый сервис | [deploy.md](ops/deploy.md) |
 | Правила работы с доской | [trello-workflow.md](trello-workflow.md) |
 
 ### Направления вне периметра запуска
@@ -366,7 +366,7 @@ D4 (тизер кодов вместо главного CTA), D5 (кликабе
 | Коды активации Roblox (новый товар) | [roblox-codes-plan.md](roblox-codes-plan.md) | этапы K0–K9 не начаты; на витрине только тизер |
 | B2B-контур «Антон» | [b2b-saas.md](b2b-saas.md) | работает; этапы 5.10–5.11 ждут утверждения |
 | Транспорт выкупа геймпассов | [roblox-plus-buyout-plan.md](roblox-plus-buyout-plan.md) | ручной выкуп; автовыкуп открыт |
-| Защита от вскрытия кодов на ПВЗ | [security.md](security.md) риск №15 | план утверждён 13.07, реализация не начата |
+| Защита от вскрытия кодов на ПВЗ | [security.md](ops/security.md) риск №15 | план утверждён 13.07, реализация не начата |
 
 ---
 

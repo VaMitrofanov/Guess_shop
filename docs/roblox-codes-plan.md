@@ -164,7 +164,7 @@
   а не «прочитали → решили → записали». Аналог single-flight lock, который уже применён в
   донорском выкупе.
 
-Новый риск в `docs/security.md` завести отдельно: «предъявительские коды в БД».
+Новый риск в `docs/ops/security.md` завести отдельно: «предъявительские коды в БД».
 
 ---
 
@@ -181,7 +181,7 @@
   параллельную сущность заказа. Иначе получим второй `Order`-контур и второй набор багов
   (легаси-слой уже показал, чем это кончается).
 
-Миграция аддитивная; порядок — как в `docs/deploy.md`: `migrate status` → аудит SQL →
+Миграция аддитивная; порядок — как в `docs/ops/deploy.md`: `migrate status` → аудит SQL →
 `migrate deploy` → проверка. Ключ шифрования появляется в env **до** первого кода в БД.
 
 ---
@@ -295,5 +295,5 @@ K0 — не бумажная формальность: без ответа по 
 - Платежи/ККТ/refund/outbox: [payments-and-kkt.md](payments-and-kkt.md).
 - Общий launch-порядок и гейты: [site-acquiring-master-plan.md](site-acquiring-master-plan.md).
 - Логика предъявительских инструментов: `PLAN-wb-antifraud.md` (локальный), риск №15.
-- Риски: [security.md](security.md).
+- Риски: [security.md](ops/security.md).
 - Т‑Банк/эквайринг статус: [tbank-precheck-2026-07-17.md](archive/tbank-precheck-2026-07-17.md).

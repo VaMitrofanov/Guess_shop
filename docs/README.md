@@ -29,9 +29,9 @@
 
 ## Эксплуатация (будущая ops/)
 
-- [deploy.md](deploy.md) — выкатка одной волной, Coolify, webhook.
-- [security.md](security.md) — риски и защита; новый риск — сюда.
-- [database.md](database.md) — схема, миграции, триггеры.
+- [deploy.md](ops/deploy.md) — выкатка одной волной, Coolify, webhook.
+- [security.md](ops/security.md) — риски и защита; новый риск — сюда.
+- [database.md](ops/database.md) — схема, миграции, триггеры.
 
 ## Планы, статус которых надо сверить
 

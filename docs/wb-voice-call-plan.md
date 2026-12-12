@@ -13,7 +13,7 @@ Voximplant, но международный** — он годится в лаб�
 
 Смежные документы: [wb-dbs-delivery-plan.md](wb-dbs-delivery-plan.md) — сам контур DBS,
 [wb-chat-opener-plan.md](wb-chat-opener-plan.md) — та же проблема, решённая через
-автоматизацию кабинета WB, [security.md](security.md) — режим обращения с ПД покупателя.
+автоматизацию кабинета WB, [security.md](ops/security.md) — режим обращения с ПД покупателя.
 
 ---
 

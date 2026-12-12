@@ -33,8 +33,8 @@
 
 | Блок | Главные файлы |
 |---|---|
-| Заказ: «живой», статус, заморозка, пометки | `bots/shared/active-order.ts` (живой заказ, списки «живой» и «можно менять пасс»), `bots/shared/order-hold.ts`, `buyout-gate.ts`, `order-*.ts` |
-| Геймпасс и ключ | `bots/shared/gamepass-plan.ts` (план и разбивка), `gamepass-acceptance.ts` (правило приёма), `gamepass-quest.ts` (экраны квеста в ботах), `gamepass-autocreate.ts`, `key-scopes.ts` (права ключа), `no-place.ts`, `gp-autopickup.ts` |
+| Заказ: «живой», статус, заморозка, пометки | `bots/shared/order-status.ts` (группы статусов, переходы, `moveOrder()`), `active-order.ts` (живой заказ), `order-hold.ts`, `buyout-gate.ts`, `order-*.ts` |
+| Геймпасс и ключ | `bots/shared/gamepass-plan.ts` (план и разбивка), `gamepass-acceptance.ts` (правило приёма), `gamepass-quest.ts` (экраны квеста в ботах), `gamepass-autocreate.ts`, `key-scopes.ts` (права ключа), `roblox-api-key-store.ts` (ключ: `state`, `scopes`), `key-outcomes.ts` (исходы строками), `no-place.ts`, `gp-autopickup.ts` |
 | Выкуп | `src/lib/rbxruby-buyout.ts`, `buyout-*.ts`, `src/lib/browser-purchase.ts` |
 | Клиент | `bots/shared/order-contacts.ts`, `account-merge.ts`, `buyer-contact.ts`, `src/lib/capture-nick.ts` |
 | Деньги | `src/lib/wb-api.ts`, `src/lib/tinkoff.ts`, `bots/shared/payment-outbox.ts` |
@@ -75,11 +75,11 @@
 | | Понятие | Где живёт сейчас | Проверь ещё | Цель — один дом |
 |---|---|---|---|---|
 | **A** | Путь клиента: шаги, тексты, кнопки | инструкция, TG, ВК, чат WB, ИИ | все пять каналов; лимиты: кнопка ВК ≤ 40, сообщение WB ≤ 1000, HTML Telegram без голых `< >` | `bots/shared/flows/*` — сценарий один раз, каналы рисуют |
-| **A** | Права ключа и ответы на ошибки | `key-scopes.ts` импортируют 6 файлов, но строка прав написана руками ещё в ~11 | сайт, оба бота, чат WB, база ИИ | `key-scopes.ts` — единственный источник + тест-сторож |
+| **A** | Права ключа и ответы на ошибки | `key-scopes.ts` (`GAMEPASS_WRITE`, `UNIVERSE_WRITE`); остаток копий — в тесте `key-scopes-source` (может только падать) | сайт, ЛК, оба бота, чат WB, база ИИ | ✓ источник один с 12.12; JSX инструкции и тексты чата WB — по мере правки |
 | **B** | Карточка заказа в TWA и на сайте | 9 пар: BuyerJourney ↔ buyer-journey-panel, GamepassTools ↔ gamepass-tools, OrderSheet ↔ order-editor, NickGamepasses ↔ order-detail-tools, FirstInLineBlock ↔ first-in-line-panel, HomeV3Twa ↔ home-v3, RbxrubyTwa ↔ rbxruby-panel, Dashboard ↔ overview-screen, WbDeliveryScreen ↔ wb-delivery-client | парный компонент | логика в `src/lib/*-view.ts` |
 | **B** | Карточка «ждёт выкупа» в беседе | `bots/shared/admin-order-card.ts` (текст), отправка — `admin.ts` и `src/lib/admin-card.ts` | — (сведено 12.12) | ✓ |
 | **C** | Запросы к Roblox | `bots/shared/roblox-reads.ts` (ник, профиль, аватар, карточка пасса); транспорты — `bots/shared/roblox.ts`, `src/lib/roblox.ts` + мост | тесты обоих транспортов (`roblox-reads`, `roblox-bridge-egress`, `gamepass-details-source`) | ✓ чтения сведены 12.12; поиск игр — `roblox-owned-games.ts` |
-| **D** | Статус заказа | ~120 списков статусов в 44 файлах; статус пишут ~22 файла; `readyAt` — триггер | кнопки TWA и сайта, живой заказ, свипы и гейт, RBXRUBY, счётчики вкладок | `order-status.ts`: группы + `moveOrder()` |
+| **D** | Статус заказа | `bots/shared/order-status.ts`: группы, таблица переходов, `moveOrder()` (статус + событие). Переведён `api/twa/orders`; остальные ~20 писателей и 129 списков — по очереди (тест держит базу `scripts/status-lists-baseline.json`); `readyAt` — триггер | кнопки TWA и сайта, живой заказ, свипы и гейт, RBXRUBY, счётчики вкладок | дом есть; переводить писателей по файлу |
 | **D** | Живой заказ | `bots/shared/active-order.ts` (боты и сайт) | строка заказа в ЛК (`ActiveOrderBar`) | ✓ (сведено 12.12) |
 | **E** | Ник и аккаунт клиента | `WbOrder.robloxUsername`, `probableNick`, `WbCode.robloxNick`, `UserRobloxAccount`, `RobloxApiKey.robloxUsername`, события `AUDIT_NICK_ENTERED` | все чтения ника: карточки, уведы, ИИ, выкуп, ЛК | снимок клиента `buyer-snapshot.ts` |
 | — | Возраст заказа | `bots/shared/order-age.ts` (сайт — реэкспорт) | — | ✓ (сведено 12.12) |
@@ -104,8 +104,10 @@
 - Ключ — ровно две строки прав: `game-pass:write` и `universe:write` (`key-scopes.ts`).
 - Брошенная оплата старше 2 ч — не живой заказ (`active-order.ts`).
 - После отказа (REJECTED) покупатель может сменить пасс; после выкупа — нет (`CHANGEABLE_ORDER_STATUSES`).
+- Статус меняет только `moveOrder()` (или `planOrderMove()` в пакете транзакции) — без него переход не попадёт в журнал заказа.
+- Игру, созданную ключом, ищем в `RobloxCreatedUniverse` до создания новой (24 ч) — иначе вторая игра на аккаунте клиента.
 - Все уведы админам — через `formatAdminNotice` + `orderRef` (тест `admin-notice-style`).
-- `NEXT_PUBLIC_*` вшиваются при сборке; env — в Coolify до пуша (`docs/deploy.md`).
+- `NEXT_PUBLIC_*` вшиваются при сборке; env — в Coolify до пуша (`docs/ops/deploy.md`).
 - `prisma/migrations/*` применённых миграций не править — сломается сверка миграций.
 
 ## Проверки

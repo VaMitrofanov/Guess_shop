@@ -191,7 +191,7 @@ Report-Only со строгой политикой уже едет паралл�
 `/api/observability/csp-report` отвечает 204.
 
 **Риск.** На сайте, который принимает деньги, это главный отсутствующий барьер против XSS.
-Известный риск №26 в [security.md](../security.md).
+Известный риск №26 в [security.md](../ops/security.md).
 
 **Что делать.** Снять отчёт `[csp-report]` из логов Web за период с реальным трафиком
 (iPhone Safari, Android Chrome, Telegram WebView, VK WebView), устранить оставшиеся
@@ -623,7 +623,7 @@ Mastercard — просто два круга без словесного зна
 3. **Каждая задача с логикой обязана принести тест.** Если поведение нельзя покрыть unit-тестом,
    в описании задачи указан ручной прогон — выполнить и записать результат в `HANDOFF.md`.
 4. **Документация — в том же коммите** (правило `AGENTS.md`): затронул поведение — правь
-   соответствующий файл `docs/`; новый риск — `docs/security.md`; итог сессии — `HANDOFF.md`.
+   соответствующий файл `docs/`; новый риск — `docs/ops/security.md`; итог сессии — `HANDOFF.md`.
 5. **Ничего не деплоить в прод без явного «го» владельца.** Push в `main` запускает автодеплой
    Web/TG/VK — это уже прод. Guide автодеплоем **не** покрывается.
 6. **Секреты не выводить** — ни в чат, ни в логи, ни в документацию. Только в Coolify.
@@ -657,7 +657,7 @@ node scripts/smoke-corridor.mjs
 ```
 
 **Приёмка:** искусственно испортить ожидание (или дождаться следующего деплоя Web без Guide) →
-тревога приходит в админ-чат. Записать в `docs/deploy.md`.
+тревога приходит в админ-чат. Записать в `docs/ops/deploy.md`.
 
 #### 0.3 · Один канонический хост (S1) — **требует подтверждения владельца**
 
@@ -696,7 +696,7 @@ curl -s  https://robloxbank.ru/api/health                      # ok
   Coolify production scope Web, redeploy.
 - `TBANK_DIAGNOSTIC_JSON_LOGS` в **preview** scope → `false` (в production уже `false`).
 - Проверить, что пароль терминала, засветившийся 27.07 на скриншоте, перевыпущен в кабинете
-  Т‑Банка (открытый риск в `docs/security.md`, раздел «Пароль production-терминала раскрыт»).
+  Т‑Банка (открытый риск в `docs/ops/security.md`, раздел «Пароль production-терминала раскрыт»).
 
 ---
 
@@ -1144,7 +1144,7 @@ UPPERCASE-бейджи с `letter-spacing`, и не мельче 12 px.
 | S5 | `rateLimit` на `/api/admin/diag` и `/api/admin/wb-codes` | 10 запросов / 5 мин по IP |
 | S6 | Убрать ссылку на `/admin/login` с `/login` | `login/page.tsx:92` |
 | S7 | HSTS `includeSubDomains` | `next-security.ts:99`; `preload` — только после проверки всех поддоменов |
-| S8 | Документировать ограничение лимитера | `docs/deploy.md`: «Web не масштабируется горизонтально без переезда rate-limit в Redis» |
+| S8 | Документировать ограничение лимитера | `docs/ops/deploy.md`: «Web не масштабируется горизонтально без переезда rate-limit в Redis» |
 | F8 | Письма клиенту на ключевых событиях | `payment.confirmed` и завершение заказа — при отсутствии `tgId`/`vkId` слать письмо через существующий mailer |
 | F9 | Поздняя оплата после авто-отмены | В ветке `CONFIRMED` webhook проверять `benefitsRevertedAt` и либо списывать бонус повторно, либо помечать заказ для оператора |
 | F10 | Разбор `SUBMIT_UNKNOWN` возвратов | Роут/экран сверки: «подтвердить по выписке» / «снять резерв» |
@@ -1199,7 +1199,7 @@ refund и outbox от гейта **не зависят** — уже принят
 ## 10. Связанные документы
 
 - [ultra-review-2026-07-25.md](ultra-review-2026-07-25.md) — предыдущее ревью, U1–U18 (закрыты)
-- [security.md](../security.md) — риски №26 (CSP), №9 (ПД), №15 (ПВЗ-фрод) остаются открытыми
+- [security.md](../ops/security.md) — риски №26 (CSP), №9 (ПД), №15 (ПВЗ-фрод) остаются открытыми
 - [site-acquiring-master-plan.md](../site-acquiring-master-plan.md) — этапы 5–7 и §9–§10
 - [site-launch-implementation-plan.md](../site-launch-implementation-plan.md) — controlled rollout
 - [payments-and-kkt.md](../payments-and-kkt.md) — outbox, refund, ККТ-матрица
