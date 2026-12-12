@@ -130,12 +130,19 @@ export async function listOwnedUniverses(userId: number | string, get: JsonGet):
           .filter((id) => Number.isFinite(id) && id > 0 && !knownPlaces.has(id)),
       ),
     ].slice(0, MAX_PLACES);
+    /* 12.12.2026: у новых аккаунтов стартовый «<ник>'s Place» лежит в
+       инвентаре, а Roblox на его опыт отвечает 200 `{"universeId":null}` —
+       опыта за плейсом нет. Это «игры нет», а не «Roblox не ответил»: раньше
+       такой плейс шёл в нерешённые, итог был `error`, и ключ получал
+       «network» (каждый час заново), а сайт — «не смогли проверить игры». */
     const resolved = await mapLimit(placeIds, CONCURRENCY, async (placeId) => {
       const res = await get(`https://apis.roblox.com/universes/v1/places/${placeId}/universe`);
+      if (res?.ok && res.body && res.body.universeId === null) return "no_universe" as const;
       const universeId = res?.ok ? res.body?.universeId : null;
       return universeId != null ? { universeId: String(universeId), placeId } : null;
     });
     for (const hit of resolved) {
+      if (hit === "no_universe") continue;
       if (!hit) {
         unresolvedPlaces++;
         continue;

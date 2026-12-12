@@ -131,3 +131,41 @@ describe("parseExperienceRef", () => {
     expect(parseExperienceRef("моя игра")).toBeNull();
   });
 });
+
+/* 12.12.2026: стартовый плейс нового аккаунта без опыта — Roblox отвечает
+   200 {"universeId":null}. Это «игры нет», а не сбой Roblox (было `error` →
+   ключ получал «network», и часовой повтор крутил его вхолостую). */
+describe("плейс без опыта", () => {
+  it("единственный плейс с universeId:null → игры нет", async () => {
+    const { get } = fakeGet((url) => {
+      if (url.includes("/games?accessFilter=Public")) return PUBLIC_EMPTY;
+      if (url.includes("inventory/9")) return { status: 200, body: { data: [{ assetId: 71087675325132 }] } };
+      if (url.includes("places/71087675325132/universe")) return { status: 200, body: { universeId: null } };
+      return { status: 404, body: {} };
+    });
+    expect(await listOwnedUniverses(1, get)).toEqual({ universes: [], visibility: "none" });
+  });
+
+  it("плейс без опыта рядом с настоящей игрой — игра находится", async () => {
+    const { get } = fakeGet((url) => {
+      if (url.includes("/games?accessFilter=Public")) return PUBLIC_EMPTY;
+      if (url.includes("inventory/9")) return { status: 200, body: { data: [{ assetId: 1 }, { assetId: 2 }] } };
+      if (url.includes("places/1/universe")) return { status: 200, body: { universeId: null } };
+      if (url.includes("places/2/universe")) return { status: 200, body: { universeId: 555 } };
+      return { status: 404, body: {} };
+    });
+    const owned = await listOwnedUniverses(1, get);
+    expect(owned.visibility).toBe("ok");
+    expect(owned.universes.map((u) => u.universeId)).toEqual(["555"]);
+  });
+
+  it("Roblox не ответил на плейс — по-прежнему ошибка, а не «игры нет»", async () => {
+    const { get } = fakeGet((url) => {
+      if (url.includes("/games?accessFilter=Public")) return PUBLIC_EMPTY;
+      if (url.includes("inventory/9")) return { status: 200, body: { data: [{ assetId: 1 }] } };
+      if (url.includes("places/1/universe")) return { status: 503, body: {} };
+      return { status: 404, body: {} };
+    });
+    expect((await listOwnedUniverses(1, get)).visibility).toBe("error");
+  });
+});
