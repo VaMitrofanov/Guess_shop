@@ -30,7 +30,7 @@ describe("контракт разбитого выкупа", () => {
     // Робуксы уже списаны: упасть между покупкой и записью можно, и тогда
     // повторное нажатие обязано увидеть, что часть оплачена.
     const markIdx = route.indexOf("purchasedAt: new Date()");
-    const completeIdx = route.indexOf('status: "COMPLETED", buyoutErrorCode: null, purchaseRate: currentRate, purchaserUsername');
+    const completeIdx = route.indexOf('fromAny: ["PENDING", "IN_PROGRESS", "ERROR"], to: "COMPLETED"');
     expect(markIdx).toBeGreaterThan(-1);
     expect(completeIdx).toBeGreaterThan(-1);
     expect(markIdx).toBeLessThan(completeIdx);
@@ -38,7 +38,7 @@ describe("контракт разбитого выкупа", () => {
 
   it("заказ закрывается только когда куплены все части", () => {
     expect(route).toContain("if (!splitIsComplete(fresh))");
-    expect(route).toContain('status: "IN_PROGRESS"');
+    expect(route).toContain('to: "IN_PROGRESS"');
   });
 
   it("себестоимость считается по сумме списаний, а не по последнему", () => {
@@ -217,7 +217,7 @@ describe("снятие разбивки без покупок", () => {
   const route = readFileSync(path.join(__dirname, "..", "app", "api", "twa", "orders", "route.ts"), "utf8");
   const branch = route.slice(route.indexOf('if (action === "clear-gamepass-split")'), route.indexOf('if (action === "rebind-order")'));
   test("пасс заказа — только часть суммы → заказ снова ждёт один пасс", () => {
-    expect(branch).toContain('status: "AWAITING_GAMEPASS"');
+    expect(branch).toContain('to: "AWAITING_GAMEPASS"');
     expect(branch).toContain("gamepassUrl: null");
     expect(branch).toContain("purchased.length === 0");
     expect(branch).toContain("headPart.amount < order.amount");

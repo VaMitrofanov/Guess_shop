@@ -1,6 +1,9 @@
 import "server-only";
 
+import type { WbOrderStatus } from "@prisma/client";
+
 import { prisma } from "@/lib/prisma";
+import { recordOrderMove } from "../../bots/shared/order-status";
 
 /* ─────────────────────────────────────────────────────────────────────────────
    Журнал переходов статуса заказа (решение О5 от 03.09.2026).
@@ -16,15 +19,13 @@ import { prisma } from "@/lib/prisma";
    важнее записи о нём.
    ───────────────────────────────────────────────────────────────────────── */
 
-export const ORDER_STATUS_EVENT = "ORDER_STATUS_CHANGED";
+// Формат записи и ключ — в `bots/shared/order-status.ts` (общий с `moveOrder`).
+export { ORDER_STATUS_EVENT } from "../../bots/shared/order-status";
 
 /**
- * Записать переход статуса.
- *
- * `idempotencyKey` уникален глобально, а один и тот же переход законно
- * случается несколько раз (PENDING → ERROR → PENDING → ERROR), поэтому в ключ
- * входит момент времени: дедуплицировать тут нечего, каждая смена — отдельный
- * факт.
+ * Записать переход статуса, уже сделанный другим запросом. Новый код —
+ * `moveOrder()` / `planOrderMove()` из `bots/shared/order-status.ts`: статус и
+ * журнал одним вызовом.
  */
 export async function recordOrderStatusChange(opts: {
   orderId: string;
@@ -38,23 +39,5 @@ export async function recordOrderStatusChange(opts: {
   extra?: Record<string, unknown>;
 }): Promise<void> {
   if (opts.from === opts.to) return;
-  try {
-    await prisma.orderEvent.create({
-      data: {
-        orderId: opts.orderId,
-        type: ORDER_STATUS_EVENT,
-        idempotencyKey: `status:${opts.orderId}:${opts.from ?? "—"}>${opts.to}:${Date.now()}`,
-        payload: {
-          from: opts.from,
-          to: opts.to,
-          actor: opts.actor,
-          ...(opts.reason ? { reason: opts.reason } : {}),
-          ...(opts.extra ?? {}),
-          at: new Date().toISOString(),
-        },
-      },
-    });
-  } catch (err) {
-    console.warn("[order-status-event] не записан:", err instanceof Error ? err.message : err);
-  }
+  await recordOrderMove(prisma, { ...opts, to: opts.to as WbOrderStatus });
 }

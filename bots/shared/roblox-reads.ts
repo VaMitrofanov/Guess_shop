@@ -96,7 +96,13 @@ export async function readAvatarHeadshot(http: RobloxHttp, userId: string | numb
 
 /** Разбор `product-info`; `null` — ответ не про пасс. */
 export function parseGamepassCard(d: unknown): GamepassCard | null {
-  const body = d as Record<string, any> | null;
+  const body = d as {
+    TargetId?: unknown;
+    Name?: string;
+    PriceInRobux?: number | null;
+    IsForSale?: boolean;
+    Creator?: { Id?: number; CreatorTargetId?: number; Name?: unknown };
+  } | null;
   if (!body?.TargetId) return null;
   return {
     id: String(body.TargetId),

@@ -44,7 +44,7 @@ describe("пути выкупа под гардом", () => {
   });
 
   it("TWA «Выкуплено» (ручная отметка)", () => {
-    expectGuardBefore(block(route, 'if (action === "complete")', 'if (action === "resend-completed-notice")'), 'status: "COMPLETED"');
+    expectGuardBefore(block(route, 'if (action === "complete")', 'if (action === "resend-completed-notice")'), 'to: "COMPLETED"');
   });
 
   it("TWA отметка части разбивки", () => {
@@ -56,7 +56,7 @@ describe("пути выкупа под гардом", () => {
   });
 
   it("TWA привязка пасса и создание по ключу (ставят в очередь)", () => {
-    expectGuardBefore(block(route, 'if (action === "attach-gamepass")', 'if (action === "create-gamepass-by-key")'), 'status: "PENDING"');
+    expectGuardBefore(block(route, 'if (action === "attach-gamepass")', 'if (action === "create-gamepass-by-key")'), 'to: "PENDING"');
     expect(block(route, 'if (action === "create-gamepass-by-key")', 'if (action === "user-history")')).toContain("assertOrderBuyable");
   });
 

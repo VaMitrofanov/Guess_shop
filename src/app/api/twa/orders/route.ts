@@ -1,4 +1,4 @@
-import type { OrderSource, Prisma } from "@prisma/client";
+import type { OrderSource, Prisma, WbOrderStatus } from "@prisma/client";
 import { revalidateTag } from "next/cache";
 import { after, NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/admin-access";
@@ -53,6 +53,7 @@ import {
   type StoredPart,
 } from "@/lib/order-gamepass-split";
 import { FLAG_META, ackFlags } from "../../../../../bots/shared/order-flags";
+import { moveOrder, planOrderMove } from "../../../../../bots/shared/order-status";
 import {
   TAB_SQL,
   buildTabWhere, isGamepassExportTab, loadGamepassExport, orderByForTab,
@@ -1675,14 +1676,12 @@ export async function POST(req: NextRequest) {
   if (action === "set-error") {
     if (![...ERRORABLE_STATUSES, "ERROR"].includes(order.status))
       return NextResponse.json({ error: "Cannot set error on this order" }, { status: 400 });
-    await prisma.wbOrder.update({
-      where: { id: orderId },
-      data:  { status: "ERROR" },
-    });
-    await recordOrderStatusChange({
+    const marked = await moveOrder(prisma, {
       orderId, from: order.status, to: "ERROR", actor: `admin:${actor.displayName}`,
       extra: { wbCode: order.wbCode },
     });
+    if (!marked.moved && order.status !== "ERROR")
+      return NextResponse.json({ error: "Заказ уже перемещён другим администратором" }, { status: 409 });
     cachedCounts = null;
     return NextResponse.json({ ok: true });
   }
@@ -1696,17 +1695,14 @@ export async function POST(req: NextRequest) {
     if (!recovery.ok) {
       return NextResponse.json({ error: recovery.error }, { status: recovery.status });
     }
-    const restored = await prisma.wbOrder.updateMany({
-      where: { id: orderId, status: "ERROR" },
+    const restored = await moveOrder(prisma, {
+      orderId, from: "ERROR", to: "PENDING", actor: `admin:${actor.displayName}`,
       data: recovery.data,
-    });
-    if (restored.count !== 1) {
-      return NextResponse.json({ error: "Заказ уже перемещён другим администратором" }, { status: 409 });
-    }
-    await recordOrderStatusChange({
-      orderId, from: order.status, to: "PENDING", actor: `admin:${actor.displayName}`,
       extra: { wbCode: order.wbCode, why: "restore-to-buyout" },
     });
+    if (!restored.moved) {
+      return NextResponse.json({ error: "Заказ уже перемещён другим администратором" }, { status: 409 });
+    }
     cachedCounts = null;
     return NextResponse.json({ ok: true, status: "PENDING" });
   }
@@ -1734,10 +1730,18 @@ export async function POST(req: NextRequest) {
       actor.displayName,
     );
     if (!rebuy.ok) return NextResponse.json({ error: rebuy.error }, { status: rebuy.status });
+    const rebuyMove = planOrderMove({
+      orderId, from: "COMPLETED", to: "PENDING", actor: `admin:${actor.displayName}`,
+      data: rebuy.data,
+      reason: rebuy.data.rebuyReason,
+      extra: { wbCode: order.wbCode, why: "rebuy" },
+    });
+    // Журнал — в той же пачке и только если заказ правда сдвинулся: условие
+    // повторяет `where` перехода, иначе запись соврала бы о гонке админов.
     const [moved] = await prisma.$transaction([
       prisma.wbOrder.updateMany({
         where: { id: orderId, status: "COMPLETED", heldAt: null },
-        data: rebuy.data,
+        data: rebuyMove.data,
       }),
       ...(splitParts.length > 0
         ? [prisma.wbOrderGamepass.updateMany({
@@ -1749,11 +1753,7 @@ export async function POST(req: NextRequest) {
     if (moved.count !== 1) {
       return NextResponse.json({ error: "Заказ уже перемещён другим администратором" }, { status: 409 });
     }
-    await recordOrderStatusChange({
-      orderId, from: "COMPLETED", to: "PENDING", actor: `admin:${actor.displayName}`,
-      reason: rebuy.data.rebuyReason,
-      extra: { wbCode: order.wbCode, why: "rebuy" },
-    });
+    if (rebuyMove.event) await prisma.orderEvent.create(rebuyMove.event).catch((err) => console.warn("[twa/orders] rebuy: журнал не записан:", err));
     cachedCounts = null;
     return NextResponse.json({
       ok: true,
@@ -1810,7 +1810,6 @@ export async function POST(req: NextRequest) {
 
     const stamp = new Date().toISOString().slice(0, 10);
     const data: any = {
-      status: newStatus,
       adminNote: appendOrderAudit(
         order.adminNote,
         `[ПЕРЕНОС ${stamp} от ${actor.displayName}] ${order.status}→${newStatus} (${target}): ${note}`,
@@ -1841,7 +1840,14 @@ export async function POST(req: NextRequest) {
       data.pendingAt = new Date();
     }
 
-    await prisma.wbOrder.update({ where: { id: orderId }, data });
+    // До 12.12.2026 перенос менял статус без записи в журнал — лента заказа молчала.
+    const movedTo = await moveOrder(prisma, {
+      orderId, from: order.status, to: newStatus as WbOrderStatus, actor: `admin:${actor.displayName}`,
+      data, reason: note, manual: true,
+      extra: { wbCode: order.wbCode, why: "move-to", target },
+    });
+    if (!movedTo.moved)
+      return NextResponse.json({ error: "Заказ уже перемещён другим администратором" }, { status: 409 });
     cachedCounts = null;
     return NextResponse.json({ ok: true });
   }
@@ -1864,11 +1870,16 @@ export async function POST(req: NextRequest) {
       ? splitParts.reduce((sum, p) => sum + (Number(p.chargedPrice) || Math.ceil(p.amount / 0.7)), 0)
       : Math.ceil(order.amount / 0.7);
     const money = buildOrderProfitSnapshot(order, settings ?? {}, purchaseRobux);
+    const completeMove = planOrderMove({
+      orderId, from: order.status, to: "COMPLETED", actor: `admin:${actor.displayName}`,
+      // ⚡ живёт, пока заказ в очереди: закрытый заказ «первым» не бывает.
+      data: { buyoutErrorCode: null, purchaseRate: currentRate, completedAt: new Date(), priorityAt: null, priorityBy: null, ...(money ?? {}) },
+      extra: { wbCode: order.wbCode, amount: order.amount, gross: purchaseRobux },
+    });
     await prisma.$transaction([
       prisma.wbOrder.update({
         where: { id: orderId },
-        // ⚡ живёт, пока заказ в очереди: закрытый заказ «первым» не бывает.
-        data:  { status: "COMPLETED", buyoutErrorCode: null, purchaseRate: currentRate, completedAt: new Date(), priorityAt: null, priorityBy: null, ...(money ?? {}) },
+        data:  completeMove.data,
       }),
       // Ручное «Выкуплено» закрывает и оставшиеся части: заказ не может быть
       // выполнен, пока в нём висят невыкупленные куски — иначе карточка
@@ -1879,11 +1890,8 @@ export async function POST(req: NextRequest) {
             data: { purchasedAt: new Date() },
           })]
         : []),
+      ...(completeMove.event ? [prisma.orderEvent.create(completeMove.event)] : []),
     ]);
-    await recordOrderStatusChange({
-      orderId, from: order.status, to: "COMPLETED", actor: `admin:${actor.displayName}`,
-      extra: { wbCode: order.wbCode, amount: order.amount, gross: purchaseRobux },
-    });
     cachedCounts = null;
     /* Уведомление клиенту уходит ТОЛЬКО здесь — при закрытии всего заказа.
        Отметка отдельной части (`mark-split-part`) клиенту не видна: он получил
@@ -2020,14 +2028,13 @@ export async function POST(req: NextRequest) {
     if (!REJECTABLE_STATUSES.includes(order.status))
       return NextResponse.json({ error: "Cannot reject this order" }, { status: 400 });
     const rejectionReason = String(reason ?? "не указана");
-    await prisma.wbOrder.update({
-      where: { id: orderId },
-      data:  { status: "REJECTED", buyoutErrorCode: null, rejectionReason, priorityAt: null, priorityBy: null },
-    });
-    await recordOrderStatusChange({
+    const rejected = await moveOrder(prisma, {
       orderId, from: order.status, to: "REJECTED", actor: `admin:${actor.displayName}`,
+      data: { buyoutErrorCode: null, rejectionReason, priorityAt: null, priorityBy: null },
       reason: rejectionReason, extra: { wbCode: order.wbCode },
     });
+    if (!rejected.moved)
+      return NextResponse.json({ error: "Заказ уже перемещён другим администратором" }, { status: 409 });
     cachedCounts = null;
     notifyOrderRejected(order.user, order.wbCode, rejectionReason, order.amount).catch(() => {});
     return NextResponse.json({ ok: true });
@@ -2100,9 +2107,10 @@ export async function POST(req: NextRequest) {
       if (!replacement) {
         const wasRegional = order.buyoutErrorCode === BUYOUT_ERROR_REGIONAL_PRICE;
         const line = `[РЕГ-ЦЕНА ${stamp}] GP ${gpId}: донор ${original.price} R$, база ${original.basePriceInRobux} R$; полная замена по нику не найдена`;
-        await prisma.wbOrder.update({
-          where: { id: orderId },
-          data: { status: "ERROR", buyoutErrorCode: BUYOUT_ERROR_REGIONAL_PRICE },
+        await moveOrder(prisma, {
+          orderId, from: null, to: "ERROR", actor: `admin:${actor.displayName}`,
+          data: { buyoutErrorCode: BUYOUT_ERROR_REGIONAL_PRICE },
+          reason: "региональная цена", extra: { wbCode: order.wbCode, gamepassId: gpId },
         });
         await appendAdminNote(orderId, line);
         cachedCounts = null;
@@ -2211,13 +2219,13 @@ export async function POST(req: NextRequest) {
         if (!splitIsComplete(fresh)) {
           // Заказ остаётся в очереди: покупатель не получил всё оплаченное,
           // и уведомлять его об исполнении рано.
-          await prisma.wbOrder.update({
-            where: { id: orderId },
+          await moveOrder(prisma, {
+            orderId, from: null, to: "IN_PROGRESS", actor: `admin:${actor.displayName}`,
             data: {
               gamepassUrl: nextPart ? `https://www.roblox.com/game-pass/${nextPart.gamepassId}` : order.gamepassUrl,
-              status: "IN_PROGRESS",
               buyoutErrorCode: null,
             },
+            extra: { wbCode: order.wbCode, why: "split-part", part: activePart.position + 1, gross: chargedPrice },
           });
           cachedCounts = null;
           await notifyRetailBuyoutAdmins({
@@ -2251,9 +2259,11 @@ export async function POST(req: NextRequest) {
           )
         : chargedPrice;
       const money = buildOrderProfitSnapshot(order, settings ?? {}, totalCharged);
-      await prisma.wbOrder.updateMany({
-        where: { id: orderId, status: { in: ["PENDING", "IN_PROGRESS", "ERROR"] } },
-        data: { status: "COMPLETED", buyoutErrorCode: null, purchaseRate: currentRate, purchaserUsername, completedAt: new Date(), priorityAt: null, priorityBy: null, ...(money ?? {}) },
+      await moveOrder(prisma, {
+        orderId, from: order.status, fromAny: ["PENDING", "IN_PROGRESS", "ERROR"], to: "COMPLETED",
+        actor: `admin:${actor.displayName}`,
+        data: { buyoutErrorCode: null, purchaseRate: currentRate, purchaserUsername, completedAt: new Date(), priorityAt: null, priorityBy: null, ...(money ?? {}) },
+        extra: { wbCode: order.wbCode, amount: order.amount, gross: totalCharged, why: "buyout" },
       });
       cachedCounts = null;
       notifyOrderCompleted(order.user, orderId, order.amount, order.isDirectOrder ?? false).catch(() => {});
@@ -2281,14 +2291,16 @@ export async function POST(req: NextRequest) {
 
     const infrastructureFailure = isBrowserInfrastructureFailure(purchaseResult.reason ?? purchaseResult.msg);
     if (!infrastructureFailure) {
-      await prisma.wbOrder.updateMany({
-        where: { id: orderId, status: { in: ["PENDING", "IN_PROGRESS"] } },
+      await moveOrder(prisma, {
+        orderId, from: order.status, fromAny: ["PENDING", "IN_PROGRESS"], to: "ERROR",
+        actor: `admin:${actor.displayName}`,
         data: {
-          status: "ERROR",
           buyoutErrorCode: /already.?own/i.test(purchaseResult.reason ?? purchaseResult.msg)
             ? "GAMEPASS_REUSED"
             : null,
         },
+        reason: String(purchaseResult.reason ?? purchaseResult.msg ?? "").slice(0, 200) || null,
+        extra: { wbCode: order.wbCode, why: "buyout-failed" },
       });
       cachedCounts = null;
     }
@@ -2607,17 +2619,17 @@ export async function POST(req: NextRequest) {
     const auditNote = `[GP-ATTACH ${now}] ${gamepassUrl} (вручную из TWA)`;
     const existingNote = order.adminNote ? order.adminNote + "\n" : "";
 
-    await prisma.wbOrder.update({
-      where: { id: orderId },
+    await moveOrder(prisma, {
+      orderId, from: order.status, to: "PENDING", actor: `admin:${actor.displayName}`,
       data: {
         gamepassUrl,
-        status: "PENDING",
         pendingAt: order.status === "PENDING" ? order.pendingAt : new Date(),
         rejectionReason: null,
         adminId: null,
         adminNote: (existingNote + auditNote).slice(0, 2000),
         buyoutErrorCode: null,
       },
+      extra: { wbCode: order.wbCode, why: "attach-gamepass" },
     });
     cachedCounts = null;
 
@@ -2880,6 +2892,12 @@ export async function POST(req: NextRequest) {
       ]);
     } else {
       await prisma.wbOrder.update({ where: { id: orderId }, data });
+    }
+    if (complete && order.status !== "PENDING") {
+      await recordOrderStatusChange({
+        orderId, from: order.status, to: "PENDING", actor: `admin:${actor.displayName}`,
+        extra: { wbCode: order.wbCode, why: "admin-key", created: outcome.created.length },
+      });
     }
     cachedCounts = null;
 
@@ -3226,6 +3244,17 @@ export async function POST(req: NextRequest) {
       (unverified.length
         ? ` · БЕЗ ПРОВЕРКИ ${unverified.join(", ")} (${unverifiedReason}) — цену и продавца сверит выкуп`
         : "");
+    const splitMove = planOrderMove({
+      orderId, from: order.status, to: "PENDING", actor: `admin:${actor.displayName}`,
+      data: {
+        gamepassUrl: parts[0].gamepassUrl,
+        pendingAt: order.status === "PENDING" ? order.pendingAt : new Date(),
+        rejectionReason: null,
+        buyoutErrorCode: null,
+        adminNote: ((order.adminNote ? order.adminNote + "\n" : "") + line).slice(0, 2000),
+      },
+      extra: { wbCode: order.wbCode, why: "split-set", parts: parts.length },
+    });
 
     await prisma.$transaction([
       prisma.wbOrderGamepass.deleteMany({ where: { orderId } }),
@@ -3243,15 +3272,9 @@ export async function POST(req: NextRequest) {
       // и видит ровно тот пасс, который покупается прямо сейчас.
       prisma.wbOrder.update({
         where: { id: orderId },
-        data: {
-          gamepassUrl: parts[0].gamepassUrl,
-          status: "PENDING",
-          pendingAt: order.status === "PENDING" ? order.pendingAt : new Date(),
-          rejectionReason: null,
-          buyoutErrorCode: null,
-          adminNote: ((order.adminNote ? order.adminNote + "\n" : "") + line).slice(0, 2000),
-        },
+        data: splitMove.data,
       }),
+      ...(splitMove.event ? [prisma.orderEvent.create(splitMove.event)] : []),
     ]);
     cachedCounts = null;
 
@@ -3292,17 +3315,21 @@ export async function POST(req: NextRequest) {
     const needPrice = expectedGamepassPrice(order.amount);
     const waitLine = backToWaiting ? `\n[ЖДЁМ-ПАСС ${stamp}] нужен один пасс на ${needPrice} R$` : "";
 
+    const clearNote = ((order.adminNote ? order.adminNote + "\n" : "") + line + waitLine).slice(0, 2000);
+    const waitMove = backToWaiting
+      ? planOrderMove({
+          orderId, from: order.status, to: "AWAITING_GAMEPASS", actor: `admin:${actor.displayName}`,
+          data: { adminNote: clearNote, gamepassUrl: null, gamepassId: null, pendingAt: null, buyoutErrorCode: null },
+          extra: { wbCode: order.wbCode, why: "clear-split" },
+        })
+      : null;
     await prisma.$transaction([
       prisma.wbOrderGamepass.deleteMany({ where: { orderId } }),
       prisma.wbOrder.update({
         where: { id: orderId },
-        data: {
-          adminNote: ((order.adminNote ? order.adminNote + "\n" : "") + line + waitLine).slice(0, 2000),
-          ...(backToWaiting
-            ? { status: "AWAITING_GAMEPASS" as const, gamepassUrl: null, gamepassId: null, pendingAt: null, buyoutErrorCode: null }
-            : {}),
-        },
+        data: waitMove ? waitMove.data : { adminNote: clearNote },
       }),
+      ...(waitMove?.event ? [prisma.orderEvent.create(waitMove.event)] : []),
     ]);
     cachedCounts = null;
     return NextResponse.json({

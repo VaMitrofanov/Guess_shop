@@ -105,6 +105,6 @@ describe("мелочи", () => {
 
 it("тип события перехода совпадает с серверным ORDER_STATUS_EVENT", async () => {
   const fs = await import("node:fs");
-  const src = fs.readFileSync("src/lib/order-status-event.ts", "utf8");
+  const src = fs.readFileSync("bots/shared/order-status.ts", "utf8");
   expect(src).toContain('export const ORDER_STATUS_EVENT = "ORDER_STATUS_CHANGED"');
 });

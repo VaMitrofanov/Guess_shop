@@ -27,7 +27,7 @@
   "bots/shared/review-eligibility.ts|@typescript-eslint/no-explicit-any": 1,
   "bots/shared/roblox-api-key-store.ts|@typescript-eslint/no-explicit-any": 11,
   "bots/shared/roblox-owned-games.ts|@typescript-eslint/no-explicit-any": 2,
-  "bots/shared/roblox.ts|@typescript-eslint/no-explicit-any": 50,
+  "bots/shared/roblox.ts|@typescript-eslint/no-explicit-any": 45,
   "bots/shared/sbp.ts|@typescript-eslint/no-explicit-any": 1,
   "bots/shared/smart-faq.ts|@typescript-eslint/no-unused-vars": 1,
   "bots/shared/support-ai-log.ts|@typescript-eslint/no-unused-vars": 1,

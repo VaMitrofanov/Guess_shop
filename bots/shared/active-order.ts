@@ -15,27 +15,9 @@
 
 import type { WbOrderStatus } from "@prisma/client";
 
-/** Статусы, при которых заказ живой и показывается покупателю. */
-export const ACTIVE_ORDER_STATUSES: WbOrderStatus[] = [
-  "AWAITING_GAMEPASS",
-  "PENDING",
-  "IN_PROGRESS",
-  "AWAITING_PAYMENT",
-  "PAYMENT_PENDING",
-];
-
-/**
- * Статусы, при которых покупатель ещё может сменить ник или геймпасс — заказ
- * не выкуплен. COMPLETED нет: выкуп окончателен. REJECTED ЕСТЬ намеренно
- * (e898b3e, 24.06.2026): после отказа покупатель чинит пасс через поиск по нику
- * и кнопки выбора, а они фильтруют по этому списку.
- */
-export const CHANGEABLE_ORDER_STATUSES: WbOrderStatus[] = [
-  "AWAITING_GAMEPASS",
-  "PENDING",
-  "IN_PROGRESS",
-  "REJECTED",
-];
+// Группы статусов живут в `order-status.ts`; здесь — правило «живого» поверх них.
+import { ACTIVE_ORDER_STATUSES, CHANGEABLE_ORDER_STATUSES, UNPAID_ORDER_STATUSES } from "./order-status";
+export { ACTIVE_ORDER_STATUSES, CHANGEABLE_ORDER_STATUSES };
 
 /** Брошенная оплата перестаёт быть живым заказом через два часа. */
 export const STALE_PAYMENT_MS = 2 * 60 * 60 * 1000;
@@ -43,7 +25,7 @@ export const STALE_PAYMENT_MS = 2 * 60 * 60 * 1000;
 type OrderLike = { status: string; createdAt: Date | string };
 
 function isUnpaid(status: string): boolean {
-  return status === "AWAITING_PAYMENT" || status === "PAYMENT_PENDING";
+  return (UNPAID_ORDER_STATUSES as string[]).includes(status);
 }
 
 /** Живой ли заказ прямо сейчас: активный статус и не протухшая оплата. */
