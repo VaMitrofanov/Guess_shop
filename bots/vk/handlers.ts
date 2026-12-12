@@ -5160,6 +5160,7 @@ async function handleVkDirectApiKey(ctx: MessageContext, vkUserId: number, raw: 
     orderId: null,
     result: outcome.error ? "partial" : "ok",
     createdPasses: outcome.created.length,
+    scopes: outcome.keyScopes,
   }).catch((err: any) => console.warn("[VK/direct-key] ключ не сохранён:", err?.message ?? err));
 
   // Созданные пассы достраивают план (набор 1500 + 500 под 2000 и т. п.).
@@ -5195,6 +5196,7 @@ async function startVkDirectStoredKey(ctx: MessageContext, vkUserId: number, nic
       orderId: null,
       result: outcome.error ? "partial" : "ok",
       createdPasses: outcome.created.length,
+      scopes: outcome.keyScopes,
     }).catch(() => {});
   }
   await finishVkDirectKey(ctx, vkUserId, st, nick, outcome);

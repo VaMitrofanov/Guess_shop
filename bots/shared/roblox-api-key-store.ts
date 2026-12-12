@@ -72,7 +72,8 @@ export type RobloxKeyState = "active" | "parked" | "dead" | "replaced" | "gave_u
 export function keyStateOf(result: string | null | undefined): RobloxKeyState | null {
   const r = String(result ?? "").trim();
   if (!r) return null;
-  if (r === "ok") return "active";
+  // `partial` — ключ создал часть набора, `verified` — проверен без создания: оба рабочие.
+  if (r === "ok" || r === "partial" || r === "verified") return "active";
   if (r === "replaced") return "replaced";
   if (r === "parked_expired") return "gave_up";
   if (r.startsWith("parked:")) return "parked";

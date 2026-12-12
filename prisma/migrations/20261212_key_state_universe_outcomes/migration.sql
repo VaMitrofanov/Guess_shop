@@ -9,7 +9,7 @@ CREATE INDEX "RobloxApiKey_state_idx" ON "RobloxApiKey"("state");
 -- Состояние для уже сохранённых ключей — по тому же правилу, что keyStateOf().
 UPDATE "RobloxApiKey" SET "state" = CASE
   WHEN "lastResult" IS NULL OR "lastResult" = '' THEN NULL
-  WHEN "lastResult" = 'ok' THEN 'active'
+  WHEN "lastResult" IN ('ok', 'partial', 'verified') THEN 'active'
   WHEN "lastResult" = 'replaced' THEN 'replaced'
   WHEN "lastResult" = 'parked_expired' THEN 'gave_up'
   WHEN "lastResult" LIKE 'parked:%' THEN 'parked'

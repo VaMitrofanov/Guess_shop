@@ -7,6 +7,8 @@ import { prismaCreatedUniverseStore } from "../roblox";
 describe("состояние ключа отдельным полем (волна 1, 12.12.2026)", () => {
   test("исход → состояние: то же правило, что в миграции", () => {
     expect(keyStateOf("ok")).toBe("active");
+    expect(keyStateOf("partial")).toBe("active");
+    expect(keyStateOf("verified")).toBe("active");
     expect(keyStateOf("parked:no_universe")).toBe("parked");
     expect(keyStateOf("stale:bad_key")).toBe("dead");
     expect(keyStateOf("replaced")).toBe("replaced");
@@ -18,7 +20,8 @@ describe("состояние ключа отдельным полем (волн�
 
   test("миграция заполняет state по тем же правилам", () => {
     const sql = readFileSync(join(__dirname, "../../../prisma/migrations/20261212_key_state_universe_outcomes/migration.sql"), "utf8");
-    for (const [result, state] of [["ok", "active"], ["replaced", "replaced"], ["parked_expired", "gave_up"], ["parked:%", "parked"], ["stale:%", "dead"]]) {
+    expect(sql).toContain(`IN ('ok', 'partial', 'verified') THEN 'active'`);
+    for (const [result, state] of [["replaced", "replaced"], ["parked_expired", "gave_up"], ["parked:%", "parked"], ["stale:%", "dead"]]) {
       expect(sql).toContain(`'${result}' THEN '${state}'`);
     }
   });

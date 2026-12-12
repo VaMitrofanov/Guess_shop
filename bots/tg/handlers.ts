@@ -4090,6 +4090,7 @@ async function handleDirectApiKeyInput(bot: Telegraf, ctx: any, raw: string): Pr
       orderId: null,
       result: outcome.error ? "partial" : "ok",
       createdPasses: outcome.created.length,
+      scopes: outcome.keyScopes,
     }).catch((err) => console.warn("[TG/direct-key] ключ не сохранён:", err?.message ?? err));
 
     pendingDirectKey.delete(ctx.from.id);
@@ -7185,6 +7186,7 @@ export function registerCallbacks(bot: Telegraf): void {
           orderId: null,
           result: outcome.error ? "partial" : "ok",
           createdPasses: outcome.created.length,
+          scopes: outcome.keyScopes,
         }).catch(() => {});
       }
       await finishDirectKey(ctx, flow, nick, outcome, ctx.chat ? { chatId: ctx.chat.id, messageId: working.message_id } : undefined);
