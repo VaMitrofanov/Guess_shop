@@ -20,6 +20,7 @@ import { AskBuyerForm, AttachGamepassForm, KeyCreateForm } from "../GamepassTool
 import { OrderComposition, OrderPlaceBlock } from "../OrderSettingsBlocks";
 import WbClaimPanel from "../WbClaimPanel";
 import ReviewProofPanel from "../ReviewProofPanel";
+import OrderKeyPanel from "../OrderKeyPanel";
 import { parseGamepassRef, parseGamepassRefs } from "@/lib/gamepass-id";
 import { isUnpaidDirect } from "@/lib/buyout-queue";
 import { gamepassToolsFor, type GamepassToolId } from "@/lib/gamepass-tools";
@@ -3452,6 +3453,8 @@ function OrderCard({
       <WbClaimPanel code={order.wbCode} token={token} flags={order.flags} onChanged={onMoved} delivered={order.status === "COMPLETED"} />
       {/* 🔎 Пруф отзыва — почему заморожен и что ответить «я не оставлял» (01.12.2026). */}
       {order.heldAt && <ReviewProofPanel code={order.wbCode} token={token} />}
+      {/* 🔑 Ключ: чей, права, где прислан, что создано, попытки (13.12.2026). */}
+      <OrderKeyPanel code={order.wbCode} token={token} />
 
       {/* ── Разделы полной шторки ─────────────────────────────────────────── */}
       <section data-form="gamepass" className="twa-os-sec">

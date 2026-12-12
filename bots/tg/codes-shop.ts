@@ -24,16 +24,9 @@ import { adminTargets } from "../shared/admin-route";
 import { tgSend } from "../shared/notify";
 import { fetchGateFeedbacks } from "../shared/wb-delivery-api";
 import { loadKeyOutcomes, recordKeyOutcome, setKeyOutcomeSink, summarizeKeyOutcomes } from "../shared/key-outcomes";
+import { KEY_RESULT_LABEL } from "../shared/order-key-view";
 
-/** Человеческие названия исходов ключа для `/key_stats`. */
-const KEY_RESULT_LABEL: Record<string, string> = {
-  no_universe: "нет плейса и права universe", games_hidden: "игру не видно, нет права universe", bad_key: "ключ не принят",
-  key_disabled: "ключ выключен/просрочен", scope_wrong_universe: "не та строка universe (commerce-product/legacy)",
-  bad_scope: "нет прав game-passes", bad_scope_write: "нет галочки write", key_other_account: "ключ с другого аккаунта",
-  not_authorized: "ключ не к этой игре", bad_game_link: "кривая ссылка на игру", nick_not_found: "ник не найден",
-  roblox_error: "Roblox отказал", network: "сеть", rate_limited: "лимит Roblox", bad_price: "цена",
-};
-
+/** Человеческие названия исходов ключа — общие с блоком «Ключ» в TWA. */
 /* ─────────────────────────────────────────────────────────────────────────────
    🎟 Коды Roblox и приглашения в Telegram-боте (15.11.2026).
 

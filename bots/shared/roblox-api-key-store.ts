@@ -259,6 +259,22 @@ export async function loadRobloxApiKeyForUser(
   }
 }
 
+/**
+ * Ключ по id — для кнопки «Показать ключ» в блоке «Ключ» карточки заказа
+ * (13.12.2026: ключ не секрет, админам показываем — решение владельца 12.12).
+ * Вызывать только из админских маршрутов.
+ */
+export async function revealRobloxApiKey(db: RobloxApiKeyClient, id: string): Promise<string | null> {
+  if (!id || !robloxApiKeyStoreReady()) return null;
+  const row = await db.robloxApiKey.findUnique({ where: { id }, select: { encryptedValue: true } }).catch(() => null);
+  if (!row?.encryptedValue) return null;
+  try {
+    return decryptWbSecret(row.encryptedValue, PURPOSE);
+  } catch {
+    return null;
+  }
+}
+
 export interface LinkedRobloxKey {
   id: string;
   /** Ник Roblox, на аккаунте которого ключ работает. */
