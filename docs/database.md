@@ -674,3 +674,16 @@ payload и тексты ошибок не сохраняются. Client endpoin
 и зеркало `bots/shared/order-benefits.ts` всегда используют `increment`, всегда пишут
 строку журнала и требуют ключ идемпотентности. Сверка `SUM(deltaRobux) == balance` —
 `node scripts/bonus-ledger-audit.mjs` (dry-run по умолчанию).
+
+
+## `RobloxApiKey.lastResult` и номера карточек WB (12.12.2026)
+
+- `RobloxApiKey.lastResult`: `ok` / `verified` — рабочий; `parked:<код>` — годный ключ ждёт
+  возможности (свип раз в час); `stale:<код>` — перестал работать; `replaced` — клиент прислал
+  новый. Загрузчик сохранённого ключа пропускает `DEAD_KEY_RESULTS` (`replaced`, `stale:bad_key`,
+  `stale:key_disabled`).
+- Колонки `nmId` (`WbMarketplaceOrder`, отзывы и др.) — `int4`. Карточка `1000code` имеет nmId
+  2 401 144 806 > 2 147 483 647: запись падала с `P2020` и останавливала шаг завершённых заказов
+  DBS. Сейчас такой номер пишется как `0` (`bots/shared/wb-nmid.ts`), отзывы — `null`; новая
+  некодовая карточка с длинным номером шлёт алерт. Правильное решение — миграция колонок в
+  `bigint` (не сделана).

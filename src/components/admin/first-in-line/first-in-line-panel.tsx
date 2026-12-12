@@ -30,6 +30,7 @@ import { HotCard, HotTool, HotUndo, hotGridClass, hotNoteClass } from "@/compone
 import rbxStyles from "@/components/admin/rbxruby/rbxruby.module.css";
 import styles from "./first-in-line.module.css";
 import { SECTION_COLORS } from "@/lib/section-colors";
+import { gpLiveKey } from "@/lib/gp-live-key";
 
 /* ─────────────────────────────────────────────────────────────────────────────
    ⚡ «Первым делом» на сайте — один компонент на «Обзор» и на «Выкупить».
@@ -128,7 +129,8 @@ export default function FirstInLinePanel({
   }, [initial, refreshSignal]);
 
   const rows = data?.rows ?? [];
-  const rowKey = rows.map(row => row.id).join(",");
+  // Ключ — строка вместе с её пассами (`gpLiveKey`): сменили пасс — спросим заново.
+  const rowKey = rows.map(gpLiveKey).join(",");
   // 🤖 RBXRUBY: что из этих заказов можно закрыть прямо сейчас и за сколько (29.11.2026).
   const rbx = useRbxrubyPlan(rows.map(row => row.id), "/api/admin/rbxruby");
   const [rbxBusy, setRbxBusy] = useState(false);
@@ -152,14 +154,14 @@ export default function FirstInLinePanel({
     enabled: cards && rows.some(row => row.reason === "rush" || row.reason === "asks"),
   });
   useEffect(() => {
-    const need = rows.filter(row => row.gamepassIds.length > 0 && !(row.id in live)).map(row => row.id);
+    const need = rows.filter(row => row.gamepassIds.length > 0 && !(gpLiveKey(row) in live)).map(row => ({ id: row.id, key: gpLiveKey(row) }));
     if (need.length === 0) return;
     let cancelled = false;
-    post({ action: "gp-live-check", orderIds: need }).then(result => {
+    post({ action: "gp-live-check", orderIds: need.map(n => n.id) }).then(result => {
       if (cancelled) return;
       setLive(prev => {
         const next = { ...prev };
-        for (const id of need) next[id] = result.data?.results?.[id] ?? null;
+        for (const n of need) next[n.key] = result.data?.results?.[n.id] ?? null;
         return next;
       });
     });
@@ -362,7 +364,7 @@ export default function FirstInLinePanel({
               })}
             </div>
           ) : groupRows.map(order => {
-            const ready = firstReadiness(order, order.gamepassIds.length > 0 ? (order.id in live ? live[order.id] : undefined) : undefined);
+            const ready = firstReadiness(order, order.gamepassIds.length > 0 ? (gpLiveKey(order) in live ? live[gpLiveKey(order)] : undefined) : undefined);
             const meta = firstMetaLine(order);
             const note = firstNoteText(order);
             const wait = waitSplit({ status: order.status, createdAt: order.createdAt, pendingAt: order.since, readyAt: order.since, completedAt: null });

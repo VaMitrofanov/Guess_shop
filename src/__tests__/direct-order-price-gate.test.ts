@@ -88,7 +88,12 @@ describe("Ключ — первый путь везде", () => {
 
 describe("Расхождение видно человеку", () => {
   it("живая проверка помечает заказ спрошенным ТОЛЬКО после ответа", () => {
-    expect(screen).toContain("Object.keys(d.results).forEach(id => liveRequestedRef.current.add(id));");
+    // 12.12.2026: ключ — заказ вместе с пассом (`gpLiveKey`); правило то же —
+    // «спрошен» ставится только по пришедшему ответу, а не до запроса.
+    const mark = screen.indexOf("answered.forEach(n => liveRequestedRef.current.add(n.key));");
+    expect(mark).toBeGreaterThan(0);
+    expect(screen.lastIndexOf('action: "gp-live-check", orderIds: need.map(n => n.id)', mark)).toBeGreaterThan(0);
+    expect(screen.slice(screen.lastIndexOf("const d = await r.json()", mark), mark)).toContain("const answered = need.filter(n => d.results[n.id]);");
     expect(screen).toContain("liveInFlightRef");
   });
 

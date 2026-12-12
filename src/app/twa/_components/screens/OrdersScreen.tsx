@@ -75,6 +75,7 @@ import { RB_BUYNOW, type RbxrubyRowMark, type RbxrubySplitCounts, type RbxrubyVi
 import { HOLD_KINDS, HOLD_KIND_META, type HoldKind } from "@/lib/hold-kinds-meta";
 import { BuyerDossierSheet, BuyerLine, ReviewPlaque } from "../RiskBits";
 import { vkCommunityDialogUrl } from "../../../../../bots/shared/vk-links";
+import { gpLiveKey } from "@/lib/gp-live-key";
 
 // «Ждут ссылку»: сервер отдаёт первые N — самые свежие, дальше хвост от самых
 // старых (см. fetchAwaitingLinkHybrid в api/twa/orders). Здесь — для разделителя.
@@ -4398,30 +4399,37 @@ export default function OrdersScreen({
      же меняется от первого символа в поиске — и найденная карточка оставалась
      без цены пасса навсегда: ровно поэтому расхождение 715 R$ против 286 R$ по
      DIR-39544969 не было видно ни в ленте, ни в досье. */
+  /* Ключ — заказ вместе с пассом (`gpLiveKey`, 12.12.2026): сменили пасс —
+     спрашиваем заново, а не показываем цену старого до перезапуска TWA. */
   useEffect(() => {
     const need = allOrders
       .filter(o => o.gamepassUrl
         && ["PENDING", "IN_PROGRESS", "ERROR"].includes(o.status)
-        && !liveRequestedRef.current.has(o.id)
-        && !liveInFlightRef.current.has(o.id))
-      .map(o => o.id)
+        && !liveRequestedRef.current.has(gpLiveKey(o))
+        && !liveInFlightRef.current.has(gpLiveKey(o)))
+      .map(o => ({ id: o.id, key: gpLiveKey(o) }))
       .slice(0, 30);
     if (need.length === 0) return;
-    need.forEach(id => liveInFlightRef.current.add(id));
+    need.forEach(n => liveInFlightRef.current.add(n.key));
     (async () => {
       try {
         const r = await fetch("/api/twa/orders", {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ action: "gp-live-check", orderIds: need }),
+          body: JSON.stringify({ action: "gp-live-check", orderIds: need.map(n => n.id) }),
         });
         const d = await r.json().catch(() => null);
         if (!r.ok || !d?.results) return;
-        // Успех — только теперь заказ считается спрошенным.
-        Object.keys(d.results).forEach(id => liveRequestedRef.current.add(id));
-        setLiveMap(prev => ({ ...prev, ...d.results }));
+        // Успех — только теперь заказ (с этим пассом) считается спрошенным.
+        const answered = need.filter(n => d.results[n.id]);
+        answered.forEach(n => liveRequestedRef.current.add(n.key));
+        setLiveMap(prev => {
+          const next = { ...prev };
+          for (const n of answered) next[n.key] = d.results[n.id];
+          return next;
+        });
       } catch { /* следующий проход попробует снова */ }
-      finally { need.forEach(id => liveInFlightRef.current.delete(id)); }
+      finally { need.forEach(n => liveInFlightRef.current.delete(n.key)); }
     })();
   }, [allOrders, token]);
 
@@ -5166,7 +5174,7 @@ export default function OrdersScreen({
                 token={token}
                 currentTab={orderToTab(allOrders[0])}
                 solo
-                live={liveMap[allOrders[0].id]}
+                live={liveMap[gpLiveKey(allOrders[0])]}
                 exiting={exiting.has(allOrders[0].id)}
                 onRunAction={(action, reason) => runAction(allOrders[0], action, reason)}
                 onPurchaseDone={() => handlePurchaseDone(allOrders[0])}
@@ -5260,7 +5268,7 @@ export default function OrdersScreen({
                     order={order}
                     token={token}
                     currentTab={query ? orderToTab(order) : isAttentionView ? "ATTENTION" : filter}
-                    live={liveMap[order.id]}
+                    live={liveMap[gpLiveKey(order)]}
                     packDupIn={packDup.get(order.id) ?? null}
                     exiting={exiting.has(order.id)}
                     onRunAction={(action, reason) => runAction(order, action, reason)}

@@ -47,6 +47,7 @@ import { RB_BUYNOW, type RbxrubySplitCounts, type RbxrubyView } from "@/lib/rbxr
 import { FAVORITE_MARK, FavoriteIcon, RAISE_MARK, RaiseIcon } from "@/components/icons/order-marks";
 import { WaitRelay, WaitRing } from "@/components/wait-ring";
 import { HOLD_KINDS, HOLD_KIND_META, type HoldKind } from "@/lib/hold-kinds-meta";
+import { gpLiveKey } from "@/lib/gp-live-key";
 
 const PAGE_SIZE = 50;
 /** Закрытый заказ: у него нет места в очереди — ни ⚡, ни кнопки поднять. */
@@ -324,9 +325,10 @@ export default function OrdersWorkspace({
   useEffect(() => {
     const need = orders
       .filter(o => ["PENDING", "IN_PROGRESS", "ERROR"].includes(o.status) && (o.gamepassUrl || (o.splitGamepasses?.length ?? 0) > 0))
-      .filter(o => !live[o.id])
+      // Ключ — заказ вместе с пассом (`gpLiveKey`, 12.12.2026): сменили пасс — спросим заново.
+      .filter(o => !live[gpLiveKey(o)])
       .slice(0, LIVE_CHECK_BATCH)
-      .map(o => o.id);
+      .map(o => ({ id: o.id, key: gpLiveKey(o) }));
     if (need.length === 0) return;
     let cancelled = false;
     void (async () => {
@@ -334,12 +336,16 @@ export default function OrdersWorkspace({
         const res = await fetch("/api/admin/orders", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "gp-live-check", orderIds: need }),
+          body: JSON.stringify({ action: "gp-live-check", orderIds: need.map(n => n.id) }),
         });
         if (!res.ok) return;
         const data = await res.json();
         if (cancelled || !data?.results) return;
-        setLive(prev => ({ ...prev, ...data.results }));
+        setLive(prev => {
+          const next = { ...prev };
+          for (const n of need) if (data.results[n.id]) next[n.key] = data.results[n.id];
+          return next;
+        });
       } catch { /* живая проверка необязательна: строка просто останется без флага */ }
     })();
     return () => { cancelled = true; };
@@ -567,7 +573,7 @@ export default function OrdersWorkspace({
 
   /** Главное действие строки — одно на состояние заказа. */
   const runPrimary = useCallback(async (order: AdminOrder) => {
-    const action = primaryActionFor(order, live[order.id]);
+    const action = primaryActionFor(order, live[gpLiveKey(order)]);
     if (!action) return;
     if (action.kind === "contact") {
       const href = contactHref(order);
@@ -1053,7 +1059,7 @@ export default function OrdersWorkspace({
                   key={order.id}
                   order={order}
                   index={index}
-                  live={live[order.id]}
+                  live={live[gpLiveKey(order)]}
                   packDupIn={packDup.get(order.id) ?? null}
                   selected={selected.has(order.id)}
                   cursor={cursor === index}
@@ -1080,7 +1086,7 @@ export default function OrdersWorkspace({
                     key={order.id}
                     order={order}
                     index={index}
-                    live={live[order.id]}
+                    live={live[gpLiveKey(order)]}
                     packDupIn={packDup.get(order.id) ?? null}
                     selected={selected.has(order.id)}
                     cursor={cursor === index}
@@ -1107,7 +1113,7 @@ export default function OrdersWorkspace({
         {showDossier && openOrder && (
           <OrderDossier
             order={openOrder}
-            live={live[openOrder.id]}
+            live={live[gpLiveKey(openOrder)]}
             packDupIn={packDup.get(openOrder.id) ?? null}
             onClose={() => setOpenId(null)}
             onPrimary={() => void runPrimary(openOrder)}
