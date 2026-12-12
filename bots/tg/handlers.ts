@@ -109,7 +109,7 @@ import { robuxWaitText } from "../shared/robux-wait";
 import { PASS_ID_IMAGE, PASS_ID_IMAGE_CAPTION, passIdHelpText } from "../shared/passid-help";
 import { tryTgAi } from "./tg-ai";
 import { fetchSupportImage, SCREENSHOT_OWN_FLOW_RE } from "../shared/support-ai";
-import { robuxGotCardText } from "../shared/robux-got-card";
+import { reviewPitchDue, robuxGotCardText } from "../shared/robux-got-card";
 import { GP_HIDDEN_ITEM, STAGE_KEYS, faqContextLines, faqStage, gpPassPrice, personalFaqAnswer, priceLabelSuffix, stageNextLine, type FaqStage } from "../shared/smart-faq";
 import {
   buildRobuxEtaReply, buildRobuxEtaShort, isRepeatEtaQuestion, NO_ROBUX_BUTTON,
@@ -6470,7 +6470,7 @@ export function registerCallbacks(bot: Telegraf): void {
         await ctx.answerCbQuery("Спасибо! 🙌").catch(() => {});
         // 🎁 Одна карточка: спасибо + отзыв с бонусом + купить напрямую (15.11.2026).
         const gotUser = await db.user.findUnique({ where: { tgId }, select: { reviewBonusGrantedAt: true } }).catch(() => null);
-        const reviewPending = Boolean(gotUser && !gotUser.reviewBonusGrantedAt && sc.wbCode && !String(sc.wbCode).startsWith("DIR-"));
+        const reviewPending = reviewPitchDue(gotUser, sc.wbCode);
         await ctx.reply(robuxGotCardText({ reviewPending, bonus: REVIEW_BONUS_AMOUNT, fmt: "html" }), {
           parse_mode: "HTML",
           ...Markup.inlineKeyboard([
@@ -6484,10 +6484,19 @@ export function registerCallbacks(bot: Telegraf): void {
     }
     if (data === "rbx_pend") {
       await ctx.answerCbQuery().catch(() => {});
-      await ctx.reply(robuxPendingSeenText("html"), {
+      // Видит робуксы в Pending — можно просить отзыв (13.12.2026).
+      const [pendUser, pendSc] = await Promise.all([
+        db.user.findUnique({ where: { tgId }, select: { reviewBonusGrantedAt: true } }).catch(() => null),
+        selfCheckContextTg(tgId),
+      ]);
+      const askReview = reviewPitchDue(pendUser, pendSc.wbCode);
+      await ctx.reply(robuxPendingSeenText("html", { reviewBonus: askReview ? REVIEW_BONUS_AMOUNT : null }), {
         parse_mode: "HTML",
         link_preview_options: { is_disabled: true },
-        ...Markup.inlineKeyboard([[Markup.button.callback(ROBUX_CONFIRM.label, ROBUX_CONFIRM.command)]]),
+        ...Markup.inlineKeyboard([
+          ...(askReview ? [[Markup.button.callback("📸 Прислать отзыв", CB.reviewHint)]] : []),
+          [Markup.button.callback(ROBUX_CONFIRM.label, ROBUX_CONFIRM.command)],
+        ]),
       });
       return;
     }

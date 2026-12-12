@@ -12,6 +12,7 @@
  * Next-роутов — `src/lib/twa-notify.ts` (bots/ и src/ друг друга не импортируют).
  */
 
+import { reviewPitchLine } from "./robux-got-card";
 import type { WbOrderStatus } from "@prisma/client";
 import { WB_CHAT_MESSAGE_MAX } from "./wb-gate-link";
 import { robuxWaitText } from "./robux-wait";
@@ -228,12 +229,14 @@ export function selfCheckButtons(c: SelfCheckContext = {}): { enough: string; lo
 }
 
 /** «В Pending номинал или больше» — значит всё на месте, ждать Roblox. */
-export function robuxPendingSeenText(fmt: RobuxEtaFormat): string {
+export function robuxPendingSeenText(fmt: RobuxEtaFormat, opts: { reviewBonus?: number | null } = {}): string {
   return (
     `✅ ${b(fmt, "Значит, всё в порядке — робуксы на вашем аккаунте.")}\n\n` +
     `Число в Pending Robux — это ваши робуксы. С нашей стороны всё сделано, дальше решает Roblox: ` +
     `когда перевести их на баланс, он определяет сам, и ускорить это не может ни наша поддержка, ни мы.\n\n` +
     `Ничего делать не нужно: как только Roblox их отпустит, робуксы сами появятся на балансе.\n\n` +
+    // Клиент сам увидел робуксы — теперь можно просить отзыв (13.12.2026).
+    (opts.reviewBonus ? `${reviewPitchLine(opts.reviewBonus, fmt)}\n\n` : "") +
     `${confirmHintLine(fmt)}\n\n` +
     infoLine(fmt)
   );

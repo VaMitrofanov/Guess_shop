@@ -270,3 +270,18 @@ describe("«✅ Робуксы поступили» (27.10.2026)", () => {
     expect(stripWait(t)).not.toMatch(NO_DEADLINE);
   });
 });
+
+describe("отзыв — когда робуксы видны (13.12.2026)", () => {
+  const { robuxPendingSeenText } = jest.requireActual("../robux-eta") as typeof import("../robux-eta");
+  const { reviewPitchDue } = jest.requireActual("../robux-got-card") as typeof import("../robux-got-card");
+  it("«вижу в Pending» с бонусом — просьба об отзыве, без бонуса — нет", () => {
+    expect(robuxPendingSeenText("plain", { reviewBonus: 100 })).toContain("Оставьте отзыв на Wildberries");
+    expect(robuxPendingSeenText("plain")).not.toContain("отзыв");
+  });
+  it("просим только WB-клиента без полученного бонуса", () => {
+    expect(reviewPitchDue({ reviewBonusGrantedAt: null }, "ABC1234")).toBe(true);
+    expect(reviewPitchDue({ reviewBonusGrantedAt: new Date() }, "ABC1234")).toBe(false);
+    expect(reviewPitchDue({ reviewBonusGrantedAt: null }, "DIR-1")).toBe(false);
+    expect(reviewPitchDue(null, "ABC1234")).toBe(false);
+  });
+});

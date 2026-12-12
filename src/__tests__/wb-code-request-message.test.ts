@@ -8,11 +8,11 @@ function read(relative: string) {
 
 /** Owner-approved text, 16.08.2026; формат кода добавлен 10.09.2026; прямые
  * кавычки заменены «ёлочками» 21.09.2026 — WB с 16.09 показывает `"` как
- * `&#34;`. Kept verbatim so the auto-reply, the console button and anything
+ * `&#34;`; «Доставка онлайн — курьера не будет» первой строкой — 13.12.2026. Kept verbatim so the auto-reply, the console button and anything
  * sent by hand from the WB cabinet read the same. */
-const APPROVED = `Здравствуйте! Для успешного получения заказа просим прислать код доставки — это 5-7 цифр в разделе «Доставки» приложения Wildberries, рядом с QR-кодом.
-Код необходимо направить в этот чат ТЕКСТОМ, ровно так, как он показан в приложении: 111 111 или 111111. Скриншот или фото кода мы прочитать не сможем.
-Доставка заказов осуществляется Онлайн через этот чат, без необходимости физической доставки, курьера Вам ждать не нужно`;
+const APPROVED = `Здравствуйте! Доставка онлайн — курьера не будет.
+Для успешного получения заказа просим прислать код доставки — это 5-7 цифр в разделе «Доставки» приложения Wildberries, рядом с QR-кодом.
+Код необходимо направить в этот чат ТЕКСТОМ, ровно так, как он показан в приложении: 111 111 или 111111. Скриншот или фото кода мы прочитать не сможем.`;
 
 describe("WB delivery-code request message", () => {
   /** WB экранирует `"`, `&`, `'`, `<`, `>` (с 16.09.2026) — ни одного такого
@@ -58,8 +58,10 @@ describe("WB delivery-code request message", () => {
     expect(worker).toContain("wbCodeRequestMessage()");
     expect(console_).toContain("wbCodeRequestMessage()");
     // Neither surface may keep its own copy of the wording.
-    expect(worker).not.toContain("Здравствуйте! Для успешного получения");
-    expect(console_).not.toContain("Здравствуйте! Для успешного получения");
+    expect(worker).not.toContain("Для успешного получения заказа");
+    expect(console_).not.toContain("Для успешного получения заказа");
+    expect(worker).not.toContain("курьера не будет");
+    expect(console_).not.toContain("курьера не будет");
   });
 
   it("keeps the auto-reply behind its own flag and the global chat-send flag", () => {

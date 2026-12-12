@@ -121,7 +121,7 @@ import { SUPPORT_CONTEXT_LABELS } from "../shared/support-context-labels";
 const AI_FIRST_INTAKE = new Set(["general", "no_place", "code_not_found", "pass_format", "pass_not_found", "pass_private", "pass_inactive", "pass_price", "pass_deleted", "rejected", "resubmit"]);
 import { fetchSupportImage, SCREENSHOT_OWN_FLOW_RE } from "../shared/support-ai";
 import { PASS_ID_IMAGE, PASS_ID_IMAGE_CAPTION, passIdHelpText } from "../shared/passid-help";
-import { robuxGotCardText } from "../shared/robux-got-card";
+import { reviewPitchDue, robuxGotCardText } from "../shared/robux-got-card";
 
 /** Фото, ждущее ответа «что на нём» (26.10.2026): vkUserId → URL + момент. */
 const vkPendingPhotoKind = new Map<number, { url: string; at: number }>();
@@ -1299,7 +1299,7 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
     if (surveyCmd === SURVEY_CMD.got) {
       // 🎁 Одна карточка: спасибо + отзыв с бонусом + купить напрямую (15.11.2026).
       const gotUser = await db.user.findUnique({ where: { vkId: String(vkUserId) }, select: { reviewBonusGrantedAt: true } }).catch(() => null);
-      const reviewPending = Boolean(gotUser && !gotUser.reviewBonusGrantedAt && sc.wbCode && !String(sc.wbCode).startsWith("DIR-"));
+      const reviewPending = reviewPitchDue(gotUser, sc.wbCode);
       const kb = Keyboard.builder();
       if (reviewPending) kb.textButton({ label: "📸 Прислать отзыв", payload: { command: "review_hint" }, color: "primary" }).row();
       kb.textButton({ label: "💎 Купить напрямую", payload: { command: "start_direct" }, color: "positive" });
@@ -1309,11 +1309,18 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
     msgPayload.command = surveyCmd === SURVEY_CMD.pending ? "rbx_pend" : "rbx_low";
   }
   if (msgPayload?.command === "rbx_pend") {
+    // Видит робуксы в Pending — можно просить отзыв (13.12.2026).
+    const [pendUser, pendSc] = await Promise.all([
+      db.user.findUnique({ where: { vkId: String(vkUserId) }, select: { reviewBonusGrantedAt: true } }).catch(() => null),
+      selfCheckContextVk(vkUserId),
+    ]);
+    const askReview = reviewPitchDue(pendUser, pendSc.wbCode);
+    const kb = Keyboard.builder();
+    if (askReview) kb.textButton({ label: "📸 Прислать отзыв", payload: { command: "review_hint" }, color: "primary" }).row();
+    kb.textButton({ label: ROBUX_CONFIRM.label, payload: { command: ROBUX_CONFIRM.command }, color: "positive" });
     await ctx.reply({
-      message: robuxPendingSeenText("plain"),
-      keyboard: Keyboard.builder()
-        .textButton({ label: ROBUX_CONFIRM.label, payload: { command: ROBUX_CONFIRM.command }, color: "positive" })
-        .inline(),
+      message: robuxPendingSeenText("plain", { reviewBonus: askReview ? REVIEW_BONUS_AMOUNT : null }),
+      keyboard: kb.inline(),
     });
     return;
   }

@@ -162,7 +162,7 @@ const norm = (t: string) => t.replace(/\s+/g, " ").trim().slice(0, 60).toLowerCa
 /** Автотексты, которые шлёт не человек: синк, заглушка, уведомления о выкупе. */
 export function isAutoSellerText(text: string): boolean {
   return isHoldingText(text)
-    || /^(Здравствуйте! Для успешного получения|Спасибо, код доставки получен|Ваш заказ выполнен|Код вашего заказа|🔑 )/.test(text.trim());
+    || /^(Здравствуйте! Доставка онлайн|Здравствуйте! Для успешного получения|Спасибо, код доставки получен|Ваш заказ выполнен|Код вашего заказа|🔑 )/.test(text.trim());
 }
 
 export interface SellerMsg { text: string; sentAt: Date; local: boolean; viaTg?: boolean }

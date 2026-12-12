@@ -44,15 +44,23 @@ describe("WB gate link handed to the buyer", () => {
     expect(wbGateMessage("QUN5YFZ", null)).toContain("ваш номинал");
   });
 
-  /** 01.11.2026: покупатель забывал код из ссылки и писал в поддержку без него. */
-  it("names the order code on its own line, right under the confirmation", () => {
-    for (const message of [wbGateMessage("QUN5YFZ", 1000), ...[1, 2, 3].map((l) => wbGateReminderMessage("QUN5YFZ", 1000, l))]) {
-      const paragraphs = message.split("\n\n");
-      expect(paragraphs[1]).toMatch(/^Код вашего заказа: QUN5YFZ\n/);
+  /** 01.11.2026: покупатель забывал код из ссылки и писал в поддержку без него.
+   * 13.12.2026: в гейте ссылка — сразу после подтверждения, своей «плашкой»,
+   * код заказа — следующим абзацем; в напоминаниях код по-прежнему вторым. */
+  it("puts the link right under the confirmation and the order code after it", () => {
+    const gate = wbGateMessage("QUN5YFZ", 1000).split("\n\n");
+    expect(gate[1]).toBe("Ваша ссылка — код в ней уже подставлен:\nhttps://robloxbank.ru/wb/QUN5YFZ");
+    expect(gate[2]).toMatch(/^Код вашего заказа: QUN5YFZ\n/);
+    for (const message of [1, 2, 3].map((l) => wbGateReminderMessage("QUN5YFZ", 1000, l))) {
+      expect(message.split("\n\n")[1]).toMatch(/^Код вашего заказа: QUN5YFZ\n/);
       expect(message).toMatch(/назовите код/);
     }
-    // Эхо гейта находится по первой строке — она не сдвинулась.
+    expect(wbGateMessage("QUN5YFZ", 1000)).toMatch(/назовите код/);
+    // Эхо гейта находится по первой строке — она не сдвинулась, и с извинением тоже.
     expect(wbGateMessage("QUN5YFZ", 1000).startsWith("Спасибо, код доставки получен!")).toBe(true);
+    const late = wbGateMessage("QUN5YFZ", 1000, undefined, null, { late: true }).split("\n\n");
+    expect(late[0]).toMatch(/^Спасибо, код доставки получен!.*Простите за задержку/);
+    expect(late[1]).toContain("https://robloxbank.ru/wb/QUN5YFZ");
   });
 
   it("masks the order-code line in the stored transcript", () => {
