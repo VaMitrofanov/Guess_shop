@@ -7,7 +7,7 @@ import { Markup, type Telegraf } from "telegraf";
 import { db } from "../shared/db";
 import { CB, ADMIN_IDS, notifyUserHurdle } from "../shared/admin";
 import { sweepSilentIntakes, type IntakeSweepDb } from "../shared/support-intake";
-import { tgSend, vkSend, stripHtml } from "../shared/notify";
+import { tgDeliveryOutcome, tgSend, vkSend, stripHtml } from "../shared/notify";
 import { REVIEW_BONUS_AMOUNT, REVIEW_BONUS_EXPIRY_DAYS } from "../shared/review-eligibility";
 import { startAutoWorkers } from "./auto-workers";
 import { startPaymentOutboxWorker } from "../shared/payment-outbox";
@@ -19,6 +19,7 @@ import { getGamepassDetails } from "../shared/roblox";
 import { expectedGamepassPrice } from "../shared/gamepass-plan";
 import { formatAdminNotice, orderRef } from "../shared/notify-format";
 import { priceWatchFlagged, priceWatchTargets, type PriceWatchPart } from "../shared/queued-price-watch";
+import { healPassByKey, passBrokenText, passHealedText, type HealOutcome } from "../shared/pass-self-heal";
 import { notifyBuyerViaWbChat, wbChatGamepassNudgeMessage } from "../shared/wb-chat-notify";
 import { vkDialogLink } from "../shared/vk-links";
 import { adminTargets } from "../shared/admin-route";
@@ -517,7 +518,9 @@ async function watchQueuedGamepassPrices(): Promise<void> {
       OR: [{ gamepassId: { not: null } }, { splitGamepasses: { some: {} } }],
     },
     select: {
-      id: true, wbCode: true, amount: true, gamepassId: true, adminNote: true, robloxUsername: true,
+      id: true, wbCode: true, amount: true, gamepassId: true, adminNote: true, robloxUsername: true, userId: true,
+      pendingAt: true,
+      user: { select: { tgId: true, vkId: true } },
       splitGamepasses: {
         select: { gamepassId: true, amount: true, purchasedAt: true, position: true },
         orderBy: { position: "asc" },
@@ -527,25 +530,62 @@ async function watchQueuedGamepassPrices(): Promise<void> {
     take: 60,
   });
 
-  for (const order of orders as Array<{ id: string; wbCode: string; amount: number; gamepassId: string | null; adminNote: string | null; robloxUsername: string | null; splitGamepasses: PriceWatchPart[] }>) {
+  type Watched = {
+    id: string; wbCode: string; amount: number; gamepassId: string | null; adminNote: string | null;
+    robloxUsername: string | null; userId: string | null; user: { tgId: string | null; vkId: string | null } | null;
+    pendingAt: Date | null;
+    splitGamepasses: PriceWatchPart[];
+  };
+  for (const order of orders as Watched[]) {
     let note = order.adminNote ?? "";
+    // Всё проверили и всё в порядке — повод для «12 часов, всё в порядке».
+    let allOk = true;
 
     for (const target of priceWatchTargets(order)) {
-      if (priceWatchFlagged(note, target.gamepassId)) continue;
+      if (priceWatchFlagged(note, target.gamepassId)) { allOk = false; continue; }
 
       const pass = await getGamepassDetails(target.gamepassId).catch(() => null);
       // Roblox молчит — это не повод обвинять покупателя.
-      if (!pass || pass.validationSkipped) continue;
+      if (!pass || pass.validationSkipped) { allOk = false; continue; }
 
       const expected = expectedGamepassPrice(target.amount);
       const priceBad = Math.abs(pass.price - expected) > 2;
       if (pass.isActive && !priceBad) continue;
+      allOk = false;
 
       const stamp = new Date().toISOString().slice(0, 16).replace("T", " ");
       const scope = target.partLabel ? ` (${target.partLabel}, номинал ${target.amount} R$)` : "";
+      const kind = pass.isActive ? "price" as const : "off_sale" as const;
+
+      // Ключ от аккаунта у нас и пасс создавали мы — чиним сами (13.12.2026).
+      const heal: HealOutcome = await healPassByKey(db as any, {
+        orderId: order.id, userId: order.userId, nick: order.robloxUsername, gamepassId: target.gamepassId, price: expected,
+      }).catch(() => "failed" as const);
+      if (heal === "healed") {
+        const healedLine = `[ПАСС-ПОЧИНЕН ${stamp}] пасс ${target.gamepassId}${scope}: ${kind === "off_sale" ? "снова в продаже" : `цена ${pass.price} → ${expected} R$`} — ключом клиента, сами`;
+        note = (note ? `${note}\n${healedLine}` : healedLine).slice(-2000);
+        await db.wbOrder.update({ where: { id: order.id }, data: { adminNote: note } }).catch(() => {});
+        await notifyOrderBuyer(order.user, passHealedText(kind, { price: expected, was: pass.price || null }));
+        const done = formatAdminNotice({
+          marker: "done",
+          zone: "ВЫКУП",
+          title: kind === "off_sale" ? "пасс сняли с продажи — включили сами ключом" : "цену пасса поменяли — вернули сами ключом",
+          lines: [
+            orderRef({ code: order.wbCode, denomination: order.amount }, [order.robloxUsername ?? "—"]),
+            `🎫 Пасс <code>${target.gamepassId}</code>: снова ${expected} R$ и в продаже`,
+          ],
+          next: "ничего — клиенту написали, выкупать можно",
+        });
+        const feed = await adminTargets("feed");
+        await Promise.allSettled(feed.map((t) => tgSend(t.chatId, done, t.extra)));
+        continue;
+      }
+
       const line = !pass.isActive
         ? `[ПАСС-СНЯТ ${stamp}] пасс ${target.gamepassId}${scope} снят с продажи после приёма заказа`
         : `[ЦЕНА-ИЗМЕНИЛАСЬ ${stamp}] пасс ${target.gamepassId}${scope}: ${pass.price} R$ вместо ${expected} R$ — выкупать нельзя`;
+      // Ключа нет (или не вышло) — клиенту одно сообщение, что поправить.
+      const told = await notifyOrderBuyer(order.user, passBrokenText(kind, { price: expected, was: pass.price || null }));
 
       note = (note ? `${note}\n${line}` : line).slice(-2000);
       await db.wbOrder.update({
@@ -567,12 +607,48 @@ async function watchQueuedGamepassPrices(): Promise<void> {
             ? `🎫 Пасс <code>${target.gamepassId}</code>: <b>${pass.price} R$</b> вместо <b>${expected} R$</b>`
             : `🎫 Пасс <code>${target.gamepassId}</code> больше не продаётся`,
         ],
-        next: "не выкупать — написать покупателю или отклонить заказ",
+        next: told
+          ? `не выкупать — клиенту написали, что поправить${heal === "failed" ? " (ключом починить не вышло)" : ""}`
+          : "не выкупать — написать покупателю или отклонить заказ",
       });
       const targets = await adminTargets("action", { loud: true });
       await Promise.allSettled(targets.map((t) => tgSend(t.chatId, text, t.extra)));
     }
+
+    // 12 часов в очереди, пасс проверен и в порядке — одно спокойное сообщение
+    // (13.12.2026, стр. 3 ревью). Один раз на заказ: событие в журнале заказа.
+    // Окно 12–36 ч: после выката не пишем разом всем, кто стоит в очереди давно.
+    const queuedMs = order.pendingAt ? Date.now() - new Date(order.pendingAt).getTime() : 0;
+    if (allOk && queuedMs >= 12 * 3600_000 && queuedMs < 36 * 3600_000 && order.user && !isBuyerQuietHourMsk()) {
+      await reassureOnce(order);
+    }
   }
+}
+
+/** «Заказ в работе, всё в порядке» — ровно один раз на заказ. */
+async function reassureOnce(order: { id: string; robloxUsername: string | null; user: { tgId: string | null; vkId: string | null } | null }): Promise<void> {
+  try {
+    await db.orderEvent.create({
+      data: { orderId: order.id, type: "BUYER_REASSURED_12H", idempotencyKey: `buyer-reassured-12h:${order.id}`, payload: { at: new Date().toISOString() } },
+    });
+  } catch {
+    return; // уже писали (уникальный ключ) или база не ответила — молчим
+  }
+  const nick = order.robloxUsername ? ` (${order.robloxUsername})` : "";
+  await notifyOrderBuyer(
+    order.user,
+    `✅ <b>Заказ в работе, всё в порядке</b>${nick}: геймпасс на месте и в продаже. Выкупим — сразу напишем.`,
+  );
+}
+
+/** Написать покупателю заказа в его бот (TG или ВК). `true` — доставлено. */
+async function notifyOrderBuyer(user: { tgId: string | null; vkId: string | null } | null, html: string): Promise<boolean> {
+  if (user?.tgId) {
+    const res = await tgSend(user.tgId, html, { parse_mode: "HTML" }).catch(() => null);
+    return res ? tgDeliveryOutcome(res) === "delivered" : false;
+  }
+  if (user?.vkId) return Boolean(await vkSend(user.vkId, stripHtml(html)).catch(() => false));
+  return false;
 }
 
 export function startReviewReminderCron(bot: Telegraf): void {

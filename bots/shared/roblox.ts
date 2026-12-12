@@ -1825,7 +1825,7 @@ async function resolveOrCreateUniverseDirect(
 }
 
 /** Довести пасс до «в продаже» (PATCH, 204). Подстраховка на случай isForSale=false. */
-async function patchGamePassOnSaleDirect(
+export async function patchGamePassOnSaleDirect(
   apiKey: string,
   universeId: string,
   gamePassId: number,

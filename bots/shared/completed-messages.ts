@@ -86,7 +86,6 @@ export function completedMsg1Keyboard() {
   };
 }
 
-const BTN_REVIEW: CompletedButton = { label: "📸 Прислать отзыв", command: "review_hint" };
 const BTN_DIRECT: CompletedButton = { label: "💎 Купить напрямую", command: "start_direct" };
 const BTN_USE_BONUS: CompletedButton = { label: "💎 Использовать бонус", command: "start_direct" };
 
@@ -103,8 +102,8 @@ export const CODES_UPSELL_TG =
 export const CODES_UPSELL_PLAIN = CODES_UPSELL_TG.replace(/<\/?b>/g, "");
 const withUpsell = (m: CompletedMessages): CompletedMessages => ({
   ...m,
-  tgMsg2: `${m.tgMsg2}\n\n${CODES_UPSELL_TG}`,
-  vkMsg2: `${m.vkMsg2}\n\n${CODES_UPSELL_PLAIN}`,
+  tgMsg2: m.tgMsg2 ? `${m.tgMsg2}\n\n${CODES_UPSELL_TG}` : CODES_UPSELL_TG,
+  vkMsg2: m.vkMsg2 ? `${m.vkMsg2}\n\n${CODES_UPSELL_PLAIN}` : CODES_UPSELL_PLAIN,
   buttons: [...m.buttons, BTN_CODES],
 });
 
@@ -135,19 +134,16 @@ function buildCompletedMessagesBase(inp: CompletedMessagesInput): CompletedMessa
   const discountTg = inp.discountGranted ? `\n\n💰 Дарю вам скидку <b>60 рублей</b> к следующему заказу.` : "";
   const discountVk = inp.discountGranted ? `\n\n💰 Дарю вам скидку 60 рублей к следующему заказу.` : "";
 
-  // 1. Питч отзыва: WB-заказ, бонуса на балансе нет, код не заклеймлен.
+  // 1. WB-заказ, бонуса на балансе нет, код не заклеймлен. Об отзыве просим
+  // ПОСЛЕ «✅ Робуксы поступили» (13.12.2026, стр. 3 ревью пути клиента):
+  // карточка `robuxGotCardText`. Просить отзыв, пока робуксы в Pending и
+  // человек их не видел, — получать ★1 «где робуксы». Здесь — только «коды
+  // без ожидания» (`withUpsell`).
   if (!inp.isDirectOrder && !inp.bonusGrantedAt && inp.codeUnclaimed) {
-    const tgMsg2 =
-      `🎁 <b>Бонус за отзыв: +100 R$</b> к следующей прямой покупке в RobloxBank.\n\n` +
-      `Как получить:\n` +
-      `1. Оставьте отзыв на Wildberries — с текстом и фото (только оценка не подойдёт).\n` +
-      `2. Пришлите скриншот сюда фотографией (не файлом).\n\n` +
-      `После проверки бонус появится на балансе на ${BONUS_EXPIRY_DAYS} дней. Отдельно 100 R$ не выдаются и к покупке на WB не добавляются: оформите следующий прямой заказ в боте или на robloxbank.ru.`;
     return {
       kind: "review_pitch",
-      tgMsg1, vkMsg1, tgMsg2,
-      vkMsg2: tgMsg2.replace(/<\/?b>/g, ""),
-      buttons: [BTN_REVIEW, BTN_DIRECT],
+      tgMsg1, vkMsg1, tgMsg2: "", vkMsg2: "",
+      buttons: [BTN_DIRECT],
     };
   }
 
