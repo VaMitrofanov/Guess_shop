@@ -23,7 +23,7 @@ import { flushAdminDigest } from "../shared/admin-digest";
 import { adminTargets } from "../shared/admin-route";
 import { tgSend } from "../shared/notify";
 import { fetchGateFeedbacks } from "../shared/wb-delivery-api";
-import { KEY_OUTCOMES_STREAM, recordKeyOutcome, setKeyOutcomeSink, summarizeKeyOutcomes, type KeyOutcomesState } from "../shared/key-outcomes";
+import { loadKeyOutcomes, recordKeyOutcome, setKeyOutcomeSink, summarizeKeyOutcomes } from "../shared/key-outcomes";
 
 /** Человеческие названия исходов ключа для `/key_stats`. */
 const KEY_RESULT_LABEL: Record<string, string> = {
@@ -215,8 +215,7 @@ export function registerCodesShop(bot: Telegraf): void {
   setKeyOutcomeSink((entry) => { void recordKeyOutcome(db as never, { via: "tg-bot", ...entry }); });
   bot.command("key_stats", async (ctx) => {
     if (!ADMIN_IDS.includes(String(ctx.from.id))) return;
-    const row = await db.wbSyncCursor.findUnique({ where: { stream: KEY_OUTCOMES_STREAM } });
-    const sum = summarizeKeyOutcomes((row?.metadata ?? null) as KeyOutcomesState | null, 7);
+    const sum = summarizeKeyOutcomes(await loadKeyOutcomes(db as never, 7), 7);
     if (sum.total === 0) {
       await ctx.reply("🔑 За 7 дней попыток ключа ещё не было (учёт ведётся с 15.11.2026).");
       return;

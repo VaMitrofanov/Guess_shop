@@ -54,10 +54,41 @@ const PURPOSE = "roblox-api-key" as const;
  */
 export const DEAD_KEY_RESULTS = ["replaced", "stale:bad_key", "stale:key_disabled"] as const;
 
+/**
+ * Состояние ключа отдельным полем (волна 1 ультра-ревью 12.12.2026). Раньше оно
+ * жило только в строке `lastResult` (`ok` / `parked:<код>` / `stale:<код>` /
+ * `replaced`), и карточка не могла выбрать ключи «отложен» или «мёртв» запросом.
+ * `lastResult` остаётся — это машинный исход для разбора.
+ *
+ *   active   — ключ сработал (`ok`);
+ *   parked   — Roblox не ответил, ключ ждёт повтора воркером;
+ *   dead     — Roblox ключ не узнаёт или он выключен (`stale:*`);
+ *   replaced — покупатель прислал новый ключ;
+ *   gave_up  — отложенный ключ ждал больше 30 дней;
+ *   failed   — Roblox отказал по другой причине (права, игра, цена).
+ */
+export type RobloxKeyState = "active" | "parked" | "dead" | "replaced" | "gave_up" | "failed";
+
+export function keyStateOf(result: string | null | undefined): RobloxKeyState | null {
+  const r = String(result ?? "").trim();
+  if (!r) return null;
+  if (r === "ok") return "active";
+  if (r === "replaced") return "replaced";
+  if (r === "parked_expired") return "gave_up";
+  if (r.startsWith("parked:")) return "parked";
+  if (r.startsWith("stale:")) return "dead";
+  return "failed";
+}
+
+/** Поля записи исхода: строка исхода и состояние — всегда вместе. */
+export function keyResultData(result: string): { lastResult: string; state: RobloxKeyState | null } {
+  return { lastResult: result, state: keyStateOf(result) };
+}
+
 /** Пометить сохранённый ключ мёртвым: Roblox его больше не принимает. */
 export async function markRobloxApiKeyDead(db: RobloxApiKeyClient, id: string, error: "bad_key" | "key_disabled"): Promise<void> {
   try {
-    await db.robloxApiKey.update({ where: { id }, data: { lastResult: `stale:${error}` } });
+    await db.robloxApiKey.update({ where: { id }, data: keyResultData(`stale:${error}`) });
   } catch (err) {
     console.warn("[roblox-api-key] не пометили мёртвый ключ:", err instanceof Error ? err.message : err);
   }
@@ -76,6 +107,11 @@ export interface RememberKeyInput {
   result: string;
   /** Сколько пассов этим ключом создано в этот раз. */
   createdPasses?: number;
+  /**
+   * Права ключа по introspect Roblox (`CreateGamePassResult.keyScopes`).
+   * `null`/нет — Roblox не ответил: прежние права не трогаем.
+   */
+  scopes?: string[] | null;
 }
 
 /** Готово ли хранилище: без ключа шифрования сохранять нечего. */
@@ -101,6 +137,7 @@ export async function rememberRobloxApiKey(db: RobloxApiKeyClient, input: Rememb
     const keyHmac = wbSecretHmac(key, PURPOSE);
     const existing = await db.robloxApiKey.findUnique({ where: { keyHmac }, select: { id: true, createdPasses: true } });
     const now = new Date();
+    const scopeData = Array.isArray(input.scopes) ? { scopes: input.scopes, introspectedAt: now } : {};
     if (existing) {
       await db.robloxApiKey.update({
         where: { id: existing.id },
@@ -108,7 +145,8 @@ export async function rememberRobloxApiKey(db: RobloxApiKeyClient, input: Rememb
           robloxUsername: nick,
           userId: input.userId ?? undefined,
           lastOrderId: input.orderId ?? undefined,
-          lastResult: input.result,
+          ...keyResultData(input.result),
+          ...scopeData,
           lastUsedAt: now,
           useCount: { increment: 1 },
           createdPasses: { increment: input.createdPasses ?? 0 },
@@ -125,7 +163,8 @@ export async function rememberRobloxApiKey(db: RobloxApiKeyClient, input: Rememb
         encryptedValue: encryptWbSecret(key, PURPOSE),
         keyHmac,
         lastOrderId: input.orderId ?? null,
-        lastResult: input.result,
+        ...keyResultData(input.result),
+        ...scopeData,
         lastUsedAt: now,
         useCount: 1,
         createdPasses: input.createdPasses ?? 0,

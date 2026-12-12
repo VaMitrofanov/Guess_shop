@@ -133,3 +133,13 @@ export function keyScopeFacts(scopes: KeyScope[]): KeyScopeFacts {
 export function factsOf(intro: KeyIntrospection | null | undefined): KeyScopeFacts | null {
   return intro && (intro.status === "ok" || intro.status === "disabled") ? keyScopeFacts(intro.scopes) : null;
 }
+
+/**
+ * Права ключа строками `имя:операция` (`game-pass:write`) — для хранения в
+ * `RobloxApiKey.scopes`. `null` — Roblox списком не ответил, хранить нечего.
+ */
+export function keyScopeList(intro: KeyIntrospection | null | undefined): string[] | null {
+  if (!intro || (intro.status !== "ok" && intro.status !== "disabled")) return null;
+  const list = intro.scopes.flatMap((s) => (s.operations.length ? s.operations.map((op) => `${s.name}:${op}`) : [`${s.name}:—`]));
+  return [...new Set(list)].sort();
+}

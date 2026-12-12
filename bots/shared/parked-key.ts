@@ -19,7 +19,7 @@
 
 import { createPassesByKey, recordAutocreateTrace } from "./gamepass-autocreate";
 import { createTargetsFor } from "./gamepass-plan";
-import { rememberRobloxApiKey } from "./roblox-api-key-store";
+import { keyResultData, rememberRobloxApiKey } from "./roblox-api-key-store";
 import { decryptWbSecret, wbSecretHmac } from "./wb-delivery-crypto";
 import { heldOrderBuyerText, isOrderHeld } from "./held-order-notice";
 import { PROBLEM_HOLD_ACTOR } from "./order-hold";
@@ -128,7 +128,7 @@ async function retireOlderParkedKeys(db: Db, input: { key: string; nick: string;
         keyHmac: { not: wbSecretHmac(input.key.trim(), "roblox-api-key") },
         lastResult: { startsWith: PARKED_PREFIX },
       },
-      data: { lastResult: REPLACED_RESULT },
+      data: keyResultData(REPLACED_RESULT),
     });
   } catch (err) {
     console.warn("[parked-key] прежние ключи не сняты:", err instanceof Error ? err.message : err);
@@ -197,7 +197,7 @@ export async function applyKeyToOrder(
   if (outcome.created.length === 0) return { kind: "failed", error: outcome.error };
 
   // Пассы созданы: след, ключ → ok, привязка к заказу.
-  await recordAutocreateTrace(db, { wbCode: order.wbCode, nick, apiKey: key, created: outcome.created, partial: Boolean(outcome.error) }).catch(() => {});
+  await recordAutocreateTrace(db, { wbCode: order.wbCode, nick, apiKey: key, created: outcome.created, partial: Boolean(outcome.error), scopes: outcome.keyScopes }).catch(() => {});
   const complete = outcome.created.length === targets.length;
   const headUrl = `https://www.roblox.com/game-pass/${outcome.created[0].gamePassId}`;
   const fresh = await db.wbOrder.findUnique({ where: { id: order.id }, select: { adminNote: true } });
@@ -243,7 +243,7 @@ export async function runParkedKeySweep(db: Db, deps: ParkedSweepDeps): Promise<
     result.checked += 1;
     const parkedAt = row.lastUsedAt ? new Date(row.lastUsedAt) : now;
     if (now.getTime() - parkedAt.getTime() > PARKED_MAX_AGE_MS) {
-      await db.robloxApiKey.update({ where: { id: row.id }, data: { lastResult: PARKED_GAVE_UP } });
+      await db.robloxApiKey.update({ where: { id: row.id }, data: keyResultData(PARKED_GAVE_UP) });
       await deps.alertAdmins(`⏳ <b>Отложенный ключ ждёт больше 30 дней</b>\nНик <code>${esc(row.robloxUsername)}</code> — пасс так и не удалось создать (${esc(String(row.lastResult).slice(PARKED_PREFIX.length))}). Больше не пробуем.`).catch(() => {});
       result.expired += 1;
       continue;
@@ -269,7 +269,7 @@ export async function runParkedKeySweep(db: Db, deps: ParkedSweepDeps): Promise<
 
     if (applied.kind === "failed") {
       if (isKeyFault(applied.error)) {
-        await db.robloxApiKey.update({ where: { id: row.id }, data: { lastResult: `${STALE_PREFIX}${applied.error}` } });
+        await db.robloxApiKey.update({ where: { id: row.id }, data: keyResultData(`${STALE_PREFIX}${applied.error}`) });
         await deps.alertAdmins(
           `🔑 <b>Ключ покупателя устарел</b> — ${esc(order.wbCode)}\nОтложенный ключ ника <code>${esc(row.robloxUsername)}</code> больше не работает (${esc(String(applied.error))}): его перевыпустили или удалили. Нужен новый ключ или пасс от покупателя.`,
         ).catch(() => {});

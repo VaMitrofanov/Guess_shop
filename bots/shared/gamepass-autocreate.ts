@@ -54,6 +54,8 @@ interface AutocreateOutcome {
   created: AutocreatedPass[];
   /** Машинный код отказа: `bad_key`, `bad_scope`, … Пусто — всё создано. */
   error?: string;
+  /** Права ключа по ответу Roblox — в `RobloxApiKey.scopes` (12.12.2026). */
+  keyScopes?: string[];
 }
 
 /**
@@ -101,6 +103,7 @@ export async function createPassesByKey(opts: {
 
   if (targets.length === 0) return { created, error: "bad_price" };
 
+  let keyScopes: string[] | undefined;
   for (const priceInRobux of targets) {
     const res = await createGamePassForUserRouted({
       apiKey: opts.apiKey,
@@ -108,11 +111,12 @@ export async function createPassesByKey(opts: {
       username: opts.nick,
       ...(opts.game ?? {}),
     });
+    if (Array.isArray(res.keyScopes)) keyScopes = res.keyScopes;
     if (!res.ok || !res.gamePassId) {
       const error = res.error ?? "roblox_error";
       console.warn(`[gamepass-autocreate] отказ: ${error} (создано ${created.length})`);
       if (!opts.quiet) emitKeyOutcome({ result: error, nick: opts.nick, code: opts.wbCode || null });
-      return { created, error };
+      return { created, error, ...(keyScopes ? { keyScopes } : {}) };
     }
     created.push({
       gamePassId: res.gamePassId,
@@ -123,7 +127,7 @@ export async function createPassesByKey(opts: {
   }
   console.log(`[gamepass-autocreate] создано пассов: ${created.length}`);
   emitKeyOutcome({ result: "ok", nick: opts.nick, code: opts.wbCode || null });
-  return { created };
+  return { created, ...(keyScopes ? { keyScopes } : {}) };
 }
 
 type TraceClient = Omit<OrderAuditClient, "wbOrder"> &
@@ -149,6 +153,8 @@ export async function recordAutocreateTrace(
     created: AutocreatedPass[];
     /** Набор создан не целиком. */
     partial: boolean;
+    /** Права ключа по introspect (`AutocreateOutcome.keyScopes`). */
+    scopes?: string[] | null;
   },
 ): Promise<void> {
   if (opts.created.length === 0) return;
@@ -168,6 +174,7 @@ export async function recordAutocreateTrace(
     orderId: order?.id ?? null,
     result: opts.partial ? "partial" : "ok",
     createdPasses: opts.created.length,
+    scopes: opts.scopes ?? null,
   });
 
   if (!order) return;
@@ -230,6 +237,7 @@ export async function createPassesWithStoredKey(
       apiKey: stored.key,
       created: outcome.created,
       partial: Boolean(outcome.error),
+      scopes: outcome.keyScopes,
     }).catch((err) => console.warn("[gamepass-autocreate] след не записан:", err instanceof Error ? err.message : err));
   }
   return outcome;

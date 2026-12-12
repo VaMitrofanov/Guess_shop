@@ -1389,6 +1389,12 @@ model RobloxApiKey {
   lastOrderId    String?
   /// Машинный исход последнего применения: ok / bad_scope / not_authorized / …
   lastResult     String?
+  /// Состояние по исходу (`keyStateOf`): active / parked / dead / replaced / gave_up / failed.
+  state          String?
+  /// Права ключа по introspect Roblox: `game-pass:write`, `universe:write`… Сам ключ — только в encryptedValue.
+  scopes         String[]  @default([])
+  /// Когда Roblox последний раз ответил списком прав.
+  introspectedAt DateTime?
   lastUsedAt     DateTime?
   useCount       Int       @default(0)
   /// Сколько геймпассов этим ключом уже создано.
@@ -1398,6 +1404,39 @@ model RobloxApiKey {
 
   @@index([robloxUsername])
   @@index([userId])
+  @@index([state])
+}
+
+/// Опыт (игра), созданный нашим ботом по ключу покупателя (`universes/create`).
+/// До 12.12.2026 — только Map в памяти бота: перезапуск между «создали игру» и
+/// «создали пасс» давал вторую игру на аккаунте, а карточка не знала, что игру
+/// создали мы.
+model RobloxCreatedUniverse {
+  id           String   @id @default(cuid())
+  /// Владелец ключа — на его аккаунте игра.
+  robloxUserId String
+  universeId   String   @unique
+  rootPlaceId  String?
+  createdAt    DateTime @default(now())
+
+  @@index([robloxUserId, createdAt])
+}
+
+/// Исход создания пасса по ключу — одна строка на попытку (`key-outcomes.ts`).
+/// Раньше счётчик лежал JSON-ом в `WbSyncCursor` и писался «прочитал → изменил →
+/// записал»: два бота одновременно — одна запись терялась. Ключ сюда не попадает.
+model RobloxKeyOutcome {
+  id        String   @id @default(cuid())
+  /// tg-bot / vk-bot / site / admin
+  via       String
+  /// ok / bad_scope / no_universe / … (код исхода)
+  result    String
+  nick      String?
+  /// Код заказа WB, если он известен.
+  code      String?
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
 }
 
 /// Persistent pagination cursor and cross-process lease for DBS/chat sync.

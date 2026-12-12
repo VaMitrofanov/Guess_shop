@@ -24,7 +24,7 @@ import {
 } from "./gamepass-plan";
 import type { GamesVisibility } from "./roblox-owned-games";
 import { placeGuideUrl, scopeHelp } from "./no-place";
-import { keyPitch } from "./key-scopes";
+import { GAMEPASS_WRITE, keyPitch, UNIVERSE_WRITE } from "./key-scopes";
 import { GAME_LINK_HOWTO } from "./gamepass-create-messages";
 
 /**
@@ -384,8 +384,8 @@ export function questKeyScreen(opts: {
     // и universe → write (`key-scopes.ts`). Права НЕ появляются сами: под
     // названием системы — пустая рамка ▾, в неё и отмечают (приёмка 07.09.2026).
     "4. <b>Права — ровно две строки, больше ничего не добавляйте:</b>",
-    `   а) в поле <b>Select API System</b> напишите <code>pass</code> → выберите <b>game-passes</b> (не legacy-game-passes) → ${platform === "pc" ? "справа от названия" : "под названием, ниже ползунка,"} пустая рамка ▾ → отметьте <code>game-pass:write</code>`,
-    "   б) снова нажмите <b>Select API System</b> → напишите <code>universe</code> → выберите строку ровно <b>universe</b> (не legacy-universes и не universe.commerce-product) → в его рамке ▾ отметьте <code>universe:write</code>",
+    `   а) в поле <b>Select API System</b> напишите <code>pass</code> → выберите <b>game-passes</b> (не legacy-game-passes) → ${platform === "pc" ? "справа от названия" : "под названием, ниже ползунка,"} пустая рамка ▾ → отметьте <code>${GAMEPASS_WRITE}</code>`,
+    `   б) снова нажмите <b>Select API System</b> → напишите <code>universe</code> → выберите строку ровно <b>universe</b> (не legacy-universes и не universe.commerce-product) → в его рамке ▾ отметьте <code>${UNIVERSE_WRITE}</code>`,
     "   ✅ <b>Проверьте себя:</b> два блока — <b>game-passes</b> с плашкой write и <b>universe</b> с плашкой write. Пустая рамка = права нет. Если рядом есть и read — не страшно",
     "5. <b>Save &amp; Generate Key</b> → галочка <b>I understand the security risks</b> → <b>Copy Key To Clipboard</b>",
     "",

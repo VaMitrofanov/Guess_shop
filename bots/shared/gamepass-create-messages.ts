@@ -11,6 +11,8 @@
  * (`bots/shared/roblox.ts`), там же описано, откуда берётся каждый.
  */
 
+import { GAMEPASS_READ, GAMEPASS_WRITE } from "./key-scopes";
+
 export interface KeyCreateVerdict {
   /** Заголовок карточки-вердикта. */
   title: string;
@@ -86,15 +88,15 @@ const VERDICTS: Record<string, KeyCreateVerdict> = {
   // game-pass → write и universe → write.
   bad_scope: {
     title: "В ключе нет права на геймпассы",
-    text: "Нужна строка game-pass → write. Часто вместо неё выбирают соседний пункт legacy-game-passes — он не умеет ничего. Добавьте game-pass:write тому же ключу (шаги ниже).",
+    text: `Нужна строка game-pass → write. Часто вместо неё выбирают соседний пункт legacy-game-passes — он не умеет ничего. Добавьте ${GAMEPASS_WRITE} тому же ключу (шаги ниже).`,
     retry: false,
     step: 3,
     action: "Показать шаг с правами",
     fixScope: "bad_scope",
   },
   bad_scope_write: {
-    title: "Не хватает game-pass:write",
-    text: "В ключе отмечено только game-pass:read — смотреть пассы он может, а создавать нет. Добавьте тому же ключу строку game-pass:write (шаги ниже).",
+    title: `Не хватает ${GAMEPASS_WRITE}`,
+    text: `В ключе отмечено только ${GAMEPASS_READ} — смотреть пассы он может, а создавать нет. Добавьте тому же ключу строку ${GAMEPASS_WRITE} (шаги ниже).`,
     retry: false,
     step: 3,
     action: "Показать шаг с правами",

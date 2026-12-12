@@ -5,8 +5,10 @@
    отсутствие плейса». Проверить это было нечем: успешные ключи лежат в
    `RobloxApiKey`, а отказы не писались нигде, и логи контейнера живут до
    следующего деплоя. Теперь каждый исход создания пасса по ключу (бот TG, ВК,
-   сайт, админ) копится по дням в `WbSyncCursor` stream `key-outcomes`:
-   `{ days: { "2026-11-15": { ok: 3, bad_scope: 1 } }, recent: [...] }`.
+   сайт, админ) — строка в `RobloxKeyOutcome` (с 12.12.2026). До этого счётчик
+   лежал JSON-ом в `WbSyncCursor` stream `key-outcomes` и писался «прочитал →
+   изменил → записал»: два процесса одновременно — одна запись терялась.
+   Старый JSON заморожен и читается как история (`loadKeyOutcomes`).
    Админ смотрит командой `/key_stats` в боте.
 
    Сам ключ сюда не попадает никогда — только код исхода, канал и ник.
@@ -24,11 +26,17 @@ export interface KeyOutcomesState {
   recent: { at: string; via: KeyOutcomeVia; result: string; nick: string | null; code?: string | null }[];
 }
 
-type CursorClient = {
-  wbSyncCursor: {
-    findUnique(args: { where: { stream: string } }): Promise<{ metadata: unknown } | null>;
-    upsert(args: { where: { stream: string }; create: { stream: string; metadata: never }; update: { metadata: never } }): Promise<unknown>;
+type OutcomeRow = { via: string; result: string; nick: string | null; code: string | null; createdAt: Date };
+
+type OutcomeWriter = {
+  robloxKeyOutcome: { create(args: { data: Omit<OutcomeRow, "createdAt"> }): Promise<unknown> };
+};
+
+type OutcomeReader = {
+  robloxKeyOutcome: {
+    findMany(args: { where: { createdAt: { gte: Date } }; orderBy: { createdAt: "desc" } }): Promise<OutcomeRow[]>;
   };
+  wbSyncCursor: { findUnique(args: { where: { stream: string } }): Promise<{ metadata: unknown } | null> };
 };
 
 /** Московская дата `YYYY-MM-DD`. */
@@ -49,19 +57,48 @@ export function applyKeyOutcome(state: KeyOutcomesState | null | undefined, entr
   return { days: trimmed, recent };
 }
 
-/** Записать исход. Никогда не бросает: учёт не должен ломать выдачу пасса. */
-export async function recordKeyOutcome(db: CursorClient, entry: { via: KeyOutcomeVia; result: string; nick?: string | null; code?: string | null }): Promise<void> {
+/** Записать исход — одна строка, без чтения. Никогда не бросает: учёт не должен ломать выдачу пасса. */
+export async function recordKeyOutcome(db: OutcomeWriter, entry: { via: KeyOutcomeVia; result: string; nick?: string | null; code?: string | null }): Promise<void> {
   try {
-    const row = await db.wbSyncCursor.findUnique({ where: { stream: KEY_OUTCOMES_STREAM } });
-    const next = applyKeyOutcome((row?.metadata ?? null) as KeyOutcomesState | null, entry);
-    await db.wbSyncCursor.upsert({
-      where: { stream: KEY_OUTCOMES_STREAM },
-      create: { stream: KEY_OUTCOMES_STREAM, metadata: next as never },
-      update: { metadata: next as never },
+    await db.robloxKeyOutcome.create({
+      data: { via: entry.via, result: entry.result, nick: entry.nick ?? null, code: entry.code ?? null },
     });
   } catch (error) {
     console.warn("[key-outcomes] не записано:", error instanceof Error ? error.message : error);
   }
+}
+
+/**
+ * Исходы за `days` дней в прежней форме `{ days, recent }`: строки таблицы плюс
+ * замороженный JSON до 12.12.2026. Двойного счёта нет — после выката JSON никто
+ * не пишет.
+ */
+export async function loadKeyOutcomes(db: OutcomeReader, days = KEEP_DAYS, now = new Date()): Promise<KeyOutcomesState> {
+  const since = new Date(now.getTime() - days * 86_400_000);
+  const [rows, legacy] = await Promise.all([
+    db.robloxKeyOutcome.findMany({ where: { createdAt: { gte: since } }, orderBy: { createdAt: "desc" } }),
+    db.wbSyncCursor.findUnique({ where: { stream: KEY_OUTCOMES_STREAM } }).catch(() => null),
+  ]);
+  return mergeKeyOutcomes((legacy?.metadata ?? null) as KeyOutcomesState | null, rows);
+}
+
+/** Сложить замороженный JSON и строки таблицы (свежие строки — первыми). */
+export function mergeKeyOutcomes(legacy: KeyOutcomesState | null, rows: OutcomeRow[]): KeyOutcomesState {
+  const daysAcc: KeyOutcomesState["days"] = {};
+  for (const [day, bucket] of Object.entries(legacy?.days ?? {})) daysAcc[day] = { ...bucket };
+  for (const row of rows) {
+    const day = mskDay(row.createdAt);
+    const bucket = (daysAcc[day] ??= {});
+    bucket[row.result] = (bucket[row.result] ?? 0) + 1;
+  }
+  const fresh = rows.map((row) => ({
+    at: row.createdAt.toISOString(),
+    via: row.via as KeyOutcomeVia,
+    result: row.result,
+    nick: row.nick,
+    ...(row.code ? { code: row.code } : {}),
+  }));
+  return { days: daysAcc, recent: [...fresh, ...(legacy?.recent ?? [])].slice(0, KEEP_RECENT) };
 }
 
 /** Сводка за N дней: всего, успехов, отказы по причинам (по убыванию). */

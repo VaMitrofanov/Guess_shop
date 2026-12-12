@@ -24,6 +24,16 @@ export const KEY_SCOPES = [
 ] as const;
 
 /**
+ * Единственное место, где написаны строки прав (волна 1, 12.12.2026). Тексты
+ * ботов, сайта, ЛК и базы ИИ берут их отсюда — тест `key-scopes-source`
+ * не даёт завести новую копию руками.
+ */
+export const GAMEPASS_WRITE = KEY_SCOPES[0].scope;
+export const UNIVERSE_WRITE = KEY_SCOPES[1].scope;
+/** Соседняя строка, которую отмечают по ошибке вместо write. */
+export const GAMEPASS_READ = "game-pass:read";
+
+/**
  * Второе право ключа. Тип сохранён ради совместимости экранов: ответ теперь
  * всегда один — `universe`.
  */

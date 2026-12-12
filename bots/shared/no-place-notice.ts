@@ -4,6 +4,7 @@
  * мы сразу видим, что у него нет плейса». Тексты покупателю — `no-place.ts`.
  */
 
+import { UNIVERSE_WRITE } from "./key-scopes";
 import { formatAdminNotice, orderRef } from "./notify-format";
 import { escapeHtml } from "./notify";
 import { PLACE_HELP_EVENT } from "./no-place";
@@ -37,7 +38,7 @@ export function placeHelpAdminText(a: PlaceHelpShown): string {
         a.via === "site" ? "сайт" : a.via === "tg-bot" ? "TG" : "VK",
         a.nick ? `<code>${escapeHtml(a.nick)}</code>` : null,
       ]),
-      `Подсказку «нет игры — добавьте ключу universe:write» показали ${PLACE_HELP_STUCK_AFTER} раза за сутки — пасс так и не создан.`,
+      `Подсказку «нет игры — добавьте ключу ${UNIVERSE_WRITE}» показали ${PLACE_HELP_STUCK_AFTER} раза за сутки — пасс так и не создан.`,
     ],
     next: "помочь руками",
   });

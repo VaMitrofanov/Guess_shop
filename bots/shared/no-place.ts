@@ -23,6 +23,8 @@
  * Карточка админам и событие заказа — в `no-place-notice.ts`.
  */
 
+import { GAMEPASS_READ, GAMEPASS_WRITE, UNIVERSE_WRITE } from "./key-scopes";
+
 const SITE = "https://robloxbank.ru";
 
 /** Официальная страница загрузки Studio — публичная, без входа. */
@@ -66,12 +68,12 @@ const SCOPE_PICK: Record<AddedScope, { typed: string; system: string; scope: str
   universe: {
     typed: "universe",
     system: "строку ровно universe (не legacy-universes и не universe.commerce-product)",
-    scope: "universe:write",
+    scope: UNIVERSE_WRITE,
   },
   gamepass: {
     typed: "pass",
     system: "game-passes (не legacy-game-passes)",
-    scope: "game-pass:write",
+    scope: GAMEPASS_WRITE,
   },
 };
 
@@ -117,7 +119,7 @@ export function scopeHelp(
   if (verdictCode === "bad_scope" || verdictCode === "bad_scope_write") {
     return {
       lead: verdictCode === "bad_scope_write"
-        ? `В ключе отмечено только game-pass:read, а пасс создаёт game-pass:write. ${vy ? "Добавьте" : "Добавь"} её тому же ключу. ${phone}`
+        ? `В ключе отмечено только ${GAMEPASS_READ}, а пасс создаёт ${GAMEPASS_WRITE}. ${vy ? "Добавьте" : "Добавь"} её тому же ключу. ${phone}`
         : `В ключе нет права на геймпассы — нужна строка game-pass → write (часто вместо неё выбирают соседний legacy-game-passes). ${vy ? "Добавьте" : "Добавь"} её тому же ключу. ${phone}`,
       // Только read: блок game-passes в ключе уже есть — выбирать систему
       // второй раз не нужно, достаточно отметить write в его рамке.
@@ -125,7 +127,7 @@ export function scopeHelp(
         ? [
           addScopeSteps("gamepass", form)[0],
           `${vy ? "Найдите" : "Найди"} блок game-passes — он у ключа уже есть.`,
-          `В его рамке ▾ ${vy ? "отметьте" : "отметь"} game-pass:write (read можно оставить) и ${vy ? "сохраните" : "сохрани"} ключ кнопкой внизу.`,
+          `В его рамке ▾ ${vy ? "отметьте" : "отметь"} ${GAMEPASS_WRITE} (read можно оставить) и ${vy ? "сохраните" : "сохрани"} ключ кнопкой внизу.`,
         ]
         : addScopeSteps("gamepass", form),
       alt: null,

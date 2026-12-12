@@ -4348,6 +4348,7 @@ async function handleVkApiKeyInput(
       apiKey: key,
       created: outcome.created,
       partial: Boolean(outcome.error),
+      scopes: outcome.keyScopes,
     }).catch((err: any) => console.warn("[VK/key] след не записан:", err?.message ?? err));
   }
 

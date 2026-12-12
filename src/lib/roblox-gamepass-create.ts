@@ -32,6 +32,8 @@ interface CreateGamePassViaBridgeParams {
 
 interface CreateGamePassOutcome {
   ok: boolean;
+  /** Права ключа по introspect Roblox (мост отдаёт их при любом исходе). */
+  keyScopes?: string[];
   gamePassId?: number;
   universeId?: string;
   priceInRobux?: number;

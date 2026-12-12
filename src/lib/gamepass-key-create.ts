@@ -79,6 +79,7 @@ export async function createPassesWithKey(opts: {
 }): Promise<KeyCreateOutcome> {
   const created: CreatedPass[] = [];
   let failure: string | undefined;
+  let keyScopes: string[] | null = null;
 
   for (const priceInRobux of opts.targets) {
     const res = await createGamePassViaBridge({
@@ -87,6 +88,7 @@ export async function createPassesWithKey(opts: {
       username: opts.nick,
       ...(opts.game ?? {}),
     });
+    if (Array.isArray(res.keyScopes)) keyScopes = res.keyScopes;
     if (!res.ok || !res.gamePassId) {
       failure = res.error ?? "roblox_error";
       console.warn(`[gamepass-create] отказ: ${failure} (создано ${created.length})`);
@@ -110,6 +112,7 @@ export async function createPassesWithKey(opts: {
       partial: Boolean(failure),
       via: opts.via ?? "site-api-key",
       byAdmin: opts.byAdmin ?? null,
+      scopes: keyScopes,
     }).catch((err) => {
       console.warn("[gamepass-create] след не записан:", err instanceof Error ? err.message : err);
     });
@@ -140,6 +143,7 @@ async function recordCreation(opts: {
   partial: boolean;
   via: "site-api-key" | "admin-key";
   byAdmin: string | null;
+  scopes: string[] | null;
 }): Promise<void> {
   const order = CODE_RE.test(opts.code)
     ? await prisma.wbOrder.findFirst({
@@ -156,6 +160,7 @@ async function recordCreation(opts: {
     orderId: order?.id ?? null,
     result: opts.partial ? "partial" : "ok",
     createdPasses: opts.created.length,
+    scopes: opts.scopes,
   });
 
   if (!order) return;

@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 
 import { keyCreateVerdict } from "@/lib/gamepass-create-messages";
+import { GAMEPASS_WRITE, UNIVERSE_WRITE } from "../../bots/shared/key-scopes";
 import {
   GUIDE_PLATFORM_KEY,
   platformFromBrowser,
@@ -378,19 +379,26 @@ export default function CustomerRobloxKeyCard({
                 <li>В поле <b>Select API System</b> напиши <code>pass</code> и выбери <b>game-passes</b>. Соседний <b>legacy-game-passes</b> не подойдёт — с ним ключ не умеет ничего.</li>
                 <li>
                   Ниже появится блок <b>game-passes</b>, а {isMob ? <>под названием, ниже ползунка,</> : <>справа от названия</>} — <b>пустая рамка со стрелочкой ▾</b>.
-                  Нажми на неё и отметь <b>обе</b> строки: <code>game-pass:read</code> и <code>game-pass:write</code>.
-                  Готово выглядит так: в рамке лежат две плашки. Пустая рамка — прав нет.
+                  Нажми на неё и отметь <code>{GAMEPASS_WRITE}</code> — она разрешает создавать пасс. Строка read не нужна; отметил и её — не страшно.
+                </li>
+                {/* Вторая строка — у всех (решение владельца 12.12.2026,
+                    docs/decisions/2026-12-12-key-two-scopes.md): игру, если её нет
+                    или не видно, создаём сами. Слова — из инструкции (KeyCreate). */}
+                <li>
+                  Ещё раз нажми <b>Select API System</b>, напиши <code>universe</code> и выбери строку ровно <b>universe</b> — не <b>legacy-universes</b> и не <b>universe.commerce-product</b>.
+                  В его пустой рамке ▾ отметь <code>{UNIVERSE_WRITE}</code>: с ней мы сами создадим игру, если её нет или не видно.
+                  Проверь себя: два блока, в каждом — плашка write.
                 </li>
                 <li><b>Save &amp; Generate Key</b> → галочка <b>I understand the security risks</b> → <b>Copy Key To Clipboard</b> → вставь сюда.</li>
               </ol>
               <figure className={styles.keyShot}>
                 <img
                   src={isMob ? "/guide/wb-key-m-ops.jpg" : "/guide/wb-key-pc-ops.jpg"}
-                  alt="Рамка операций ключа с добавленными game-pass:read и game-pass:write"
+                  alt={`Поле операций ключа с плашкой ${GAMEPASS_WRITE}`}
                   loading="lazy"
                   decoding="async"
                 />
-                <figcaption>Тот самый шаг с правами: в рамке должно лежать <b>две</b> плашки.</figcaption>
+                <figcaption><b>Главное — плашка {GAMEPASS_WRITE}.</b> Стоит рядом и read — не страшно. Пустая рамка — прав нет.</figcaption>
               </figure>
               {/* Без `flow=order`: этот признак включает на странице кнопку
                   «Перейти к оформлению» и уводит в кассу. Читателю справки

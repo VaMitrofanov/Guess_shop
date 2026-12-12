@@ -13,7 +13,7 @@
 
 import { getBrowserGamepassPreflight, getBrowserSession, purchaseGamepassInBrowser } from "./browser-purchase";
 import { apiKeyOwnerId, isOrderNick } from "./api-key-owner";
-import { factsOf, introspectApiKey, type KeyIntrospection, type KeyScopeFacts } from "./key-introspect";
+import { factsOf, introspectApiKey, keyScopeList, type KeyIntrospection, type KeyScopeFacts } from "./key-introspect";
 import {
   isSellablePass,
   listOwnedUniverses,
@@ -22,6 +22,7 @@ import {
   type JsonGet,
 } from "./roblox-owned-games";
 import { readAvatarHeadshot, readUserById, readUserByName, type RobloxHttp } from "./roblox-reads";
+import { GAMEPASS_READ, GAMEPASS_WRITE } from "./key-scopes";
 
 // Mobile UA + Roblox-origin headers — mirrors what the Roblox Android app sends.
 // Origin/Referer trick the API into treating the request as same-site frontend.
@@ -1390,6 +1391,12 @@ interface CreateGamePassParams {
 
 interface CreateGamePassResult {
   ok: boolean;
+  /**
+   * Права ключа по ответу Roblox (`game-pass:write`, `universe:write`, …) —
+   * только когда introspect ответил списком. Сам ключ сюда не попадает никогда:
+   * это след для `RobloxApiKey.scopes` и карточки.
+   */
+  keyScopes?: string[];
   gamePassId?: number;
   universeId?: string;
   priceInRobux?: number;
@@ -1647,6 +1654,62 @@ const BASEPLATE_TEMPLATE_PLACE_ID = 95206881;
 const createdUniverseByOwner = new Map<string, { universeId: string; at: number }>();
 const CREATED_UNIVERSE_TTL_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * Хранилище созданных игр в базе (`RobloxCreatedUniverse`, 12.12.2026). Процесс,
+ * у которого есть база, подключает его при старте (`setCreatedUniverseStore`):
+ * TG-бот (он же мост), ВК-бот, сайт. `Map` выше — только кэш: перезапуск между
+ * «создали игру» и «создали пасс» больше не даёт вторую игру на аккаунте.
+ */
+export type CreatedUniverseStore = {
+  /** Последняя игра, созданная нами на аккаунте, не старше `since`. */
+  find(robloxUserId: string, since: Date): Promise<{ universeId: string } | null>;
+  save(rec: { robloxUserId: string; universeId: string; rootPlaceId: number | null }): Promise<void>;
+};
+let createdUniverseStore: CreatedUniverseStore | null = null;
+export function setCreatedUniverseStore(store: CreatedUniverseStore | null): void {
+  createdUniverseStore = store;
+}
+
+/** Хранилище поверх Prisma-клиента (бота или сайта). Сбой базы не ломает создание. */
+export function prismaCreatedUniverseStore(db: {
+  robloxCreatedUniverse: {
+    findFirst(args: unknown): Promise<{ universeId: string } | null>;
+    upsert(args: unknown): Promise<unknown>;
+  };
+}): CreatedUniverseStore {
+  return {
+    find: (robloxUserId, since) =>
+      db.robloxCreatedUniverse.findFirst({
+        where: { robloxUserId, createdAt: { gte: since } },
+        orderBy: { createdAt: "desc" },
+        select: { universeId: true },
+      }),
+    save: async ({ robloxUserId, universeId, rootPlaceId }) => {
+      await db.robloxCreatedUniverse.upsert({
+        where: { universeId },
+        create: { robloxUserId, universeId, rootPlaceId: rootPlaceId ? String(rootPlaceId) : null },
+        update: {},
+      });
+    },
+  };
+}
+
+async function findCreatedUniverse(ownerId: string): Promise<string | null> {
+  const memo = createdUniverseByOwner.get(ownerId);
+  if (memo && Date.now() - memo.at < CREATED_UNIVERSE_TTL_MS) return memo.universeId;
+  if (!createdUniverseStore) return null;
+  try {
+    const row = await createdUniverseStore.find(ownerId, new Date(Date.now() - CREATED_UNIVERSE_TTL_MS));
+    if (row?.universeId) {
+      createdUniverseByOwner.set(ownerId, { universeId: row.universeId, at: Date.now() });
+      return row.universeId;
+    }
+  } catch (err) {
+    console.warn("[Roblox/bots] созданная игра не прочитана из базы:", err instanceof Error ? err.message : err);
+  }
+  return null;
+}
+
 type UniverseCreate =
   | { ok: true; universeId: string; rootPlaceId: number }
   | { ok: false; error: "no_scope" | "bad_key" | "network" | "roblox_error"; httpStatus?: number };
@@ -1662,8 +1725,8 @@ type UniverseCreate =
  */
 async function createUniverseByKeyDirect(apiKey: string, ownerId: string | null): Promise<UniverseCreate> {
   if (ownerId) {
-    const memo = createdUniverseByOwner.get(ownerId);
-    if (memo && Date.now() - memo.at < CREATED_UNIVERSE_TTL_MS) return { ok: true, universeId: memo.universeId, rootPlaceId: 0 };
+    const known = await findCreatedUniverse(ownerId);
+    if (known) return { ok: true, universeId: known, rootPlaceId: 0 };
   }
   let res: Response;
   try {
@@ -1681,9 +1744,14 @@ async function createUniverseByKeyDirect(apiKey: string, ownerId: string | null)
   const body: any = await res.json().catch(() => null);
   const universeId = body?.universeId != null ? String(body.universeId) : "";
   if (!res.ok || !/^\d{1,20}$/.test(universeId)) return { ok: false, error: "roblox_error", httpStatus: res.status };
-  if (ownerId) createdUniverseByOwner.set(ownerId, { universeId, at: Date.now() });
+  const rootPlaceId = Number(body?.rootPlaceId) || 0;
+  if (ownerId) {
+    createdUniverseByOwner.set(ownerId, { universeId, at: Date.now() });
+    await createdUniverseStore?.save({ robloxUserId: ownerId, universeId, rootPlaceId: rootPlaceId || null })
+      .catch((err: unknown) => console.warn("[Roblox/bots] созданная игра не записана в базу:", err instanceof Error ? err.message : err));
+  }
   console.log(`[Roblox/bots] опыт создан ключом: universe ${universeId} (owner ${ownerId ?? "?"})`);
-  return { ok: true, universeId, rootPlaceId: Number(body?.rootPlaceId) || 0 };
+  return { ok: true, universeId, rootPlaceId };
 }
 
 /**
@@ -1828,7 +1896,7 @@ async function createGamePassOnce(
           ok: false,
           error: "bad_scope",
           universeId,
-          detail: "ключ без скоупа game-pass:write (нужен API System game-passes)",
+          detail: `ключ без скоупа ${GAMEPASS_WRITE} (нужен API System game-passes)`,
         };
       }
       return { ok: false, error: "not_authorized", universeId, detail: "ключ не авторизован на этот experience" };
@@ -1956,7 +2024,7 @@ export async function verifyGamePassKeyDirect(
     // Нет read — не беда, если есть write (12.12.2026: read мы больше не просим).
     const write = await probeGamePassScope(params.apiKey, universeId, "write");
     if (write === "no_scope") {
-      return { ok: false, error: read === "no_scope" ? "bad_scope" : "bad_scope_write", universeId, detail: "у ключа нет game-pass:write" };
+      return { ok: false, error: read === "no_scope" ? "bad_scope" : "bad_scope_write", universeId, detail: `у ключа нет ${GAMEPASS_WRITE}` };
     }
     if (write === "bad_key") return { ok: false, error: "bad_key", universeId };
     if (write === "network") return { ok: false, error: "network", universeId };
@@ -2063,9 +2131,19 @@ export async function createGamePassForUserDirect(
   if (!isValidGamePassPrice(params.priceInRobux)) {
     return { ok: false, error: "bad_price", detail: `цена вне диапазона: ${params.priceInRobux}` };
   }
-  const name = safeGamePassName(params.priceInRobux, params.name);
-  // Права ключа — у самого Roblox (12.12.2026, `key-introspect.ts`).
+  // Права ключа — у самого Roblox (12.12.2026, `key-introspect.ts`). Список прав
+  // уходит в ответ при любом исходе: его хранит `RobloxApiKey.scopes`.
   const intro = await introspectApiKey(params.apiKey);
+  const result = await createGamePassWithIntro(params, intro);
+  const keyScopes = keyScopeList(intro);
+  return keyScopes ? { ...result, keyScopes } : result;
+}
+
+async function createGamePassWithIntro(
+  params: CreateGamePassParams,
+  intro: KeyIntrospection,
+): Promise<CreateGamePassResult> {
+  const name = safeGamePassName(params.priceInRobux, params.name);
   const facts = factsOf(intro);
   const scopes = facts ? `; права: ${facts.summary}` : "";
   if (intro.status === "disabled") {
@@ -2074,7 +2152,7 @@ export async function createGamePassForUserDirect(
   // Ключ точно без game-pass:write: ни игру, ни пасс не создаём — иначе на
   // аккаунте покупателя осталась бы пустая игра.
   const early = scopeFailure(facts);
-  if (early) return { ok: false, error: early, detail: `в ключе нет game-pass:write${scopes}` };
+  if (early) return { ok: false, error: early, detail: `в ключе нет ${GAMEPASS_WRITE}${scopes}` };
   const { candidates, failure, createError } = await resolveOrCreateUniverseDirect(params, intro);
   if (candidates.length === 0) {
     return {
@@ -2102,7 +2180,7 @@ export async function createGamePassForUserDirect(
       return {
         ...last,
         error: "bad_scope_write",
-        detail: "у ключа есть game-pass:read, но нет game-pass:write",
+        detail: `у ключа есть ${GAMEPASS_READ}, но нет ${GAMEPASS_WRITE}`,
       };
     }
   }

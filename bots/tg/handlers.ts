@@ -3893,6 +3893,7 @@ async function handleApiKeyInput(bot: Telegraf, ctx: any, raw: string): Promise<
       apiKey: key,
       created: outcome.created,
       partial: Boolean(outcome.error),
+      scopes: outcome.keyScopes,
     }).catch((err) => console.warn("[TG/key] след не записан:", err?.message ?? err));
   }
 

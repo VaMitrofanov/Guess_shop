@@ -22,6 +22,7 @@
  * Модуль без зависимостей от Roblox и Prisma: его читает и Web (`src/`).
  */
 
+import { UNIVERSE_WRITE } from "./key-scopes";
 import { parseGamepassUrl } from "./gamepass-id";
 import { parseExperienceRef } from "./roblox-owned-games";
 import { PLACE_HELP_EVENT, placeGuideUrl, STUDIO_DOWNLOAD_URL } from "./no-place";
@@ -243,7 +244,7 @@ export function buyerStepMessage(kind: BuyerStepKind, order: BuyerStepOrder, cus
       return {
         html:
           `${head}🆕 Скорее всего у вас новый аккаунт, и на нём ещё нет игры — это нормально.\n\n` +
-          `Проще всего — ключ: с правом <b>universe:write</b> мы сами создадим и игру, и геймпасс. Ключ делается прямо с телефона, в приложении Roblox. Шаги — в инструкции, «Сделайте за меня».\n\n` +
+          `Проще всего — ключ: с правом <b>${UNIVERSE_WRITE}</b> мы сами создадим и игру, и геймпасс. Ключ делается прямо с телефона, в приложении Roblox. Шаги — в инструкции, «Сделайте за меня».\n\n` +
           `Или создайте плейс сами в Roblox Studio:\n` +
           `1️⃣ Скачайте <b>Roblox Studio</b> (только компьютер: Windows или Mac).\n` +
           `2️⃣ Войдите в свой аккаунт и нажмите <b>New Experience</b>.\n` +
