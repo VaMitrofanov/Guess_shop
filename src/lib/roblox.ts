@@ -1,11 +1,13 @@
 /**
- * Roblox API integration utilities.
- * All requests include User-Agent to avoid 403 blocks from server-side fetches.
+ * Roblox для сайта: мост (`VALIDATOR_SOURCE_URL`) первым, прямые запросы — запасом.
  *
- * Порядок источников: сначала сингапурский мост (`VALIDATOR_SOURCE_URL`), потом
- * прямые запросы. С российского хоста прямой путь до API-хостов Roblox не
- * работает вообще — подробности и симптомы в `src/lib/roblox-bridge.ts`. Там,
- * где моста нет (локальная разработка, SG-хосты, тесты), всё идёт как раньше.
+ * Адреса и разбор ответов — в `bots/shared/roblox-reads.ts`, общие с ботами
+ * (там же их выполняет сам мост). Здесь только транспорт сайта: короткий бюджет
+ * 8 с × 3, потому что покупатель ждёт ответа на странице.
+ *
+ * Мост остаётся первым, хотя 12.12.2026 Web с RF-хоста ходил в Roblox напрямую
+ * (200 за ~300 мс): 27.08 тот же путь висел до таймаута (`src/lib/roblox-bridge.ts`).
+ * Где моста нет (локальная разработка, тесты), всё идёт напрямую.
  */
 
 import {
@@ -23,6 +25,13 @@ import {
   type GamesVisibility,
   type JsonGet,
 } from "../../bots/shared/roblox-owned-games";
+import {
+  readAvatarHeadshot,
+  readGamepassCard,
+  readUserById,
+  readUserByName,
+  type RobloxHttp,
+} from "../../bots/shared/roblox-reads";
 
 const UA = "Mozilla/5.0 (compatible; RobloxBank/1.0; +https://robloxbank.ru)";
 const TIMEOUT_MS = 8_000;
@@ -61,6 +70,23 @@ const getJson: JsonGet = async (url) => {
   }
 };
 
+/** Транспорт сайта для общих чтений (`bots/shared/roblox-reads.ts`): короткий бюджет. */
+const http: RobloxHttp = {
+  getJson,
+  postJson: async (url, body) => {
+    try {
+      const res = await rFetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      return { ok: res.ok, status: res.status, body: await res.json().catch(() => null) };
+    } catch {
+      return null;
+    }
+  },
+};
+
 /**
  * Мост отдаёт нормализованный профиль, а вызывающий код здесь исторически
  * читает сырой ответ Roblox (`name`/`displayName`/`id`). Приводим к нему, чтобы
@@ -87,19 +113,7 @@ export async function getRobloxUser(username: string) {
 }
 
 async function getRobloxUserDirect(username: string) {
-  try {
-    const res = await rFetch("https://users.roblox.com/v1/usernames/users", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ usernames: [username], excludeBannedUsers: true }),
-    });
-    if (!res.ok) return null;
-    const data = await res.json();
-    return data.data?.[0] || null;
-  } catch (error) {
-    console.error("[Roblox] getRobloxUser:", error);
-    return null;
-  }
+  return readUserByName(http, username);
 }
 
 export async function getRobloxUserById(userId: string) {
@@ -107,14 +121,7 @@ export async function getRobloxUserById(userId: string) {
     const viaBridge = await bridgeRobloxUser({ userId });
     if (viaBridge) return toRobloxUserShape(viaBridge);
   }
-  try {
-    const res = await rFetch(`https://users.roblox.com/v1/users/${userId}`);
-    if (!res.ok) return null;
-    return await res.json();
-  } catch (error) {
-    console.error("[Roblox] getRobloxUserById:", error);
-    return null;
-  }
+  return readUserById(http, userId);
 }
 
 export async function getRobloxAvatar(userId: string | number) {
@@ -126,17 +133,7 @@ export async function getRobloxAvatar(userId: string | number) {
 }
 
 async function getRobloxAvatarDirect(userId: string | number): Promise<string | null> {
-  try {
-    const res = await rFetch(
-      `https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds=${userId}&size=150x150&format=Png&isCircular=true`,
-    );
-    if (!res.ok) return null;
-    const data = await res.json();
-    return data.data?.[0]?.imageUrl ?? null;
-  } catch (error) {
-    console.error("[Roblox] getRobloxAvatar:", error);
-    return null;
-  }
+  return readAvatarHeadshot(http, userId);
 }
 
 export type RobloxPublicProfile = {
@@ -194,107 +191,9 @@ export async function getGamepassDetails(gamepassId: string) {
       };
     }
   }
-  try {
-    // Attempt 0: product-info — ЕДИНСТВЕННЫЙ живой источник по одному пассу.
-    //
-    // Проверено с прод-хоста 24.08.2026 на живом геймпассе: `game-passes/v1/
-    // game-passes/<id>` → 404, `economy…/details` → 404, `catalog/items/details`
-    // → 403 «XSRF token invalid», `api.roblox.com/marketplace` мёртв давно.
-    // Из-за этого поиск по НИКУ работал (он ходит в другой эндпоинт —
-    // `universes/<id>/game-passes`), а поиск по ССЫЛКЕ/ID молча отдавал пусто,
-    // и серверная ре-валидация в select-gamepass всё время шла по ветке
-    // «Roblox недоступен». Этот эндпоинт отдаёт всё нужное разом, включая имя
-    // владельца — второй запрос за ником больше не нужен. Тот же эндпоинт
-    // использует бот (`getGamepassProductInfo`).
-    const res0 = await rFetch(`https://apis.roblox.com/game-passes/v1/game-passes/${gamepassId}/product-info`);
-    if (res0.ok) {
-      const d = await res0.json();
-      if (d?.TargetId) {
-        return {
-          id:          String(d.TargetId),
-          name:        d.Name ?? "Gamepass",
-          // У снятого с продажи пасса PriceInRobux = null.
-          price:       d.PriceInRobux ?? 0,
-          creatorId:   d.Creator?.Id ?? d.Creator?.CreatorTargetId ?? 0,
-          creatorName: typeof d.Creator?.Name === "string" ? d.Creator.Name : undefined,
-          isActive:    d.IsForSale !== false,
-        };
-      }
-    }
-
-    // Attempt 1: modern game-passes API
-    const res1 = await rFetch(`https://apis.roblox.com/game-passes/v1/game-passes/${gamepassId}`);
-    if (res1.ok) {
-      const d = await res1.json();
-      return {
-        id:        String(d.id ?? gamepassId),
-        name:      d.name ?? d.displayName ?? "Gamepass",
-        price:     d.price ?? 0,
-        creatorId: d.sellerId ?? d.creatorId ?? 0,
-        creatorName: undefined as string | undefined,
-        isActive:  d.isForSale !== false,
-      };
-    }
-
-    // Attempt 2: economy API (works from some server IPs)
-    const res2 = await rFetch(`https://economy.roblox.com/v1/game-passes/${gamepassId}/details`);
-    if (res2.ok) {
-      const d = await res2.json();
-      return {
-        id:        String(d.TargetId ?? gamepassId),
-        name:      d.Name ?? "Gamepass",
-        price:     d.PriceInRobux ?? 0,
-        creatorId: d.Creator?.Id ?? 0,
-        creatorName: typeof d.Creator?.Name === "string" ? d.Creator.Name : undefined,
-        isActive:  d.IsForSale ?? false,
-      };
-    }
-
-    // Attempt 3: catalog details endpoint (broader coverage)
-    const res3 = await rFetch("https://catalog.roblox.com/v1/catalog/items/details", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ items: [{ itemType: "GamePass", id: Number(gamepassId) }] }),
-    });
-    if (res3.ok) {
-      const d = await res3.json();
-      const item = d.data?.[0];
-      if (item) {
-        return {
-          id:        String(gamepassId),
-          name:      item.name ?? "Gamepass",
-          price:     item.lowestPrice ?? item.price ?? 0,
-          creatorId: item.creatorTargetId ?? 0,
-          creatorName: typeof item.creatorName === "string" ? item.creatorName : undefined,
-          isActive:  item.itemStatus !== "Offsale",
-        };
-      }
-    }
-
-    // Attempt 4: legacy marketplace productinfo API
-    const res4 = await rFetch(
-      `https://api.roblox.com/marketplace/productinfo?assetId=${gamepassId}`
-    );
-    if (res4.ok) {
-      const d = await res4.json();
-      if (d?.AssetId) {
-        return {
-          id:        String(gamepassId),
-          name:      d.Name ?? "Gamepass",
-          price:     d.PriceInRobux ?? 0,
-          creatorId: d.Creator?.Id ?? 0,
-          creatorName: typeof d.Creator?.Name === "string" ? d.Creator.Name : undefined,
-          isActive:  d.IsForSale ?? false,
-        };
-      }
-    }
-
-    console.warn(`[Roblox] getGamepassDetails: all 5 APIs failed for id=${gamepassId}`);
-    return null;
-  } catch (error) {
-    console.error("[Roblox] getGamepassDetails:", error);
-    return null;
-  }
+  const card = await readGamepassCard(http, gamepassId);
+  if (!card) console.warn(`[Roblox] getGamepassDetails: product-info не ответил для id=${gamepassId}`);
+  return card;
 }
 
 export async function getGamepassById(gamepassId: string) {
@@ -331,7 +230,7 @@ export async function getGamepassById(gamepassId: string) {
     const thumbData  = thumbRes.ok ? await thumbRes.json() : { data: [] };
     const imageUrl   = thumbData.data?.[0]?.imageUrl
       ?? `https://www.roblox.com/asset-thumbnail/image?assetId=${gamepassId}&width=150&height=150&format=png`;
-    const creatorName = details.creatorName ?? creator?.name ?? creator?.requestedName ?? String(details.creatorId);
+    const creatorName = details.creatorName ?? creator?.name ?? String(details.creatorId);
 
     return {
       id:          gamepassId,
@@ -342,7 +241,7 @@ export async function getGamepassById(gamepassId: string) {
       creatorName,
       // Ручной ввод ссылки должен уметь сказать «пасс снят с продажи» вместо
       // молчаливого «не подходит»: `isActive` — единственный признак продажи,
-      // который отдают все четыре источника в getGamepassDetails.
+      // который отдаёт product-info (и мост) в getGamepassDetails.
       isForSale:   details.isActive !== false,
     };
   } catch (error) {

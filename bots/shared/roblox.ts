@@ -21,6 +21,7 @@ import {
   type GamesVisibility,
   type JsonGet,
 } from "./roblox-owned-games";
+import { readAvatarHeadshot, readUserById, readUserByName, type RobloxHttp } from "./roblox-reads";
 
 // Mobile UA + Roblox-origin headers — mirrors what the Roblox Android app sends.
 // Origin/Referer trick the API into treating the request as same-site frontend.
@@ -140,6 +141,23 @@ const rGetJson: JsonGet = async (url) => {
   } catch {
     return null;
   }
+};
+
+/** Транспорт ботов для общих чтений (`roblox-reads.ts`): длинный бюджет `rFetch`. */
+const rHttp: RobloxHttp = {
+  getJson: rGetJson,
+  postJson: async (url, body) => {
+    try {
+      const res = await rFetch(url, {
+        method:  "POST",
+        headers: { "Content-Type": "application/json" },
+        body:    JSON.stringify(body),
+      });
+      return { ok: res.ok, status: res.status, body: await res.json().catch(() => null) };
+    } catch {
+      return null;
+    }
+  },
 };
 
 export interface GamepassDetails {
@@ -781,20 +799,7 @@ export async function getGamepassForPurchase(gamepassId: string): Promise<Gamepa
  * use this primitive directly via `bots/shared/gamepass-search.ts`.
  */
 export async function resolveRobloxUserId(username: string): Promise<number | null> {
-  try {
-    const uRes = await rFetch("https://users.roblox.com/v1/usernames/users", {
-      method:  "POST",
-      headers: { "Content-Type": "application/json" },
-      body:    JSON.stringify({ usernames: [username], excludeBannedUsers: true }),
-    });
-    if (!uRes.ok) return null;
-    const uData: any = await uRes.json().catch(() => null);
-    const userId: number | undefined = uData?.data?.[0]?.id;
-    return userId ?? null;
-  } catch (err: any) {
-    console.error("[Roblox/bots] resolveRobloxUserId:", err?.message ?? err);
-    return null;
-  }
+  return (await readUserByName(rHttp, username))?.id ?? null;
 }
 
 interface RobloxUserProfile {
@@ -818,45 +823,21 @@ export async function getRobloxUserProfileDirect(
   ref: { username?: string; userId?: string | number },
 ): Promise<RobloxUserProfile | null> {
   try {
-    let id = ref.userId != null ? String(ref.userId).trim() : "";
-    let name = "";
-    let displayName = "";
-    let description: string | null = null;
-    let created: string | null = null;
-
-    if (!id) {
-      const username = (ref.username ?? "").trim();
-      if (!username) return null;
-      const uRes = await rFetch("https://users.roblox.com/v1/usernames/users", {
-        method:  "POST",
-        headers: { "Content-Type": "application/json" },
-        body:    JSON.stringify({ usernames: [username], excludeBannedUsers: true }),
-      });
-      if (!uRes.ok) return null;
-      const uData: any = await uRes.json().catch(() => null);
-      const hit = uData?.data?.[0];
-      if (!hit?.id) return null;
-      id          = String(hit.id);
-      name        = String(hit.name ?? username);
-      displayName = String(hit.displayName ?? name);
-    } else {
-      const dRes = await rFetch(`https://users.roblox.com/v1/users/${encodeURIComponent(id)}`);
-      if (!dRes.ok) return null;
-      const dData: any = await dRes.json().catch(() => null);
-      if (!dData?.id) return null;
-      name        = String(dData.name ?? "");
-      displayName = String(dData.displayName ?? name);
-      description = typeof dData.description === "string" ? dData.description : null;
-      created     = typeof dData.created === "string" ? dData.created : null;
-      if (!name) return null;
-    }
-
-    const tRes = await rFetch(
-      `https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds=${id}&size=150x150&format=Png&isCircular=true`
-    ).catch(() => null);
-    const tData: any = tRes?.ok ? await tRes.json().catch(() => null) : null;
-
-    return { id, name, displayName, description, created, avatarUrl: tData?.data?.[0]?.imageUrl ?? null };
+    const byId = ref.userId != null && String(ref.userId).trim() !== "";
+    const user = byId
+      ? await readUserById(rHttp, String(ref.userId).trim())
+      : await readUserByName(rHttp, ref.username ?? "");
+    if (!user) return null;
+    const avatarUrl = await readAvatarHeadshot(rHttp, user.id);
+    return {
+      id:          String(user.id),
+      name:        user.name,
+      displayName: user.displayName,
+      // По нику Roblox описание и дату не отдаёт — только `users/v1/users/<id>`.
+      description: "description" in user ? user.description : null,
+      created:     "created" in user ? user.created : null,
+      avatarUrl,
+    };
   } catch (err: any) {
     console.error("[Roblox/bots] getRobloxUserProfileDirect:", err?.message ?? err);
     return null;

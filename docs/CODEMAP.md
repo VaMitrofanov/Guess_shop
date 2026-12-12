@@ -58,7 +58,7 @@
 | Система | Где |
 |---|---|
 | База | `prisma/schema.prisma` (55 моделей); `WbOrder.readyAt` ставит триггер БД; `WbSyncCursor` — 43 потока JSON (курсоры вперемешку со счётчиками) |
-| Roblox | `bots/shared/roblox.ts` **и** `src/lib/roblox.ts` + `roblox-bridge.ts` — два клиента (см. ниже) |
+| Roblox | чтения — `bots/shared/roblox-reads.ts` (адреса и разбор, общие); транспорт ботов — `bots/shared/roblox.ts`, сайта — `src/lib/roblox.ts` (мост `roblox-bridge.ts` первым) |
 | WB API | `src/lib/wb-api.ts`, `bots/shared/wb-delivery-*.ts` |
 | Транспорт TG и ВК | Telegraf, VK API, GramJS (аккаунт поддержки) |
 | Платежи и таблицы | Т-Банк, ККТ, Google Sheets |
@@ -78,7 +78,7 @@
 | **A** | Права ключа и ответы на ошибки | `key-scopes.ts` импортируют 6 файлов, но строка прав написана руками ещё в ~11 | сайт, оба бота, чат WB, база ИИ | `key-scopes.ts` — единственный источник + тест-сторож |
 | **B** | Карточка заказа в TWA и на сайте | 9 пар: BuyerJourney ↔ buyer-journey-panel, GamepassTools ↔ gamepass-tools, OrderSheet ↔ order-editor, NickGamepasses ↔ order-detail-tools, FirstInLineBlock ↔ first-in-line-panel, HomeV3Twa ↔ home-v3, RbxrubyTwa ↔ rbxruby-panel, Dashboard ↔ overview-screen, WbDeliveryScreen ↔ wb-delivery-client | парный компонент | логика в `src/lib/*-view.ts` |
 | **B** | Карточка «ждёт выкупа» в беседе | `bots/shared/admin-order-card.ts` (текст), отправка — `admin.ts` и `src/lib/admin-card.ts` | — (сведено 12.12) | ✓ |
-| **C** | Запросы к Roblox | `bots/shared/roblox.ts` + `src/lib/roblox.ts` + `src/lib/roblox-bridge.ts` | второй клиент и его тесты | один клиент ([roadmap](roadmap.md), №7) |
+| **C** | Запросы к Roblox | `bots/shared/roblox-reads.ts` (ник, профиль, аватар, карточка пасса); транспорты — `bots/shared/roblox.ts`, `src/lib/roblox.ts` + мост | тесты обоих транспортов (`roblox-reads`, `roblox-bridge-egress`, `gamepass-details-source`) | ✓ чтения сведены 12.12; поиск игр — `roblox-owned-games.ts` |
 | **D** | Статус заказа | ~120 списков статусов в 44 файлах; статус пишут ~22 файла; `readyAt` — триггер | кнопки TWA и сайта, живой заказ, свипы и гейт, RBXRUBY, счётчики вкладок | `order-status.ts`: группы + `moveOrder()` |
 | **D** | Живой заказ | `bots/shared/active-order.ts` (боты и сайт) | строка заказа в ЛК (`ActiveOrderBar`) | ✓ (сведено 12.12) |
 | **E** | Ник и аккаунт клиента | `WbOrder.robloxUsername`, `probableNick`, `WbCode.robloxNick`, `UserRobloxAccount`, `RobloxApiKey.robloxUsername`, события `AUDIT_NICK_ENTERED` | все чтения ника: карточки, уведы, ИИ, выкуп, ЛК | снимок клиента `buyer-snapshot.ts` |
@@ -87,8 +87,9 @@
 
 ## Копии, о которых надо знать
 
-- **Сайт ↔ боты, без общего источника:** `src/lib/roblox.ts` (свой клиент Roblox, 639 строк),
-  `src/lib/browser-purchase.ts` (≈ копия `bots/shared/browser-purchase.ts`). Остальные одноимённые
+- **Сайт ↔ боты, без общего источника:** `src/lib/browser-purchase.ts` (≈ копия
+  `bots/shared/browser-purchase.ts`). Клиент Roblox сведён 12.12: чтения — `roblox-reads.ts`,
+  у сайта свой короткий транспорт и мост первым. Остальные одноимённые
   файлы в `src/lib` уже импортируют `bots/shared` (реэкспорт или тонкая обёртка).
 - **TG ↔ ВК:** 69 одинаковых текстов длиннее 40 символов, 13 одноимённых функций
   (`handleRobloxNickInput`, `resolveWorkingOrder` — у ВК есть `wbOnly`, у TG нет, …). Правка

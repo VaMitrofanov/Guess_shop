@@ -24,7 +24,7 @@
     },
     "C": {
       "name": "Roblox",
-      "check": "Два клиента Roblox: bots/shared/roblox.ts и src/lib/roblox.ts (+ roblox-bridge, roblox-buyout). Правка запроса или разбора ответа — в обоих, пока их не свели (docs/roadmap.md, №7).",
+      "check": "Адреса и разбор публичных ответов Roblox — bots/shared/roblox-reads.ts (общий для сайта, ботов и моста). Транспорты разные: сайт 8 с × 3 и мост первым (src/lib/roblox.ts), боты 30 с × 3 (bots/shared/roblox.ts). Новое чтение — в roblox-reads, не в клиент.",
       "patterns": [
         "bots/shared/roblox", "src/lib/roblox", "bots/shared/opencloud", "bots/shared/gamepass-autocreate",
         "bots/shared/key-scopes", "src/lib/rbxruby-buyout", "bots/shared/rbxruby"
