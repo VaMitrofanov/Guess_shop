@@ -267,3 +267,26 @@ describe("интерфейс — обе админки", () => {
     }
   });
 });
+
+/* 12.12.2026 (владелец, заказ без ника): ключ прислали в чат, ника в заказе нет —
+   форма не давала даже проверить ключ. Ник теперь берётся из ключа. */
+describe("ключ без ника", () => {
+  const fs = jest.requireActual<typeof import("fs")>("fs");
+  const p = jest.requireActual<typeof import("path")>("path");
+  const read = (rel: string) => fs.readFileSync(p.join(__dirname, "..", rel), "utf8");
+  const route = read("app/api/twa/orders/route.ts");
+  const branch = route.slice(route.indexOf('if (action === "create-gamepass-by-key")'), route.indexOf('if (action === "user-history")'));
+  test("сервер берёт ник владельца из ключа, если ника нет", () => {
+    expect(branch).toContain("apiKeyOwnerId(key)");
+    expect(branch).toContain("getRobloxUserById(ownerId)");
+    expect(branch).toContain("Ник по ключу не определился");
+    // владелец из ключа ищется ДО проверки формата ника
+    expect(branch.indexOf("apiKeyOwnerId(key)")).toBeLessThan(branch.indexOf("Нужен ник Roblox покупателя"));
+  });
+  test("кнопки формы не требуют ника — ни в TWA, ни на десктопе", () => {
+    for (const rel of ["app/twa/_components/GamepassTools.tsx", "components/admin/orders/gamepass-tools.tsx"]) {
+      expect(read(rel)).not.toMatch(/!key \|\| !nick|!nick \|\|/);
+      expect(read(rel)).toContain("возьмём из ключа");
+    }
+  });
+});

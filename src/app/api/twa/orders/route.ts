@@ -6,7 +6,8 @@ import { lockManualBuy, rbxrubyBusyMessage } from "@/lib/rbxruby-buyout";
 import { prisma } from "@/lib/prisma";
 import { notifyOrderCompleted, notifyOrderRejected, notifyRebind, notifyGamepassAttached, notifyGpWatchPing, notifyRegionalPriceNeeded } from "@/lib/twa-notify";
 import { searchForSalePassesByNick } from "@/lib/roblox-gamepass-search";
-import { getGamepassById } from "@/lib/roblox";
+import { getGamepassById, getRobloxUserById } from "@/lib/roblox";
+import { apiKeyOwnerId, isOrderNick } from "../../../../../bots/shared/api-key-owner";
 import { parseGamepassRef } from "@/lib/gamepass-id";
 import { EDITABLE_STATUSES, ERRORABLE_STATUSES, QUEUEABLE_STATUSES, REBINDABLE_STATUSES, REJECTABLE_STATUSES } from "@/lib/order-actions";
 import { bridgeConfigured, bridgeGamepassDetails } from "@/lib/roblox-bridge";
@@ -2685,15 +2686,26 @@ export async function POST(req: NextRequest) {
     const rawNick = typeof body.nick === "string" && body.nick.trim()
       ? body.nick
       : order.robloxUsername ?? order.probableNick ?? "";
-    const nick = String(rawNick).trim().replace(/^@/, "");
+    let nick = String(rawNick).trim().replace(/^@/, "");
     // Ссылка на игру — когда инвентарь закрыт и по нику игры не видны.
     const rawGameRef = typeof body.gameRef === "string" ? body.gameRef.slice(0, 500) : "";
     const game = rawGameRef ? parseExperienceRef(rawGameRef) : null;
 
     if (!key || key.length > MAX_KEY_LEN || !looksLikeApiKey(key))
       return NextResponse.json({ error: "Это не похоже на ключ Open Cloud: одна длинная строка без пробелов" }, { status: 400 });
+    /* 12.12.2026 (владелец): ключ прислали в чат, а ника в заказе нет — клиент
+       инструкцию не открывал. Ник не нужен: владелец зашит в самом ключе,
+       ник берём из публичного профиля (в Roblox уходит только id). */
+    let nickFromKey = false;
+    if (!nick) {
+      const ownerId = apiKeyOwnerId(key);
+      const owner = ownerId ? await getRobloxUserById(ownerId).catch(() => null) : null;
+      if (isOrderNick(owner?.name)) { nick = owner.name; nickFromKey = true; }
+    }
     if (!/^[A-Za-z0-9_]{3,20}$/.test(nick))
-      return NextResponse.json({ error: "Нужен ник Roblox покупателя (логин из профиля, не отображаемое имя)" }, { status: 400 });
+      return NextResponse.json({ error: nick
+        ? "Нужен ник Roblox покупателя (логин из профиля, не отображаемое имя)"
+        : "Ник по ключу не определился — впиши ник покупателя" }, { status: 400 });
     if (rawGameRef && !game)
       return NextResponse.json({ error: keyCreateVerdict("bad_game_link").text, code: "bad_game_link" }, { status: 400 });
 
@@ -2725,6 +2737,7 @@ export async function POST(req: NextRequest) {
         ok: true,
         dryRun: true,
         nick: confirmed,
+        nickFromKey,
         account: verdict.account ?? null,
         targets,
         hasGamepass: Boolean(order.gamepassUrl) || splitParts.length > 0,

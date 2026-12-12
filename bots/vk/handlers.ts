@@ -4180,7 +4180,10 @@ async function handleVkStrayApiKey(ctx: MessageContext, vkUserId: number, raw: s
     return;
   }
 
-  const nick = (order.robloxUsername ?? order.probableNick ?? user?.robloxUsername ?? "").trim();
+  /* 12.12.2026 (владелец): ника нет — не гоняем «сначала ник, потом ключ ещё
+     раз». Владелец зашит в самом ключе: пасс создаётся на его аккаунте. */
+  const nick = (order.robloxUsername ?? order.probableNick ?? user?.robloxUsername ?? "").trim()
+    || ((await keyOwnerName(raw).catch(() => null)) ?? "");
   if (!nick) {
     void recordBuyerDeadEnd(stepDb, { orderId: order.id, via: "vk-bot", reason: "key_no_nick" });
     setState(vkUserId, { type: "AWAITING_ROBLOX_NICK", wbCode: order.wbCode, denomination: order.amount });

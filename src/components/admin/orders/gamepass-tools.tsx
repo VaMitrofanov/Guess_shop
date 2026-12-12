@@ -144,6 +144,7 @@ export function KeyCreateBox({
   async function verify() {
     const data = await call({ dryRun: true }, "verify");
     if (!data) return;
+    if (data.nickFromKey && data.nick) setNick(data.nick);
     setPlan({ nick: data.nick, targets: data.targets ?? [], hasGamepass: Boolean(data.hasGamepass) });
   }
 
@@ -196,7 +197,7 @@ export function KeyCreateBox({
           </label>
           <label>
             <span className={styles.kvKey}>Ник Roblox покупателя</span>
-            <input value={nick} onChange={event => { setNick(event.target.value); setPlan(null); }} placeholder="Anastasia_M" />
+            <input value={nick} onChange={event => { setNick(event.target.value); setPlan(null); }} placeholder="пусто — возьмём из ключа" />
           </label>
           {needsGameLink && (
             <label>
@@ -232,7 +233,7 @@ export function KeyCreateBox({
               {busy === "save" ? "Сохраняем…" : "Только сохранить ключ"}
             </button>
             {!plan ? (
-              <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} onClick={() => void verify()} disabled={!key || !nick || busy !== null}>
+              <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} onClick={() => void verify()} disabled={!key || busy !== null}>
                 {busy === "verify" ? "Проверяем ключ…" : "Проверить ключ"}
               </button>
             ) : (

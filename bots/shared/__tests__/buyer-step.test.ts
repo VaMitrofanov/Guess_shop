@@ -189,3 +189,19 @@ describe("проводка в ботах", () => {
     }
   });
 });
+
+/* 12.12.2026 (владелец): ключ прислали, ника в заказе нет — бот гонял по кругу
+   «сначала ник, потом ключ ещё раз». Владелец зашит в ключе — ник берём оттуда. */
+describe("ключ без ника в заказе", () => {
+  const fs = jest.requireActual<typeof import("fs")>("fs");
+  const p = jest.requireActual<typeof import("path")>("path");
+  for (const rel of ["tg/handlers.ts", "vk/handlers.ts"]) {
+    test(`${rel}: ник из ключа до вопроса «пришлите ник»`, () => {
+      const src = fs.readFileSync(p.join(__dirname, "..", "..", rel), "utf8");
+      const at = src.indexOf('reason: "key_no_nick"');
+      expect(at).toBeGreaterThan(0);
+      const before = src.slice(Math.max(0, at - 700), at);
+      expect(before).toContain("keyOwnerName(raw)");
+    });
+  }
+});

@@ -260,6 +260,7 @@ export function KeyCreateForm({ order, token, onDone, onClose }: {
     const d = await call({ dryRun: true }, "verify");
     if (!d) return;
     haptic.notify("success");
+    if (d.nickFromKey && d.nick) setNick(d.nick);
     setPlan({ nick: d.nick, targets: d.targets ?? [], hasGamepass: Boolean(d.hasGamepass) });
   }
 
@@ -317,7 +318,7 @@ export function KeyCreateForm({ order, token, onDone, onClose }: {
       <input
         value={nick}
         onChange={e => { setNick(e.target.value); setPlan(null); }}
-        placeholder="ник Roblox покупателя"
+        placeholder="ник Roblox — пусто: возьмём из ключа"
         autoComplete="off"
         style={field}
       />
@@ -354,8 +355,8 @@ export function KeyCreateForm({ order, token, onDone, onClose }: {
           Отмена
         </button>
         {!plan ? (
-          <button className="twa-press" onClick={verify} disabled={busy !== null || !key || !nick}
-            style={{ flex: 2, padding: "12px", borderRadius: 10, border: "none", background: C.blue, color: "#fff", fontSize: 15, fontWeight: 700, cursor: "pointer", opacity: busy !== null || !key || !nick ? 0.5 : 1 }}>
+          <button className="twa-press" onClick={verify} disabled={busy !== null || !key}
+            style={{ flex: 2, padding: "12px", borderRadius: 10, border: "none", background: C.blue, color: "#fff", fontSize: 15, fontWeight: 700, cursor: "pointer", opacity: busy !== null || !key ? 0.5 : 1 }}>
             {busy === "verify" ? "Проверяю ключ…" : "Проверить ключ"}
           </button>
         ) : (
@@ -365,7 +366,7 @@ export function KeyCreateForm({ order, token, onDone, onClose }: {
           </button>
         )}
       </div>
-      <button className="twa-press-sm" onClick={saveOnly} disabled={busy !== null || !key || !nick}
+      <button className="twa-press-sm" onClick={saveOnly} disabled={busy !== null || !key}
         style={{ padding: "10px", borderRadius: 10, border: `1px solid ${C.hairline}`, background: "transparent", color: C.textSecondary, fontSize: 14, cursor: "pointer" }}>
         {busy === "save" ? "Сохраняю…" : "Только сохранить ключ — сработает на следующем заказе"}
       </button>

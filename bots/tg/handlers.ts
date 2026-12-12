@@ -3771,7 +3771,10 @@ async function handleStrayApiKey(bot: Telegraf, ctx: Parameters<typeof handleApi
   }
 
   const state: LinkState = { wbCode: order.wbCode, denomination: order.amount };
-  const nick = (order.robloxUsername ?? order.probableNick ?? user?.robloxUsername ?? "").trim();
+  /* 12.12.2026 (владелец): ника нет — не гоняем «сначала ник, потом ключ ещё
+     раз». Владелец зашит в самом ключе: пасс создаётся на его аккаунте. */
+  const nick = (order.robloxUsername ?? order.probableNick ?? user?.robloxUsername ?? "").trim()
+    || ((await keyOwnerName(raw).catch(() => null)) ?? "");
   if (!nick) {
     void recordBuyerDeadEnd(stepDb, { orderId: order.id, via: "tg-bot", reason: "key_no_nick" });
     pendingApiKey.delete(tgIdNum);
