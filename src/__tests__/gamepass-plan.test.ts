@@ -160,3 +160,38 @@ describe("planFromOwned", () => {
     expect(planFromOwned(-5, [pass("1", 715)]).kind).toBe("empty");
   });
 });
+
+/* 12.12.2026: заказ на 1000 собрался из четырёх мелких пассов (один
+   дважды). Владелец: «кал». Автоматика предлагает не больше двух частей от
+   500 R$ — как в его примерах «2 гп по 1к или 1.5к и 500». */
+describe("набор из выставленных — не больше двух частей от 500", () => {
+  const pass = (id: string, amount: number) => ({ gamepassId: id, name: id, price: expectedGamepassPrice(amount), isForSale: true });
+
+  test("мелочь не дробит заказ: 300+300+200+200 → просим один пасс на всю сумму", () => {
+    const plan = planFromOwned(1000, [pass("a", 300), pass("b", 200), pass("c", 300), pass("d", 200)]);
+    expect(plan.kind).toBe("empty");
+    if (plan.kind === "empty") expect(plan.create).toEqual([{ amount: 1000, price: 1429 }]);
+  });
+
+  test("2 по 1000 на заказ 2000 и 1500+500 — набор", () => {
+    expect(planFromOwned(2000, [pass("a", 1000), pass("b", 1000)])).toMatchObject({ kind: "ready", parts: [{ amount: 1000 }, { amount: 1000 }] });
+    expect(planFromOwned(2000, [pass("a", 1500), pass("b", 500)])).toMatchObject({ kind: "ready", parts: [{ amount: 1500 }, { amount: 500 }] });
+  });
+
+  test("три части не собираем, даже крупные", () => {
+    const plan = planFromOwned(1500, [pass("a", 500), pass("b", 500), pass("c", 500)]);
+    expect(plan.kind === "ready" || plan.kind === "assembled" ? plan.parts.length : 0).toBeLessThanOrEqual(2);
+    expect(plan.kind).not.toBe("ready");
+  });
+
+  test("пасс ровно на сумму — всегда, даже мелкий заказ", () => {
+    expect(planFromOwned(300, [pass("a", 300)])).toMatchObject({ kind: "ready", parts: [{ amount: 300 }] });
+  });
+
+  test("явный запрос админа шире правила не урезается", () => {
+    // Без параметров мелочь не берётся; с ними — набор собирается.
+    const plan = planFromOwned(1000, [pass("a", 300), pass("b", 200)], { maxParts: 4, minPart: 100 });
+    expect(plan.kind).toBe("assembled");
+    expect(planFromOwned(1000, [pass("a", 300), pass("b", 200)]).kind).toBe("empty");
+  });
+});

@@ -28,10 +28,23 @@ const SCOPE_403 = JSON.stringify({ errors: [{ message: "Scope not authorized." }
 const OTHER_403 = JSON.stringify({ errors: [{ message: "UnauthorizedAccess to universe" }] });
 
 let fetchMock: jest.Mock;
+/**
+ * Ответ introspect (12.12.2026: права ключа сначала спрашиваем у Roblox).
+ * По умолчанию 400 — «ключ неизвестен», он сам по себе ничего не решает, и
+ * дальше работают прежние пробы. Отдельные тесты подставляют список прав.
+ */
+let introspect: () => Response;
+let keySeq = 0;
+/** Свой ключ на каждый тест: ответ introspect кешируется по ключу. */
+const nextKey = () => `k-${++keySeq}-${Date.now()}`;
 beforeEach(() => {
   fetchMock = jest.fn();
-  (global as any).fetch = fetchMock;
+  introspect = () => res(400, "");
+  (global as any).fetch = (url: any, init: any) =>
+    String(url).includes("/api-keys/v1/introspect") ? Promise.resolve(introspect()) : fetchMock(url, init);
 });
+const scopesBody = (scopes: Array<[string, string[]]>, extra: Record<string, unknown> = {}) =>
+  JSON.stringify({ name: "x", authorizedUserId: 1, enabled: true, expired: false, scopes: scopes.map(([name, operations]) => ({ name, operations })), ...extra });
 
 const calls = () => fetchMock.mock.calls.map(([url, init]) => ({
   url: String(url),
@@ -44,7 +57,7 @@ describe("verifyGamePassKeyDirect", () => {
       .mockResolvedValueOnce(res(200, '{"gamePasses":[]}')) // read
       .mockResolvedValueOnce(res(404, "not found"));        // write-проба
 
-    const r = await verifyGamePassKeyDirect({ apiKey: "k", universeId: "77" });
+    const r = await verifyGamePassKeyDirect({ apiKey: nextKey(), universeId: "77" });
     expect(r.ok).toBe(true);
     expect(r.universeId).toBe("77");
   });
@@ -65,7 +78,7 @@ describe("verifyGamePassKeyDirect", () => {
       return res(200, '{"data":[]}');
     });
 
-    const r = await verifyGamePassKeyDirect({ apiKey: "k", universeId: "77", username: "builderman" });
+    const r = await verifyGamePassKeyDirect({ apiKey: nextKey(), universeId: "77", username: "builderman" });
     expect(r.ok).toBe(true);
     expect(r.username).toBe("Builderman");
     expect(r.account?.avatarUrl).toBe("https://tr.rbxcdn.com/x");
@@ -76,7 +89,7 @@ describe("verifyGamePassKeyDirect", () => {
       .mockResolvedValueOnce(res(200, '{"gamePasses":[]}'))
       .mockResolvedValueOnce(res(404, "not found"));
 
-    await verifyGamePassKeyDirect({ apiKey: "k", universeId: "77" });
+    await verifyGamePassKeyDirect({ apiKey: nextKey(), universeId: "77" });
 
     const made = calls();
     expect(made.some((c) => c.method === "POST")).toBe(false);
@@ -87,24 +100,34 @@ describe("verifyGamePassKeyDirect", () => {
     expect(made[1].url).toContain("/game-passes/999999999999");
   });
 
-  test("нет чтения (выбран legacy) — bad_scope, до записи не доходим", async () => {
-    fetchMock.mockResolvedValueOnce(res(403, SCOPE_403));
-    const r = await verifyGamePassKeyDirect({ apiKey: "k", universeId: "77" });
+  test("нет ни чтения, ни записи (выбран legacy) — bad_scope", async () => {
+    fetchMock
+      .mockResolvedValueOnce(res(403, SCOPE_403))  // read
+      .mockResolvedValueOnce(res(403, SCOPE_403)); // write
+    const r = await verifyGamePassKeyDirect({ apiKey: nextKey(), universeId: "77" });
     expect(r.error).toBe("bad_scope");
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  test("только запись, без чтения — ключ годный (read больше не просим, 12.12.2026)", async () => {
+    fetchMock
+      .mockResolvedValueOnce(res(403, SCOPE_403))  // read — нет права
+      .mockResolvedValueOnce(res(404, "not found")); // write — права есть, пасса нет
+    const r = await verifyGamePassKeyDirect({ apiKey: nextKey(), universeId: "77" });
+    expect(r.ok).toBe(true);
   });
 
   test("чтение есть, записи нет — bad_scope_write (одна галочка, а не новый ключ)", async () => {
     fetchMock
       .mockResolvedValueOnce(res(200, '{"gamePasses":[]}'))
       .mockResolvedValueOnce(res(403, SCOPE_403));
-    const r = await verifyGamePassKeyDirect({ apiKey: "k", universeId: "77" });
+    const r = await verifyGamePassKeyDirect({ apiKey: nextKey(), universeId: "77" });
     expect(r.error).toBe("bad_scope_write");
   });
 
   test("401 — ключ протух или скопирован не целиком", async () => {
     fetchMock.mockResolvedValueOnce(res(401, "invalid api key"));
-    const r = await verifyGamePassKeyDirect({ apiKey: "k", universeId: "77" });
+    const r = await verifyGamePassKeyDirect({ apiKey: nextKey(), universeId: "77" });
     expect(r.error).toBe("bad_key");
   });
 
@@ -113,10 +136,47 @@ describe("verifyGamePassKeyDirect", () => {
       .mockResolvedValueOnce(res(403, OTHER_403))          // universe 1 — чужой
       .mockResolvedValueOnce(res(200, '{"gamePasses":[]}')) // universe 2 — читается
       .mockResolvedValueOnce(res(400, "bad request"));      // write-проба прошла права
-    const r = await verifyGamePassKeyDirect({ apiKey: "k", universeId: "1", placeId: undefined });
+    const r = await verifyGamePassKeyDirect({ apiKey: nextKey(), universeId: "1", placeId: undefined });
     // Один явный кандидат — второй ответ уже не понадобится, но ветка перебора
     // не должна отваливаться с ошибкой: остаётся честный not_authorized.
     expect(["not_authorized", "ok"]).toContain(r.ok ? "ok" : r.error);
+  });
+
+  describe("права известны от Roblox (introspect)", () => {
+    test("game-pass:write есть — принят без единой пробы", async () => {
+      introspect = () => res(200, scopesBody([["game-pass", ["write"]], ["universe", ["write"]]]));
+      const r = await verifyGamePassKeyDirect({ apiKey: nextKey(), universeId: "77" });
+      expect(r.ok).toBe(true);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    test("только game-pass:read — bad_scope_write сразу, без проб", async () => {
+      introspect = () => res(200, scopesBody([["game-pass", ["read"]], ["universe", ["write"]]]));
+      const r = await verifyGamePassKeyDirect({ apiKey: nextKey(), universeId: "77" });
+      expect(r.error).toBe("bad_scope_write");
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    test("game-pass нет вовсе — bad_scope", async () => {
+      introspect = () => res(200, scopesBody([["universe.commerce-product", ["write"]]]));
+      const r = await verifyGamePassKeyDirect({ apiKey: nextKey(), universeId: "77" });
+      expect(r.error).toBe("bad_scope");
+    });
+
+    test("ключ выключен — key_disabled", async () => {
+      introspect = () => res(200, scopesBody([["game-pass", ["write"]]], { enabled: false }));
+      const r = await verifyGamePassKeyDirect({ apiKey: nextKey(), universeId: "77" });
+      expect(r.error).toBe("key_disabled");
+    });
+
+    test("Roblox на introspect не ответил — решают прежние пробы", async () => {
+      introspect = () => res(503, "");
+      fetchMock
+        .mockResolvedValueOnce(res(200, '{"gamePasses":[]}'))
+        .mockResolvedValueOnce(res(404, "not found"));
+      const r = await verifyGamePassKeyDirect({ apiKey: nextKey(), universeId: "77" });
+      expect(r.ok).toBe(true);
+    });
   });
 
   test("пустой ключ отсекается без единого запроса", async () => {

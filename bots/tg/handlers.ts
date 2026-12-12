@@ -72,7 +72,9 @@ import {
   looksLikeApiKey,
   recordAutocreateTrace,
 } from "../shared/gamepass-autocreate";
-import { GAME_LINK_HOWTO, keyCreateSuccessText, keyCreateVerdict, keyOtherAccountVerdict, keyParkedVerdict } from "../shared/gamepass-create-messages";
+import { GAME_LINK_HOWTO, keyCreateSuccessText, keyCreateVerdict, keyOtherAccountVerdict, keyParkedVerdict, keyStoredVerdict } from "../shared/gamepass-create-messages";
+import { operatorWroteRecently, quietKeyAdminText, quietKeyBuyerText } from "../shared/key-quiet";
+import { scopeHelp } from "../shared/no-place";
 import { adminTargets, adminTargetsForNotice, chronicleInChat, groupSafeMarkup, replyToRootFor } from "../shared/admin-route";
 import { parseGamepassRef, parseGamepassUrl } from "../shared/gamepass-id";
 import { noteProbableNick } from "../shared/nick";
@@ -1679,7 +1681,13 @@ async function finishDirectKey(
 ): Promise<void> {
   if (outcome.created.length === 0) {
     const verdict = keyCreateVerdict(outcome.error);
-    await directShow(ctx, `❌ <b>${verdict.title}</b>\n\n${verdict.text}`, {
+    // «Шаги ниже» в тексте вердикта — шаги и есть ниже (12.12.2026).
+    const fix = verdict.placeHelp ?? verdict.fixScope;
+    const help = fix ? scopeHelp(fix, "вы") : null;
+    const helpText = help
+      ? `\n\n${help.lead}\n${help.steps.map((step, i) => `${i + 1}. ${step}`).join("\n")}\n\nДобавили право — пришлите ключ ещё раз (сделали новый — пришлите новый).`
+      : "";
+    await directShow(ctx, `❌ <b>${verdict.title}</b>\n\n${verdict.text}${helpText}`, {
       parse_mode: "HTML",
       ...Markup.inlineKeyboard([
         [Markup.button.callback(verdict.retry ? "🔁 Попробовать ещё раз" : "🔑 Прислать другой ключ", CB.directKey)],
@@ -3951,8 +3959,52 @@ async function handleApiKeyInput(bot: Telegraf, ctx: any, raw: string): Promise<
   // Ключ годный, не хватает ссылки на игру — держим его до следующего сообщения.
   if (verdict.needsGameLink && outcome.created.length === 0) heldGameKeys.hold(ctx.from.id, key);
   else heldGameKeys.drop(ctx.from.id);
+  // Менеджер ведёт клиента в PA — бот не спорит с ним о ключе (12.12.2026, `key-quiet.ts`).
+  if (!verdict.switchTo && await quietKeyTg(ctx, { wbCode: pending.wbCode, nick: pending.nick, code: outcome.error ?? null, title: verdict.title, text: verdict.text }, edit)) return;
   await showQuest(ctx, questKeyFailScreen({ verdict, wbCode: pending.wbCode, nick: pending.nick }), edit);
   if (verdict.placeHelp) await sendPlaceHelpTg(ctx, verdict.placeHelp, { wbCode: pending.wbCode, denomination: pending.denomination, nick: pending.nick });
+}
+
+/** Оператор PA писал этому клиенту за последние 3 часа? Кеш 2 минуты. */
+const managerCheck = new Map<number, { at: number; active: boolean }>();
+async function managerActiveTg(tgId: number): Promise<boolean> {
+  const hit = managerCheck.get(tgId);
+  if (hit && Date.now() - hit.at < 120_000) return hit.active;
+  let active = false;
+  try {
+    // Динамически: воркер PA тянет GramJS, а без него бот обязан работать.
+    const { paChatTranscript } = await import("./pa-desk-worker");
+    const turns = await Promise.race([
+      paChatTranscript(String(tgId), 20).catch(() => null),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 6_000)),
+    ]);
+    active = operatorWroteRecently(turns);
+  } catch {
+    active = false;
+  }
+  managerCheck.set(tgId, { at: Date.now(), active });
+  if (managerCheck.size > 2000) managerCheck.delete(managerCheck.keys().next().value as number);
+  return active;
+}
+
+/**
+ * Ключ не сработал, а клиента ведёт оператор PA (писал за последние 3 часа):
+ * клиенту — «ключ получили, менеджер на связи», менеджеру в беседу — причина и
+ * готовый текст. `true` — ответили тихо, экран отказа не нужен.
+ */
+async function quietKeyTg(
+  ctx: any,
+  info: { wbCode: string | null; nick: string | null; code: string | null; title: string; text: string },
+  edit: (text: string, extra: Record<string, unknown>) => Promise<unknown>,
+): Promise<boolean> {
+  if (!(await managerActiveTg(ctx.from.id))) return false;
+  await edit(quietKeyBuyerText("tg"), {});
+  const who = `${ctx.from.username ? `@${ctx.from.username}` : ctx.from.first_name ?? ""} (ID: ${ctx.from.id})`;
+  const card = quietKeyAdminText({ via: "tg-bot", wbCode: info.wbCode, nick: info.nick, buyer: who, code: info.code, title: info.title, text: info.text });
+  void adminTargets("action", { loud: true }).then((targets) =>
+    Promise.allSettled(targets.map((t) => tgSend(t.chatId, card, t.extra))));
+  console.log(`[TG/key] при менеджере: ${info.code ?? "?"} — клиенту «менеджер на связи», причина в беседу (tgId=${ctx.from.id})`);
+  return true;
 }
 
 /**
@@ -4067,7 +4119,7 @@ async function handleDirectApiKeyInput(bot: Telegraf, ctx: any, raw: string): Pr
   }
 
   const parked = await parkRobloxKey(db, { key, nick: pending.nick, error: outcome.error, tgId: ctx.from.id });
-  const verdict = parked ? keyParkedVerdict(outcome.error) : keyCreateVerdict(outcome.error);
+  const verdict = parked ? keyParkedVerdict(outcome.error, { autoRetry: false }) : keyCreateVerdict(outcome.error);
   if (verdict.needsGameLink) heldGameKeys.hold(ctx.from.id, key);
   else heldGameKeys.drop(ctx.from.id);
   await showQuest(ctx, questKeyFailScreen({ verdict, wbCode: "", nick: pending.nick }), edit);
@@ -6034,7 +6086,12 @@ export function registerCallbacks(bot: Telegraf): void {
       }
       if (outcome.error && outcome.created.length === 0) {
         // Ключ сохранён у нас — после правки прав его повторяет кнопка (11.12.2026).
-        const verdict = { ...keyCreateVerdict(outcome.error), saved: true };
+        // Сохранённый ключ умер (клиент сделал новый) — так и говорим (12.12.2026).
+        const verdict = keyStoredVerdict(outcome.error);
+        // Следующий присланный ключ — в работу, без лишней кнопки.
+        if (!pendingApiKey.has(ctx.from.id)) {
+          pendingApiKey.set(ctx.from.id, { wbCode: quest.wbCode, denomination: quest.denomination, nick: quest.nick });
+        }
         // Игры по нику не видны: сохранённый ключ годный, ждём ссылку на игру
         // следующим сообщением — тем же путём, что и присланный ключ.
         if (verdict.needsGameLink) {
@@ -6044,6 +6101,7 @@ export function registerCallbacks(bot: Telegraf): void {
             pendingApiKey.set(ctx.from.id, { wbCode: quest.wbCode, denomination: quest.denomination, nick: quest.nick });
           }
         }
+        if (await quietKeyTg(ctx, { wbCode: quest.wbCode, nick: quest.nick, code: outcome.error ?? null, title: verdict.title, text: verdict.text }, edit)) return;
         await showQuest(ctx, questKeyFailScreen({ verdict, wbCode: quest.wbCode, nick: quest.nick }), edit);
         if (verdict.placeHelp) await sendPlaceHelpTg(ctx, verdict.placeHelp, { wbCode: quest.wbCode, denomination: quest.denomination, nick: quest.nick });
         return;

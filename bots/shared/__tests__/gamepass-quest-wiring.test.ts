@@ -77,7 +77,9 @@ describe.each([
     // чужой ник, создавать геймпассы на чужом аккаунте.
     expect(source).toContain("createPassesWithStoredKey");
     expect(source).toContain("userId");
-    expect(read("bots/shared/roblox-api-key-store.ts")).toContain("where: { userId, robloxUsername: nick }");
+    expect(read("bots/shared/roblox-api-key-store.ts")).toContain("where: { userId, robloxUsername: nick,");
+    // Заменённый новым ключ кнопка повтора не берёт (12.12.2026).
+    expect(read("bots/shared/roblox-api-key-store.ts")).toContain("lastResult: { notIn: [...DEAD_KEY_RESULTS] }");
   });
 
   test("цена основного пасса на разбитом заказе — цена ЕГО части", () => {

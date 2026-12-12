@@ -13,6 +13,8 @@
    выкупа) и кладёт в `WbReview`; сайт только читает.
    ───────────────────────────────────────────────────────────────────────── */
 
+import { storableNmIdOrNull } from "./wb-nmid";
+
 export interface RawWbFeedback {
   id?: string;
   productValuation?: number;
@@ -70,7 +72,8 @@ export function toReviewRow(feedback: RawWbFeedback): ReviewRow | null {
   if (!created || Number.isNaN(created.getTime())) return null;
   return {
     id: feedback.id,
-    nmId: feedback.nmId ?? feedback.productDetails?.nmId ?? null,
+    // Не влезает в int4 (карточки с длинным номером, 12.12.2026) — null, а не P2020.
+    nmId: storableNmIdOrNull(feedback.nmId ?? feedback.productDetails?.nmId ?? null),
     rating: feedback.productValuation,
     text: reviewText(feedback),
     authorName: reviewAuthorName(feedback.userName),

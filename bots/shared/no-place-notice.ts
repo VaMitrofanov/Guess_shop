@@ -37,7 +37,7 @@ export function placeHelpAdminText(a: PlaceHelpShown): string {
         a.via === "site" ? "сайт" : a.via === "tg-bot" ? "TG" : "VK",
         a.nick ? `<code>${escapeHtml(a.nick)}</code>` : null,
       ]),
-      `Инструкцию по Studio показали ${PLACE_HELP_STUCK_AFTER} раза за сутки — плейс так и не появился.`,
+      `Подсказку «нет игры — добавьте ключу universe:write» показали ${PLACE_HELP_STUCK_AFTER} раза за сутки — пасс так и не создан.`,
     ],
     next: "помочь руками",
   });

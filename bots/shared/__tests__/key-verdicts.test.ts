@@ -1,31 +1,61 @@
-import { keyCreateVerdict, keyOtherAccountVerdict, keyParkedVerdict, KEY_SAVED_LINE } from "../gamepass-create-messages";
+import { keyCreateVerdict, keyOtherAccountVerdict, keyParkedVerdict, keyStoredVerdict } from "../gamepass-create-messages";
 import { questKeyFailScreen, QUEST } from "../gamepass-quest";
 import { apiKeyOwnerId, isOrderNick } from "../api-key-owner";
 
 /** 11.12.2026: ключ принят при сбое Roblox, ключ с другого аккаунта — одна кнопка. */
 describe("ключ отложен", () => {
-  it("сбой Roblox — «ключ принят», делать нечего", () => {
+  /*
+   * 12.12.2026 владелец: «бот пишет, что всё готово, а на деле ничего не готово».
+   * Отложенный ключ больше не звучит как «ключ принят, делать ничего не нужно».
+   */
+  it("сбой Roblox — честно «не отвечает», повтор кнопкой и (у заказа WB) в течение часа", () => {
     for (const code of ["network", "roblox_error", "rate_limited"]) {
       const v = keyParkedVerdict(code);
-      expect(v.done).toBe(true);
-      expect(v.title).toBe("Ключ принят");
-      expect(v.text).not.toMatch(/попробуйте/i);
+      expect(v.done).toBeUndefined();
+      expect(v.retry).toBe(true);
+      expect(v.saved).toBe(true);
+      expect(v.title).toBe("Roblox сейчас не отвечает");
+      expect(v.text).toContain("Попробуйте ещё раз");
+      expect(v.text).toContain("повторим сами в течение часа");
+      expect(v.text).not.toMatch(/принят|готово|ничего не нужно/i);
     }
+    // Прямой заказ: воркер его не повторит — и не обещаем.
+    expect(keyParkedVerdict("network", { autoRetry: false }).text).not.toContain("повторим сами");
   });
 
-  it("нет игры — прежний вердикт плюс строка про сохранённый ключ", () => {
+  it("нет игры — тот же вердикт, ключ помечен сохранённым, без «как только появится»", () => {
     const v = keyParkedVerdict("no_universe");
     expect(v.done).toBeUndefined();
     expect(v.placeHelp).toBe("no_universe");
-    expect(v.text.endsWith(KEY_SAVED_LINE)).toBe(true);
+    expect(v.saved).toBe(true);
+    expect(v.text).not.toContain("Как только игра появится");
     // Копия, а не мутация общего вердикта.
-    expect(keyCreateVerdict("no_universe").text).not.toContain(KEY_SAVED_LINE);
+    expect(keyCreateVerdict("no_universe").saved).toBeUndefined();
   });
 
-  it("экран «ключ принят» — без кнопок", () => {
+  it("экран сбоя: кнопка повтора сохранённым ключом, без «✅»", () => {
     const screen = questKeyFailScreen({ verdict: keyParkedVerdict("network"), wbCode: "ABC1234", nick: "Kid_1" });
-    expect(screen.rows).toEqual([]);
-    expect(screen.text).toContain("✅");
+    expect(screen.rows[0][0]).toMatchObject({ id: QUEST.keyStored, label: "🔁 Попробовать ещё раз" });
+    expect(screen.text).not.toContain("✅");
+  });
+});
+
+describe("повтор сохранённым ключом", () => {
+  it("ключ умер — «сохранённый ключ не работает, пришлите новый», без «скопировали не целиком»", () => {
+    for (const code of ["bad_key", "key_disabled"]) {
+      const v = keyStoredVerdict(code);
+      expect(v.title).toBe("Сохранённый ключ больше не работает");
+      expect(v.text).toContain("Пришлите сюда ключ, который сейчас стоит в списке API Keys");
+      expect(v.text).not.toContain("не целиком");
+      const screen = questKeyFailScreen({ verdict: v, wbCode: "ABC1234", nick: "Kid_1" });
+      expect(screen.rows.flat().some((b) => b.id === QUEST.keyStored)).toBe(false);
+    }
+  });
+
+  it("прочие ошибки — обычный вердикт, ключ сохранён", () => {
+    const v = keyStoredVerdict("scope_wrong_universe");
+    expect(v.placeHelp).toBe("scope_wrong_universe");
+    expect(v.saved).toBe(true);
   });
 });
 
@@ -61,32 +91,23 @@ import { keyExtraScope } from "../key-scopes";
 import { questKeyScreen } from "../gamepass-quest";
 import { classifySentInput } from "../buyer-step";
 
-/** 11.12.2026: права ключа — по проверке ника, ровно то, что нужно. */
-describe("права ключа по проверке ника", () => {
-  it("видна игра — только game-passes; скрыта — инвентарь; нет — universe:write", () => {
-    expect(keyExtraScope("ok")).toBe("none");
-    expect(keyExtraScope("hidden")).toBe("inventory");
-    expect(keyExtraScope("none")).toBe("universe");
-    expect(keyExtraScope("error")).toBe("inventory");
-    expect(keyExtraScope(undefined)).toBe("inventory");
+/** 12.12.2026: права ключа — ровно две строки у всех, без инвентаря. */
+describe("права ключа — две строки", () => {
+  it("вторая строка всегда universe", () => {
+    for (const v of ["ok", "hidden", "none", "error", undefined] as const) expect(keyExtraScope(v)).toBe("universe");
   });
 
   const targets = [{ price: 1429, amount: 1000 }] as never;
-  it("бот: игра видна — второго блока нет", () => {
-    const t = questKeyScreen({ targets, wbCode: "ABC1234", gamesVisibility: "ok" }).text;
-    expect(t).not.toContain("user.inventory-item");
-    expect(t).not.toContain("universe:write");
-    expect(t).toContain("6. <b>Save");
-  });
-  it("бот: игры нет — universe:write", () => {
-    const t = questKeyScreen({ targets, wbCode: "ABC1234", gamesVisibility: "none" }).text;
-    expect(t).toContain("universe:write");
-    expect(t).not.toContain("user.inventory-item");
-  });
-  it("бот: игра скрыта — инвентарь", () => {
-    const t = questKeyScreen({ targets, wbCode: "ABC1234", gamesVisibility: "hidden" }).text;
-    expect(t).toContain("user.inventory-item:read");
-    expect(t).toContain("7. <b>Save");
+  it("бот: при любой проверке ника — game-pass:write и universe:write, без inventory и read", () => {
+    for (const gamesVisibility of ["ok", "hidden", "none", "error"] as const) {
+      const t = questKeyScreen({ targets, wbCode: "ABC1234", gamesVisibility }).text;
+      expect(t).toContain("game-pass:write");
+      expect(t).toContain("universe:write");
+      expect(t).toContain("universe.commerce-product");
+      expect(t).not.toContain("inventory");
+      expect(t).not.toContain("game-pass:read");
+      expect(t).toContain("5. <b>Save");
+    }
   });
 });
 

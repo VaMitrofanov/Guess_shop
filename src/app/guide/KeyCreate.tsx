@@ -29,8 +29,7 @@ import {
 } from "@/lib/device-platform";
 import type { CreateTarget, OwnedPass } from "@/lib/gamepass-plan";
 import { keyCreateSuccessText, keyCreateVerdict, keyOtherAccountVerdict, keyParkedVerdict } from "@/lib/gamepass-create-messages";
-import { scopeHelp, showsPlaceHelp } from "../../../bots/shared/no-place";
-import { keyExtraScope } from "../../../bots/shared/key-scopes";
+import { scopeHelp, showsPlaceHelp, showsScopeFix } from "../../../bots/shared/no-place";
 import type { GamesVisibility } from "../../../bots/shared/roblox-owned-games";
 import PlaceSteps from "./PlaceSteps";
 
@@ -53,8 +52,6 @@ export interface KeyCreateProps {
   initialPlatform?: GuidePlatform;
   /** Созданные пассы уходят в план заказа — дальше человек жмёт «Подтвердить». */
   onCreated: (passes: OwnedPass[]) => void;
-  /** Ключ принят и отложен (сбой Roblox): человеку больше делать нечего. */
-  onSettled?: () => void;
   /**
    * Ключ с другого аккаунта: «Робуксы на <владельца ключа>» — родитель
    * перепроверяет этот ник и возвращает форму с тем же ключом (11.12.2026).
@@ -68,7 +65,9 @@ export interface KeyCreateProps {
 
 /**
  * Выбор системы universe (кадр владельца, 11.12.2026): в списке по «universe»
- * первой стоит legacy-universes — с ней universe:write не появится.
+ * первой стоит legacy-universes — с ней universe:write не появится. Ниже —
+ * universe-analytics и universe.commerce-product: 12.12 двое из трёх выбрали
+ * commerce-product, поэтому красная рамка и под строкой universe.
  */
 function UniverseFrame() {
   return (
@@ -79,15 +78,18 @@ function UniverseFrame() {
         <span className="wbi-box r" style={{ left: "11.6%", top: "49.8%", width: "71%", height: "16%" }} />
         <span className="wbi-tip g" style={{ left: "68%", top: "75%" }}>← ВЫБЕРИ</span>
         <span className="wbi-tip r" style={{ left: "68%", top: "57.8%" }}>НЕ ЭТОТ</span>
+        <span className="wbi-box r" style={{ left: "11.6%", top: "86%", width: "71%", height: "13%" }} />
+        <span className="wbi-tip r" style={{ left: "68%", top: "92.5%" }}>НЕ ЭТОТ</span>
       </span>
-      <figcaption>Нужна строка ровно <b>universe</b>. <b>legacy-universes</b> над ней — не она.</figcaption>
+      <figcaption>
+        Нужна строка ровно <b>universe</b>. <b>legacy-universes</b> над ней, <b>universe-analytics</b> и{" "}
+        <b>universe.commerce-product</b> ниже — не она.
+      </figcaption>
     </figure>
   );
 }
 
-export default function KeyCreate({ targets, nick, code, initialPlatform = "mobile", onCreated, onSettled, onSwitchNick, carriedKey, gamesVisibility }: KeyCreateProps) {
-  /** Второе право ключа: игры видны — не нужно; скрыты — инвентарь; нет — universe:write. */
-  const extraScope = keyExtraScope(gamesVisibility);
+export default function KeyCreate({ targets, nick, code, initialPlatform = "mobile", onCreated, onSwitchNick, carriedKey, gamesVisibility }: KeyCreateProps) {
   const [platform, setPlatform] = useState<GuidePlatform>(initialPlatform);
   useEffect(() => {
     const chosen = storedPlatform();
@@ -195,7 +197,6 @@ export default function KeyCreate({ targets, nick, code, initialPlatform = "mobi
       }
       const failCode = data?.error ?? "roblox_error";
       setParked(Boolean(data?.parked));
-      if (data?.parked && keyParkedVerdict(failCode).done) onSettled?.();
       setKeyOwner(typeof data?.keyOwner === "string" ? data.keyOwner : null);
       setError(failCode);
       setPhase("done");
@@ -212,7 +213,7 @@ export default function KeyCreate({ targets, nick, code, initialPlatform = "mobi
       setError("network");
       setPhase("done");
     }
-  }, [apiKey, nick, code, prices, onCreated, onSettled]);
+  }, [apiKey, nick, code, prices, onCreated]);
 
   // Ключ принесён с прошлого ника — создаём сразу, второй раз ничего не жмём.
   const carriedRun = useRef(false);
@@ -224,7 +225,7 @@ export default function KeyCreate({ targets, nick, code, initialPlatform = "mobi
 
   const verdict = !error ? null
     : error === "key_other_account" && keyOwner && onSwitchNick ? keyOtherAccountVerdict(keyOwner, nick)
-    : parked ? keyParkedVerdict(error) : keyCreateVerdict(error);
+    : parked ? keyParkedVerdict(error, { autoRetry: Boolean(code) }) : keyCreateVerdict(error);
   /**
    * Всё создано: план уже пересчитан, форма и шаги больше не нужны.
    * `targets` — эталонный набор под номинал и после создания не пустеет
@@ -232,8 +233,12 @@ export default function KeyCreate({ targets, nick, code, initialPlatform = "mobi
    * «Готово — пасс создан» висело пустое поле ключа с кнопкой «Создать»).
    */
   const finished = created.length > 0 && created.length >= targets.length;
-  /** Ключ принят и отложен (сбой Roblox): повторять нечего — форму прячем. */
-  const settled = finished || (phase === "done" && Boolean(verdict?.done));
+  /**
+   * Форму прячем только когда пасс создан. До 12.12.2026 её прятали и при
+   * сбое Roblox («ключ принят, дальше мы сами»), а пасс так и не появлялся:
+   * теперь поле и кнопка остаются — можно повторить или вставить новый ключ.
+   */
+  const settled = finished;
   const scanLines = [
     <>Проверяем ключ в Roblox</>,
     <>Ищем игры аккаунта <b>{nick}</b>, скрытые тоже</>,
@@ -242,8 +247,8 @@ export default function KeyCreate({ targets, nick, code, initialPlatform = "mobi
 
   return (
     <section className="wbi-keyzone">
-      <span className="k">{finished ? "✅ ГЕЙМПАСС ГОТОВ" : settled ? "✅ КЛЮЧ ПРИНЯТ" : "🔑 СДЕЛАЕМ ЗА ТЕБЯ"}</span>
-      <h3>{finished ? "Сделали за тебя" : settled ? "Дальше мы сами" : "Пришли ключ — остальное на нас"}</h3>
+      <span className="k">{finished ? "✅ ГЕЙМПАСС ГОТОВ" : "🔑 СДЕЛАЕМ ЗА ТЕБЯ"}</span>
+      <h3>{finished ? "Сделали за тебя" : "Пришли ключ — остальное на нас"}</h3>
       {!settled && kstep === 0 && !atField && (
       <p>
         Нужен один ключ из Roblox — это <b>минута</b>, и делается он <b>прямо с телефона, в приложении
@@ -256,7 +261,7 @@ export default function KeyCreate({ targets, nick, code, initialPlatform = "mobi
         <b>Что такое ключ?</b> Это длинный код из Roblox, как пропуск только в одну комнату: с ним можно
         увидеть список твоих игр и создать в них геймпасс. Зайти в аккаунт, потратить робуксы или
         сменить пароль с ним <b>нельзя</b>.{" "}
-        {extraScope === "universe" ? "Игры у тебя пока нет — её мы тоже создадим сами." : "Игру мы найдём сами, даже скрытую."}
+        {gamesVisibility === "none" ? "Игры у тебя пока нет — её мы тоже создадим сами." : "Игру мы найдём сами, а не найдём — создадим."}
       </p>
       )}
 
@@ -401,14 +406,10 @@ export default function KeyCreate({ targets, nick, code, initialPlatform = "mobi
             </div>
             )}
 
-            {/* 4. game-passes + read/write, затем user.inventory-item:read */}
+            {/* 4. Права — ровно две строки: game-pass:write и universe:write (владелец 12.12.2026) */}
             {kstep === 3 && (
             <div className="wbi-keystep">
-              <b>
-                {extraScope === "none" ? "Права ключа: game-passes (две галочки)"
-                  : extraScope === "universe" ? "Права ключа: game-passes и создание игры"
-                  : "Права ключа: game-passes (две галочки) и список игр"}
-              </b>
+              <b>Права ключа: две строки — game-passes и universe</b>
               <p className="wbi-t">
                 В поле <span className="wbi-pill">Select API System</span> напиши <b>pass</b> и выбери{" "}
                 <span className="wbi-pill">game-passes</span>. Соседний <b>legacy-game-passes</b> не
@@ -462,81 +463,50 @@ export default function KeyCreate({ targets, nick, code, initialPlatform = "mobi
                 </li>
                 <li>Нажми на него — выпадет список из двух строк.</li>
                 <li>
-                  Отметь <b>обе</b>: <span className="wbi-pill">game-pass:read</span> и{" "}
-                  <span className="wbi-pill">game-pass:write</span>. Первая разрешает смотреть, вторая —
-                  создавать; без второй пасс не появится.
+                  Отметь <span className="wbi-pill">game-pass:write</span> — она разрешает создавать пасс,
+                  без неё он не появится. Строка read не нужна; отметил и её — не страшно.
                 </li>
               </ol>
               <figure className="wbi-figure">
                 <span className="wbi-anno">
                   <img
                     src={isMob ? "/guide/wb-key-m-ops.jpg" : "/guide/wb-key-pc-ops.jpg"}
-                    alt="Поле операций ключа с добавленными game-pass:read и game-pass:write" loading="lazy" decoding="async"
+                    alt="Поле операций ключа с плашкой game-pass:write" loading="lazy" decoding="async"
                   />
                   {isMob
-                    ? <span className="wbi-box g" style={{ left: "14%", top: "62%", width: "74%", height: "25%" }} />
-                    : <span className="wbi-box g" style={{ left: "52.5%", top: "71.2%", width: "45%", height: "11.5%" }} />}
+                    ? <span className="wbi-box g" style={{ left: "16%", top: "74.8%", width: "37.5%", height: "9.8%" }} />
+                    : <span className="wbi-box g" style={{ left: "63.7%", top: "71%", width: "10.8%", height: "12.5%" }} />}
                 </span>
                 <figcaption>
-                  <b>Так выглядит готово:</b> в рамке лежат две плашки — <b>game-pass:read</b> и{" "}
-                  <b>game-pass:write</b>. Если рамка пустая — права не добавились, нажми на неё ещё раз.
-                  Серый ползунок рядом трогать не нужно.
+                  <b>Главное — плашка game-pass:write.</b> Стоит рядом и read — не страшно. Если рамка
+                  пустая — право не добавилось, нажми на неё ещё раз. Серый ползунок рядом трогать не нужно.
                 </figcaption>
               </figure>
-              {/* Второе право (13.11.2026): у ~40 % покупателей инвентарь закрыт, и
-                  по нику их игры не видны. С `user.inventory-item:read` ключ сам
-                  показывает все плейсы аккаунта, скрытые тоже — ссылку на игру
-                  просить не придётся. Кадров под этот шаг пока нет: тот же приём,
-                  что с game-passes, поэтому текстом. `universe:write` здесь НЕ
-                  просим (владелец 11.12.2026): его просим только у тех, у кого
-                  игры нет, — на экране «нет игры» ниже. */}
-              {extraScope === "none" && (
-                <div className="wbi-ok" style={{ marginTop: 12 }}>
-                  <b>Проверь себя:</b> в рамке <b>game-passes</b> две плашки — read и write. Больше ничего
-                  добавлять не нужно: твою игру мы видим по нику.
-                </div>
-              )}
-              {/* Игры нет (проверка ника, 11.12.2026): universe:write — игру создаём сами. */}
-              {extraScope === "universe" && (
-                <div className="wbi-ok" style={{ marginTop: 12 }}>
-                  <b>Теперь второе право — игры у тебя ещё нет, мы создадим её сами.</b>
-                  <ol className="wbi-ol" style={{ marginTop: 8 }}>
-                    {/* Справка Roblox: вторая система — тем же меню Select API
-                        System («Repeat this step»), кнопки «Add API System» нет. */}
-                    <li>
-                      Ещё раз нажми поле <span className="wbi-pill">Select API System</span> — то же, где выбирал
-                      game-passes.
-                    </li>
-                    <li>Напиши <b>universe</b> и выбери <span className="wbi-pill">universe</span>.</li>
-                    <li>
-                      В его пустой рамке со стрелочкой ▾ отметь <span className="wbi-pill">universe:write</span>.
-                    </li>
-                  </ol>
-                  <UniverseFrame />
-                  <b>Проверь себя:</b> два блока. В <b>game-passes</b> — две плашки (read и write), в{" "}
-                  <b>universe</b> — одна (write). Studio и компьютер не понадобятся.
-                </div>
-              )}
-              {extraScope === "inventory" && (
+              {/* Вторая строка — universe:write, у всех (владелец 12.12.2026): игру,
+                  если её нет или не видно, создаём сами. Просить её только «у кого
+                  нет игры» оказалось хуже: 3 из 3 ошибались с выбором прав, а
+                  user.inventory-item больше не просим. */}
               <div className="wbi-ok" style={{ marginTop: 12 }}>
-                <b>Теперь второе право — твоя игра скрыта, без него мы её не найдём.</b>
+                <b>Теперь вторая строка — universe: с ней мы сами создадим игру, если её нет или не видно.</b>
                 <ol className="wbi-ol" style={{ marginTop: 8 }}>
+                  {/* Справка Roblox: вторая система — тем же меню Select API
+                      System («Repeat this step»), кнопки «Add API System» нет. */}
                   <li>
                     Ещё раз нажми поле <span className="wbi-pill">Select API System</span> — то же, где выбирал
                     game-passes.
                   </li>
-                  <li>Напиши <b>inventory</b>.</li>
-                  <li>Выбери <span className="wbi-pill">user.inventory-item</span>.</li>
                   <li>
-                    У него тоже появится пустая рамка со стрелочкой ▾ — нажми и отметь{" "}
-                    <span className="wbi-pill">user.inventory-item:read</span>.
+                    Напиши <b>universe</b> и выбери строку ровно <span className="wbi-pill">universe</span>. Не{" "}
+                    <b>legacy-universes</b> и не <b>universe.commerce-product</b> — с ними ничего не выйдет.
+                  </li>
+                  <li>
+                    В его пустой рамке со стрелочкой ▾ отметь <span className="wbi-pill">universe:write</span>.
                   </li>
                 </ol>
-                <b>Проверь себя:</b> на экране два блока. В <b>game-passes</b> — две плашки (read и write), в{" "}
-                <b>user.inventory-item</b> — одна (read). Если второго блока нет, ключ всё равно сработает, но
-                скрытую игру придётся искать по ссылке.
+                <UniverseFrame />
+                <b>Проверь себя:</b> два блока. В <b>game-passes</b> — плашка write, в <b>universe</b> — плашка
+                write. Больше ничего не нужно, Studio и компьютер не понадобятся.
               </div>
-              )}
             </div>
             )}
 
@@ -629,12 +599,10 @@ export default function KeyCreate({ targets, nick, code, initialPlatform = "mobi
           зашифрованным — чтобы поправить геймпасс без тебя и сделать всё сразу в следующий раз.
           Доступа к аккаунту он не даёт.
         </p>
-        {/* «Так должно быть» под этого клиента (11.12.2026): ровно те права,
-            что нужны по проверке ника, — без лишних блоков. */}
+        {/* «Так должно быть» (12.12.2026): ровно две строки, у всех одинаково. */}
         <ul className="wbi-ol" style={{ listStyle: "none", paddingLeft: 0, margin: "8px 0" }}>
-          <li>✓ <b>game-passes</b>: game-pass:read и game-pass:write</li>
-          {extraScope === "inventory" && <li>✓ <b>user.inventory-item</b>: user.inventory-item:read</li>}
-          {extraScope === "universe" && <li>✓ <b>universe</b>: universe:write</li>}
+          <li>✓ <b>game-passes</b>: game-pass:write</li>
+          <li>✓ <b>universe</b>: universe:write</li>
         </ul>
         <textarea
           id="rb-apikey"
@@ -684,13 +652,7 @@ export default function KeyCreate({ targets, nick, code, initialPlatform = "mobi
           подтверди заказ выше.
         </div>
       )}
-      {/* Ключ принят, сбой у Roblox (11.12.2026): делать ничего не нужно. */}
-      {phase === "done" && verdict?.done && (
-        <div className="wbi-ok">
-          <b>{verdict.title}.</b> {verdict.text}
-        </div>
-      )}
-      {phase === "done" && verdict && !verdict.done && (
+      {phase === "done" && verdict && (
         <>
           <div className="wbi-warn">
             {/* Игры нет / не видно: просьба одна — в рамке ниже, без повтора. */}
@@ -698,8 +660,12 @@ export default function KeyCreate({ targets, nick, code, initialPlatform = "mobi
             {error === "no_universe"
               ? "Геймпасс живёт внутри игры, а у этого аккаунта нет ни одной."
               : error === "games_hidden"
-                ? "Игры этого аккаунта скрыты настройками приватности, и ключ их не видит."
-                : verdict.text}
+                ? "Игр этого аккаунта не видно — они скрыты, или Roblox их не показывает."
+                : error === "scope_wrong_universe"
+                  ? "Ключ годный — поправить одну строку, шаги ниже."
+                  : showsScopeFix(error)
+                    ? "Ключ годный — не хватает одного права, шаги ниже."
+                    : verdict.text}
           </div>
           {verdict.switchTo && onSwitchNick && (
             <button
@@ -710,13 +676,13 @@ export default function KeyCreate({ targets, nick, code, initialPlatform = "mobi
               {`✅ Да, робуксы на ${verdict.switchTo}`}
             </button>
           )}
-          {/* Игры нет (11.12.2026, владелец: universe:write просим только у тех,
-              у кого нет плейса): право тому же ключу — игру создаём сами.
-              Studio — запасной путь. Поле ссылки ниже — если игра всё-таки есть. */}
+          {/* Игры нет / не видно / не та строка universe: право universe:write
+              тому же ключу — игру создаём сами (11–12.12.2026). Studio — запасной
+              путь. Поле ссылки ниже — если игра всё-таки есть. */}
           {showsPlaceHelp(error) && (
             <div style={{ marginTop: 12 }}>
               <div className="wbi-ok">
-                {error === "games_hidden" ? "🙈" : "🆕"} {scopeHelp(error, "ты").lead}
+                {error === "games_hidden" ? "🙈" : error === "scope_wrong_universe" ? "🔧" : "🆕"} {scopeHelp(error, "ты").lead}
                 <ol className="wbi-ol" style={{ marginTop: 8 }}>
                   {scopeHelp(error, "ты").steps.map((s) => <li key={s}>{s}</li>)}
                 </ol>
@@ -729,8 +695,9 @@ export default function KeyCreate({ targets, nick, code, initialPlatform = "mobi
                   </span>
                   <figcaption>Список <b>API Keys</b> — под синей кнопкой. Нажми на ключ, который присылал.</figcaption>
                 </figure>
-                {error !== "games_hidden" && <UniverseFrame />}
-                Ключ уже в поле — вставлять заново не нужно. Добавил право — жми кнопку ниже.
+                <UniverseFrame />
+                Ключ уже в поле — вставлять заново не нужно. Добавил право — жми кнопку ниже. Сделал
+                вместо этого новый ключ — вставь его в поле выше.
               </div>
               <button className="wbi-bigcheck" style={{ marginTop: 12 }} onClick={() => void run()} disabled={!apiKey.trim()}>
                 {`🔑 Право добавил — создать ${prices.length > 1 ? "пассы" : "пасс"}`}
@@ -743,6 +710,30 @@ export default function KeyCreate({ targets, nick, code, initialPlatform = "mobi
                 </div>
               </details>
               )}
+            </div>
+          )}
+          {/* Нет game-pass:write (12.12.2026): ключ годный, права — тому же ключу. */}
+          {showsScopeFix(error) && (
+            <div style={{ marginTop: 12 }}>
+              <div className="wbi-ok">
+                🔑 {scopeHelp(error, "ты").lead}
+                <ol className="wbi-ol" style={{ marginTop: 8 }}>
+                  {scopeHelp(error, "ты").steps.map((s) => <li key={s}>{s}</li>)}
+                </ol>
+                <figure className="wbi-figure" style={{ margin: "4px 0 12px" }}>
+                  <span className="wbi-anno">
+                    <img src="/guide/wb-key-m-app-keys.jpg" alt="API Extensions: список API Keys, ключи замазаны" loading="lazy" decoding="async" />
+                    <span className="wbi-box g spot" style={{ left: "4.2%", top: "54.8%", width: "92%", height: "15.6%" }} />
+                    <span className="wbi-tip g caret" style={{ left: "50%", top: "50.5%" }}>НАЖМИ НА СВОЙ КЛЮЧ</span>
+                  </span>
+                  <figcaption>Список <b>API Keys</b> — под синей кнопкой. Нажми на ключ, который присылал.</figcaption>
+                </figure>
+                Ключ уже в поле — вставлять заново не нужно. Добавил право — жми кнопку ниже. Сделал
+                вместо этого новый ключ — вставь его в поле выше.
+              </div>
+              <button className="wbi-bigcheck" style={{ marginTop: 12 }} onClick={() => void run()} disabled={!apiKey.trim()}>
+                {`🔑 Право добавил — создать ${prices.length > 1 ? "пассы" : "пасс"}`}
+              </button>
             </div>
           )}
           {verdict.needsGameLink && apiKey.trim() && (

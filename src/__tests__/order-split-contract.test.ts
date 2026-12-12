@@ -210,3 +210,23 @@ describe("контракт разбитого выкупа", () => {
     expect(screen).toContain("скопирован");
   });
 });
+
+/* 12.12.2026: снятая разбивка оставляла заказ «К выкупу» с пассом
+   первой части (300 из 1000) — сторож цены кричал «429 ≠ 1429». */
+describe("снятие разбивки без покупок", () => {
+  const route = readFileSync(path.join(__dirname, "..", "app", "api", "twa", "orders", "route.ts"), "utf8");
+  const branch = route.slice(route.indexOf('if (action === "clear-gamepass-split")'), route.indexOf('if (action === "rebind-order")'));
+  test("пасс заказа — только часть суммы → заказ снова ждёт один пасс", () => {
+    expect(branch).toContain('status: "AWAITING_GAMEPASS"');
+    expect(branch).toContain("gamepassUrl: null");
+    expect(branch).toContain("purchased.length === 0");
+    expect(branch).toContain("headPart.amount < order.amount");
+  });
+  test("заказ, который выкупают прямо сейчас, не трогаем", () => {
+    expect(branch).toContain('["PENDING", "REJECTED", "ERROR"].includes(order.status)');
+  });
+  test("админка показывает, что заказ ждёт пасс", () => {
+    const twa = readFileSync(path.join(__dirname, "..", "app", "twa", "_components", "screens", "OrdersScreen.tsx"), "utf8");
+    expect(twa).toContain('toast(d?.message ?? "Разбиение снято", "success")');
+  });
+});

@@ -22,6 +22,7 @@ import { MAX_AUTO_PARTS } from "./gamepass-plan";
 import { auditGamepassAutocreated, type OrderAuditClient } from "./order-audit";
 import {
   loadRobloxApiKeyForUser,
+  markRobloxApiKeyDead,
   rememberRobloxApiKey,
   type RobloxApiKeyClient,
 } from "./roblox-api-key-store";
@@ -217,6 +218,11 @@ export async function createPassesWithStoredKey(
   if (!stored) return null;
 
   const outcome = await createPassesByKey({ apiKey: stored.key, nick: opts.nick, targets: opts.targets });
+  // Сохранённый ключ умер (покупатель удалил или перевыпустил его): больше его
+  // не предлагаем — иначе кнопка повтора крутила бы его по кругу (12.12.2026).
+  if (outcome.created.length === 0 && (outcome.error === "bad_key" || outcome.error === "key_disabled")) {
+    await markRobloxApiKeyDead(db, stored.id, outcome.error);
+  }
   if (outcome.created.length > 0) {
     await recordAutocreateTrace(db, {
       wbCode: opts.wbCode,

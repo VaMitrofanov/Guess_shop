@@ -69,9 +69,27 @@ const knownEmpty = new Set<number>();
  */
 export const AI_HANDOFF_PAUSE_MS = 20 * 60 * 1000;
 
+/** Причина паузы, когда в диалог написал живой менеджер (`handlers.ts`). */
+export const MANAGER_WRITES_REASON = "пишет менеджер";
+
+/**
+ * Когда менеджер (человек) писал в диалог последний раз (12.12.2026).
+ *
+ * Нужно ключу: пока менеджер ведёт клиента, бот не спорит с ним о ключе
+ * (`key-quiet.ts`). Пауза «клиент позвал человека» и передача от ИИ сюда не
+ * пишут: менеджера там может и не быть, и клиент остался бы без ответа.
+ * Живёт в памяти процесса: после рестарта бот просто снова объясняет ключ сам.
+ */
+const managerAt = new Map<number, number>();
+
+export function managerWroteAt(vkUserId: number): number | null {
+  return managerAt.get(vkUserId) ?? null;
+}
+
 /** Поставить/продлить паузу. Ошибка записи не должна ломать разговор. */
 export async function pauseSupport(db: SupportPauseDb, vkUserId: number, reason: string, ms: number = SUPPORT_PAUSE_MS): Promise<void> {
   const until = new Date(Date.now() + ms);
+  if (reason === MANAGER_WRITES_REASON) managerAt.set(vkUserId, Date.now());
   const prev = cache.get(vkUserId);
   // `hinted` не сбрасываем при продлении: иначе каждая реплика менеджера
   // добавляла бы клиенту ещё одно «бот не вмешивается».
@@ -124,6 +142,7 @@ export async function isSupportPaused(db: SupportPauseDb, vkUserId: number): Pro
 /** Вернуть бота в разговор («+бот» или завершённый разбор). */
 export async function resumeSupport(db: SupportPauseDb, vkUserId: number): Promise<void> {
   cache.delete(vkUserId);
+  managerAt.delete(vkUserId);
   knownEmpty.add(vkUserId);
   console.log(`[VK] support-pause: снята, vkUserId=${vkUserId}`);
   try {

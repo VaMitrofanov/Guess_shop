@@ -77,6 +77,7 @@ import {
 import { AUTO_RECEIVE_HELD, deliveryCodeAckText, loadAutoReceiveSignals } from "./wb-auto-receive-signals";
 import { collectManualChatAlerts } from "./wb-manual-chat-alert";
 import { CODE_CARD_NM_IDS } from "./wb-question-templates";
+import { fitsPgInt, storableNmId } from "./wb-nmid";
 import type { ClaimHoldOutcome, WbCancellationOutcome } from "./wb-delivery-admin-notify";
 import {
   notifyDbsBuyerMessage,
@@ -309,16 +310,45 @@ async function audit(
   });
 }
 
+/**
+ * Карточка, чей nmId не влезает в базу (12.12.2026, `wb-nmid.ts`). Заказ
+ * записываем с nmId = 0 и узнаём по артикулу — ровно как `800code`: без
+ * номинала он ведётся вручную, бот в его чате молчит, а неотвеченный чат
+ * приходит админам. Карточку кодов (`1000code`) — молча. Любая ДРУГАЯ такая
+ * карточка может оказаться карточкой робуксов: один раз пишем админам, что
+ * номинал для неё берётся только по артикулу.
+ */
+const reportedBigNmIds = new Set<number>();
+
+function noteUnstorableNmId(order: WbDbsOrder): void {
+  if (fitsPgInt(order.nmId) || reportedBigNmIds.has(order.nmId)) return;
+  reportedBigNmIds.add(order.nmId);
+  const codes = CODE_CARD_NM_IDS.has(order.nmId) || /code$/i.test(order.article ?? "");
+  console.warn(`[WbDbsSync] nmId=${order.nmId} (${order.article ?? "?"}) больше int4 — пишем заказ с nmId=0${codes ? ", карточка кодов: ведётся вручную, как 800code" : ""}`);
+  if (codes) return;
+  void (async () => {
+    const { adminTargets } = await import("./admin-route");
+    const { tgSend } = await import("./notify");
+    const html = `⚠️ <b>Новая карточка WB с длинным номером</b>\nnmId <code>${order.nmId}</code>, артикул <code>${escapeHtml(order.article ?? "?")}</code>.\nНомер не влезает в базу — номинал для её заказов берём только по артикулу. Если заказы пришли без номинала — нужна миграция nmId → BigInt.`;
+    const targets = await adminTargets("action", { loud: true });
+    await Promise.allSettled(targets.map((t) => tgSend(t.chatId, html, { parse_mode: "HTML", ...t.extra })));
+  })().catch(() => {});
+}
+
 async function upsertMarketplaceOrder(
   db: Db,
   order: WbDbsOrder,
   dates?: { id: string; dDate: string | undefined; dTimeFrom: string | undefined; dTimeTo: string | undefined },
   source = "new",
 ) {
-  const productByNmId = await db.wbProductCost.findUnique({
-    where: { nmID: order.nmId },
-    select: { denomination: true, vendorCode: true },
-  });
+  noteUnstorableNmId(order);
+  const nmId = storableNmId(order.nmId);
+  const productByNmId = nmId > 0
+    ? await db.wbProductCost.findUnique({
+      where: { nmID: nmId },
+      select: { denomination: true, vendorCode: true },
+    })
+    : null;
   const vendorCandidates = wbProductVendorCandidates(order.article);
   const productByVendor = !productByNmId && vendorCandidates.length
     ? await db.wbProductCost.findFirst({
@@ -354,7 +384,7 @@ async function upsertMarketplaceOrder(
     rid: order.rid,
     orderUid: order.orderUid,
     groupId: order.groupId,
-    nmId: order.nmId,
+    nmId,
     vendorCode: product?.vendorCode ?? order.article,
     article: order.article,
     denominationSnapshot: product?.denomination ?? null,
@@ -1266,7 +1296,7 @@ async function alertStuckDeliveries(db: Db) {
   }
 }
 
-/** 800code и прочие ручные заказы: покупатель пишет, никто не ответил (23.11.2026). */
+/** 800code, 1000code и прочие ручные заказы: покупатель пишет, никто не ответил (23.11.2026). */
 async function alertManualOrderChats(db: Db) {
   const alerts = await collectManualChatAlerts(db as never);
   for (const alert of alerts) {
@@ -1275,7 +1305,8 @@ async function alertManualOrderChats(db: Db) {
       try { deliveryCode = decryptWbSecret(alert.deliveryCodeEncrypted, "delivery-code"); } catch { deliveryCode = null; }
     }
     notifyDbsManualChatWaiting(await dbsRef(db, alert.orderId, alert.wbOrderId), {
-      product: CODE_CARD_NM_IDS.has(alert.nmId) ? "800code" : "ручной заказ",
+      // Карточку кодов узнаём и по артикулу: у `1000code` nmId в базе 0 (12.12.2026).
+      product: /code$/i.test(alert.vendorCode ?? "") ? alert.vendorCode! : CODE_CARD_NM_IDS.has(alert.nmId) ? "800code" : "ручной заказ",
       firstAt: alert.firstAt,
       texts: alert.texts,
       deliveryCode,

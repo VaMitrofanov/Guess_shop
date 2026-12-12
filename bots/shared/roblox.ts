@@ -13,6 +13,7 @@
 
 import { getBrowserGamepassPreflight, getBrowserSession, purchaseGamepassInBrowser } from "./browser-purchase";
 import { apiKeyOwnerId, isOrderNick } from "./api-key-owner";
+import { factsOf, introspectApiKey, type KeyIntrospection, type KeyScopeFacts } from "./key-introspect";
 import {
   isSellablePass,
   listOwnedUniverses,
@@ -1414,12 +1415,15 @@ interface CreateGamePassResult {
   isForSale?: boolean;
   name?: string;
   /**
-   * Машинный код: bad_key | bad_scope | bad_scope_write | not_authorized |
-   * no_universe | games_hidden | nick_not_found | bad_game_link | bad_price |
-   * roblox_error | network.
+   * Машинный код: bad_key | key_disabled | bad_scope | bad_scope_write |
+   * scope_wrong_universe | not_authorized | no_universe | games_hidden |
+   * nick_not_found | bad_game_link | bad_price | roblox_error | network.
    *
-   * `bad_scope` — ключ не умеет ничего (выбран не тот API System);
-   * `bad_scope_write` — читать умеет, создавать нет (отмечена одна операция).
+   * `bad_scope` — в ключе нет `game-pass:write` (выбран не тот API System);
+   * `bad_scope_write` — есть только `game-pass:read`;
+   * `scope_wrong_universe` — игры нет/не видно, а вместо `universe:write`
+   *   выбрана похожая строка (`universe.commerce-product`, `legacy-universes`) — 12.12.2026;
+   * `key_disabled` — ключ выключен или истёк в Roblox.
    */
   error?: string;
   /** Человекочитаемая деталь для админа (без ключа!). */
@@ -1594,8 +1598,21 @@ async function listUniversesByKey(
  * `key_other_account`, пасс не создаём (иначе робуксы ушли бы не тому человеку).
  */
 export async function resolveUniverseCandidatesDirect(
-  params: Pick<CreateGamePassParams, "universeId" | "placeId" | "username"> & { apiKey?: string },
-): Promise<{ candidates: string[]; failure?: UniverseLookupFailure | "key_other_account" }> {
+  params: Pick<CreateGamePassParams, "universeId" | "placeId" | "username"> & {
+    apiKey?: string;
+    /** Владелец ключа по introspect — когда из самой строки ключа его не достать. */
+    keyOwnerHint?: string | null;
+  },
+): Promise<{
+  candidates: string[];
+  failure?: UniverseLookupFailure | "key_other_account";
+  /**
+   * Ник найден, владелец ключа совпал, но Roblox не отдал список игр (12.12.2026,
+   * заказ 11.12: games=error трижды подряд). Это не «сбой связи» —
+   * с `universe:write` игру можно создать.
+   */
+  gamesError?: boolean;
+}> {
   const cands: string[] = [];
   let explicitFailure: UniverseLookupFailure | undefined;
   if (params.universeId != null && /^\d{1,20}$/.test(String(params.universeId))) {
@@ -1609,8 +1626,9 @@ export async function resolveUniverseCandidatesDirect(
 
   let nickFailure: UniverseLookupFailure | undefined;
   const username = params.username?.trim();
-  const keyOwner = params.apiKey ? apiKeyOwnerId(params.apiKey) : null;
+  const keyOwner = params.apiKey ? (apiKeyOwnerId(params.apiKey) ?? params.keyOwnerHint ?? null) : null;
   let ownerId: string | null = keyOwner;
+  let gamesError = false;
   if (username) {
     const userId = await lookupRobloxUserId(username);
     if (userId === "not_found") nickFailure = "nick_not_found";
@@ -1624,6 +1642,7 @@ export async function resolveUniverseCandidatesDirect(
         nickFailure = owned.visibility === "hidden" ? "games_hidden"
           : owned.visibility === "none" ? "no_universe"
           : "network";
+        gamesError = owned.visibility !== "hidden" && owned.visibility !== "none";
       }
     }
   }
@@ -1637,7 +1656,8 @@ export async function resolveUniverseCandidatesDirect(
 
   const candidates = [...new Set(cands)];
   if (candidates.length > 0) return { candidates };
-  return { candidates, failure: explicitFailure ?? nickFailure ?? "no_universe" };
+  const failure = explicitFailure ?? nickFailure ?? "no_universe";
+  return { candidates, failure, ...(gamesError && failure === "network" ? { gamesError: true } : {}) };
 }
 
 /** Шаблон Baseplate — пустая карта Roblox; из него опыт создаётся ключом. */
@@ -1688,21 +1708,42 @@ async function createUniverseByKeyDirect(apiKey: string, ownerId: string | null)
 /**
  * Кандидаты, а если игр нет или их не видно — опыт, созданный самим ключом.
  *
- * Создаём только на `no_universe` / `games_hidden`: ключ точно принадлежит нику
- * заказа (иначе `key_other_account` раньше), а игр у аккаунта нет или их не
- * видно. Нет права `universe:write` — остаётся прежний отказ, и покупателю
- * предлагают добавить это право тому же ключу.
+ * Создаём, когда игры нет (`no_universe`), она скрыта (`games_hidden`) или
+ * Roblox не отдал список игр (`gamesError`, 12.12.2026). Ключ к этому моменту
+ * точно принадлежит нику заказа (иначе `key_other_account` раньше).
+ *
+ * Права ключа из introspect (`facts`): нет `universe:write` — даже не пробуем,
+ * а отказ называем точно (`scope_wrong_universe`, если выбрана похожая строка).
+ * Фактов нет (Roblox не ответил на introspect) — пробуем, как раньше.
  */
 async function resolveOrCreateUniverseDirect(
   params: Pick<CreateGamePassParams, "universeId" | "placeId" | "username"> & { apiKey?: string },
-): Promise<{ candidates: string[]; failure?: UniverseLookupFailure | "key_other_account"; created?: string; createError?: string }> {
-  const found = await resolveUniverseCandidatesDirect(params);
+  intro?: KeyIntrospection | null,
+): Promise<{ candidates: string[]; failure?: string; created?: string; createError?: string }> {
+  const keyOwnerHint = intro && (intro.status === "ok" || intro.status === "disabled") ? intro.userId : null;
+  const found = await resolveUniverseCandidatesDirect({ ...params, keyOwnerHint });
   if (found.candidates.length > 0 || !params.apiKey) return found;
-  if (found.failure !== "no_universe" && found.failure !== "games_hidden") return found;
-  const ownerId = apiKeyOwnerId(params.apiKey);
+  const missingGame = found.failure === "no_universe" || found.failure === "games_hidden" || Boolean(found.gamesError);
+  if (!missingGame) return found;
+  // Игр не видно из-за ошибки Roblox — для покупателя это «не видим игру».
+  const gamesFailure = found.gamesError ? "games_hidden" : found.failure;
+  const facts = factsOf(intro);
+  if (facts && !facts.universeWrite) {
+    return { ...found, failure: facts.wrongUniverse.length ? "scope_wrong_universe" : gamesFailure, createError: "no_scope" };
+  }
+  const ownerId = apiKeyOwnerId(params.apiKey) ?? keyOwnerHint;
   const made = await createUniverseByKeyDirect(params.apiKey, ownerId);
   if (made.ok) return { candidates: [made.universeId], created: made.universeId };
-  return { ...found, createError: made.error };
+  // Ключ не принят на создании игры — это «ключ не тот», а не «нет игры».
+  if (made.error === "bad_key") return { ...found, failure: "bad_key", createError: made.error };
+  // Roblox не ответил на создание (сеть, 5xx) или отказал ключу, у которого
+  // universe:write точно есть, — честный сбой, а не «добавьте право», которое
+  // уже стоит. Прочий 4xx без фактов о правах — как раньше, «не видим игру».
+  const status = "httpStatus" in made ? made.httpStatus ?? 0 : 0;
+  if (made.error === "network" || (made.error === "roblox_error" && (status >= 500 || facts?.universeWrite))) {
+    return { ...found, failure: made.error, createError: made.error };
+  }
+  return { ...found, failure: gamesFailure, createError: made.error };
 }
 
 /** Довести пасс до «в продаже» (PATCH, 204). Подстраховка на случай isForSale=false. */
@@ -1888,9 +1929,37 @@ export async function verifyGamePassKeyDirect(
   if (!params.apiKey || !params.apiKey.trim()) {
     return { ok: false, error: "bad_key", detail: "пустой ключ" };
   }
-  const { candidates, failure, createError } = await resolveOrCreateUniverseDirect(params);
+  // 12.12.2026: права — из introspect. Нужны две строки: game-pass:write и
+  // universe:write; game-pass:read больше не обязателен.
+  const intro = await introspectApiKey(params.apiKey);
+  const facts = factsOf(intro);
+  if (intro.status === "disabled") return { ok: false, error: "key_disabled", detail: "ключ выключен или истёк" };
+  const early = scopeFailure(facts);
+  if (early) return { ok: false, error: early, detail: `права: ${facts?.summary ?? "?"}` };
+
+  // Проверка НЕ создаёт игру: в кабинете заказа ещё нет, и пустая игра на
+  // аккаунте покупателя была бы мусором (до 12.12 проверка её создавала).
+  const keyOwnerHint = intro.status === "ok" ? intro.userId : null;
+  const { candidates, failure, gamesError } = await resolveUniverseCandidatesDirect({ ...params, keyOwnerHint });
+  const account = async () => (params.username
+    ? await getRobloxUserProfileDirect({ username: params.username }).catch(() => null)
+    : null);
   if (candidates.length === 0) {
-    return { ok: false, error: failure ?? "no_universe", detail: `не удалось определить experience${createError ? ` (создать ключом: ${createError})` : ""}` };
+    const missingGame = failure === "no_universe" || failure === "games_hidden" || Boolean(gamesError);
+    // Игры нет, но ключ умеет её создать — ключ годный: игру создадим на заказе.
+    if (missingGame && facts?.universeWrite) {
+      const acc = await account();
+      return { ok: true, username: acc?.name ?? params.username, account: acc };
+    }
+    const code = missingGame && facts && facts.wrongUniverse.length ? "scope_wrong_universe"
+      : gamesError ? "games_hidden" : (failure ?? "no_universe");
+    return { ok: false, error: code, detail: `не удалось определить experience${facts ? `; права: ${facts.summary}` : ""}` };
+  }
+
+  // Права уже известны от Roblox: game-pass:write есть — пробы не нужны.
+  if (facts?.gpWrite) {
+    const acc = await account();
+    return { ok: true, universeId: candidates[0], username: acc?.name ?? params.username, account: acc };
   }
 
   let last: VerifyGamePassKeyResult | null = null;
@@ -1903,22 +1972,22 @@ export async function verifyGamePassKeyDirect(
     }
     if (read === "bad_key") return { ok: false, error: "bad_key", universeId, detail: "Roblox не принял ключ" };
     if (read === "network") return { ok: false, error: "network", universeId, detail: "Roblox не ответил" };
-    if (read === "no_scope") {
-      return { ok: false, error: "bad_scope", universeId, detail: "у ключа нет game-pass:read" };
-    }
-
+    // Нет read — не беда, если есть write (12.12.2026: read мы больше не просим).
     const write = await probeGamePassScope(params.apiKey, universeId, "write");
     if (write === "no_scope") {
-      return { ok: false, error: "bad_scope_write", universeId, detail: "у ключа нет game-pass:write" };
+      return { ok: false, error: read === "no_scope" ? "bad_scope" : "bad_scope_write", universeId, detail: "у ключа нет game-pass:write" };
     }
     if (write === "bad_key") return { ok: false, error: "bad_key", universeId };
     if (write === "network") return { ok: false, error: "network", universeId };
+    if (read === "no_scope" && write === "unauthorized") {
+      // Без read чужой опыт от «пасса нет» не отличить — смотрим следующий.
+      last = { ok: false, error: "not_authorized", universeId, detail: "ключ не авторизован на этот experience" };
+      continue;
+    }
     // `unauthorized` на записи при прошедшем чтении — это не про права, а про
     // конкретный (несуществующий) пасс: считаем запись доступной.
-    const account = params.username
-      ? await getRobloxUserProfileDirect({ username: params.username }).catch(() => null)
-      : null;
-    return { ok: true, universeId, username: account?.name ?? params.username, account };
+    const acc = await account();
+    return { ok: true, universeId, username: acc?.name ?? params.username, account: acc };
   }
   return last ?? { ok: false, error: "no_universe", detail: "нет кандидатов" };
 }
@@ -1998,6 +2067,12 @@ async function canReadGamePassesDirect(apiKey: string, universeId: string): Prom
  * Оркестратор: резолв кандидатов-universe → создать на первом, где ключ
  * авторизован. 403 = «не тот universe» → следующий; иная ошибка → стоп.
  */
+/** Отказ по правам, известный заранее: в ключе точно нет `game-pass:write`. */
+function scopeFailure(facts: KeyScopeFacts | null): "bad_scope" | "bad_scope_write" | null {
+  if (!facts || facts.gpWrite) return null;
+  return facts.gpRead ? "bad_scope_write" : "bad_scope";
+}
+
 export async function createGamePassForUserDirect(
   params: CreateGamePassParams,
 ): Promise<CreateGamePassResult> {
@@ -2008,12 +2083,23 @@ export async function createGamePassForUserDirect(
     return { ok: false, error: "bad_price", detail: `цена вне диапазона: ${params.priceInRobux}` };
   }
   const name = safeGamePassName(params.priceInRobux, params.name);
-  const { candidates, failure, createError } = await resolveOrCreateUniverseDirect(params);
+  // Права ключа — у самого Roblox (12.12.2026, `key-introspect.ts`).
+  const intro = await introspectApiKey(params.apiKey);
+  const facts = factsOf(intro);
+  const scopes = facts ? `; права: ${facts.summary}` : "";
+  if (intro.status === "disabled") {
+    return { ok: false, error: "key_disabled", detail: `ключ выключен или истёк${scopes}` };
+  }
+  // Ключ точно без game-pass:write: ни игру, ни пасс не создаём — иначе на
+  // аккаунте покупателя осталась бы пустая игра.
+  const early = scopeFailure(facts);
+  if (early) return { ok: false, error: early, detail: `в ключе нет game-pass:write${scopes}` };
+  const { candidates, failure, createError } = await resolveOrCreateUniverseDirect(params, intro);
   if (candidates.length === 0) {
     return {
       ok: false,
       error: failure ?? "no_universe",
-      detail: `не удалось определить experience (${failure ?? "no_universe"}${createError ? `; создать ключом: ${createError}` : ""})`,
+      detail: `не удалось определить experience (${failure ?? "no_universe"}${createError ? `; создать ключом: ${createError}` : ""})${scopes}`,
     };
   }
   let last: CreateGamePassResult | null = null;
@@ -2024,7 +2110,11 @@ export async function createGamePassForUserDirect(
     if (r.error !== "not_authorized") break; // bad_scope и прочее — дальше нет смысла
   }
   // Права: уточняем, какой именно операции не хватает. Обе ошибки приходят от
-  // Roblox одинаковыми, а покупателю надо сказать разное.
+  // Roblox одинаковыми, а покупателю надо сказать разное. Факты introspect
+  // точнее пробы; проба — когда Roblox на introspect не ответил.
+  if (last?.error === "bad_scope" && facts) {
+    return { ...last, error: facts.gpRead && !facts.gpWrite ? "bad_scope_write" : "bad_scope", detail: `${last.detail ?? ""}${scopes}` };
+  }
   if (last?.error === "bad_scope" && last.universeId) {
     const canRead = await canReadGamePassesDirect(params.apiKey, last.universeId);
     if (canRead) {

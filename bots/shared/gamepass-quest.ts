@@ -24,7 +24,7 @@ import {
 } from "./gamepass-plan";
 import type { GamesVisibility } from "./roblox-owned-games";
 import { placeGuideUrl, scopeHelp } from "./no-place";
-import { keyExtraScope, keyPitch } from "./key-scopes";
+import { keyPitch } from "./key-scopes";
 import { GAME_LINK_HOWTO } from "./gamepass-create-messages";
 
 /**
@@ -363,7 +363,6 @@ export function questKeyScreen(opts: {
   gamesVisibility?: GamesVisibility | null;
 }): QuestScreen {
   const { targets, wbCode, nick, withPhotos = false, platform = "mobile", deleteBy = "bot", backTo } = opts;
-  const extra = keyExtraScope(opts.gamesVisibility);
   const prices = targets.map((t) => t.price);
   const many = prices.length > 1;
 
@@ -381,25 +380,14 @@ export function questKeyScreen(opts: {
     `1. ${platform === "pc" ? "Откройте <b>Create</b> в верхнем меню roblox.com" : "В приложении Roblox нажмите <b>☰</b> слева вверху → в самом низу меню <b>Create</b>"}`,
     "2. Нажмите <b>лупу</b> и напишите <code>api</code> → первый пункт <b>API Extensions</b>",
     "3. Синяя кнопка <b>Create API Key</b> → имя любое, хоть <code>1</code>",
-    "4. В поле <b>Select API System</b> напишите <code>pass</code> → выберите <b>game-passes</b> (соседний <b>legacy</b>-game-passes не подойдёт)",
-    // Самое неочевидное место: права НЕ появляются сами. Ниже возникает блок
-    // с названием системы, и рядом — пустая рамка со стрелочкой; пока в неё не
-    // добавили обе операции, ключ не умеет ничего. Приёмка владельца 07.09.2026.
-    `5. ${platform === "pc"
-      ? "Ниже появится блок <b>game-passes</b>, а <b>справа от названия</b> — пустая рамка со стрелочкой ▾"
-      : "Ниже появится блок <b>game-passes</b>, а <b>под названием</b> (ниже ползунка) — пустая рамка со стрелочкой ▾"}. Нажмите на неё и отметьте <b>обе</b> строки: <code>game-pass:read</code> и <code>game-pass:write</code>. Готово выглядит так: в рамке лежат две плашки. Пустая рамка = прав нет, пасс не создастся`,
-    // Второе право — по проверке ника (11.12.2026, `key-scopes.ts`): игры видны —
-    // не просим ничего; скрыты — inventory read; игры нет — universe:write.
-    ...(extra === "inventory" ? [
-      "6. <b>Второе право — ваша игра скрыта, без него мы её не найдём:</b> снова нажмите поле <b>Select API System</b> (то же, где выбирали game-passes) → напишите <code>inventory</code> → выберите <b>user.inventory-item</b> → в его пустой рамке ▾ отметьте <code>user.inventory-item:read</code>",
-      "   ✅ <b>Проверьте себя:</b> два блока. В <b>game-passes</b> две плашки (read и write), в <b>user.inventory-item</b> одна (read)",
-    ] : extra === "universe" ? [
-      "6. <b>Второе право — игры у вас ещё нет, создадим её сами:</b> снова нажмите поле <b>Select API System</b> (то же, где выбирали game-passes) → напишите <code>universe</code> → выберите <b>universe</b> → в его пустой рамке ▾ отметьте <code>universe:write</code>",
-      "   ✅ <b>Проверьте себя:</b> два блока. В <b>game-passes</b> две плашки (read и write), в <b>universe</b> одна (write)",
-    ] : [
-      "   ✅ <b>Проверьте себя:</b> в рамке <b>game-passes</b> две плашки — read и write. Больше ничего добавлять не нужно",
-    ]),
-    `${extra === "none" ? 6 : 7}. <b>Save &amp; Generate Key</b> → галочка <b>I understand the security risks</b> → <b>Copy Key To Clipboard</b>`,
+    // 12.12.2026 (владелец): ровно две строки прав для всех — game-pass → write
+    // и universe → write (`key-scopes.ts`). Права НЕ появляются сами: под
+    // названием системы — пустая рамка ▾, в неё и отмечают (приёмка 07.09.2026).
+    "4. <b>Права — ровно две строки, больше ничего не добавляйте:</b>",
+    `   а) в поле <b>Select API System</b> напишите <code>pass</code> → выберите <b>game-passes</b> (не legacy-game-passes) → ${platform === "pc" ? "справа от названия" : "под названием, ниже ползунка,"} пустая рамка ▾ → отметьте <code>game-pass:write</code>`,
+    "   б) снова нажмите <b>Select API System</b> → напишите <code>universe</code> → выберите строку ровно <b>universe</b> (не legacy-universes и не universe.commerce-product) → в его рамке ▾ отметьте <code>universe:write</code>",
+    "   ✅ <b>Проверьте себя:</b> два блока — <b>game-passes</b> с плашкой write и <b>universe</b> с плашкой write. Пустая рамка = права нет. Если рядом есть и read — не страшно",
+    "5. <b>Save &amp; Generate Key</b> → галочка <b>I understand the security risks</b> → <b>Copy Key To Clipboard</b>",
     "",
     `Пришлите ключ следующим сообщением — создадим ${many ? `два пасса на <b>${prices.join(" и ")} R$</b>` : `пасс на <b>${prices[0] ?? 0} R$</b>`} и сразу поставим в продажу.`,
     "",
@@ -432,7 +420,7 @@ export function questKeyWorkingText(prices: number[]): string {
  * (`gamepass-create-messages.ts`), здесь только кнопки под чат.
  */
 export function questKeyFailScreen(opts: {
-  verdict: { title: string; text: string; retry: boolean; needsGameLink?: boolean; placeHelp?: string; done?: boolean; switchTo?: string; saved?: boolean };
+  verdict: { title: string; text: string; retry: boolean; needsGameLink?: boolean; placeHelp?: string; fixScope?: string; done?: boolean; switchTo?: string; saved?: boolean };
   wbCode: string;
   nick?: string;
 }): QuestScreen {
@@ -447,46 +435,53 @@ export function questKeyFailScreen(opts: {
   if (verdict.switchTo) {
     rows.push([{ id: QUEST.keyOwner, label: `✅ Да, робуксы на ${verdict.switchTo}`, tone: "positive" }]);
   }
-  // Игры нет или не видно (11.12.2026, сверка инструкции): одно сообщение.
-  // Главное — одно право тому же ключу (можно с телефона); ключ сохранён —
-  // кнопка «добавил» повторяет его сразу. Studio (нужен компьютер) — запасной.
-  // Раньше шли три сообщения: этот экран с «Скачать Studio» первой кнопкой,
-  // альбом кадров Studio и только потом шаги с universe:write.
-  if (verdict.placeHelp) {
+  // Игры нет / не видно / не те права (11–12.12.2026): одно сообщение.
+  // Главное — одна строка прав тому же ключу (можно с телефона); ключ сохранён —
+  // кнопка «добавил» повторяет ИМЕННО его. Сделал новый ключ — просто присылает.
+  const fix = verdict.placeHelp ?? verdict.fixScope;
+  if (fix) {
+    const game = Boolean(verdict.placeHelp);
     const hidden = verdict.placeHelp === "games_hidden";
-    const help = scopeHelp(verdict.placeHelp, "вы");
+    const help = scopeHelp(fix, "вы");
     // Кнопка повтора — только по сохранённому ключу заказа: без кода заказа
     // (прямой заказ) её обработчику не на что опереться.
     const canRetry = Boolean(verdict.saved && wbCode);
     const placeRows: QuestButton[][] = [];
     if (canRetry) placeRows.push([{ id: QUEST.keyStored, label: "✅ Право добавил — создать", tone: "positive" }]);
-    placeRows.push(hidden
-      ? [{ id: "url", label: "📖 Создам пасс сам (инструкция)", url: guideUrlFor(wbCode, nick) }]
-      : [{ id: "url", label: "🖥 Создам игру сам в Studio (нужен компьютер)", url: placeGuideUrl(wbCode, nick) }]);
+    if (game && !hidden) {
+      // Подпись ≤ 40 символов: длиннее VK отвергает всю клавиатуру (12.12.2026,
+      // 11.12 — «🖥 Создам игру сам в Studio (нужен компьютер)», 45 символов,
+      // уронила экран целиком, клиент остался без ответа).
+      placeRows.push([{ id: "url", label: "🖥 Создам игру сам (нужен ПК)", url: placeGuideUrl(wbCode, nick) }]);
+    } else {
+      placeRows.push([{ id: "url", label: "📖 Создам пасс сам (инструкция)", url: guideUrlFor(wbCode, nick) }]);
+    }
     placeRows.push([{ id: QUEST.fork, label: "↩️ Другой способ", tone: "secondary" }]);
+    const emoji = !game ? "🔧" : hidden ? "🙈" : verdict.placeHelp === "scope_wrong_universe" ? "🔧" : "🆕";
+    const title = verdict.placeHelp === "no_universe" ? "У аккаунта ещё нет игры" : verdict.title;
     const text = [
-      hidden ? `🙈 <b>${verdict.title}</b>` : "🆕 <b>У аккаунта ещё нет игры</b>",
+      `${emoji} <b>${title}</b>`,
       "",
-      hidden
-        ? `Игры этого аккаунта скрыты настройками приватности, и ключ их не видит. ${help.lead}`
-        : `Геймпасс живёт внутри игры. ${help.lead}`,
+      help.lead,
       ...help.steps.map((step, i) => `${i + 1}. ${step}`),
       ...(help.alt ? ["", help.alt] : []),
       "",
       canRetry
-        ? "Ключ уже у нас — присылать его заново не нужно. Добавили право — жмите «✅ Право добавил — создать»."
-        : "Добавили право — пришлите этот же ключ сюда ещё раз.",
-      "",
-      hidden
-        ? `Или проще — пришлите ссылку на игру: ${GAME_LINK_HOWTO}`
-        : "Игра всё-таки есть? Пришлите ссылку на неё сюда.",
+        ? "Добавили — жмите «✅ Право добавил — создать». Сделали вместо этого новый ключ — просто пришлите его сюда."
+        : "Добавили — пришлите ключ сюда ещё раз (сделали новый — пришлите новый).",
+      ...(game
+        ? ["", hidden ? `Или пришлите ссылку на свою игру: ${GAME_LINK_HOWTO}` : "Игра всё-таки есть? Пришлите ссылку на неё сюда."]
+        : []),
     ];
     return { text: text.join("\n"), rows: placeRows };
   }
   // Ключ годный, нужна только ссылка на игру: кнопка «другой ключ» спорила бы
   // с текстом, который прямо говорит «ключ вводить заново не нужно».
   if (!verdict.needsGameLink) {
-    if (verdict.retry) {
+    if (verdict.retry && verdict.saved && wbCode) {
+      // Ключ у нас (сбой Roblox, 12.12.2026): повтор — им же, присылать не нужно.
+      rows.push([{ id: QUEST.keyStored, label: "🔁 Попробовать ещё раз", tone: "positive" }]);
+    } else if (verdict.retry) {
       rows.push([{ id: QUEST.keyRetry, label: "🔁 Попробовать ещё раз", tone: "positive" }]);
     } else {
       rows.push([{ id: QUEST.keyRetry, label: "🔑 Прислать другой ключ", tone: "positive" }]);

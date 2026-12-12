@@ -77,13 +77,31 @@ export function isAllowedPartAmount(amount: number, orderAmount: number): boolea
  */
 export const MAX_AUTO_PARTS = 4;
 
+/**
+ * Набор, который мы ПРЕДЛАГАЕМ сами из уже выставленных пассов (12.12.2026).
+ *
+ * 11.12 владелец снял потолок 1500 и просил «приоритет разбивке», когда у
+ * покупателя есть крупные пассы: «2 гп по 1к или 1.5к и 500». А планировщик
+ * брал до 4 частей от 100 R$ — и заказ на 1000 (12.12) собрал из четырёх
+ * мелких пассов, один из них дважды. Это четыре выкупа вместо одного.
+ *
+ * Теперь автоматика (сайт, боты, автоподхват) собирает не больше ДВУХ частей,
+ * каждая — от 500 R$; иначе просим один пасс на всю сумму. То, что покупатель
+ * прислал сам, проверяет прежнее правило (`MAX_AUTO_PARTS`,
+ * `isAllowedPartAmount`): отказывать в уже собранном наборе — терять заказ.
+ */
+export const AUTO_PLAN_MAX_PARTS = 2;
+export const AUTO_PLAN_MIN_PART = 500;
+
 /** Номинал, который закрывает пасс с такой ценой: обратная сторона `ceil(x / 0.7)`. */
 /** На руки после 30 % Roblox. Целочисленно: `2910 * 0.7` во float — 2036.999…, а не 2037. */
 export const netFromPrice = (price: number): number => Math.floor((price * 7) / 10);
 
 export interface PlanOptions {
-  /** Сколько частей заказ может получить (по умолчанию `MAX_AUTO_PARTS`). */
+  /** Сколько частей заказ может получить (по умолчанию `AUTO_PLAN_MAX_PARTS`). */
   maxParts?: number;
+  /** Самая мелкая часть набора (по умолчанию `AUTO_PLAN_MIN_PART`). Весь заказ одним пассом — всегда. */
+  minPart?: number;
 }
 
 /**
@@ -137,14 +155,15 @@ export type CheckPlan =
 const target = (amount: number): CreateTarget => ({ amount, price: expectedGamepassPrice(amount) });
 
 /** Пассы, которые вообще можно взять в заказ: продаются, свободны, не дороже номинала. */
-function usableCandidates(owned: readonly OwnedPass[], orderAmount: number): OwnedPass[] {
+function usableCandidates(owned: readonly OwnedPass[], orderAmount: number, minPart: number): OwnedPass[] {
   return owned.filter((pass) => {
     if (pass.isForSale === false) return false;
     if (pass.busyWith) return false;
     // Цена = сумма заказа (1000 за заказ на 1000) — забытые 30 % комиссии, а не
     // часть набора: покупателю нужно поправить цену, а не досоздавать 300.
     if (Math.abs(pass.price - orderAmount) <= 2 && netFromPrice(pass.price) !== orderAmount) return false;
-    return isAllowedPartAmount(netFromPrice(pass.price), orderAmount);
+    const amount = netFromPrice(pass.price);
+    return isAllowedPartAmount(amount, orderAmount) && (amount === orderAmount || amount >= minPart);
   });
 }
 
@@ -235,11 +254,12 @@ export function planFromOwned(
   owned: readonly OwnedPass[],
   options: PlanOptions = {},
 ): CheckPlan {
-  const maxParts = options.maxParts ?? MAX_AUTO_PARTS;
+  const maxParts = options.maxParts ?? AUTO_PLAN_MAX_PARTS;
+  const minPart = options.minPart ?? AUTO_PLAN_MIN_PART;
   const empty: CheckPlan = { kind: "empty", create: idealTargetsFor(orderAmount).map(target) };
   if (!Number.isInteger(orderAmount) || orderAmount < MIN_SPLIT_PART_ROBUX) return empty;
 
-  const candidates = usableCandidates(owned, orderAmount);
+  const candidates = usableCandidates(owned, orderAmount, minPart);
   if (candidates.length === 0) return empty;
 
   const amounts = candidates.map((pass) => netFromPrice(pass.price));
@@ -259,7 +279,7 @@ export function planFromOwned(
   let bestParts = Infinity;
   // Недостающая часть — любая годная (`isAllowedPartAmount`): потолка и
   // кратности больше нет, поэтому перебираем все остатки подряд.
-  for (let rest = orderAmount - MIN_AUTO_PART_ROBUX; rest >= MIN_AUTO_PART_ROBUX; rest--) {
+  for (let rest = orderAmount - minPart; rest >= minPart; rest--) {
     const covered = table.best[orderAmount - rest];
     if (!Number.isFinite(covered) || covered > maxParts - 1) continue;
     // При равном числе частей берём БОЛЬШИЙ остаток: покупателю в любом случае

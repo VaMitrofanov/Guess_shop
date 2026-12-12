@@ -252,6 +252,84 @@ describe("нет игры — опыт создаёт ключ (universe:write)"
     expect(res.detail).toContain("no_scope");
   });
 
+  /* 12.12.2026: права ключа известны от Roblox (introspect). */
+  const introBody = (scopes: Array<[string, string[]]>, extra: Record<string, unknown> = {}) =>
+    json({ name: "k", authorizedUserId: 42, enabled: true, expired: false, scopes: scopes.map(([name, operations]) => ({ name, operations })), ...extra });
+  function introWorld(intro: Response, opts: { inventory500?: boolean } = {}) {
+    const w = world(
+      json({ universeId: 777, rootPlaceId: 888 }),
+      json({ gamePassId: 556, name: "RobloxBank", isForSale: true, priceInRobux: 715 }),
+    );
+    const fn = jest.fn(async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/api-keys/v1/introspect")) return intro;
+      if (opts.inventory500 && url.includes("inventory/9")) return json({}, 500);
+      return w.fn(input, init);
+    });
+    /** Только то, что меняет аккаунт покупателя: создание опыта и пасса. */
+    const posts = () => fn.mock.calls
+      .filter(([u, init]) => init?.method === "POST" && /universes\/create|\/game-passes/.test(String(u)))
+      .map(([u]) => String(u));
+    return { fn, posts };
+  }
+  /** Свой ключ на каждый тест: ответ introspect кешируется по ключу. */
+  let n = 0;
+  const key = () => `${"q".repeat(50)}${++n}`;
+
+  it("Roblox не отдал список игр — опыт создаём (раньше было «сбой связи» по кругу)", async () => {
+    const w = introWorld(introBody([["game-pass", ["write"]], ["universe", ["write"]]]), { inventory500: true });
+    global.fetch = w.fn as unknown as typeof fetch;
+    const { createGamePassForUserDirect } = await load();
+    const res = await createGamePassForUserDirect({ apiKey: key(), username: "hidden_inv_buyer", priceInRobux: 715 });
+    expect(res).toMatchObject({ ok: true, universeId: "777" });
+    expect(w.posts().some((u) => u.includes("universes/create"))).toBe(true);
+  });
+
+  it("universe.commerce-product вместо universe — scope_wrong_universe, опыт даже не пробуем", async () => {
+    const w = introWorld(introBody([["game-pass", ["write"]], ["universe.commerce-product", ["write"]]]));
+    global.fetch = w.fn as unknown as typeof fetch;
+    const { createGamePassForUserDirect } = await load();
+    const res = await createGamePassForUserDirect({ apiKey: key(), username: "new_acc", priceInRobux: 715 });
+    expect(res).toMatchObject({ ok: false, error: "scope_wrong_universe" });
+    expect(res.detail).toContain("universe.commerce-product:write");
+    expect(w.posts()).toEqual([]);
+  });
+
+  it("нет game-pass:write — ни опыта, ни пасса (пустая игра на аккаунте не остаётся)", async () => {
+    const w = introWorld(introBody([["universe", ["write"]]]));
+    global.fetch = w.fn as unknown as typeof fetch;
+    const { createGamePassForUserDirect } = await load();
+    const res = await createGamePassForUserDirect({ apiKey: key(), username: "new_acc", priceInRobux: 715 });
+    expect(res).toMatchObject({ ok: false, error: "bad_scope" });
+    expect(w.posts()).toEqual([]);
+  });
+
+  it("только game-pass:read — bad_scope_write", async () => {
+    const w = introWorld(introBody([["game-pass", ["read"]], ["universe", ["write"]]]));
+    global.fetch = w.fn as unknown as typeof fetch;
+    const { createGamePassForUserDirect } = await load();
+    const res = await createGamePassForUserDirect({ apiKey: key(), username: "new_acc", priceInRobux: 715 });
+    expect(res).toMatchObject({ ok: false, error: "bad_scope_write" });
+    expect(w.posts()).toEqual([]);
+  });
+
+  it("ключ выключен — key_disabled", async () => {
+    const w = introWorld(introBody([["game-pass", ["write"]]], { enabled: false }));
+    global.fetch = w.fn as unknown as typeof fetch;
+    const { createGamePassForUserDirect } = await load();
+    const res = await createGamePassForUserDirect({ apiKey: key(), username: "new_acc", priceInRobux: 715 });
+    expect(res).toMatchObject({ ok: false, error: "key_disabled" });
+    expect(w.posts()).toEqual([]);
+  });
+
+  it("ровно две строки — опыт и пасс создаются (как у ключа покупателя 11.12)", async () => {
+    const w = introWorld(introBody([["game-pass", ["write"]], ["universe", ["write"]]]));
+    global.fetch = w.fn as unknown as typeof fetch;
+    const { createGamePassForUserDirect } = await load();
+    const res = await createGamePassForUserDirect({ apiKey: key(), username: "new_acc", priceInRobux: 715 });
+    expect(res).toMatchObject({ ok: true, gamePassId: 556, universeId: "777" });
+  });
+
   it("сбой сети на нике — опыт НЕ создаём (игра у аккаунта может быть)", async () => {
     const fn = jest.fn(async (input: string | URL) => {
       const url = String(input);

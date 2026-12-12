@@ -4,8 +4,8 @@
  * С 11.12.2026 ключ с правом `universe:write` создаёт игру сам
  * (`createUniverseByKeyDirect` в `roblox.ts`), поэтому этот экран видит только
  * ключ без этого права. Первым делом просим добавить его ТОМУ ЖЕ ключу: минута,
- * можно с телефона, ключ сохранён у нас и сработает сам на следующем повторе
- * (`parked-key.ts`). Studio — для тех, кто хочет сам.
+ * можно с телефона. Добавил — кнопка «✅ Право добавил» повторяет сохранённый
+ * ключ; сделал новый — присылает его (12.12.2026). Studio — для тех, кто хочет сам.
  *
  * Ниже — история (20.10.2026): инструкция «создай плейс».
  *
@@ -28,30 +28,51 @@ const SITE = "https://robloxbank.ru";
 /** Официальная страница загрузки Studio — публичная, без входа. */
 export const STUDIO_DOWNLOAD_URL = "https://create.roblox.com/download";
 
-/** Вердикты ключа, после которых показываем инструкцию по плейсу. */
-const PLACE_HELP_VERDICTS = ["no_universe", "games_hidden"] as const;
+/**
+ * Вердикты «игры нет / не видно»: инструкция «добавьте universe → write»,
+ * карточка админам и событие заказа. 12.12.2026: сюда же
+ * `scope_wrong_universe` — игры нет, а в ключе похожая строка вместо universe.
+ */
+const PLACE_HELP_VERDICTS = ["no_universe", "games_hidden", "scope_wrong_universe"] as const;
 
 export function showsPlaceHelp(verdictCode?: string | null): boolean {
   return Boolean(verdictCode) && (PLACE_HELP_VERDICTS as readonly string[]).includes(verdictCode as string);
 }
 
+/**
+ * Вердикты «нет права на геймпассы» (12.12.2026): те же три шага «добавить
+ * право тому же ключу» и кнопка «✅ Право добавил», но без карточки «нет плейса».
+ */
+export function showsScopeFix(verdictCode?: string | null): boolean {
+  return verdictCode === "bad_scope" || verdictCode === "bad_scope_write";
+}
+
 /** Событие заказа: бот/сайт показали инструкцию по плейсу. */
 export const PLACE_HELP_EVENT = "BOT_NO_PLACE_HELP";
 
-/**
- * Пояснение — формулировка владельца. У `games_hidden` игра может быть,
- * просто скрыта, поэтому там просим право на инвентарь (`scopeHelp`).
- */
+/** Пояснение к вердикту — первая фраза `scopeHelp`. */
 export function placeHelpInfo(verdictCode?: string | null): string {
   return scopeHelp(verdictCode, "вы").lead;
 }
 
-/** Какое право добавить тому же ключу. */
-export type AddedScope = "universe" | "inventory";
+/**
+ * Какое право добавить тому же ключу. С 12.12.2026 (владелец) ключу нужны
+ * ровно две строки — `game-pass → write` и `universe → write`; право на
+ * инвентарь (`user.inventory-item`) больше не просим нигде.
+ */
+export type AddedScope = "universe" | "gamepass";
 
 const SCOPE_PICK: Record<AddedScope, { typed: string; system: string; scope: string }> = {
-  universe: { typed: "universe", system: "universe", scope: "universe:write" },
-  inventory: { typed: "inventory", system: "user.inventory-item", scope: "user.inventory-item:read" },
+  universe: {
+    typed: "universe",
+    system: "строку ровно universe (не legacy-universes и не universe.commerce-product)",
+    scope: "universe:write",
+  },
+  gamepass: {
+    typed: "pass",
+    system: "game-passes (не legacy-game-passes)",
+    scope: "game-pass:write",
+  },
 };
 
 /**
@@ -60,10 +81,11 @@ const SCOPE_PICK: Record<AddedScope, { typed: string; system: string; scope: str
  * Сверено 11.12.2026 со справкой Roblox (create.roblox.com/docs/cloud/auth/api-keys):
  * система выбирается в меню **Select API System**, «Repeat this step if you
  * need to add multiple APIs» — отдельной кнопки «Add API System» справка не
- * знает, её не называем. Кнопку сохранения правки справка не называет —
- * пишем «кнопка сохранения внизу (Save)». Ключи лежат на странице
- * API Extensions (кадр владельца `wb-key-m-app-keys.jpg`, 11.12.2026: список API Keys
- * под кнопкой Create API Key, не вкладка). ☰ — слева вверху (кадр `wb-key-m-app-home.jpg`).
+ * знает, её не называем. Как называется кнопка сохранения при правке ключа,
+ * справка не говорит и кадра нет — поэтому без названия: «кнопкой внизу».
+ * Ключи лежат на странице API Extensions (кадр владельца `wb-key-m-app-keys.jpg`,
+ * 11.12.2026: список API Keys под кнопкой Create API Key, не вкладка).
+ * ☰ — слева вверху (кадр `wb-key-m-app-home.jpg`).
  */
 export function addScopeSteps(kind: AddedScope, form: "вы" | "ты" = "вы"): string[] {
   const p = SCOPE_PICK[kind];
@@ -71,7 +93,7 @@ export function addScopeSteps(kind: AddedScope, form: "вы" | "ты" = "вы"):
   return [
     `В приложении Roblox: ☰ слева вверху → Create → лупа → «api» → API Extensions → в списке API Keys ${vy ? "нажмите" : "нажми"} на свой ключ.`,
     `В поле Select API System ${vy ? "напишите" : "напиши"} ${p.typed} и ${vy ? "выберите" : "выбери"} ${p.system}.`,
-    `В его пустой рамке ▾ ${vy ? "отметьте" : "отметь"} ${p.scope} и внизу ${vy ? "нажмите" : "нажми"} кнопку сохранения (Save).`,
+    `В его пустой рамке ▾ ${vy ? "отметьте" : "отметь"} ${p.scope} и ${vy ? "сохраните" : "сохрани"} ключ кнопкой внизу.`,
   ];
 }
 
@@ -79,33 +101,56 @@ export function addScopeSteps(kind: AddedScope, form: "вы" | "ты" = "вы"):
 export const UNIVERSE_SCOPE_STEPS: readonly string[] = addScopeSteps("universe");
 
 /**
- * Что сказать, когда годный ключ упёрся в «игр нет» / «игры не видно».
+ * Что сказать, когда ключ упёрся в права или в «игры нет / не видно».
  *
- * Одно право тому же ключу — и всё делаем сами. `universe:write` создаёт
- * новую игру и при «нет», и при «скрыто» (`resolveOrCreateUniverseDirect`),
- * но по решению владельца (11.12.2026) его просим только у тех, у кого игры
- * нет; при «скрыто» — право на инвентарь, а `universe:write` — запасным.
+ * С 12.12.2026 причина известна точно (introspect): у ключа нет
+ * `universe:write` (тогда игру создать нельзя), выбрана похожая строка
+ * (`universe.commerce-product`, `legacy-universes`) или нет `game-pass:write`.
+ * Всегда — одно действие: добавить ТОМУ ЖЕ ключу одну строку.
  */
 export function scopeHelp(
   verdictCode: string | null | undefined,
   form: "вы" | "ты",
 ): { lead: string; steps: string[]; alt: string | null } {
   const vy = form === "вы";
+  const phone = "Минута, прямо с телефона в приложении Roblox:";
+  if (verdictCode === "bad_scope" || verdictCode === "bad_scope_write") {
+    return {
+      lead: verdictCode === "bad_scope_write"
+        ? `В ключе отмечено только game-pass:read, а пасс создаёт game-pass:write. ${vy ? "Добавьте" : "Добавь"} её тому же ключу. ${phone}`
+        : `В ключе нет права на геймпассы — нужна строка game-pass → write (часто вместо неё выбирают соседний legacy-game-passes). ${vy ? "Добавьте" : "Добавь"} её тому же ключу. ${phone}`,
+      // Только read: блок game-passes в ключе уже есть — выбирать систему
+      // второй раз не нужно, достаточно отметить write в его рамке.
+      steps: verdictCode === "bad_scope_write"
+        ? [
+          addScopeSteps("gamepass", form)[0],
+          `${vy ? "Найдите" : "Найди"} блок game-passes — он у ключа уже есть.`,
+          `В его рамке ▾ ${vy ? "отметьте" : "отметь"} game-pass:write (read можно оставить) и ${vy ? "сохраните" : "сохрани"} ключ кнопкой внизу.`,
+        ]
+        : addScopeSteps("gamepass", form),
+      alt: null,
+    };
+  }
+  if (verdictCode === "scope_wrong_universe") {
+    return {
+      lead: `В ключе выбрана похожая строка — universe.commerce-product или legacy-universes, а игру создаёт ровно universe → write. ${vy ? "Добавьте" : "Добавь"} её тому же ключу. ${phone}`,
+      steps: addScopeSteps("universe", form),
+      alt: null,
+    };
+  }
   if (verdictCode === "games_hidden") {
     return {
       lead: vy
-        ? "Добавьте ключу одно право — user.inventory-item:read, и мы найдём вашу игру сами. Минута, прямо с телефона в приложении Roblox:"
-        : "Добавь ключу одно право — user.inventory-item:read, и мы найдём твою игру сами. Минута, прямо с телефона в приложении Roblox:",
-      steps: addScopeSteps("inventory", form),
-      alt: vy
-        ? "Своей игры нет вовсе? Во 2-м шаге выберите universe и отметьте universe:write — тогда создадим игру сами."
-        : "Своей игры нет вовсе? Во 2-м шаге выбери universe и отметь universe:write — тогда создадим игру сами.",
+        ? `Игр этого аккаунта не видно — они скрыты, или Roblox их не показывает. Не страшно: создадим игру сами, если у ключа есть право universe → write. Добавьте его тому же ключу. ${phone}`
+        : `Игр этого аккаунта не видно — они скрыты, или Roblox их не показывает. Не страшно: создадим игру сами, если у ключа есть право universe → write. Добавь его тому же ключу. ${phone}`,
+      steps: addScopeSteps("universe", form),
+      alt: null,
     };
   }
   return {
     lead: vy
-      ? "Скорее всего у вас новый аккаунт, и на нём ещё нет игры — это нормально. Создадим её сами: добавьте ключу одно право — universe:write. Минута, прямо с телефона в приложении Roblox:"
-      : "Скорее всего у тебя новый аккаунт, и на нём ещё нет игры — это нормально. Создадим её сами: добавь ключу одно право — universe:write. Минута, прямо с телефона в приложении Roblox:",
+      ? `Скорее всего у вас новый аккаунт, и на нём ещё нет игры — это нормально. Создадим её сами: ключу нужно право universe → write. Добавьте его тому же ключу. ${phone}`
+      : `Скорее всего у тебя новый аккаунт, и на нём ещё нет игры — это нормально. Создадим её сами: ключу нужно право universe → write. Добавь его тому же ключу. ${phone}`,
     steps: addScopeSteps("universe", form),
     alt: null,
   };

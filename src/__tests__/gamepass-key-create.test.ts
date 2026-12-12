@@ -158,11 +158,11 @@ describe("POST /api/roblox/gamepass-create", () => {
 });
 
 describe("вердикты покупателю", () => {
-  test("bad_scope ведёт обратно в список, называя оба нужных права", () => {
+  test("bad_scope ведёт к шагу прав и называет game-pass:write (12.12.2026: read не просим)", () => {
     const v = keyCreateVerdict("bad_scope");
-    expect(v.text).toContain("game-passes");
-    expect(v.text).toContain("read");
-    expect(v.text).toContain("write");
+    expect(v.text).toContain("legacy-game-passes");
+    expect(v.text).toContain("game-pass:write");
+    expect(v.text).toContain("тому же ключу");
     expect(v.retry).toBe(false);
   });
 
@@ -172,17 +172,20 @@ describe("вердикты покупателю", () => {
     // это по-разному: во втором случае человек почти всё сделал правильно.
     const v = keyCreateVerdict("bad_scope_write");
     expect(v.text).toContain("write");
-    expect(v.text).toContain("Новый ключ выпускать не нужно");
+    expect(v.text).toContain("тому же ключу");
     expect(v.step).toBe(3);
     expect(v.retry).toBe(false);
   });
 
   // 13.09/13.11.2026: ключ НЕ протухает через час — его убивает повторный
   // Save & Generate Key; «живёт час» вводило покупателя в заблуждение.
-  test("bad_key — про неполное копирование и перевыпуск, без «часа»", () => {
+  test("bad_key — про неполное копирование и новый ключ, без «часа»", () => {
     const text = keyCreateVerdict("bad_key").text;
-    expect(text).toContain("Save & Generate Key");
-    expect(text).not.toMatch(/час/);
+    expect(text).toContain("не целиком");
+    expect(text).toContain("Copy Key To Clipboard");
+    expect(text).toContain("сейчас стоит в списке API Keys");
+    // Сроков в часах не называем («сейчас» — не про срок).
+    expect(text).not.toMatch(/(^|[^а-яё])час/i);
   });
 
   test("ключ от другого аккаунта — свой вердикт с шагом к началу", () => {
@@ -209,7 +212,8 @@ describe("вердикты покупателю", () => {
     expect(hidden.needsGameLink).toBe(true);
     expect(hidden.title).not.toMatch(/не нашли/i);
     expect(hidden.text).toMatch(/ссылк/i);
-    expect(hidden.text).toMatch(/заново не нужно/i);
+    expect(hidden.text).toContain("тому же ключу");
+    expect(hidden.text).toContain("universe → write");
     expect(keyCreateVerdict("bad_game_link").needsGameLink).toBe(true);
     // «Нет игры» звучит только когда Roblox показал все плейсы, и их ноль.
     expect(keyCreateVerdict("no_universe").title).toBe("У аккаунта нет ни одной игры");

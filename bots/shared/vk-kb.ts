@@ -101,3 +101,15 @@ export function enforceVkInlineKbLimits(kb: unknown, tag = "vk-kb"): string {
   );
   return JSON.stringify({ ...parsed, buttons: kept });
 }
+
+/**
+ * Подпись кнопки VK — не длиннее 40 символов. Длиннее vk-io бросает
+ * исключение, и клиент не получает ВООБЩЕ ничего (11.12.2026: экран
+ * «нет игры» упал на 45-символьной подписи). Обрезка — страховка; сами подписи
+ * квеста держит в пределах тест `quest-vk-labels.test.ts`.
+ */
+export const VK_LABEL_MAX = 40;
+
+export function vkButtonLabel(label: string): string {
+  return label.length <= VK_LABEL_MAX ? label : `${label.slice(0, VK_LABEL_MAX - 1).trimEnd()}…`;
+}

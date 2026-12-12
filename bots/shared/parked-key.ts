@@ -20,7 +20,7 @@
 import { createPassesByKey, recordAutocreateTrace } from "./gamepass-autocreate";
 import { createTargetsFor } from "./gamepass-plan";
 import { rememberRobloxApiKey } from "./roblox-api-key-store";
-import { decryptWbSecret } from "./wb-delivery-crypto";
+import { decryptWbSecret, wbSecretHmac } from "./wb-delivery-crypto";
 import { heldOrderBuyerText, isOrderHeld } from "./held-order-notice";
 import { PROBLEM_HOLD_ACTOR } from "./order-hold";
 
@@ -36,8 +36,17 @@ export const STALE_PREFIX = "stale:";
 export const PARKED_GAVE_UP = "parked_expired";
 export const PARKED_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
-/** Отказы, которые говорят о самом ключе: такой ключ ждать бессмысленно. */
-const KEY_FAULTS = new Set(["bad_key", "bad_scope", "bad_scope_write", "key_other_account", "not_authorized"]);
+/**
+ * Отказы, после которых ключ ждать бессмысленно: Roblox его не знает, он
+ * выключен или выпущен на другом аккаунте.
+ *
+ * 12.12.2026: «не те права» (`bad_scope`, `bad_scope_write`,
+ * `scope_wrong_universe`) сюда больше НЕ входят. Права добавляют тому же ключу,
+ * и кнопка «✅ Право добавил» должна повторить именно ЭТОТ ключ, а не прошлый.
+ * Раньше такой ключ не сохранялся, и кнопка повторяла старый: клиент слышал
+ * «ключ не принят» про ключ, который сам уже удалил.
+ */
+const KEY_FAULTS = new Set(["bad_key", "key_disabled", "key_other_account", "not_authorized"]);
 
 /** Ключ годный, а мешает что-то другое — его стоит сохранить и повторить. */
 export function keyWorthParking(error: string | null | undefined): boolean {
@@ -51,9 +60,6 @@ export function isKeyFault(error: string | null | undefined): boolean {
   return Boolean(error && KEY_FAULTS.has(error));
 }
 
-/** Строка для покупателя: ключ сохранён и сработает сам. */
-export const PARKED_KEY_LINE =
-  "🔑 Ключ мы сохранили. Как только игра появится, геймпасс создадим сами и напишем сюда — присылать ключ ещё раз не нужно.";
 
 type Db = any;
 
@@ -99,10 +105,33 @@ export async function parkRobloxKey(
       result: `${PARKED_PREFIX}${input.error}`,
       createdPasses: 0,
     });
-    return saved !== "skipped";
+    if (saved === "skipped") return false;
+    // Новый ключ главнее прошлых (12.12.2026): прежние отложенные ключи того же
+    // покупателя и ника больше не повторяем — ни воркером, ни кнопкой.
+    await retireOlderParkedKeys(db, { key: input.key, nick: input.nick, userId });
+    return true;
   } catch (err) {
     console.warn("[parked-key] не отложен:", err instanceof Error ? err.message : err);
     return false;
+  }
+}
+
+/** Метка ключа, вместо которого покупатель прислал новый. */
+export const REPLACED_RESULT = "replaced";
+
+async function retireOlderParkedKeys(db: Db, input: { key: string; nick: string; userId: string }): Promise<void> {
+  try {
+    await db.robloxApiKey.updateMany({
+      where: {
+        userId: input.userId,
+        robloxUsername: input.nick.trim().toLowerCase(),
+        keyHmac: { not: wbSecretHmac(input.key.trim(), "roblox-api-key") },
+        lastResult: { startsWith: PARKED_PREFIX },
+      },
+      data: { lastResult: REPLACED_RESULT },
+    });
+  } catch (err) {
+    console.warn("[parked-key] прежние ключи не сняты:", err instanceof Error ? err.message : err);
   }
 }
 

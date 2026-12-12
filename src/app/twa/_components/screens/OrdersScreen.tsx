@@ -1765,7 +1765,7 @@ function SplitModal({ order, token, onDone, onClose, preselect = null }: {
       });
       const d = await r.json().catch(() => null);
       if (!r.ok) { haptic.notify("error"); toast(d?.error ?? "Ошибка", "error"); return; }
-      toast("Разбиение снято", "success");
+      toast(d?.message ?? "Разбиение снято", "success");
       onDone(); onClose();
     } catch { toast("Ошибка сети", "error"); }
     finally { setSaving(false); }

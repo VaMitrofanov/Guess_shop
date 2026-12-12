@@ -40,7 +40,9 @@ describe("рамки-подсветки", () => {
   test("красные рамки — только legacy-строки: game-passes на обеих платформах и universes", () => {
     const red = [...src.matchAll(/wbi-box r/g)].length;
     // legacy-game-passes (телефон и ПК) + legacy-universes (кадр владельца 11.12.2026)
-    expect(red).toBe(3);
+    // + universe-analytics под строкой universe (12.12.2026: путают с похожими строками)
+    expect(red).toBe(4);
+    expect(src).toContain("universe.commerce-product");
     expect(src).toContain("legacy-universes");
   });
 

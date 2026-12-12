@@ -171,18 +171,25 @@ export const wbKeyTexts = {
     `${WB_KEY_MARK}Ключ сработал — геймпасс на аккаунте ${nick} создали и сохранили, заново делать ничего не нужно. Заказ сейчас на ручной проверке у менеджера; как проверим и выкупим — напишем сюда.`,
   partial: () =>
     `${WB_KEY_MARK}Ключ сработал, геймпасс создали. Проверим заказ и напишем сюда.`,
+  // 12.12.2026: ключу нужны ровно две строки — game-pass → write и universe → write.
+  // Обещаний «создадим сами, присылать не нужно» больше нет: как Roblox ведёт
+  // себя при правке прав ключа, мы не проверяли — просим прислать ключ ещё раз.
   noGame: (nick: string) =>
-    `${WB_KEY_MARK}Ключ рабочий, мы его сохранили. Но у аккаунта ${nick} пока нет ни одной игры, а геймпасс создаётся внутри игры.\n\nИгру создадим сами — добавьте этому же ключу одно право, можно прямо с телефона: приложение Roblox → ☰ слева вверху → Create → лупа → api → API Extensions (или create.roblox.com) → в списке API Keys ваш ключ → в поле Select API System выберите universe → отметьте universe:write → сохраните кнопкой внизу. Ключ от этого не меняется, присылать его ещё раз не нужно — создадим игру и геймпасс и напишем сюда.`,
+    `${WB_KEY_MARK}Ключ рабочий, но у аккаунта ${nick} пока нет ни одной игры, а геймпасс создаётся внутри игры.\n\nИгру создадим сами — добавьте ключу право universe → write, можно прямо с телефона: приложение Roblox → ☰ слева вверху → Create → лупа → api → API Extensions (или create.roblox.com) → в списке API Keys ваш ключ → в поле Select API System выберите строку ровно universe (не legacy-universes и не universe.commerce-product) → отметьте universe:write → сохраните кнопкой внизу. Потом пришлите ключ сюда ещё раз (сделали новый — пришлите новый), и мы сразу создадим геймпасс.`,
   gamesHidden: (nick: string) =>
-    `${WB_KEY_MARK}Ключ рабочий, мы его сохранили. Но игры аккаунта ${nick} скрыты, и ключ их не видит.\n\nОткройте этот же ключ в приложении Roblox (☰ слева вверху → Create → лупа → api → API Extensions) или на create.roblox.com и добавьте ему право user.inventory-item → read. Тогда найдём игру и создадим геймпасс сами — ключ присылать заново не нужно. Если игры у вас нет вовсе — добавьте вместо этого право universe → universe:write, тогда создадим и игру.`,
+    `${WB_KEY_MARK}Ключ рабочий, но игр аккаунта ${nick} не видно — они скрыты, или Roblox их не показывает.\n\nНе страшно — создадим игру сами. Добавьте ключу право universe → write, можно прямо с телефона: приложение Roblox → ☰ слева вверху → Create → лупа → api → API Extensions (или create.roblox.com) → в списке API Keys ваш ключ → в поле Select API System выберите строку ровно universe (не legacy-universes и не universe.commerce-product) → отметьте universe:write → сохраните кнопкой внизу. Потом пришлите ключ сюда ещё раз (сделали новый — пришлите новый), и мы сразу создадим геймпасс.`,
+  wrongUniverse: (nick: string) =>
+    `${WB_KEY_MARK}В ключе выбрана похожая строка — universe.commerce-product или legacy-universes, а игру на аккаунте ${nick} создаёт ровно universe → write.\n\nприложение Roblox → ☰ слева вверху → Create → лупа → api → API Extensions (или create.roblox.com) → в списке API Keys ваш ключ → в поле Select API System выберите строку ровно universe → отметьте universe:write → сохраните кнопкой внизу. Потом пришлите ключ сюда ещё раз (сделали новый — пришлите новый), и мы сразу создадим геймпасс.`,
   retryLater: () =>
-    `${WB_KEY_MARK}Ключ получили и сохранили. Roblox сейчас не дал создать геймпасс — попробуем ещё раз сами и напишем сюда.`,
+    `${WB_KEY_MARK}Ключ получили, но Roblox прямо сейчас не дал создать геймпасс. Повторим сами в течение часа и напишем сюда.`,
   badKey: (price: number) =>
-    `${WB_KEY_MARK}Ключ не принят. Чаще всего он скопирован не целиком или перевыпущен кнопкой Save & Generate Key — старый после этого не работает. Скопируйте ключ ещё раз кнопкой Copy Key To Clipboard и пришлите сюда целиком. Или создайте геймпасс ценой ${price} R$ и пришлите его ID.`,
+    `${WB_KEY_MARK}Roblox не узнал этот ключ. Чаще всего его скопировали не целиком: скопируйте ещё раз кнопкой Copy Key To Clipboard и пришлите сюда одним сообщением. Если ключ удаляли или делали заново — пришлите тот, что сейчас стоит в списке API Keys. Или создайте геймпасс ценой ${price} R$ и пришлите его ID.`,
+  keyDisabled: () =>
+    `${WB_KEY_MARK}Roblox говорит, что этот ключ выключен или у него закончился срок. Включите его в списке API Keys или сделайте новый и пришлите сюда.`,
   badScope: () =>
-    `${WB_KEY_MARK}У ключа нет прав на геймпассы. Откройте этот ключ в приложении Roblox (☰ слева вверху → Create → лупа → api → API Extensions) или на create.roblox.com, выберите game-passes (не legacy-game-passes) и отметьте обе строки: read и write. Сам ключ при этом не меняется — после этого пришлите его сюда ещё раз.`,
+    `${WB_KEY_MARK}В ключе нет права на геймпассы. приложение Roblox → ☰ слева вверху → Create → лупа → api → API Extensions (или create.roblox.com) → в списке API Keys ваш ключ → в поле Select API System выберите game-passes (не legacy-game-passes) → отметьте game-pass:write → сохраните кнопкой внизу. Ключу нужны две строки: game-pass → write и universe → write. Потом пришлите ключ сюда ещё раз (сделали новый — пришлите новый), и мы сразу создадим геймпасс.`,
   badScopeWrite: () =>
-    `${WB_KEY_MARK}Ключ умеет читать геймпассы, но не создавать. Откройте этот ключ в приложении Roblox (☰ слева вверху → Create → лупа → api → API Extensions) или на create.roblox.com и добавьте вторую строку — game-pass:write (должны быть read и write). Новый ключ не нужен — после этого пришлите этот же ключ сюда ещё раз.`,
+    `${WB_KEY_MARK}В ключе отмечено только game-pass:read, а пасс создаёт game-pass:write. приложение Roblox → ☰ слева вверху → Create → лупа → api → API Extensions (или create.roblox.com) → в списке API Keys ваш ключ → в рамке game-passes добавьте game-pass:write → сохраните кнопкой внизу. Потом пришлите ключ сюда ещё раз (сделали новый — пришлите новый), и мы сразу создадим геймпасс.`,
   otherAccount: (nick: string) =>
     `${WB_KEY_MARK}Этот ключ выпущен на другом аккаунте Roblox, а заказ оформлен на ${nick}. Зайдите в Roblox под аккаунтом ${nick}, сделайте ключ там и пришлите сюда — или напишите, если ник в заказе нужно поменять.`,
   nickNotFound: (nick: string) =>
@@ -196,7 +203,9 @@ export function wbKeyFailText(error: string | undefined, nick: string, price: nu
   switch (error) {
     case "no_universe": return wbKeyTexts.noGame(nick);
     case "games_hidden": return wbKeyTexts.gamesHidden(nick);
+    case "scope_wrong_universe": return wbKeyTexts.wrongUniverse(nick);
     case "bad_key": return wbKeyTexts.badKey(price);
+    case "key_disabled": return wbKeyTexts.keyDisabled();
     case "bad_scope": return wbKeyTexts.badScope();
     case "bad_scope_write": return wbKeyTexts.badScopeWrite();
     case "key_other_account":

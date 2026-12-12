@@ -21,6 +21,8 @@ export type ManualChatAlert = {
   orderId: string;
   wbOrderId: string;
   nmId: number;
+  /** Артикул продавца: по нему узнаём карточку, когда nmId не влез в базу (`1000code`, 12.12.2026). */
+  vendorCode: string | null;
   firstAt: Date;
   texts: string[];
   /** Зашифрованный код доставки, если он у нас и ещё не использован. */
@@ -44,7 +46,7 @@ export function manualChatDecision(events: Row[], now: number): { firstAt: Date;
 
 type Db = {
   wbMarketplaceOrder: { findMany: (args: unknown) => Promise<Array<{
-    id: string; wbOrderId: string; nmId: number;
+    id: string; wbOrderId: string; nmId: number; vendorCode?: string | null;
     deliverySecret: { encryptedValue: string; consumedAt: Date | null; expiresAt: Date } | null;
     chatEvents: Row[];
   }>> };
@@ -67,7 +69,7 @@ export async function collectManualChatAlerts(db: Db, now = Date.now()): Promise
       chatEvents: { some: { sender: "client", sentAt: { gte: since } } },
     },
     select: {
-      id: true, wbOrderId: true, nmId: true,
+      id: true, wbOrderId: true, nmId: true, vendorCode: true,
       deliverySecret: { select: { encryptedValue: true, consumedAt: true, expiresAt: true } },
       chatEvents: {
         where: { sentAt: { gte: since } },
@@ -101,6 +103,7 @@ export async function collectManualChatAlerts(db: Db, now = Date.now()): Promise
       orderId: order.id,
       wbOrderId: order.wbOrderId,
       nmId: order.nmId,
+      vendorCode: order.vendorCode ?? null,
       firstAt: decision.firstAt,
       texts: decision.texts,
       deliveryCodeEncrypted: live ? secret.encryptedValue : null,

@@ -3267,15 +3267,38 @@ export async function POST(req: NextRequest) {
       ? `[РАЗБИВКА-СНЯТА ${stamp}] было куплено ${describeSplitProgress(splitParts)} на ${splitChargedTotal(splitParts)} R$ — сверь вручную`
       : `[РАЗБИВКА-СНЯТА ${stamp}] ничего не куплено`;
 
+    /* 12.12.2026 (заказ на 1000): после снятия в заказе оставался пасс ПЕРВОЙ части —
+       на 300 из 1000. Заказ так и стоял «К выкупу», а сторож цены кричал
+       «429 ≠ 1429». Ничего не куплено и пасс заказа — только часть суммы →
+       заказ снова ждёт один пасс на всю сумму. После частичного выкупа не
+       трогаем: там сверка руками (строка в заметке). */
+    const headPart = splitParts.find((p) => order.gamepassUrl && order.gamepassUrl.includes(p.gamepassId)) ?? splitParts[0];
+    const backToWaiting = purchased.length === 0
+      && ["PENDING", "REJECTED", "ERROR"].includes(order.status)
+      && Boolean(headPart) && headPart.amount < order.amount;
+    const needPrice = expectedGamepassPrice(order.amount);
+    const waitLine = backToWaiting ? `\n[ЖДЁМ-ПАСС ${stamp}] нужен один пасс на ${needPrice} R$` : "";
+
     await prisma.$transaction([
       prisma.wbOrderGamepass.deleteMany({ where: { orderId } }),
       prisma.wbOrder.update({
         where: { id: orderId },
-        data: { adminNote: ((order.adminNote ? order.adminNote + "\n" : "") + line).slice(0, 2000) },
+        data: {
+          adminNote: ((order.adminNote ? order.adminNote + "\n" : "") + line + waitLine).slice(0, 2000),
+          ...(backToWaiting
+            ? { status: "AWAITING_GAMEPASS" as const, gamepassUrl: null, gamepassId: null, pendingAt: null, buyoutErrorCode: null }
+            : {}),
+        },
       }),
     ]);
     cachedCounts = null;
-    return NextResponse.json({ ok: true, hadPurchased: purchased.length });
+    return NextResponse.json({
+      ok: true,
+      hadPurchased: purchased.length,
+      message: backToWaiting
+        ? `Разбиение снято. Пасс заказа был только на часть суммы — заказ снова ждёт один пасс на ${needPrice} R$.`
+        : null,
+    });
   }
 
   if (action === "rebind-order") {

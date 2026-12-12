@@ -46,6 +46,23 @@ export type RobloxApiKeyClient = {
 
 const PURPOSE = "roblox-api-key" as const;
 
+/**
+ * Исходы, после которых ключ больше не применяем сами (12.12.2026):
+ * `replaced` — покупатель прислал новый ключ (`parked-key.ts`);
+ * `stale:bad_key` / `stale:key_disabled` — Roblox ключ не узнаёт или он выключен.
+ * Тот же ключ, присланный заново, перезапишет исход и снова станет рабочим.
+ */
+export const DEAD_KEY_RESULTS = ["replaced", "stale:bad_key", "stale:key_disabled"] as const;
+
+/** Пометить сохранённый ключ мёртвым: Roblox его больше не принимает. */
+export async function markRobloxApiKeyDead(db: RobloxApiKeyClient, id: string, error: "bad_key" | "key_disabled"): Promise<void> {
+  try {
+    await db.robloxApiKey.update({ where: { id }, data: { lastResult: `stale:${error}` } });
+  } catch (err) {
+    console.warn("[roblox-api-key] не пометили мёртвый ключ:", err instanceof Error ? err.message : err);
+  }
+}
+
 export interface RememberKeyInput {
   /** Сам ключ. В логи и наружу не попадает ни при каком исходе. */
   key: string;
@@ -181,7 +198,10 @@ export async function loadRobloxApiKeyForUser(
   if (!userId || !nick || !robloxApiKeyStoreReady()) return null;
   try {
     const row = await db.robloxApiKey.findFirst({
-      where: { userId, robloxUsername: nick },
+      // Ключ, вместо которого покупатель прислал новый, и ключ, который Roblox
+      // больше не узнаёт, не берём (12.12.2026): кнопка повтора крутила бы
+      // мёртвый ключ по кругу. `notIn` сам NULL отбрасывает — отсюда OR.
+      where: { userId, robloxUsername: nick, OR: [{ lastResult: null }, { lastResult: { notIn: [...DEAD_KEY_RESULTS] } }] },
       orderBy: [{ lastUsedAt: "desc" }, { createdAt: "desc" }],
       select: { id: true, robloxUsername: true, encryptedValue: true, lastUsedAt: true, createdPasses: true },
     });

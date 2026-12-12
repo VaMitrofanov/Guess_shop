@@ -25,6 +25,16 @@ function mockRes(status: number, jsonObj?: unknown) {
   } as unknown as Response;
 }
 
+/**
+ * Перед созданием мост спрашивает у Roblox права ключа (introspect, 12.12.2026).
+ * Здесь Roblox отвечает «ключ неизвестен» (400): это само по себе ничего не
+ * решает, и работает прежняя логика, которую эти тесты и закрепляют.
+ */
+function withIntrospect(mock: jest.Mock): jest.Mock {
+  return jest.fn((url: unknown, init?: unknown) =>
+    String(url).includes("/api-keys/v1/introspect") ? Promise.resolve(mockRes(400)) : mock(url, init));
+}
+
 describe("safeGamePassName", () => {
   test("пул брендовых имён разнообразный и весь проходит по длине", () => {
     // Имя пасса — наша единственная бесплатная реклама на чужом опыте, и
@@ -151,7 +161,7 @@ describe("createGamePassForUserDirect (перебор и валидация)", (
     const fetchMock = jest.fn().mockResolvedValue(
       mockRes(403, { errors: [{ code: 0, message: "Scope not authorized." }] }),
     );
-    (global as any).fetch = fetchMock;
+    (global as any).fetch = withIntrospect(fetchMock);
     const r = await createGamePassForUserDirect({
       apiKey: "KEY",
       priceInRobux: 228,
@@ -167,9 +177,9 @@ describe("createGamePassForUserDirect (перебор и валидация)", (
   });
 
   test("явный universeId + успех — создаёт на нём", async () => {
-    (global as any).fetch = jest.fn().mockResolvedValueOnce(
+    (global as any).fetch = withIntrospect(jest.fn().mockResolvedValueOnce(
       mockRes(200, { gamePassId: 7, name: "Pass 500", isForSale: true, priceInformation: { defaultPriceInRobux: 500 } }),
-    );
+    ));
     const r = await createGamePassForUserDirect({ apiKey: "KEY", priceInRobux: 500, universeId: "10302269431" });
     expect(r.ok).toBe(true);
     expect(r.gamePassId).toBe(7);
@@ -181,7 +191,7 @@ describe("права ключа: read есть, write нет", () => {
   let fetchMock: jest.Mock;
   beforeEach(() => {
     fetchMock = jest.fn();
-    (global as any).fetch = fetchMock;
+    (global as any).fetch = withIntrospect(fetchMock);
   });
 
   test("403 Scope not authorized + успешное чтение → bad_scope_write", async () => {

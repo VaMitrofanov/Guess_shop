@@ -20,7 +20,8 @@ import { robuxWaitShort } from "./robux-wait";
 export type CardKind = "gamepass" | "code";
 
 /** Карточки с выдачей кодом (остальные наши — пополнение через геймпасс). */
-export const CODE_CARD_NM_IDS: ReadonlySet<number> = new Set([1447864924]);
+// 1447864924 — 800code; 2401144806 — 1000code (владелец 12.12.2026: «это коды на вб»).
+export const CODE_CARD_NM_IDS: ReadonlySet<number> = new Set([1447864924, 2401144806]);
 
 export function cardKindOf(nmId: number | null | undefined): CardKind {
   return nmId && CODE_CARD_NM_IDS.has(nmId) ? "code" : "gamepass";

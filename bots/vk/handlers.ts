@@ -22,6 +22,8 @@ import {
   RESUME_KEYWORDS,
   isSupportPaused as isSupportPausedStore,
   looksLikeSupportRequest,
+  MANAGER_WRITES_REASON,
+  managerWroteAt,
   noteKeyMiss,
   pauseSupport as pauseSupportStore,
   resetKeyMisses,
@@ -65,10 +67,11 @@ import {
   looksLikeApiKey,
   recordAutocreateTrace,
 } from "../shared/gamepass-autocreate";
-import { GAME_LINK_HOWTO, keyCreateSuccessText, keyCreateVerdict, keyOtherAccountVerdict, keyParkedVerdict } from "../shared/gamepass-create-messages";
+import { GAME_LINK_HOWTO, keyCreateSuccessText, keyCreateVerdict, keyOtherAccountVerdict, keyParkedVerdict, keyStoredVerdict } from "../shared/gamepass-create-messages";
+import { MANAGER_WINDOW_MS, quietKeyAdminText, quietKeyBuyerText } from "../shared/key-quiet";
 import { adminTargets, adminTargetsForNotice, chronicleInChat, replyToRootFor } from "../shared/admin-route";
 import { parseGamepassRef, parseGamepassUrl } from "../shared/gamepass-id";
-import { enforceVkInlineKbLimits } from "../shared/vk-kb";
+import { enforceVkInlineKbLimits, vkButtonLabel } from "../shared/vk-kb";
 import { tryVkCodesShop } from "./codes-shop";
 import { CODES_CB, CODES_MENU_BTN } from "../shared/codes-shop";
 import { noteProbableNick } from "../shared/nick";
@@ -1128,7 +1131,7 @@ export async function handleOutboxMessage(ctx: MessageContext): Promise<void> {
   }
   if (await isHumanOutbox(ctx, peer)) {
     // Живой менеджер пишет клиенту → бот замолкает (ставим/продлеваем паузу).
-    await pauseSupport(peer, "пишет менеджер");
+    await pauseSupport(peer, MANAGER_WRITES_REASON);
     // 🧠 Ответ менеджера — пример для ИИ (28.11.2026).
     if (_vkApi) void learnFromVkManager(_vkApi, peer);
   }
@@ -3716,7 +3719,7 @@ function questVkKeyboard(screen: QuestScreen, tag: string): string {
 
 function buildQuestVkButton(kb: ReturnType<typeof Keyboard.builder>, button: QuestButton): void {
   if (button.id === "url" && button.url) {
-    kb.urlButton({ label: button.label, url: button.url });
+    kb.urlButton({ label: vkButtonLabel(button.label), url: button.url });
     return;
   }
   // Payload-команды VK исторически называются иначе, чем callback'и TG
@@ -3733,7 +3736,7 @@ function buildQuestVkButton(kb: ReturnType<typeof Keyboard.builder>, button: Que
     [QUEST.passid]: "send_gp_link",
   } as Record<string, string>)[button.id] ?? button.id;
   kb.textButton({
-    label: button.label,
+    label: vkButtonLabel(button.label),
     payload: { command },
     color: button.tone === "positive" ? "positive" : button.tone === "secondary" ? "secondary" : "primary",
   });
@@ -4022,16 +4025,17 @@ async function handleQuestStoredKey(ctx: MessageContext, vkUserId: number): Prom
   }
   if (outcome.error && outcome.created.length === 0) {
     // Ключ сохранён у нас — после правки прав его повторяет кнопка (11.12.2026).
-    const verdict = { ...keyCreateVerdict(outcome.error), saved: true };
+    // Сохранённый ключ умер (клиент сделал новый) — так и говорим (12.12.2026).
+    const verdict = keyStoredVerdict(outcome.error);
+    // Следующий присланный ключ — в работу, без лишней кнопки.
+    setState(vkUserId, { type: "AWAITING_API_KEY", wbCode: quest.wbCode, denomination: quest.denomination, nick: quest.nick });
     // Игры по нику не видны: сохранённый ключ годный, ждём ссылку на игру
     // следующим сообщением — тем же путём, что и присланный ключ.
     if (verdict.needsGameLink) {
       const stored = await loadRobloxApiKeyForUser(db as any, userId, quest.nick).catch(() => null);
-      if (stored) {
-        heldGameKeys.hold(vkUserId, stored.key);
-        setState(vkUserId, { type: "AWAITING_API_KEY", wbCode: quest.wbCode, denomination: quest.denomination, nick: quest.nick });
-      }
+      if (stored) heldGameKeys.hold(vkUserId, stored.key);
     }
+    if (await quietKeyVk(vkUserId, { wbCode: quest.wbCode, nick: quest.nick, code: outcome.error ?? null, title: verdict.title, text: verdict.text }, showResult)) return;
     await showVkQuest(ctx, questKeyFailScreen({ verdict, wbCode: quest.wbCode, nick: quest.nick }), "VK/quest-keyfail", showResult);
     if (verdict.placeHelp) await sendPlaceHelpVk(ctx, vkUserId, verdict.placeHelp, { wbCode: quest.wbCode, denomination: quest.denomination, nick: quest.nick });
     return;
@@ -4378,6 +4382,8 @@ async function handleVkApiKeyInput(
   // Ключ годный, не хватает ссылки на игру — держим его до следующего сообщения.
   if (verdict.needsGameLink && outcome.created.length === 0) heldGameKeys.hold(vkUserId, key);
   else heldGameKeys.drop(vkUserId);
+  // Менеджер ведёт клиента — бот не спорит с ним о ключе (12.12.2026, `key-quiet.ts`).
+  if (!verdict.switchTo && await quietKeyVk(vkUserId, { wbCode: pending.wbCode, nick: pending.nick, code: outcome.error ?? null, title: verdict.title, text: verdict.text }, showResult)) return;
   await showVkQuest(
     ctx,
     questKeyFailScreen({ verdict, wbCode: pending.wbCode, nick: pending.nick }),
@@ -4385,6 +4391,26 @@ async function handleVkApiKeyInput(
     showResult,
   );
   if (verdict.placeHelp) await sendPlaceHelpVk(ctx, vkUserId, verdict.placeHelp, { wbCode: pending.wbCode, denomination: pending.denomination, nick: pending.nick });
+}
+
+/**
+ * Ключ не сработал, а клиента прямо сейчас ведёт менеджер (писал в диалог за
+ * последние 3 часа): клиенту — «ключ получили, менеджер на связи», менеджеру —
+ * причина и готовый текст. `true` — ответили тихо, экран отказа не нужен.
+ */
+async function quietKeyVk(
+  vkUserId: number,
+  info: { wbCode: string | null; nick: string | null; code: string | null; title: string; text: string },
+  show: (text: string) => Promise<unknown>,
+): Promise<boolean> {
+  const at = managerWroteAt(vkUserId);
+  if (!at || Date.now() - at > MANAGER_WINDOW_MS) return false;
+  await show(quietKeyBuyerText("vk"));
+  const card = quietKeyAdminText({ via: "vk-bot", wbCode: info.wbCode, nick: info.nick, buyer: `vk.com/id${vkUserId}`, code: info.code, title: info.title, text: info.text });
+  void adminTargets("action", { loud: true }).then((targets) =>
+    Promise.allSettled(targets.map((t) => tgSend(t.chatId, card, t.extra))));
+  console.log(`[VK/key] при менеджере: ${info.code ?? "?"} — клиенту «менеджер на связи», причина в беседу (vkUserId=${vkUserId})`);
+  return true;
 }
 
 /** User tapped a "💎 ${name} · ${price} R$" button → run the canonical flow. */
@@ -4873,10 +4899,11 @@ async function finishVkDirectKey(
     kb.textButton({ label: "◀️ Назад", payload: { command: "direct_back" }, color: "secondary" });
     kb.textButton({ label: "❌ Отменить", payload: { command: "direct_cancel" }, color: "negative" });
     setState(vkUserId, { type: "AWAITING_DIRECT_GAMEPASS", robloxUsername: nick, ...fd });
-    // «Шаги ниже» в тексте вердикта — шаги и есть ниже (11.12.2026).
-    const help = verdict.placeHelp ? scopeHelp(verdict.placeHelp, "вы") : null;
+    // «Шаги ниже» в тексте вердикта — шаги и есть ниже (11–12.12.2026).
+    const fix = verdict.placeHelp ?? verdict.fixScope;
+    const help = fix ? scopeHelp(fix, "вы") : null;
     const helpText = help
-      ? `\n\n${help.lead}\n${help.steps.map((step, i) => `${i + 1}. ${step}`).join("\n")}${help.alt ? `\n\n${help.alt}` : ""}\n\nДобавили право — пришлите этот же ключ ещё раз.`
+      ? `\n\n${help.lead}\n${help.steps.map((step, i) => `${i + 1}. ${step}`).join("\n")}${help.alt ? `\n\n${help.alt}` : ""}\n\nДобавили право — пришлите ключ ещё раз (сделали новый — пришлите новый).`
       : "";
     await ctx.reply({ message: `❌ ${verdict.title}\n\n${plainText(verdict.text)}${helpText}`, keyboard: kb.inline() });
     return;
@@ -5106,7 +5133,7 @@ async function handleVkDirectApiKey(ctx: MessageContext, vkUserId: number, raw: 
 
   if (outcome.created.length === 0) {
     const parked = await parkRobloxKey(db, { key, nick: st.robloxUsername, error: outcome.error, vkId: vkUserId });
-    const verdict = parked ? keyParkedVerdict(outcome.error) : keyCreateVerdict(outcome.error);
+    const verdict = parked ? keyParkedVerdict(outcome.error, { autoRetry: false }) : keyCreateVerdict(outcome.error);
     if (verdict.needsGameLink) heldGameKeys.hold(vkUserId, key);
     else heldGameKeys.drop(vkUserId);
     await showVkQuest(ctx, questKeyFailScreen({ verdict, wbCode: "", nick: st.robloxUsername }), "VK/direct-key-fail");

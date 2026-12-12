@@ -202,8 +202,8 @@ export default function SplitDialog({
   async function clearSplit() {
     setSaving(true);
     try {
-      await post({ action: "clear-gamepass-split" });
-      onToast("Разбиение снято");
+      const res = await post({ action: "clear-gamepass-split" });
+      onToast(typeof res?.message === "string" && res.message ? res.message : "Разбиение снято");
       onChanged();
       onClose();
     } catch (error) {

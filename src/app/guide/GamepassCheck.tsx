@@ -40,7 +40,7 @@ import {
   type CreateTarget,
   type OwnedPass,
 } from "@/lib/gamepass-plan";
-import { keyCreateVerdict } from "@/lib/gamepass-create-messages";
+import { keyCreateVerdict, keyStoredVerdict } from "@/lib/gamepass-create-messages";
 import { GUIDE_CSS } from "./guide-css";
 import GuideSteps from "./guide-steps";
 import KeyCreate from "./KeyCreate";
@@ -125,8 +125,6 @@ export default function GamepassCheck({
    *  — иначе сообщение «готово» исчезает вместе с ним, и человек не понимает,
    *  что произошло. */
   const [keyDone, setKeyDone] = useState(false);
-  /** Ключ принят и отложен (сбой Roblox) — «Создам сам» больше не предлагаем. */
-  const [keyParked, setKeyParked] = useState(false);
 
   const [manualRef, setManualRef] = useState("");
   const [manualBusy, setManualBusy] = useState(false);
@@ -414,9 +412,11 @@ export default function GamepassCheck({
       if (!data?.ok) {
         // Ключ мог протухнуть или потерять права — человека не бросаем в тупик,
         // а возвращаем на развилку с обычными способами.
-        setStoredErr(keyCreateVerdict(typeof data?.error === "string" ? data.error : "roblox_error").text);
+        const storedFail = typeof data?.error === "string" ? data.error : "roblox_error";
+        // Сохранённый ключ умер — так и говорим, и больше его не предлагаем (12.12.2026).
+        setStoredErr(keyStoredVerdict(storedFail).text);
         if (created.length === 0) {
-          setStoredKey(data?.error !== "no_stored_key");
+          setStoredKey(!["no_stored_key", "bad_key", "key_disabled"].includes(storedFail));
           setStage("fork");
         }
       }
@@ -826,7 +826,6 @@ export default function GamepassCheck({
                 setCarryKey(key);
                 void runCheck(owner).then(() => setStage("key"));
               }}
-              onSettled={() => setKeyParked(true)}
               onCreated={(passes) => {
                 setCarryKey(null);
                 setKeyDone(true);
@@ -840,7 +839,7 @@ export default function GamepassCheck({
 
           {/* Из ключа всегда открыта дверь в обычную инструкцию: метод новый,
               и упереться в него человек не должен. */}
-          {keyAutoEnabled && phase === "result" && plan && stage === "key" && !keyDone && !keyParked && !orderPlaced && (
+          {keyAutoEnabled && phase === "result" && plan && stage === "key" && !keyDone && !orderPlaced && (
             <div className="wbi-escape">
               <div className="wbi-escape-h">ПЕРЕДУМАЛ ИЛИ НЕ ИДЁТ</div>
               <button className="wbi-opt usual" onClick={() => setStage("manual")}>
