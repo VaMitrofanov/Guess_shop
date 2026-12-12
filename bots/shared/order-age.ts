@@ -11,7 +11,8 @@ function plural(value: number, forms: [string, string, string]): string {
   return forms[2];
 }
 
-/** Keep in sync with src/lib/order-age.ts (the web and bots have separate builds). */
+/** Compact operator-facing age of an order, measured from its original creation.
+ * Сайт берёт её отсюда же (`src/lib/order-age.ts` — реэкспорт). */
 export function formatOrderAge(createdAt: Date | string, now: Date | number = Date.now()): string {
   const createdMs = new Date(createdAt).getTime();
   const nowMs = now instanceof Date ? now.getTime() : now;

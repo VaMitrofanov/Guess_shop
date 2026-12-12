@@ -349,7 +349,7 @@ export const WB_RECEIVE_RECHECK_AFTER_ATTEMPTS = 6;
  * nothing clears the field automatically, so a chat outage or an expired secret
  * silently disabled closing for that order forever. Retries are now bounded by
  * `failedAttempts` on the secret instead — a counter that only the thing it
- * guards can increment (docs/wb-dbs-review-2026-08-20.md, F2). */
+ * guards can increment (docs/archive/wb-dbs-review-2026-08-20.md, F2). */
 export const WB_RECEIVE_MAX_ATTEMPTS = WB_RECEIVE_RETRY_DELAYS_MIN.length + 1;
 
 /** Сколько времени с момента оформления заказа доставку закрывает бот сам.

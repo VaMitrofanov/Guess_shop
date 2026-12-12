@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Перенос базы Neon → свой Postgres (Coolify) и сверка. План: docs/infra-move-frankfurt.md
+# Перенос базы Neon → свой Postgres (Coolify) и сверка. План: docs/archive/infra-move-frankfurt.md
 #
 # Запускать НА СЕРВЕРЕ НОВОЙ БАЗЫ (Франкфурт), от root. Адреса и пароли — только в
 # /root/db-move.env (репозиторий публичный):

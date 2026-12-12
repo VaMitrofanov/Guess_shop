@@ -191,7 +191,7 @@ Report-Only со строгой политикой уже едет паралл�
 `/api/observability/csp-report` отвечает 204.
 
 **Риск.** На сайте, который принимает деньги, это главный отсутствующий барьер против XSS.
-Известный риск №26 в [security.md](security.md).
+Известный риск №26 в [security.md](../security.md).
 
 **Что делать.** Снять отчёт `[csp-report]` из логов Web за период с реальным трафиком
 (iPhone Safari, Android Chrome, Telegram WebView, VK WebView), устранить оставшиеся
@@ -491,7 +491,7 @@ JS — продублировать ключевые дарк-правила ч�
 **Что делать до запуска** — выбрать одно:
 1. сделать первичным CTA геймпасс (`#calculator`), а коды оставить тизером с честной
    подписью «Скоро» **без цены**; или
-2. полностью скрыть блок кодов до готовности K-этапов ([roblox-codes-plan.md](roblox-codes-plan.md)).
+2. полностью скрыть блок кодов до готовности K-этапов ([roblox-codes-plan.md](../roblox-codes-plan.md)).
 
 Рекомендую (1): тизер полезен, но он не должен быть главной кнопкой, а цена
 несуществующего товара на витрине — это ещё и вопрос к банку.
@@ -1199,8 +1199,8 @@ refund и outbox от гейта **не зависят** — уже принят
 ## 10. Связанные документы
 
 - [ultra-review-2026-07-25.md](ultra-review-2026-07-25.md) — предыдущее ревью, U1–U18 (закрыты)
-- [security.md](security.md) — риски №26 (CSP), №9 (ПД), №15 (ПВЗ-фрод) остаются открытыми
-- [site-acquiring-master-plan.md](site-acquiring-master-plan.md) — этапы 5–7 и §9–§10
-- [site-launch-implementation-plan.md](site-launch-implementation-plan.md) — controlled rollout
-- [payments-and-kkt.md](payments-and-kkt.md) — outbox, refund, ККТ-матрица
-- [corridor-and-site.md](corridor-and-site.md) — WB-гейт и Guide-контейнер
+- [security.md](../security.md) — риски №26 (CSP), №9 (ПД), №15 (ПВЗ-фрод) остаются открытыми
+- [site-acquiring-master-plan.md](../site-acquiring-master-plan.md) — этапы 5–7 и §9–§10
+- [site-launch-implementation-plan.md](../site-launch-implementation-plan.md) — controlled rollout
+- [payments-and-kkt.md](../payments-and-kkt.md) — outbox, refund, ККТ-матрица
+- [corridor-and-site.md](../corridor-and-site.md) — WB-гейт и Guide-контейнер

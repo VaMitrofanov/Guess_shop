@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { sendTelegramMessage } from "@/lib/telegram";
-import { adminTargets, groupSafeMarkup, replyToRootFor } from "../../bots/shared/admin-route";
+import { adminTargets } from "../../bots/shared/admin-route";
 
 export const PAYMENT_OUTBOX_SERVICE_KEY = "tg-payment-outbox";
 const PAYMENT_OUTBOX_BACKLOG_KEY = "payment-outbox-backlog";

@@ -23,7 +23,7 @@
   late CONFIRMED с benefits, fail-closed insufficient benefits, TG runner CA и outbox alert.
 
 Полный снимок и порядок исправления:
-[system-audit-2026-08-09.md](system-audit-2026-08-09.md).
+[system-audit-2026-08-09.md](archive/system-audit-2026-08-09.md).
 
 ## Wave 2 reliability update 28.07.2026 (release candidate)
 

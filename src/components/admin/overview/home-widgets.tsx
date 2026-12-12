@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, Clock3, Undo2, Wallet, Zap } from "lucide-react";
+import { ArrowUpRight, Undo2, Wallet, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fmtUsd, type RbxrubyOverviewView } from "@/lib/rbxruby-view";
 import { useRbxrubyPlan } from "@/lib/use-rbxruby-plan";
@@ -113,22 +113,5 @@ export function RbxDirectAction({ orderId, code, onToast, onDone }: {
     }}>
       RBXRUBY · ${row.usd.toFixed(2)}{row.why ? ` · ${row.why}` : ""}
     </button>
-  );
-}
-
-/** «К выкупу всего» — бывший большой герой главной, теперь карточка в ряду. */
-export function BuyoutTotal({ gross, clean, orders, oldest, overdue, hot }: {
-  gross: number; clean: number; orders: number; oldest: string | null; overdue: number; hot: boolean;
-}) {
-  return (
-    <Link href="/admin/orders?slice=BUYOUT" className={cn(styles.widget, styles.wBuy, hot && styles.wBuyHot)}>
-      <span className={styles.wHead}>К выкупу всего <ArrowUpRight size={15} className={styles.wGo} aria-hidden="true" /></span>
-      <strong className={styles.wNum}>{num(gross)} <small>R$ грязн.</small></strong>
-      <span className={styles.wSub}>
-        {num(orders)} заказов · {num(clean)} клиентам
-        {oldest && <> · <Clock3 size={12} aria-hidden="true" /> <b className={hot ? styles.wBad : undefined}>{oldest}</b></>}
-        {overdue > 0 && ` · ${overdue} просрочено`}
-      </span>
-    </Link>
   );
 }

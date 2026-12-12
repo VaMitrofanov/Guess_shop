@@ -473,7 +473,7 @@ block (fixed считался от предка, а не viewport), layout shift
 UX-хотфикса реализованы; business guards и action handlers не менялись**.
 
 Визуальный референс и точный HTML-макет:
-[twa-ux-v3-concept.html](twa-ux-v3-concept.html). Он показывает четыре состояния:
+[twa-ux-v3-concept.html](archive/twa-ux-v3-concept.html). Он показывает четыре состояния:
 
 1. рекомендуемая Главная `A · Фокус действий`;
 2. альтернативная Главная `B · Поток смены`;

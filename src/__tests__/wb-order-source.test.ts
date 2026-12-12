@@ -59,7 +59,8 @@ describe("DBS visibility in admin cards", () => {
 
   /** Every admin surface must show it, or the orders blend together again. */
   it("is rendered on every order card and new-client notification", () => {
-    for (const file of ["bots/shared/admin.ts", "bots/tg/handlers.ts"]) {
+    // Карточка «ждёт выкупа» собирается в admin-order-card.ts (общая с сайтом, 12.12.2026).
+    for (const file of ["bots/shared/admin-order-card.ts", "bots/tg/handlers.ts"]) {
       expect(read(file)).toContain("wbOrderSourceLabel(order.platform");
     }
     for (const file of ["bots/tg/handlers.ts", "bots/vk/handlers.ts"]) {

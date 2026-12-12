@@ -192,7 +192,13 @@ import {
   BUYER_HINT_REQUEST_TEXT, extractBuyerHints, findOrderByBuyerHints, matchedByLabel,
 } from "../shared/buyer-contact";
 import { vkCommunityDialogUrl, vkDialogLink } from "../shared/vk-links";
-import type { WbOrderStatus } from "@prisma/client";
+import {
+  ACTIVE_ORDER_STATUSES as VK_ACTIVE_STATUSES,
+  CHANGEABLE_ORDER_STATUSES as VK_CHANGEABLE_ORDER_STATUSES,
+  findLiveOrders,
+  findRelevantOrder as findRelevantOrderIn,
+  orderPickerLabel,
+} from "../shared/active-order";
 
 // VK API instance injected from bot.ts to avoid circular import.
 let _vkApi: any = null;
@@ -5521,23 +5527,11 @@ async function handleReviewScreenshot(
 // C — Idle: status check or help
 // ─────────────────────────────────────────────────────────────────────────────
 
-const VK_ACTIVE_STATUSES: WbOrderStatus[] = ["AWAITING_PAYMENT", "PAYMENT_PENDING", "AWAITING_GAMEPASS", "PENDING", "IN_PROGRESS"];
-
+// «Живой заказ», списки статусов и подпись в списке выбора — общие с TG и сайтом:
+// bots/shared/active-order.ts (с 12.12.2026; до этого здесь была своя копия без
+// правила «брошенная оплата старше 2 ч — не живая»).
 async function findRelevantOrder(userId: string): Promise<any | null> {
-  const active = await db.wbOrder.findFirst({
-    where: { userId, status: { in: VK_ACTIVE_STATUSES } },
-    orderBy: { createdAt: "desc" },
-  });
-  if (active) return active;
-  const completed = await db.wbOrder.findFirst({
-    where: { userId, status: "COMPLETED" },
-    orderBy: { createdAt: "desc" },
-  });
-  if (completed) return completed;
-  return db.wbOrder.findFirst({
-    where: { userId },
-    orderBy: { createdAt: "desc" },
-  });
+  return findRelevantOrderIn(db, userId);
 }
 
 const VK_STATUS_LABEL: Record<string, string> = {
@@ -5550,9 +5544,6 @@ const VK_STATUS_LABEL: Record<string, string> = {
   REJECTED:          "❌ Отклонён",
 };
 
-// Statuses where the user may still re-pick their nick / gamepass (not yet bought).
-const VK_CHANGEABLE_ORDER_STATUSES: WbOrderStatus[] = ["AWAITING_GAMEPASS", "PENDING", "IN_PROGRESS", "REJECTED"];
-
 /** Зеркало TG. Клавиатура VK жёстче (≤10 кнопок, ≤6 рядов), поэтому список
  * короче: четыре заказа + «Моё меню» укладываются с запасом. */
 const VK_ORDER_PICKER_LIMIT = 4;
@@ -5560,16 +5551,7 @@ const VK_ORDER_PICKER_LIMIT = 4;
 /** Все живые заказы покупателя, свежие сверху. Одна покупка WB может содержать
  * несколько наших карточек — по карточке на получателя. */
 async function findActiveOrders(userId: string): Promise<any[]> {
-  return db.wbOrder.findMany({
-    where: { userId, status: { in: VK_ACTIVE_STATUSES } },
-    orderBy: { createdAt: "desc" },
-  });
-}
-
-function orderPickerLabel(order: any): string {
-  const who = order.robloxUsername ?? order.probableNick;
-  const code = String(order.wbCode).startsWith("DIR-") ? "Прямой" : order.wbCode;
-  return `${code} · ${order.amount} R$${who ? ` · ${who}` : " · ник не указан"}`;
+  return findLiveOrders(db, userId);
 }
 
 /**
@@ -5720,11 +5702,7 @@ async function sendVkBuyerMenu(ctx: MessageContext, vkUserId: number): Promise<v
     user = await db.user.findUnique({ where: { vkId: String(vkUserId) } });
     status = await getCustomerStatus(String(vkUserId), "VK");
     if (user) {
-      activeOrders = await db.wbOrder.findMany({
-        where: { userId: user.id, status: { in: VK_ACTIVE_STATUSES } },
-        orderBy: { createdAt: "desc" },
-        take: 5,
-      });
+      activeOrders = (await findActiveOrders(user.id)).slice(0, 5);
       lastCompleted = await db.wbOrder.findFirst({
         where: { userId: user.id, status: "COMPLETED" },
         orderBy: { completedAt: "desc" },

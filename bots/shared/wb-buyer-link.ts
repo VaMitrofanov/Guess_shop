@@ -10,7 +10,7 @@ import { wbSecretHmac } from "./wb-delivery-crypto";
  * этого невидим: ни «Мой заказ», ни уведомлений, ни возможности написать ему.
  * На этом аккаунте успело скопиться 12 чужих заказов.
  *
- * Разбор: docs/wb-dbs-review-2026-08-20.md, находки F3 и F14.
+ * Разбор: docs/archive/wb-dbs-review-2026-08-20.md, находки F3 и F14.
  */
 
 type Db = Pick<PrismaClient, "user" | "wbOrder" | "wbCode" | "wbDeliverySecret" | "$transaction">;

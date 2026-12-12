@@ -20,12 +20,13 @@ const schema = readFileSync(path.join(root, "..", "prisma", "schema.prisma"), "u
 
 describe("«Обзор» — начало смены", () => {
   it("ведёт робуксами к выкупу, а не оборотом эквайринга", () => {
-    // С 29.11.2026 герой — виджет «К выкупу всего» в ряду наверху; число — те же грязные робуксы.
-    const heroAt = screen.indexOf("<BuyoutTotal");
+    // С 29.11.2026 наверху — главная «Сейчас» (HomeV3: что сделать первым делом),
+    // герой «К выкупу всего» снят; робуксы к выкупу — грязными — в дорожке «Выкуп».
+    const homeAt = screen.indexOf("<HomeV3");
     const showcaseAt = screen.indexOf("<Showcase");
-    expect(heroAt).toBeGreaterThan(-1);
-    expect(showcaseAt).toBeGreaterThan(heroAt);
-    expect(screen).toMatch(/gross=\{buyout\.gross\}/);
+    expect(homeAt).toBeGreaterThan(-1);
+    expect(showcaseAt).toBeGreaterThan(homeAt);
+    expect(screen).toMatch(/num\(buyout\.gross\)/);
     // «Чистый оборот» больше не подпись на экране (в комментарии — можно).
     expect(screen).not.toMatch(/>\s*Чистый оборот/);
     // Эквайринг остался, но в витрине и в одну строку.
@@ -33,7 +34,7 @@ describe("«Обзор» — начало смены", () => {
   });
 
   it("держит порядок вопросов: работа → диф → здоровье → витрина", () => {
-    const order = ["<BuyoutTotal", "styles.lanes", "<DiffPanel", "<HealthStrip", "<Showcase"]
+    const order = ["<HomeV3", "styles.lanes", "<DiffPanel", "<HealthStrip", "<Showcase"]
       .map(marker => screen.indexOf(marker));
     expect(order.every(index => index > -1)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);

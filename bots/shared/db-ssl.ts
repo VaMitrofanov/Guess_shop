@@ -5,7 +5,7 @@
    подключения усиливается до `verify-full`, сертификат Neon проверяется по
    системным корням.
 
-   Свой Postgres в Coolify (план `docs/infra-move-frankfurt.md`) подписан
+   Свой Postgres в Coolify (план `docs/archive/infra-move-frankfurt.md`) подписан
    собственным CA Coolify — системные корни его не знают, и `verify-full`
    отказал бы. Тогда в env кладётся `DATABASE_CA` (PEM корня CA) и соединение
    проверяется по нему: доверяем ТОЛЬКО сертификатам, выпущенным нашим CA

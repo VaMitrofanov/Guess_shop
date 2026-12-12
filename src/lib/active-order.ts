@@ -22,27 +22,23 @@
 
 import { prisma } from "@/lib/prisma";
 import { customerOrderStatus } from "@/lib/customer-dashboard";
+import {
+  ACTIVE_ORDER_STATUSES,
+  STALE_PAYMENT_MS as SHARED_STALE_PAYMENT_MS,
+  isLiveOrder,
+  liveOrderRank,
+} from "../../bots/shared/active-order";
 
 /** Источники, где деньги уже получены не нами и повторная оплата — ошибка. */
 export const CORRIDOR_SOURCES = ["WB", "WB_DBS"] as const;
 
-/** Статусы, при которых заказ считается живым и показывается покупателю. */
-export const ACTIVE_STATUSES = [
-  "AWAITING_GAMEPASS",
-  "PENDING",
-  "IN_PROGRESS",
-  "AWAITING_PAYMENT",
-  "PAYMENT_PENDING",
-] as const;
-
 /**
- * Брошенная оплата перестаёт быть «живым заказом» через два часа.
- *
- * Ссылка банка к этому времени всё равно протухла, а строка сверху «проверяем
- * оплату» на неделю вперёд — это ложь, которая ещё и закрывает собой настоящий
- * заказ коридора.
+ * Статусы живого заказа и правило «брошенная оплата старше двух часов — не
+ * живая» (ссылка банка протухла, а строка «проверяем оплату» закрывала собой
+ * настоящий заказ коридора) — общие с ботами: `bots/shared/active-order.ts`.
  */
-export const STALE_PAYMENT_MS = 2 * 60 * 60 * 1000;
+export const ACTIVE_STATUSES = ACTIVE_ORDER_STATUSES;
+export const STALE_PAYMENT_MS = SHARED_STALE_PAYMENT_MS;
 
 interface ActiveOrderView {
   id: string;
@@ -102,17 +98,6 @@ interface OrderRow {
   createdAt: Date;
 }
 
-/**
- * Порядок важности: сначала тот заказ, который ЖДЁТ действия покупателя, потом
- * тот, что в работе. Иначе строка сверху показывала бы «выкупаем» человеку,
- * от которого мы ждём геймпасс.
- */
-function rank(order: OrderRow): number {
-  if (order.status === "AWAITING_GAMEPASS") return 0;
-  if (order.status === "PENDING" || order.status === "IN_PROGRESS") return 1;
-  return 2;
-}
-
 function toActiveOrderView(order: OrderRow): ActiveOrderView {
   const meta = customerOrderStatus("canonical", order.status);
   const corridor = CORRIDOR_SOURCES.includes(order.orderSource as (typeof CORRIDOR_SOURCES)[number]);
@@ -151,14 +136,14 @@ export async function findActiveOrder(userId: string): Promise<ActiveOrderView |
     },
   })) as OrderRow[];
 
+  // Порядок важности (liveOrderRank): сначала заказ, который ЖДЁТ действия
+  // покупателя, потом тот, что в работе. Иначе строка сверху показывала бы
+  // «выкупаем» человеку, от которого мы ждём геймпасс.
   const now = Date.now();
-  const live = rows.filter((order) => {
-    const unpaid = order.status === "AWAITING_PAYMENT" || order.status === "PAYMENT_PENDING";
-    return !unpaid || now - order.createdAt.getTime() < STALE_PAYMENT_MS;
-  });
+  const live = rows.filter((order) => isLiveOrder(order, now));
   if (live.length === 0) return null;
 
-  live.sort((a, b) => rank(a) - rank(b) || b.createdAt.getTime() - a.createdAt.getTime());
+  live.sort((a, b) => liveOrderRank(a) - liveOrderRank(b) || b.createdAt.getTime() - a.createdAt.getTime());
   return toActiveOrderView(live[0]);
 }
 

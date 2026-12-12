@@ -116,7 +116,7 @@ describe("WB DBS fail-closed policy", () => {
    * chat outage or an expired secret disabled closing for that order forever —
    * and closing is the one deadline WB does not give back. Retries are bounded
    * by the secret's own failure counter instead, which only WB rejecting the
-   * code can raise (docs/wb-dbs-review-2026-08-20.md, F2). */
+   * code can raise (docs/archive/wb-dbs-review-2026-08-20.md, F2). */
   it("is not disabled forever by an unrelated error, but stops after three WB rejections", () => {
     const base = order({ chatState: "CODE_RECEIVED", gateState: "SENT", hasLiveSecret: true, supplierStatus: "deliver" });
     expect(canReceiveWbOrder({ ...base, lastErrorCode: "GATE_SEND_FAILED" })).toBe(true);

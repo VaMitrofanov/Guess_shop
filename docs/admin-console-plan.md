@@ -11,7 +11,7 @@
 > app bar, fixed nav `Обзор · Заказы · Выкуп · Ещё`, safe area, карточные рабочие списки,
 > selection panel, bottom-sheet формы и touch-доступный CRUD. Production-замеры,
 > P0/P1-находки, решения, этапы M0–M6 и фактическая приёмка вынесены в
-> [admin-mobile-ux-review-2026-08-04.md](admin-mobile-ux-review-2026-08-04.md).
+> [admin-mobile-ux-review-2026-08-04.md](archive/admin-mobile-ux-review-2026-08-04.md).
 
 ---
 
@@ -428,7 +428,7 @@ header, `dt/dd` идут явными парами, enum локализован 
 `src/lib/admin-order-presentation.ts`. Общий responsive-table contract также показывает
 label над value без мелкого uppercase. Mobile app/bottom bars и вторичный текст переведены
 на контрастную iOS type scale; desktop `4 × 2` и табличный режим не менялись. Полная
-спецификация и замеры — `admin-mobile-ux-review-2026-08-04.md` §10.
+спецификация и замеры — `archive/admin-mobile-ux-review-2026-08-04.md` §10.
 
 **Экономика — 🟢 сделано 29.07.2026** (вне очереди, по прямой просьбе владельца).
 `/admin/economics`: все не-WB заказы, робуксы, бонусы и **интерактивная формула** —

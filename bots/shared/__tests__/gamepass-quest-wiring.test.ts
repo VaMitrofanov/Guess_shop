@@ -118,13 +118,14 @@ describe("маркеры в карточке админа", () => {
       expect(source).toContain("ORDER_AUDIT_TYPE.GAMEPASS_AUTOCREATED");
     }
     expect(TG).toContain("ПАСС СОЗДАН ПО API-КЛЮЧУ");
-    expect(read("bots/shared/admin.ts")).toContain("ПАСС СОЗДАН ПО API-КЛЮЧУ");
+    // Текст карточки «ждёт выкупа» — общий для ботов и сайта (12.12.2026).
+    expect(read("bots/shared/admin-order-card.ts")).toContain("ПАСС СОЗДАН ПО API-КЛЮЧУ");
   });
 
   test("разбивка называет главное: части идут с РАЗНЫХ доноров", () => {
     expect(TG).toContain("ОТДЕЛЬНОГО донора");
     // Карточка выкупа в беседе (16.11.2026, вариант A) — одной строкой.
-    expect(read("bots/shared/admin.ts")).toContain("— с разных аккаунтов");
+    expect(read("bots/shared/admin-order-card.ts")).toContain("— с разных аккаунтов");
   });
 });
 

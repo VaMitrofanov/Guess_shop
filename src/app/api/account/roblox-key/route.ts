@@ -12,7 +12,7 @@ import { createTargetsFor } from "@/lib/gamepass-plan";
 import { continueHref } from "@/lib/active-order";
 import { noteProbableNickByCode } from "@/lib/capture-nick";
 import { sendTelegramMessageId } from "@/lib/telegram";
-import { adminTargets, groupSafeMarkup, replyToRootFor } from "../../../../../bots/shared/admin-route";
+import { adminTargets } from "../../../../../bots/shared/admin-route";
 import { formatAdminNotice } from "../../../../../bots/shared/notify-format";
 import { MAX_KEY_LEN, looksLikeApiKey } from "../../../../../bots/shared/gamepass-autocreate";
 import { vkDialogLink } from "../../../../../bots/shared/vk-links";

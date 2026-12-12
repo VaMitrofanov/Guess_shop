@@ -29,7 +29,7 @@ const PUSH_SENDERS = [
   "bots/shared/wb-delivery-admin-notify.ts",
   "bots/tg/handlers.ts",
   "bots/vk/handlers.ts",
-  "src/lib/admin-card.ts",
+  "bots/shared/admin-order-card.ts",
   "src/lib/buyout-admin-notify.ts",
   "src/lib/partner-buyout-notify.ts",
   "src/auth.ts",
@@ -69,7 +69,7 @@ describe("единый язык уведомлений админам", () => {
     "bots/shared/admin.ts",
     "bots/tg/handlers.ts",
     "bots/vk/handlers.ts",
-    "src/lib/admin-card.ts",
+    "bots/shared/admin-order-card.ts",
     "src/auth.ts",
   ])("%s ставит ключ заказа через orderRef", (file) => {
     expect(read(file)).toContain("orderRef(");

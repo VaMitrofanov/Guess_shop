@@ -42,9 +42,8 @@ export default async function GuidePage({ searchParams }: GuidPageProps) {
   //   /guide?source=wb&test=1[&nom=1000]   or   /guide?source=wb&code=TESTDEV
   const codeUp = code?.trim().toUpperCase();
   const testMode = isWB && (test === "1" || codeUp === "TESTDEV");
-  // Permanent "just show me the instruction" link (Traefik only forwards
-  // Path(/guide)&Query(source=wb) to the guide service, so this must live on the
-  // /guide route — a nested /guide/preview path never reaches the container).
+  // Permanent "just show me the instruction" link. Lives on /guide itself as a
+  // query flag: the links are already printed/sent in this shape.
   // Opens the real instruction directly (no gate/intro/bot/DB) with WORKING
   // Telegram/VK buttons (unlike test=1, where they are inert):
   //   /guide?source=wb&preview=1[&nom=1000]

@@ -7,7 +7,7 @@ import path from "path";
  * `SessionProvider` отдаёт им `session={null}`, чтобы не ходить в
  * `/api/auth/session` ради никого: на проде это два запроса на открытие
  * страницы, каждый со своим заходом в базу в Сингапуре (см.
- * `docs/admin-performance-optimization-plan-2026-08-04.md`). Личность там
+ * `docs/archive/admin-performance-optimization-plan-2026-08-04.md`). Личность там
  * приходит с сервера — `resolveAdminFromSession` в layout консоли и
  * Bearer-пропуск в TWA.
  *

@@ -63,8 +63,10 @@ export function wbChatSafeText(text: string): string {
 }
 
 /** Fallback for a buyer whose link did not open. `source=wb` is not decoration:
- * Traefik only routes `Path(/guide)` with that query to the guide container, so
- * a bare `/guide` never reaches it at all. */
+ * it switches `/guide` into the WB mode (`isWB` in `src/app/guide/page.tsx` —
+ * code gate, bot buttons); a bare `/guide` is the generic instruction.
+ * (До 02.11.2026 по этому query Traefik ещё вёл в отдельный контейнер Guide —
+ * его больше нет, `/guide` отдаёт Web.) */
 export function wbGuideFallbackUrl(origin?: string): string {
   return `${wbGuideOrigin(origin)}/guide?source=wb`;
 }

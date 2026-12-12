@@ -12,8 +12,8 @@ import { tgSend, tgSendPhoto, tgEdit, tgDelete, escapeHtml } from "./notify";
 import { hiddenCount, noteBuyerMessage, type ConversationView } from "./buyer-conversation-notice";
 import { downloadPhoto } from "./telegram-photo";
 import { db } from "./db";
-import { formatOrderAge } from "./order-age";
-import { resolveWbOrderRef, wbOrderSourceLabel } from "./wb-order-source";
+import { adminOrderCardCopy, buildAdminOrderCardText } from "./admin-order-card";
+import { resolveWbOrderRef } from "./wb-order-source";
 import { orderCardRoots, orderThreadRoots, replyToRoot } from "./order-thread";
 import { refreshDbsCardByCode } from "./wb-dbs-thread";
 import { heldCustomerFor } from "./order-hold";
@@ -916,118 +916,16 @@ export async function sendAdminOrderCard(order: OrderCardPayload): Promise<numbe
   // корнем становится карточка активации кода («⌛ Ожидаем ссылку»).
   const threadRoots = wbRef.cardMessages ? null : await orderCardRoots(db, order.wbCode);
   const orderSource = order.orderSource ?? wbRef.source;
-  const passPrice = Math.ceil(order.amount / 0.7);
-
-  const age = formatOrderAge(order.createdAt ?? new Date());
-
-  const platformEmojis: Record<string, string> = { TG: "📱", VK: "📘", WEB: "🌐" };
-  const platformEmoji = platformEmojis[order.platform] || "📦";
-
-  const prev = order.previousOrderCount ?? 0;
-  const loyaltyLine =
-    prev >= 5 ? `👑 <b>VIP КЛИЕНТ (${prev} заказов)</b>\n` :
-    prev >= 1 ? `🔄 <b>ПОВТОРНЫЙ КЛИЕНТ</b>\n`              :
-    "";
-
-  const ageRestrictLine = order.isAgeRestricted ? `🔞 <b>Игра 18+ — выкуп вручную</b>\n`           : "";
-
-  const webOneTapLine = order.viaWebOneTap ? `🌐 <b>ONE-TAP С САЙТА</b>\n` : "";
-  // Пасс создали мы сами по ключу покупателя: за цену и за «в продаже» отвечаем
-  // тоже мы, поэтому маркер идёт первым — он меняет то, как читать всё ниже.
-  const viaKeyLine = order.viaKey
-    ? `🔑 <b>ПАСС СОЗДАН ПО API-КЛЮЧУ</b> — цену и «в продаже» выставили мы\n`
-    : "";
-  // Пасс приехал из переписки WB, а не из бота и не с сайта: покупатель туда
-  // его и прислал, а мы разобрали и подставили. Плашка идёт вместе с прочими
-  // исключениями — она меняет то, как читать ник и цену ниже.
-  const viaChatLine = order.viaChat === "support"
-    ? `📨 <b>ПАСС ИЗ ПОДДЕРЖКИ</b> — прислан в @RobloxBank_PA, подставлен автоматически\n`
-    : order.viaChat
-      ? `📨 <b>ПАСС ИЗ ЧАТА WB</b> — прислан покупателем в переписку, подставлен автоматически\n`
-      : "";
-  // Разбивка: у каждой части свой номинал, и покупать их надо с РАЗНЫХ доноров
-  // (повтор одного пасса с того же аккаунта вернёт AlreadyOwned).
-  const parts = order.splitParts ?? [];
-  // Поиск по нику пасс не увидел, покупатель прислал ссылку сам — почти всегда
-  // это скрытый плейс. Заказ штатный, но менеджеру стоит глянуть глазами.
-  const manualLinkLine = order.viaManualLink
-    ? `🔗 <b>ССЫЛКА ВРУЧНУЮ</b> — поиск по нику не нашёл геймпасс\n`
-    : "";
-
-  // The user swapped the pass on an already-queued order — not a new order.
-  const replacedLine = order.replacedGamepassUrl
-    ? (() => {
-        const m = order.replacedGamepassUrl!.match(/game-pass(?:es)?\/(\d+)/);
-        return `🔁 <b>ЗАМЕНА ГЕЙМПАССА</b>${m ? ` (было: <code>${m[1]}</code>)` : ""}\n`;
-      })()
-    : "";
-
-  // Единая шапка: тот же значок срочности, та же зона и тот же порядок ключей,
-  // что во всех остальных сообщениях админам. Заказ, готовый к выкупу, — это
-  // ручное действие, поэтому «action», а не «progress».
-
-  /* 16.11.2026 (владелец, вариант A): карточка выкупа — три-четыре строки.
-     «Источник / Юзер / Создатель / Время / Возраст» шли пятью строками — теперь
-     одной; разбивка — одной строкой с повтором пасса «×N»; кнопки — копия ID и
-     «Открыть в TWA». «Выкуплено» — только в TWA (там проверка цены и
-     подтверждение), донорские «Выкупить»/«Скрипт» сняты: донор выключен. */
-  const passIdOf = (url: string) => url.match(/game-pass(?:es)?\/(\d+)/)?.[1] ?? null;
-  const singlePassId = passIdOf(order.gamepassUrl);
-  const partIds = parts.map((part) => part.gamepassId);
-  const partGroups = [...new Set(partIds)].map((id) => {
-    const count = partIds.filter((x) => x === id).length;
-    return `<code>${id}</code>${count > 1 ? ` ×${count}` : ""}`;
-  });
-  const sameNominal = parts.length > 1 && parts.every((part) => part.amount === parts[0].amount);
-  const passLine = parts.length > 1
-    ? `🧩 ${parts.length} ${parts.length < 5 ? "части" : "частей"}${sameNominal ? ` по ${Math.ceil(parts[0].amount / 0.7)} R$` : ""} — с разных аккаунтов · ${partGroups.join(", ")}`
-    : `🎫 <code>${singlePassId ?? "—"}</code> · пасс ${passPrice} R$ · <a href="${order.gamepassUrl}">открыть</a>`;
-  const whoLine = [
-    `${platformEmoji} ${wbOrderSourceLabel(order.platform, orderSource)}`,
-    order.userDisplay,
-    order.creatorName ? `🎮 ${escapeHtml(order.creatorName)}` : null,
-    order.bonusApplied && order.bonusApplied > 0 ? `🎁 бонус ${order.bonusApplied} R$` : null,
-    `⏳ ${age}`,
-  ].filter(Boolean).join(" · ");
-
-  const text = formatAdminNotice({
-    marker: order.isAgeRestricted ? "urgent" : "action",
-    zone: orderSource === "WB_DBS" ? "DBS" : orderSource === "DIRECT" ? "ПРЯМОЙ" : "WB",
-    title: order.heldReason ? "пасс на замороженном заказе" : order.replacedGamepassUrl ? "заменён геймпасс" : order.title ?? "ждёт выкупа",
-    lines: [
-      orderRef({
-        wbOrderId: wbRef.wbOrderId,
-        code: order.wbCode,
-        denomination: order.amount,
-        buyerName: null,
-      }),
-      // Плашки-исключения идут ДО полей: они меняют то, как читать всё ниже.
-      order.heldReason ? `❄️ <b>ЗАМОРОЖЕН</b> — ${escapeHtml(order.heldReason)}` : null,
-      replacedLine.trim() || null,
-      viaKeyLine.trim() || null,
-      viaChatLine.trim() || null,
-      webOneTapLine.trim() || null,
-      manualLinkLine.trim() || null,
-      loyaltyLine.trim() || null,
-      ageRestrictLine.trim() || null,
-      order.paidLine || null,
-      whoLine,
-      passLine,
-    ],
-    next: order.heldReason
-      ? "проверить причину заморозки; выкуп — только после разморозки"
-      : order.isAgeRestricted
-      ? "игра 18+ — выкупать только вручную"
-      : "скопировать ID → купить в аккаунте → «Выкуплено» в TWA",
-  });
+  // Текст карточки — общий с сайтом (bots/shared/admin-order-card.ts, с 12.12.2026).
+  const text = buildAdminOrderCardText(order, { wbOrderId: wbRef.wbOrderId, orderSource });
 
   // Кнопки: копия ID (Telegram копирует сам, без бота) и заказ в TWA. В беседе
   // `web_app` превращается в ссылку `t.me/<бот>?startapp=<код>` (groupSafeMarkup).
-  const copyIds = parts.length > 1 ? partIds.join("\n") : singlePassId;
+  const copy = adminOrderCardCopy(order);
   const reply_markup = (adminId: string) => ({
     inline_keyboard: [
       [
-        ...(copyIds ? [{ text: parts.length > 1 ? `📋 ID ×${parts.length}` : `📋 ${copyIds}`, copy_text: { text: copyIds } }] : []),
+        ...(copy ? [{ text: copy.label, copy_text: { text: copy.text } }] : []),
         { text: "📱 Открыть в TWA", web_app: { url: twaLaunchUrl(adminId, { q: order.wbCode }) } },
       ],
     ],

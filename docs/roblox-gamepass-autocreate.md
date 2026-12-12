@@ -140,7 +140,7 @@ Unrestricted Experience Access»** с галочкой *I understand the securit
 
 Ключ стал третьей дверью в развилке ботов — той же, что на сайте. Подробности
 и границы — `docs/bots.md`, раздел «Ветка “сделаем за тебя”»; макет —
-`docs/wb-bot-quest-mockup.html`.
+`docs/archive/wb-bot-quest-mockup.html`.
 
 - Весь квест перенесён в TG и VK целиком, а не только ключ: разбор плана
   (`bots/shared/gamepass-plan.ts` — переехал из `src/lib`, веб теперь
@@ -187,7 +187,7 @@ Unrestricted Experience Access»** с галочкой *I understand the securit
   тот шаг, где ошибка (`bad_scope` → шаг с правами, `bad_key` → шаг выпуска).
 - **Карточка результата не показывает того, чего нет:** список — только реально
   найденные пассы, а нужное вынесено в блок «что нужно сделать».
-- Макет, по которому собрано: `docs/wb-guide-quest-mockup.html`.
+- Макет, по которому собрано: `docs/archive/wb-guide-quest-mockup.html`.
 
 ### Фаза 3.75 — ключ в личном кабинете ✅ (07.09.2026)
 

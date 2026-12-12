@@ -183,7 +183,14 @@ import { CODES_CB, CODES_MENU_BTN } from "../shared/codes-shop";
 import {
   BUYER_HINT_CONTEXT, BUYER_HINT_REQUEST_TEXT, extractBuyerHints, findOrderByBuyerHints, matchedByLabel,
 } from "../shared/buyer-contact";
-import type { WbOrderStatus } from "@prisma/client";
+import {
+  ACTIVE_ORDER_STATUSES as ACTIVE_STATUSES,
+  CHANGEABLE_ORDER_STATUSES,
+  findLiveOrders,
+  findRelevantOrder as findRelevantOrderIn,
+  orderPickerLabel,
+  pickRelevantLiveOrder,
+} from "../shared/active-order";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -2099,29 +2106,12 @@ interface StatusMessage {
   nickButton?: ReturnType<typeof Markup.inlineKeyboard>;
 }
 
-const ACTIVE_STATUSES: WbOrderStatus[] = ["AWAITING_PAYMENT", "PAYMENT_PENDING", "AWAITING_GAMEPASS", "PENDING", "IN_PROGRESS"];
-
+// «Живой заказ», списки статусов и подпись в списке выбора — общие с ВК и сайтом:
+// bots/shared/active-order.ts (с 12.12.2026; до этого здесь была своя копия без
+// правила «брошенная оплата старше 2 ч — не живая»).
 async function findRelevantOrder(userId: string): Promise<any | null> {
-  const active = await db.wbOrder.findFirst({
-    where: { userId, status: { in: ACTIVE_STATUSES } },
-    orderBy: { createdAt: "desc" },
-  });
-  if (active) return active;
-  const completed = await db.wbOrder.findFirst({
-    where: { userId, status: "COMPLETED" },
-    orderBy: { createdAt: "desc" },
-  });
-  if (completed) return completed;
-  return db.wbOrder.findFirst({
-    where: { userId },
-    orderBy: { createdAt: "desc" },
-  });
+  return findRelevantOrderIn(db, userId);
 }
-
-// Statuses where the user may still re-pick their Roblox nick / gamepass — i.e.
-// the order hasn't been bought yet. COMPLETED/REJECTED are deliberately excluded
-// (paid is final; rejected has its own "fix link" resubmit flow).
-const CHANGEABLE_ORDER_STATUSES: WbOrderStatus[] = ["AWAITING_GAMEPASS", "PENDING", "IN_PROGRESS", "REJECTED"];
 
 /** Сколько заказов показываем списком. Больше — уже не выбор, а простыня;
  * остальные всё равно доступны по коду. */
@@ -2133,17 +2123,7 @@ const ORDER_PICKER_LIMIT = 5;
  * получателя, — и тогда у человека одновременно два независимых заказа с
  * разными никами. Пока бот умел показывать только один, второй был невидим. */
 async function findActiveOrders(userId: string): Promise<any[]> {
-  return db.wbOrder.findMany({
-    where: { userId, status: { in: ACTIVE_STATUSES } },
-    orderBy: { createdAt: "desc" },
-  });
-}
-
-/** Строка заказа в списке выбора: код, номинал и получатель (если уже известен). */
-function orderPickerLabel(order: any): string {
-  const who = order.robloxUsername ?? order.probableNick;
-  const code = String(order.wbCode).startsWith("DIR-") ? "Прямой" : order.wbCode;
-  return `${code} · ${order.amount} R$${who ? ` · ${who}` : " · ник не указан"}`;
+  return findLiveOrders(db, userId);
 }
 
 /**
@@ -2555,11 +2535,7 @@ async function buildBuyerMenu(tgId: string, name?: string): Promise<StatusMessag
     user = await db.user.findUnique({ where: { tgId } });
     status = await getCustomerStatus(tgId, "TG");
     if (user) {
-      activeOrders = await db.wbOrder.findMany({
-        where: { userId: user.id, status: { in: ACTIVE_STATUSES } },
-        orderBy: { createdAt: "desc" },
-        take: 5,
-      });
+      activeOrders = (await findActiveOrders(user.id)).slice(0, 5);
       lastCompleted = await db.wbOrder.findFirst({
         where: { userId: user.id, status: "COMPLETED" },
         orderBy: { completedAt: "desc" },
@@ -3163,7 +3139,7 @@ export function registerText(bot: Telegraf): void {
           // заказ закреплён в чате. Есть живой заказ — отвечаем его статусом.
           const liveUser = isAdmin ? null : await db.user.findUnique({ where: { tgId }, select: { id: true } }).catch(() => null);
           const liveOrder = liveUser
-            ? await db.wbOrder.findFirst({ where: { userId: liveUser.id, status: { in: ACTIVE_STATUSES } }, select: { wbCode: true, status: true } }).catch(() => null)
+            ? await findActiveOrders(liveUser.id).then((orders) => pickRelevantLiveOrder(orders)).catch(() => null)
             : null;
           if (liveOrder) {
             if (text.trim().length >= 4 && await aiTakes(`заказ ${liveOrder.wbCode} есть, статус ${liveOrder.status} — ответь по нему`)) return;

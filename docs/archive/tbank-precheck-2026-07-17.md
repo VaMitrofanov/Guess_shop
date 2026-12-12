@@ -77,7 +77,7 @@ timeline с mobile/offline/error-состояниями. Production остаёт
 вторая умерла на `Running TypeScript ...` c `exit 255` без compile-ошибки. Это тот же
 parallel-build failure mode, что задокументирован для Web→Guide, но здесь Web против Web.
 Упавшая сборка не заменяет работающий контейнер, поэтому прод остался на успешной сборке.
-Правило и диагностика зафиксированы в [deploy.md](deploy.md#как-деплоить).
+Правило и диагностика зафиксированы в [deploy.md](../deploy.md#как-деплоить).
 
 **Redeploy не потребовался**: прод уже был на нужном коммите. Доказано тремя независимыми
 способами — тег образа `z10ws7m1q45h281zwedmhei4:709f8e82405cfa47fa7b14f71c2f1267037e8591`
@@ -223,7 +223,7 @@ Guide остался на `b6b699f`, и это корректно: `709f8e8` н�
 5. **Legal copy шире фактической услуги:** оферта описывает также коды и gift cards, хотя
    текущий сайт продаёт услугу через gamepass. Момент исполнения, возвраты, SLA и точный
    предмет расчёта должны быть согласованы с юристом/бухгалтером/ККТ.
-   (Отдельно: товар «коды активации» теперь прорабатывается — [roblox-codes-plan.md](roblox-codes-plan.md).
+   (Отдельно: товар «коды активации» теперь прорабатывается — [roblox-codes-plan.md](../roblox-codes-plan.md).
    До его запуска оферта не должна обещать то, чего сайт не продаёт.)
 6. **Контактный email — личный ящик, не на домене (найдено 17.07).** В реквизитах и оферте
    опубликован `demidispanov@yandex.com`, тогда как ИП — **Юдина Н. А.**. Для банка это
@@ -231,7 +231,7 @@ Guide остался на `b6b699f`, и это корректно: `709f8e8` н�
    предпринимателем. Домен вдобавок вообще не имеет `MX`, то есть `@robloxbank.ru` сейчас
    физически не принимает почту. Закрывается тем же шагом, что и почтовый транспорт для
    auth: ящик `support@robloxbank.ru` — см.
-   [auth-account-readiness-plan.md](auth-account-readiness-plan.md#рекомендация-яндекс-360-для-бизнеса).
+   [auth-account-readiness-plan.md](../auth-account-readiness-plan.md#рекомендация-яндекс-360-для-бизнеса).
 6. **Общий ESLint не является рабочим release gate:** 389 ошибок при зелёных build/tsc.
 
 ### P2 — после отправки предварительной ссылки
@@ -243,7 +243,7 @@ Guide остался на `b6b699f`, и это корректно: `709f8e8` н�
   публичных страниц.
 - Добавить полноценный Playwright E2E guest/email/TG/VK/dashboard/checkout/payment/refund.
 - Закрыть email verification/reset/throttling, доказательную запись согласия и безопасные
-  VK link/unlink/merge по [согласуемому auth-плану](auth-account-readiness-plan.md).
+  VK link/unlink/merge по [согласуемому auth-плану](../auth-account-readiness-plan.md).
 - Зафиксировать performance/accessibility baseline на физических iPhone/Android/WebView.
 - Настроить бизнес-алерты по payment/outbox/refund и провести rollback drill.
 
@@ -287,8 +287,8 @@ Guide остался на `b6b699f`, и это корректно: `709f8e8` н�
 
 ## Ссылки и источник истины
 
-- Общий план: [site-acquiring-master-plan.md](site-acquiring-master-plan.md).
-- Платежи/ККТ: [payments-and-kkt.md](payments-and-kkt.md).
-- Риски: [security.md](security.md).
-- Site/guide: [corridor-and-site.md](corridor-and-site.md).
-- Trello workflow: [trello-workflow.md](trello-workflow.md).
+- Общий план: [site-acquiring-master-plan.md](../site-acquiring-master-plan.md).
+- Платежи/ККТ: [payments-and-kkt.md](../payments-and-kkt.md).
+- Риски: [security.md](../security.md).
+- Site/guide: [corridor-and-site.md](../corridor-and-site.md).
+- Trello workflow: [trello-workflow.md](../trello-workflow.md).

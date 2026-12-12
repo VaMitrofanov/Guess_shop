@@ -1,0 +1,124 @@
+# Карта кода
+
+Одна страница: из чего состоит проект, где какое правило живёт и что ещё проверить, когда
+меняешь блок. Справка «как сейчас», без хроники. Утверждена 12.12.2026 (ультра-ревью,
+[решение](decisions/2026-12-12-ultra-review.md)). Меняешь структуру — правь эту страницу в той же задаче.
+
+**Перед любой правкой:** `npm run impact -- <файл>` — кто зависит от файла (два уровня, сайт,
+боты, тесты), в какую связанную группу он входит и какие тесты запустить.
+
+## Четыре слоя
+
+Правило: **каналы → ядро → платформа**. Каналы не знают друг о друге, рабочие места читают
+ядро, надстройки только читают. Правило клиента меняется в одном месте ядра.
+
+### 1. Каналы клиента — где клиент что-то делает
+
+Здесь должны быть только показ и ввод. Правил здесь быть не должно, но пока они есть (это и есть главный долг).
+
+| Канал | Файлы | Группы |
+|---|---|---|
+| Чат WB (DBS) | `bots/shared/wb-delivery-sync.ts` (синк, код доставки, ссылка), `wb-chat-gamepass.ts`, `wb-chat-key.ts`, `wb-gate-link.ts` (тексты и ссылка `/wb/<код>`) | A D |
+| Инструкция `/guide` | `src/app/guide/` — `GuideClient.tsx` (фазы intro → gate → instruction), `GamepassCheck.tsx`, `KeyCreate.tsx`, `PlaceSteps.tsx`, `WBInstructionV2.tsx`; вход `/wb/[...slug]` → `/guide?source=wb&skip=1&code=…` | A C E |
+| Telegram-бот | `bots/tg/handlers.ts` (~8,5 тыс. строк), `bots/tg/session.ts` — шаги клиента в памяти (16 таблиц) | A D E |
+| ВК-бот | `bots/vk/handlers.ts` (~6,2 тыс.), своя память шагов; лимиты клавиатуры 40 символов / 10 кнопок / 6 рядов | A D E |
+| Поддержка PA и ИИ | `bots/tg/pa-*.ts`, `bots/shared/pa-ai-support.ts`, `support-workflow.ts` — пересказывают путь словами | A E |
+| Витрина, касса, ЛК | `src/app/checkout`, `src/app/dashboard`, прямые заказы, коды | D E |
+
+### 2. Ядро — правила бизнеса
+
+Разнесено между `src/lib` и `bots/shared`. Сайт импортирует `bots/shared` напрямую (больше
+сотни мест), поэтому **новое общее правило пишем в `bots/shared`**, а в `src/lib` — только
+реэкспорт или то, что нужно лишь сайту. Боты из `src/` не импортируют.
+
+| Блок | Главные файлы |
+|---|---|
+| Заказ: «живой», статус, заморозка, пометки | `bots/shared/active-order.ts` (живой заказ, списки «живой» и «можно менять пасс»), `bots/shared/order-hold.ts`, `buyout-gate.ts`, `order-*.ts` |
+| Геймпасс и ключ | `bots/shared/gamepass-plan.ts` (план и разбивка), `gamepass-acceptance.ts` (правило приёма), `gamepass-quest.ts` (экраны квеста в ботах), `gamepass-autocreate.ts`, `key-scopes.ts` (права ключа), `no-place.ts`, `gp-autopickup.ts` |
+| Выкуп | `src/lib/rbxruby-buyout.ts`, `buyout-*.ts`, `src/lib/browser-purchase.ts` |
+| Клиент | `bots/shared/order-contacts.ts`, `account-merge.ts`, `buyer-contact.ts`, `src/lib/capture-nick.ts` |
+| Деньги | `src/lib/wb-api.ts`, `src/lib/tinkoff.ts`, `bots/shared/payment-outbox.ts` |
+| Коды Roblox | `src/lib/codes/*`, модель `CodeOrder` — изолированы, связей мало |
+| Чистые модули без базы (образец) | `src/lib/buyer-journey.ts`, `bots/shared/gamepass-quest.ts`, `buyer-step.ts`, `active-order.ts`, `admin-order-card.ts` |
+
+### 3. Рабочие места — админы
+
+| Место | Файлы | Группы |
+|---|---|---|
+| TWA (телефон) | `src/app/twa/_components/screens/OrdersScreen.tsx`, `OrderSheet.tsx` + ещё 13 экранов | B D |
+| `/admin` сайта | `src/components/admin/orders/orders-workspace.tsx`, `order-dossier.tsx` | B D |
+| API заказов | `src/app/api/twa/orders/route.ts` (42 действия); `/api/admin/orders` — тот же обработчик | B D |
+| Уведомления в беседы | `bots/shared/notify-format.ts` (единый язык), `admin-route.ts` (кому и в какую тему), `admin.ts`, `admin-order-card.ts` (карточка «ждёт выкупа» — одна на ботов и сайт) | B E |
+
+Бэкенд у TWA и `/admin` общий — это правильно. Интерфейсы остаются своими, но логику экрана
+выносим в `src/lib/*` (как `buyer-journey.ts`), чтобы пара компонентов только рисовала.
+
+### 4. Платформа — внешние системы
+
+| Система | Где |
+|---|---|
+| База | `prisma/schema.prisma` (55 моделей); `WbOrder.readyAt` ставит триггер БД; `WbSyncCursor` — 43 потока JSON (курсоры вперемешку со счётчиками) |
+| Roblox | `bots/shared/roblox.ts` **и** `src/lib/roblox.ts` + `roblox-bridge.ts` — два клиента (см. ниже) |
+| WB API | `src/lib/wb-api.ts`, `bots/shared/wb-delivery-*.ts` |
+| Транспорт TG и ВК | Telegraf, VK API, GramJS (аккаунт поддержки) |
+| Платежи и таблицы | Т-Банк, ККТ, Google Sheets |
+| Anthropic | ИИ поддержки, судья, учитель |
+
+**Надстройки** (читают ядро, правил не задают): ИИ поддержки, аналитика сайта, B2B-партнёры,
+апдейты и посты (`bots/shared/release-notes.ts`), розыгрыши и лояльность, сводки.
+
+## Связанные группы: меняешь X — проверь Y
+
+Тронул файл группы — проверь все места той же группы. Точные шаблоны путей —
+`scripts/codemap-groups.json` (их читает `npm run impact`).
+
+| | Понятие | Где живёт сейчас | Проверь ещё | Цель — один дом |
+|---|---|---|---|---|
+| **A** | Путь клиента: шаги, тексты, кнопки | инструкция, TG, ВК, чат WB, ИИ | все пять каналов; лимиты: кнопка ВК ≤ 40, сообщение WB ≤ 1000, HTML Telegram без голых `< >` | `bots/shared/flows/*` — сценарий один раз, каналы рисуют |
+| **A** | Права ключа и ответы на ошибки | `key-scopes.ts` импортируют 6 файлов, но строка прав написана руками ещё в ~11 | сайт, оба бота, чат WB, база ИИ | `key-scopes.ts` — единственный источник + тест-сторож |
+| **B** | Карточка заказа в TWA и на сайте | 9 пар: BuyerJourney ↔ buyer-journey-panel, GamepassTools ↔ gamepass-tools, OrderSheet ↔ order-editor, NickGamepasses ↔ order-detail-tools, FirstInLineBlock ↔ first-in-line-panel, HomeV3Twa ↔ home-v3, RbxrubyTwa ↔ rbxruby-panel, Dashboard ↔ overview-screen, WbDeliveryScreen ↔ wb-delivery-client | парный компонент | логика в `src/lib/*-view.ts` |
+| **B** | Карточка «ждёт выкупа» в беседе | `bots/shared/admin-order-card.ts` (текст), отправка — `admin.ts` и `src/lib/admin-card.ts` | — (сведено 12.12) | ✓ |
+| **C** | Запросы к Roblox | `bots/shared/roblox.ts` + `src/lib/roblox.ts` + `src/lib/roblox-bridge.ts` | второй клиент и его тесты | один клиент ([roadmap](roadmap.md), №7) |
+| **D** | Статус заказа | ~120 списков статусов в 44 файлах; статус пишут ~22 файла; `readyAt` — триггер | кнопки TWA и сайта, живой заказ, свипы и гейт, RBXRUBY, счётчики вкладок | `order-status.ts`: группы + `moveOrder()` |
+| **D** | Живой заказ | `bots/shared/active-order.ts` (боты и сайт) | строка заказа в ЛК (`ActiveOrderBar`) | ✓ (сведено 12.12) |
+| **E** | Ник и аккаунт клиента | `WbOrder.robloxUsername`, `probableNick`, `WbCode.robloxNick`, `UserRobloxAccount`, `RobloxApiKey.robloxUsername`, события `AUDIT_NICK_ENTERED` | все чтения ника: карточки, уведы, ИИ, выкуп, ЛК | снимок клиента `buyer-snapshot.ts` |
+| — | Возраст заказа | `bots/shared/order-age.ts` (сайт — реэкспорт) | — | ✓ (сведено 12.12) |
+| — | Ссылки на инструкцию | `wb-gate-link.ts`, `guideUrlFor`, `bot-links` ×2 | вторая копия | один файл |
+
+## Копии, о которых надо знать
+
+- **Сайт ↔ боты, без общего источника:** `src/lib/roblox.ts` (свой клиент Roblox, 639 строк),
+  `src/lib/browser-purchase.ts` (≈ копия `bots/shared/browser-purchase.ts`). Остальные одноимённые
+  файлы в `src/lib` уже импортируют `bots/shared` (реэкспорт или тонкая обёртка).
+- **TG ↔ ВК:** 69 одинаковых текстов длиннее 40 символов, 13 одноимённых функций
+  (`handleRobloxNickInput`, `resolveWorkingOrder` — у ВК есть `wbOnly`, у TG нет, …). Правка
+  поведения в одном боте — проверь второй. Цель — волна 2 ([roadmap](roadmap.md)).
+- **TWA ↔ `/admin`:** 9 пар компонентов (таблица выше, группа B).
+
+## Инварианты, которые легко сломать
+
+- Пасс принимаем, если он **в продаже и цена совпадает**; закрытая игра роли не играет —
+  `gamepass-acceptance.ts`, одна проверка на все входы.
+- Цена пасса = номинал ÷ 0,7 (вверх). Разбивка — не больше двух частей по 500+ (`gamepass-plan.ts`).
+- Ключ — ровно две строки прав: `game-pass:write` и `universe:write` (`key-scopes.ts`).
+- Брошенная оплата старше 2 ч — не живой заказ (`active-order.ts`).
+- После отказа (REJECTED) покупатель может сменить пасс; после выкупа — нет (`CHANGEABLE_ORDER_STATUSES`).
+- Все уведы админам — через `formatAdminNotice` + `orderRef` (тест `admin-notice-style`).
+- `NEXT_PUBLIC_*` вшиваются при сборке; env — в Coolify до пуша (`docs/deploy.md`).
+- `prisma/migrations/*` применённых миграций не править — сломается сверка миграций.
+
+## Проверки
+
+`npm run gates` = `lint` (критичный коридор с нулём предупреждений + гейт старого долга по файлам,
+`scripts/lint-baseline.json`) → `tsc` сайта → `tsc` ботов → `jest` → `jest` ботов. С 12.12.2026
+всё зелёное: **красный = новая регрессия**. Для локальной проверки боты должны иметь свои
+`node_modules` (`npm ci --prefix bots/tg`, `--prefix bots/vk`).
+
+## Правило для каждой задачи
+
+1. `npm run impact -- <файл>` до правки.
+2. Правило клиента меняется в одном месте ядра; каналы его только показывают.
+3. Новый текст во всех каналах — с тестом-сторожем (длина кнопки ВК, лимит WB).
+4. Документация: правь **страницу блока** (`docs/blocks/`, пока её нет — тематический файл из
+   [оглавления](README.md)), новость — в [журнал](changelog/2026.md), решение владельца — в
+   [decisions/](decisions/README.md).

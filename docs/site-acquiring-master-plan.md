@@ -155,7 +155,7 @@ batch после согласования.
   mobile overflow `/legal/policy`, устаревшие FAQ/guarantees и отсутствие платёжных
   логотипов. Формальный launch денег остаётся NO-GO из-за РФ primary ПД,
   category/Roblox/brand/age, terminal/KKT/OFD и payment/refund E2E. Полный отчёт:
-  [tbank-precheck-2026-07-17.md](tbank-precheck-2026-07-17.md).
+  [tbank-precheck-2026-07-17.md](archive/tbank-precheck-2026-07-17.md).
 
 - **2026-07-16, owner-feedback checkout batch (локально, до deploy):** калькулятор витрины
   после валидного ника с debounce сам проверяет Roblox, показывает реальный headshot,
@@ -295,7 +295,7 @@ batch после согласования.
 `SITE_ACQUIRING_ENABLED=true` не задан, поэтому код технически не позволяет создать `Init`
 и принять деньги. Ссылку можно использовать для предварительного просмотра только после
 быстрых UI/auth/Guide фиксов из
-[аудита 17.07](tbank-precheck-2026-07-17.md). Боевой запуск остаётся NO-GO до launch-gates
+[аудита 17.07](archive/tbank-precheck-2026-07-17.md). Боевой запуск остаётся NO-GO до launch-gates
 раздела 10.
 
 Представлять текущий сайт как полностью готовый к формальной приёмке и принимать на нём

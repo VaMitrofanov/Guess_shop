@@ -40,7 +40,7 @@ Manual details читаются из runtime env, в Git/Trello/order не ко�
 provider и атомарно пишет confirmed/event/outbox. Legacy TG/TWA consume переведён на CAS,
 чтобы не гоняться с новым клиентским callback. Добавлены HMAC/ownership/canonical-order,
 retry/benefits и stale-direct regressions. Детали —
-[bot-acquiring-plan.md](bot-acquiring-plan.md). ККТ/допустимость получателя manual transfer
+[bot-acquiring-plan.md](../bot-acquiring-plan.md). ККТ/допустимость получателя manual transfer
 остаются осознанным внешним риском, который код не может закрыть.
 
 ### Production acceptance 09.08

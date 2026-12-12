@@ -361,7 +361,7 @@ claim `role: "twa-admin"` и **не перепроверяет `isAdmin`** — �
 `payments/refund`, `roblox-account/purchase`, `drain`, `purchase-batch`, `settings` и
 `partners/anton/tasks`, то есть реальные деньги и робуксы. Полный план закрытия (удаление
 Path 2, проверка членства на каждом запросе, `adminSetVersion` в JWT, throttle, сокращение
-TTL) — `ultra-review-2026-07-25.md`, находка U1.
+TTL) — `archive/ultra-review-2026-07-25.md`, находка U1.
 
 **✅ Закрыто 2026-07-26.** Логи Web за доступный период оказались пустыми (контейнер
 пересоздавался, история `[twa-auth]` не сохранилась), поэтому «доказать, что initData
@@ -430,7 +430,7 @@ IP-лимиты: `wb-code` (перебор и разведка кодов), `pri
 только email-ведро, оно не привязано к IP. Прямое следствие — неаутентифицированный
 `POST /api/pricing/quote` неограниченно создаёт строки `PriceQuote` в продовой БД, ретенции
 для них нет. План (флаг `TRUSTED_PROXY_MODE`, разбор XFF по ближайшему hop, unit-тест на
-подделку заголовка, опционально возврат orange-cloud + WAF) — `ultra-review-2026-07-25.md`,
+подделку заголовка, опционально возврат orange-cloud + WAF) — `archive/ultra-review-2026-07-25.md`,
 находка U2.
 
 **✅ Закрыто 2026-07-26.** `clientIp()` переписан: режим доверия задаётся env
@@ -965,7 +965,7 @@ TG или VK; membership проверяется сервером и может �
 **План:** передавать в функции `actor` (платформа + внешний ID), резолвить `User` и
 сверять `order.userId`; при несовпадении — отказ и лог `[gp-watch] ownership violation` как
 сигнал атаки; вынести общий хелпер `assertOwnsOrder` и провести им аудит всех 55 веток
-`callback_query`. Детали — `ultra-review-2026-07-25.md`, находка U6.
+`callback_query`. Детали — `archive/ultra-review-2026-07-25.md`, находка U6.
 
 **✅ Закрыто 2026-07-26.** Появился общий хелпер `bots/shared/ownership.ts`
 (`assertOwnsOrder` / `assertOwnsIntent`): сущность читается только вместе с резолвом
@@ -1003,7 +1003,7 @@ TG или VK; membership проверяется сервером и может �
 леджер), компенсация `WEB_ORDER_REDEMPTION_REVERSED`, cron на протухшие
 `AWAITING_PAYMENT`, хранение фактически применённой скидки в заказе, разовая сверка
 `SUM(deltaRobux) == balance` и ручная компенсация пострадавшим с 12.07. Детали —
-`ultra-review-2026-07-25.md`, находки U3/U4.
+`archive/ultra-review-2026-07-25.md`, находки U3/U4.
 
 **✅ Закрыто 2026-07-26.**
 
@@ -1043,7 +1043,7 @@ TG или VK; membership проверяется сервером и может �
 
 **Дальше:** перевести инлайн-скрипт `src/app/twa/page.tsx` на nonce → убрать `unsafe-eval`
 → убрать `unsafe-inline` в `script-src` → enforce, и только после чистого отчёта на
-iPhone / Android / Telegram WebView / VK WebView. План — `ultra-review-2026-07-25.md`, U10.
+iPhone / Android / Telegram WebView / VK WebView. План — `archive/ultra-review-2026-07-25.md`, U10.
 
 **⚠️ Инцидент 28.07: hash в боевой политике отменил `'unsafe-inline'`.** Вместе с D3
 sha256-хеш boot-скрипта темы добавили не только в Report-Only, но и в боевую политику,
@@ -1887,7 +1887,7 @@ Open Cloud ключ покупателя теперь может ввести **
   выкупа донора и приёмника бэкапов снайпера на HK **не переносились**.
 - Наружу: 22, 80/443 (traefik Coolify), 3000 (мост — каждый маршрут требует `VALIDATOR_KEY`),
   5433 (релей Neon — iptables ACCEPT только RF-хосту, DROP остальным; проверено снаружи).
-- ⚠️ Хвост: в `docs/corridor-and-site.md` и `docs/ultra-review-2026-07-28.md` остались IP RF/SG-хостов
+- ⚠️ Хвост: в `docs/corridor-and-site.md` и `docs/archive/ultra-review-2026-07-28.md` остались IP RF/SG-хостов
   (репозиторий публичный) — вычистить в отдельной правке.
 
 ## Досье покупателя и отметка «проблемный» — LOW (персональные данные), 2026-10-30

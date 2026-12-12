@@ -61,8 +61,8 @@ describe("WB gate link handed to the buyer", () => {
     expect(stored).toContain("Код вашего заказа: •••••••");
   });
 
-  /** Traefik routes on the query, so a fallback without `source=wb` never
-   * reaches the guide container. */
+  /** `source=wb` switches /guide into the WB mode (code gate, bot buttons);
+   * without it the buyer lands on the generic instruction. */
   it("gives a fallback URL that actually resolves to the guide", () => {
     expect(wbGuideFallbackUrl()).toBe("https://robloxbank.ru/guide?source=wb");
     const message = wbGateMessage("QUN5YFZ", 1000);

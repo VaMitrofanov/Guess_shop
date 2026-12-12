@@ -31,8 +31,9 @@ MacBook 16". Дизайн — iOS-эстетика, минимальный ко�
 
 **Баланс WB.** `getWbBalance()` (`src/lib/wb-api.ts`, `finance-api /api/v1/account/balance`, кэш 10 мин).
 TWA: карточка «Кабинет WB» в «Ориентире» над зелёной плиткой «К выкупу · R$» — рубли фиолетовым
-с кошельком, робуксы зелёным, чтобы валюты не путались. Сайт: `components/admin/overview/wb-money.tsx`
-над героем очереди, данные — `/api/twa/wb-summary`.
+с кошельком, робуксы зелёным, чтобы валюты не путались. Сайт: виджет «Кабинет WB» (`WbWidget`
+в `components/admin/overview/home-widgets.tsx`), данные — `/api/twa/wb-summary`. Прежний
+`wb-money.tsx` никем не подключался и удалён 12.12.2026.
 
 **Возвраты ждут решения.** `src/lib/wb-claims-open.ts`: открытые пометки CLAIM на невыкупленных
 заказах, кроме уже решённых WB (`claimResolvedAt`/`cancelledAt`). TWA — плитка «Возвраты WB» в
@@ -84,7 +85,7 @@ TG-бота (тот же набор прав, до 03.05.2027). Срок ток�
 
 ## Ультра-ревью: одни числа, без донора, телефон — 20.10.2026
 
-Разбор и план — `docs/admin-ux-ultra-review-2026-10-19.md`, раздел «Сделано».
+Разбор и план — `docs/archive/admin-ux-ultra-review-2026-10-19.md`, раздел «Сделано».
 
 - **Счётчики вкладок — одно правило.** `TAB_SQL` в `src/lib/order-queue.ts` — те же вкладки,
   что `buildTabWhere`, для `COUNT(*) FILTER`. Из него собирают число лента
@@ -271,7 +272,7 @@ Performance-релиз устраняет задержки от сетевых �
 - route-level loading/error boundaries заменили искусственный глобальный loader на 1.5 s.
 
 Подробные baseline, cache/security contract, гейты и отложенный архитектурный хвост —
-[в performance-плане](admin-performance-optimization-plan-2026-08-04.md).
+[в performance-плане](archive/admin-performance-optimization-plan-2026-08-04.md).
 
 ## Единая admin-экосистема — 18.07.2026
 
