@@ -18,13 +18,16 @@
 
 import {
   coveredRobux,
+  createTargetsFor,
   targetsToCreate,
   type CheckPlan,
   type CreateTarget,
+  type OwnedPass,
 } from "./gamepass-plan";
 import type { GamesVisibility } from "./roblox-owned-games";
 import { placeGuideUrl, scopeHelp } from "./no-place";
-import { GAMEPASS_WRITE, keyPitch, UNIVERSE_WRITE } from "./key-scopes";
+import { GAMEPASS_WRITE, UNIVERSE_WRITE } from "./key-scopes";
+import { keyScopeFacts } from "./key-introspect";
 import { GAME_LINK_HOWTO } from "./gamepass-create-messages";
 
 /**
@@ -70,6 +73,24 @@ export interface QuestScreen {
   rows: QuestButton[][];
   /** Кадры инструкции (только ветка ключа); VK их не шлёт. */
   photos?: string[];
+  /**
+   * Картинка над текстом (аватар аккаунта, кадр «не та строка»). TG рисует её
+   * превью ссылки над текстом — так сообщение остаётся редактируемым на месте;
+   * VK — без неё, тем же текстом.
+   */
+  previewUrl?: string;
+}
+
+/**
+ * Что ещё знаем об аккаунте кроме пассов (13.12.2026, карточка «Проверили
+ * аккаунт»): год создания и аватар. Всё необязательно — чего нет, не пишем.
+ */
+export interface AccountFacts {
+  /** ISO-дата создания аккаунта. */
+  created?: string | null;
+  avatarUrl?: string | null;
+  /** Сколько игр видно по нику (`games.count`). */
+  gamesCount?: number | null;
 }
 
 const nf = (n: number): string => n.toLocaleString("ru-RU");
@@ -109,14 +130,92 @@ export function planIsReady(plan: CheckPlan): boolean {
   return plan.kind === "ready" || plan.kind === "assembled";
 }
 
-/* ── 1. Результат проверки ─────────────────────────────────────────────── */
+/* ── 1. Проверили аккаунт ──────────────────────────────────────────────── */
+
+const yearOf = (iso?: string | null): number | null => {
+  if (!iso) return null;
+  const y = new Date(iso).getUTCFullYear();
+  return Number.isFinite(y) && y > 2000 ? y : null;
+};
+
+/** «1 429 R$», «100 и 25 R$», «300, 100 и 25 R$», «… R$ и ещё 3». */
+function priceList(owned: OwnedPass[]): string {
+  const prices = [...new Set(owned.map((p) => p.price))].sort((a, b) => b - a);
+  const shown = prices.slice(0, 3).map(nf);
+  const rest = prices.length - shown.length;
+  if (rest > 0) return `${shown.join(", ")} R$ и ещё ${rest}`;
+  if (shown.length === 1) return `${shown[0]} R$`;
+  return `${shown.slice(0, -1).join(", ")} и ${shown[shown.length - 1]} R$`;
+}
 
 /**
- * Что мы нашли на аккаунте и что с этим делать.
+ * Строки проверки аккаунта (13.12.2026, ревью пути клиента, стр. 2): что мы
+ * сами посмотрели — аккаунт, игра, пассы. Родителю видно, что проверка уже
+ * сделана и что от него нужно; менеджеру — то же в «У клиента сейчас».
+ */
+export function accountCheckLines(opts: {
+  plan: CheckPlan;
+  owned: OwnedPass[];
+  gamesVisibility?: GamesVisibility | null;
+  account?: AccountFacts | null;
+}): string[] {
+  const { plan, owned, gamesVisibility, account } = opts;
+  const year = yearOf(account?.created);
+  const lines = [`✓ Аккаунт найден${year ? `, создан в ${year}` : ""}`];
+  const games = account?.gamesCount ?? null;
+  if (gamesVisibility === "ok") lines.push(games && games > 1 ? `✓ Игр на аккаунте: ${games}` : "✓ Игра на аккаунте есть");
+  else if (gamesVisibility === "hidden") lines.push("🙈 Игры скрыты настройками Roblox — это не помеха");
+  else if (gamesVisibility === "none") lines.push("➖ Игры пока нет — для нового аккаунта это нормально, создадим сами");
+  const forSale = owned.filter((p) => p.isForSale !== false && p.price > 0);
+  if (forSale.length > 0) {
+    const fits = planIsReady(plan);
+    const tail = fits ? (forSale.length > 1 ? " — подходят" : " — подходит")
+      : plan.kind === "build" ? " — на весь заказ не хватит"
+      : " — по цене не подходят";
+    lines.push(`${fits || plan.kind === "build" ? "✓" : "➖"} Геймпассы в продаже: ${forSale.length} (${priceList(forSale)})${tail}`);
+  } else if (gamesVisibility !== "hidden" && gamesVisibility !== "none") {
+    lines.push("➖ Геймпассов в продаже нет");
+  }
+  return lines;
+}
+
+/** Что создаём по ключу — одной строкой. */
+function needLine(targets: CreateTarget[]): string {
+  if (targets.length === 1) {
+    return `👉 <b>Нужен геймпасс за ${nf(targets[0].price)} R$</b> — с него придёт ${nf(targets[0].amount)} R$`;
+  }
+  const sum = targets.reduce((acc, t) => acc + t.amount, 0);
+  return `👉 <b>Нужны два геймпасса: ${targets.map((t) => nf(t.price)).join(" и ")} R$</b> — с них придёт ${nf(sum)} R$`;
+}
+
+/**
+ * Пять коротких шагов выпуска ключа — прямо в карточке проверки (13.12.2026:
+ * одна дверь = ключ, без лишнего нажатия «сделайте за меня»). Подробно, с
+ * кадрами — кнопка «📸 Шаги с картинками» (`questKeyScreen` и сайт).
+ */
+export function keyStepsShort(platform: "mobile" | "pc" = "mobile"): string[] {
+  return [
+    `1. ${platform === "pc" ? "На roblox.com откройте <b>Create</b>" : "В приложении Roblox: <b>☰</b> слева вверху → в самом низу <b>Create</b>"}`,
+    "2. <b>Лупа</b> → <code>api</code> → <b>API Extensions</b> → <b>Create API Key</b>, имя любое",
+    `3. <b>Select API System</b> → <code>pass</code> → <b>game-passes</b> (не legacy) → в рамке ▾ под ним отметьте <code>${GAMEPASS_WRITE}</code>`,
+    `4. Ещё раз <b>Select API System</b> → <code>universe</code> → строка ровно <b>universe</b> → в рамке ▾ отметьте <code>${UNIVERSE_WRITE}</code>`,
+    "5. <b>Save &amp; Generate Key</b> → галочка <b>I understand</b> → <b>Copy Key</b> → пришлите ключ сюда",
+  ];
+}
+
+/**
+ * Карточка «Проверили аккаунт» (13.12.2026, владелец: «получили ник,
+ * проверили что есть и чего нет, запросили ключ, сами проверили, сделали,
+ * уведомили клиента»).
+ *
+ * • Подходит то, что уже выставлено, — список и «Подтвердить» (ник мог быть
+ *   чужим: подтверждение — защита от выкупа не на тот аккаунт).
+ * • Не подходит — что создадим и ключ прямо здесь, пятью шагами. Ключ — одна
+ *   дверь; «создам сам» и «уже есть пасс» — мелкими кнопками ниже.
+ * • Ключ от этого аккаунта уже у нас — бот создаёт сам, без кнопки.
  *
  * Список — ТОЛЬКО реально найденное (правка сайта от 06.09.2026: строка «пасс
- * на 2143 · создать» в списке найденного читалась как найденный пасс), а
- * недостающее вынесено в отдельный блок «что нужно сделать».
+ * на 2143 · создать» в списке найденного читалась как найденный пасс).
  */
 export function questResultScreen(opts: {
   amount: number;
@@ -127,106 +226,128 @@ export function questResultScreen(opts: {
   wbCode: string;
   /** Видны ли игры аккаунта: пустой список при «hidden» — «не видим», а не «нет». */
   gamesVisibility?: GamesVisibility | null;
-  /** Ключ на этот ник уже привязан — тогда первая кнопка создаёт пасс сразу. */
+  /** Ключ на этот ник уже привязан — бот создаёт пасс сам. */
   storedKey?: boolean;
+  /** Все пассы в продаже, найденные по нику (для строки проверки). */
+  owned?: OwnedPass[];
+  account?: AccountFacts | null;
 }): QuestScreen {
-  const { amount, nick, plan, keyEnabled, wbCode, gamesVisibility, storedKey = false } = opts;
-  const covered = coveredRobux(plan);
-  const create = targetsToCreate(plan);
+  const { amount, nick, plan, keyEnabled, wbCode, gamesVisibility, storedKey = false, account } = opts;
   const parts = plan.kind === "empty" ? [] : plan.parts;
+  const owned = opts.owned ?? parts.map((p) => ({ gamepassId: p.gamepassId, name: p.name, price: p.price, isForSale: true }));
   const ready = planIsReady(plan);
-
-  const head: Record<CheckPlan["kind"], { k: string; h: string; s: string }> = {
-    ready: {
-      k: "✅ ВСЁ УЖЕ ГОТОВО",
-      h: "Создавать ничего не нужно",
-      s: "У вас уже выставлены геймпассы с нужными ценами — мы подставили их сами.",
-    },
-    assembled: {
-      k: "🧩 СОБРАЛИ ИЗ ВАШИХ",
-      h: "Создавать ничего не нужно",
-      s: `Ваши геймпассы складываются ровно в <b>${nf(amount)} R$</b> без остатка. Один из них выкупим несколько раз — покупки идут с разных аккаунтов, вам делать ничего не надо.`,
-    },
-    build: {
-      k: "➕ БЕРЁМ ВАШ И ДОБАВЛЯЕМ",
-      h: "Ваш геймпасс подходит — нужен ещё один",
-      s: `Ваш закрывает <b>${nf(covered)} R$</b> из ${nf(amount)}. Ровно этим не добрать, поэтому под остаток нужен ещё один геймпасс.`,
-    },
-    empty: emptyQuestHead(gamesVisibility),
-  };
-  const h = head[plan.kind];
+  const previewUrl = account?.avatarUrl ?? undefined;
 
   const lines: string[] = [
-    `${h.k}`,
-    "",
-    `<b>${h.h}</b>`,
-    h.s,
-    "",
-    `👤 Аккаунт: <b>${nick}</b> — робуксы придут на него.`,
+    `🔎 <b>Проверили аккаунт ${nick}</b>`,
+    ...accountCheckLines({ plan, owned, gamesVisibility, account }),
   ];
 
-  if (parts.length > 0) {
-    lines.push("", parts.length > 1 ? "🧩 Заказ соберём так:" : "🎯 Берём ваш геймпасс:");
+  if (ready) {
+    lines.push("", "✅ <b>Создавать ничего не нужно</b>");
+    lines.push(parts.length > 1 ? "🧩 Заказ соберём так:" : "🎯 Берём ваш геймпасс:");
     parts.forEach((part, i) => {
       const repeat = part.repeat ? " · тот же пасс, купим с другого аккаунта" : "";
-      lines.push(`${i + 1}. «${part.name}» · <b>${part.price} R$</b> → ${nf(part.amount)} R$ на руки${repeat}`);
+      lines.push(`${i + 1}. «${part.name}» · <b>${nf(part.price)} R$</b> → ${nf(part.amount)} R$ на руки${repeat}`);
     });
-  }
-
-  if (!ready && create.length > 0) {
-    lines.push("", "⚠️ ЧТО НУЖНО СДЕЛАТЬ");
-    if (create.length === 1) {
-      lines.push(
-        `Выставить ${parts.length > 0 ? "ещё один геймпасс" : "один геймпасс"} ценой <b>${create[0].price} R$</b>`,
-        parts.length > 0
-          ? `Он закроет недостающие <b>${nf(create[0].amount)} R$</b>.`
-          : `С него придёт <b>${nf(create[0].amount)} R$</b>.`,
-      );
-    } else {
-      lines.push(
-        `Нужны два геймпасса: <b>${create[0].price} R$</b> и <b>${create[1].price} R$</b>.`,
-        `С них придёт ${nf(create[0].amount)} R$ и ${nf(create[1].amount)} R$ — вместе ровно <b>${nf(amount)} R$</b>.`,
-        "Два вместо одного дорогого: так заказ выкупается быстрее, а сумма та же.",
-      );
-    }
-  }
-
-  if (ready) lines.push("", `💰 Итого на руки: <b>${nf(amount)} R$</b>`);
-
-  const rows: QuestButton[][] = ready
-    ? [
-        [{ id: QUEST.confirm, label: "✅ Подтвердить заказ", tone: "positive" }],
-        [{ id: QUEST.nick, label: "✏️ Это не мои пассы", tone: "secondary" }],
-      ]
-    : keyEnabled
-      // Ключ — основной путь (13.11.2026): одна кнопка вместо экрана выбора.
-      // По ключу находим игру сами (и скрытую), создаём пасс нужной цены и
-      // ставим в продажу. Остальные способы — за «Другие способы».
-      ? [
-          [storedKey
-            ? { id: QUEST.keyStored, label: `✨ Создать за меня — ${create.length > 1 ? "оба пасса" : "пасс"}`, tone: "positive" }
-            : { id: QUEST.key, label: "🔑 Сделайте за меня", tone: "positive" }],
-          [{ id: QUEST.fork, label: "Другие способы", tone: "secondary" }],
-          [{ id: QUEST.nick, label: "✏️ Другой ник", tone: "secondary" }],
-        ]
-      : [
-          [{ id: QUEST.fork, label: "➡️ Выбрать, как это сделать", tone: "positive" }],
-          [{ id: QUEST.nick, label: "✏️ Другой ник", tone: "secondary" }],
-        ];
-
-  if (!ready && keyEnabled) {
     lines.push(
+      `💰 Итого на руки: <b>${nf(amount)} R$</b>`,
       "",
-      storedKey
-        ? "✨ Ключ от вашего аккаунта уже у нас — жмите первую кнопку, через минуту всё будет готово."
-        : `🔑 <b>Быстрее всего — сделаем за вас.</b> ${keyPitch(gamesVisibility, "вы")}`,
+      `Это ваш аккаунт? Подтвердите — и заказ встанет в очередь на выкуп. Робуксы придут на <b>${nick}</b>.`,
     );
-  } else if (!ready) {
-    lines.push("", "Способа два — выберите любой, результат одинаковый.");
-    rows.splice(1, 0, [{ id: "url", label: "📖 Инструкция", url: guideUrlFor(wbCode, nick) }]);
+    return {
+      text: lines.join("\n"),
+      rows: [
+        [{ id: QUEST.confirm, label: "✅ Да, подтвердить заказ", tone: "positive" }],
+        [{ id: QUEST.nick, label: "✏️ Это не мой аккаунт", tone: "secondary" }],
+      ],
+      previewUrl,
+    };
   }
 
-  return { text: lines.join("\n"), rows };
+  if (keyEnabled) {
+    // По ключу создаём эталонный набор под номинал (`createTargetsFor`), а не
+    // «чего не хватает»: свой мелкий пасс клиента в заказ не идёт.
+    lines.push(needLine(createTargetsFor(amount)), "");
+    if (storedKey) {
+      lines.push("✨ Ключ от этого аккаунта уже у нас — создаём геймпасс сами, это минута. Делать ничего не нужно.");
+      return {
+        text: lines.join("\n"),
+        rows: [[{ id: QUEST.nick, label: "✏️ Это не мой аккаунт", tone: "secondary" }]],
+        previewUrl,
+      };
+    }
+    lines.push(
+      "<b>Сделаем его сами.</b> Пришлите ключ из приложения Roblox — минута, пароль не нужен:",
+      ...keyStepsShort(),
+      "",
+      "🔒 Ключ умеет только создать игру и геймпасс — к аккаунту и паролю доступа не даёт.",
+    );
+    return {
+      text: lines.join("\n"),
+      rows: [
+        [{ id: "url", label: "📸 Шаги с картинками", url: guideUrlFor(wbCode, nick, "key") }],
+        [{ id: "url", label: "📖 Создам пасс сам", url: guideUrlFor(wbCode, nick) }],
+        [{ id: QUEST.passid, label: "🔢 У меня уже есть пасс", tone: "secondary" }],
+        [{ id: QUEST.nick, label: "✏️ Другой ник", tone: "secondary" }],
+      ],
+      previewUrl,
+    };
+  }
+
+  // Метод по ключу выключен флагом: создаёт сам покупатель — только недостающее.
+  const create = targetsToCreate(plan);
+  const covered = coveredRobux(plan);
+  if (plan.kind === "empty") {
+    const h = emptyQuestHead(gamesVisibility);
+    lines.push("", `<b>${h.h}</b>`, h.s);
+  } else {
+    lines.push("", `Ваш закрывает <b>${nf(covered)} R$</b> из ${nf(amount)} — нужен ещё один геймпасс.`);
+  }
+  if (create.length > 0) {
+    lines.push("", "⚠️ ЧТО НУЖНО СДЕЛАТЬ");
+    lines.push(create.length === 1
+      ? `Выставить ${parts.length > 0 ? "ещё один геймпасс" : "один геймпасс"} ценой <b>${nf(create[0].price)} R$</b> — с него придёт ${nf(create[0].amount)} R$.`
+      : `Нужны два геймпасса: <b>${nf(create[0].price)} R$</b> и <b>${nf(create[1].price)} R$</b> — вместе ровно <b>${nf(amount)} R$</b>.`);
+  }
+  lines.push("", "Способа два — выберите любой, результат одинаковый.");
+  return {
+    text: lines.join("\n"),
+    rows: [
+      [{ id: QUEST.fork, label: "➡️ Выбрать, как это сделать", tone: "positive" }],
+      [{ id: "url", label: "📖 Инструкция", url: guideUrlFor(wbCode, nick) }],
+      [{ id: QUEST.nick, label: "✏️ Другой ник", tone: "secondary" }],
+    ],
+    previewUrl,
+  };
+}
+
+/**
+ * Итог проверки для экрана подписки (13.12.2026, стр. 2 ревью): до подписки
+ * человек уже видит, что аккаунт посмотрели и что будет дальше — подписка
+ * перестаёт выглядеть платой за вход.
+ */
+export function gateCheckSummary(opts: {
+  nick: string;
+  amount: number;
+  plan: CheckPlan;
+  owned: OwnedPass[];
+  gamesVisibility?: GamesVisibility | null;
+  account?: AccountFacts | null;
+  keyEnabled: boolean;
+}): string[] {
+  const { nick, amount, plan, owned, gamesVisibility, account, keyEnabled } = opts;
+  const lines = [`🔎 <b>Проверили аккаунт ${nick}</b>`, ...accountCheckLines({ plan, owned, gamesVisibility, account })];
+  if (planIsReady(plan)) {
+    lines.push("✅ Подходящий геймпасс уже есть — после подписки останется подтвердить заказ");
+    return lines;
+  }
+  const targets = keyEnabled ? createTargetsFor(amount) : targetsToCreate(plan);
+  const what = targets.length > 1
+    ? `Нужны два геймпасса: ${targets.map((t) => nf(t.price)).join(" и ")} R$`
+    : `Нужен геймпасс за ${nf(targets[0]?.price ?? 0)} R$`;
+  lines.push(`👉 ${what} — ${keyEnabled ? (targets.length > 1 ? "сделаем их за вас" : "сделаем его за вас") : "после подписки покажу, как его сделать"}`);
+  return lines;
 }
 
 /**
@@ -409,6 +530,45 @@ export function questKeyWorkingText(prices: number[]): string {
     : `🔑 Ключ принят. Создаём геймпасс на ${prices[0]} R$…`;
 }
 
+/** Кадр «нужна строка ровно universe» — пометки нарисованы на самой картинке. */
+export const UNIVERSE_ROW_PICTURE = "https://robloxbank.ru/guide/wb-key-m-app-universe-right.jpg";
+
+/**
+ * Права ключа галочками (13.12.2026, стр. 2 ревью): что Roblox сказал про
+ * ключ — ✓/✗ по двум нужным строкам и какая соседняя строка выбрана по ошибке.
+ * Пусто — Roblox списком не ответил или с правами всё в порядке.
+ */
+export function keyRightsLines(scopes: string[] | null | undefined): string[] {
+  if (!scopes || scopes.length === 0) return [];
+  const byName = new Map<string, string[]>();
+  for (const item of scopes) {
+    const i = item.lastIndexOf(":");
+    if (i <= 0) continue;
+    const name = item.slice(0, i);
+    const op = item.slice(i + 1);
+    byName.set(name, [...(byName.get(name) ?? []), ...(op && op !== "—" ? [op] : [])]);
+  }
+  const facts = keyScopeFacts([...byName].map(([name, operations]) => ({ name, operations })));
+  if (facts.gpWrite && facts.universeWrite) return [];
+  const lines = [
+    "<b>Права ключа сейчас:</b>",
+    `${facts.gpWrite ? "✓" : "✗"} game-passes → write`,
+    `${facts.universeWrite ? "✓" : "✗"} universe → write`,
+  ];
+  if (!facts.gpWrite && facts.gpLegacy) lines.push("Выбрана строка legacy-game-passes — нужна game-passes.");
+  else if (!facts.gpWrite && facts.gpRead) lines.push("У game-passes отмечено только read — нужно write.");
+  if (!facts.universeWrite && facts.wrongUniverse.length > 0) {
+    lines.push(`Выбрана строка ${facts.wrongUniverse.join(", ")} — нужна просто universe.`);
+  }
+  return lines;
+}
+
+/** Не хватает права universe → write (или выбрана соседняя строка). */
+function universeMissing(scopes: string[] | null | undefined): boolean {
+  if (!scopes || scopes.length === 0) return false;
+  return !scopes.some((s) => /^universes?:write$/i.test(s));
+}
+
 /**
  * Отказ по ключу. Формулировки — общие с сайтом
  * (`gamepass-create-messages.ts`), здесь только кнопки под чат.
@@ -417,8 +577,10 @@ export function questKeyFailScreen(opts: {
   verdict: { title: string; text: string; retry: boolean; needsGameLink?: boolean; placeHelp?: string; fixScope?: string; done?: boolean; switchTo?: string; saved?: boolean };
   wbCode: string;
   nick?: string;
+  /** Права ключа по introspect (`AutocreateOutcome.keyScopes`) — для галочек. */
+  scopes?: string[] | null;
 }): QuestScreen {
-  const { verdict, wbCode, nick } = opts;
+  const { verdict, wbCode, nick, scopes } = opts;
   const rows: QuestButton[][] = [];
   // Ключ принят и отложен, сбой на стороне Roblox (11.12.2026): клиенту делать
   // нечего — ни «ещё раз», ни «другой ключ», ни инструкции.
@@ -441,7 +603,8 @@ export function questKeyFailScreen(opts: {
     // (прямой заказ) её обработчику не на что опереться.
     const canRetry = Boolean(verdict.saved && wbCode);
     const placeRows: QuestButton[][] = [];
-    if (canRetry) placeRows.push([{ id: QUEST.keyStored, label: "✅ Право добавил — создать", tone: "positive" }]);
+    // «Поправил — проверить» (13.12.2026): ключ остаётся тем же, присылать заново не нужно.
+    if (canRetry) placeRows.push([{ id: QUEST.keyStored, label: "🔄 Поправил — проверить", tone: "positive" }]);
     if (game && !hidden) {
       // Подпись ≤ 40 символов: длиннее VK отвергает всю клавиатуру (12.12.2026,
       // 11.12 — «🖥 Создам игру сам в Studio (нужен компьютер)», 45 символов,
@@ -453,21 +616,25 @@ export function questKeyFailScreen(opts: {
     placeRows.push([{ id: QUEST.fork, label: "↩️ Другой способ", tone: "secondary" }]);
     const emoji = !game ? "🔧" : hidden ? "🙈" : verdict.placeHelp === "scope_wrong_universe" ? "🔧" : "🆕";
     const title = verdict.placeHelp === "no_universe" ? "У аккаунта ещё нет игры" : verdict.title;
+    const rights = keyRightsLines(scopes);
     const text = [
       `${emoji} <b>${title}</b>`,
+      ...(rights.length ? ["", ...rights] : []),
       "",
       help.lead,
       ...help.steps.map((step, i) => `${i + 1}. ${step}`),
       ...(help.alt ? ["", help.alt] : []),
       "",
       canRetry
-        ? "Добавили — жмите «✅ Право добавил — создать». Сделали вместо этого новый ключ — просто пришлите его сюда."
-        : "Добавили — пришлите ключ сюда ещё раз (сделали новый — пришлите новый).",
+        ? "Поправили — жмите «🔄 Поправил — проверить»: ключ останется тем же, присылать его не нужно. Сделали новый ключ — просто пришлите его сюда."
+        : "Поправили — пришлите ключ сюда ещё раз (сделали новый — пришлите новый).",
       ...(game
         ? ["", hidden ? `Или пришлите ссылку на свою игру: ${GAME_LINK_HOWTO}` : "Игра всё-таки есть? Пришлите ссылку на неё сюда."]
         : []),
     ];
-    return { text: text.join("\n"), rows: placeRows };
+    // Не та строка universe — кадр с пометками над текстом (TG; VK — текстом).
+    const needUniverse = fix === "scope_wrong_universe" || universeMissing(scopes) || (game && !hidden);
+    return { text: text.join("\n"), rows: placeRows, ...(needUniverse ? { previewUrl: UNIVERSE_ROW_PICTURE } : {}) };
   }
   // Ключ годный, нужна только ссылка на игру: кнопка «другой ключ» спорила бы
   // с текстом, который прямо говорит «ключ вводить заново не нужно».

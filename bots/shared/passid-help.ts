@@ -17,6 +17,9 @@ export function passIdHelpText(fmt: "html" | "plain", price: number, nick?: stri
   const esc = (s: string) => (fmt === "html" ? s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") : s);
   const place = esc(nick ? `«${nick}'s Place»` : "«<ник>'s Place»");
   return (
+    // Первая строка — зачем вообще пасс (13.12.2026, стр. 3 ревью: родители
+    // не понимали, при чём тут «платная вещь в игре»).
+    `🎟 Геймпасс — способ доставки робуксов: мы покупаем его, и робуксы приходят на ваш аккаунт.\n\n` +
     `🔢 Пришлите ${b("номер геймпасса (Pass ID)")} — одним сообщением.\n\n` +
     `Где его взять (лучше в браузере, а не в приложении Roblox):\n` +
     `1. Откройте https://create.roblox.com/dashboard/creations — логин тот же, что в Roblox\n` +

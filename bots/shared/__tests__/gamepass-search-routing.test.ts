@@ -8,8 +8,11 @@
  */
 const searchGamepassesByNickRouted = jest.fn();
 
+const robloxProfileById = jest.fn(async () => ({ created: "2021-03-04T00:00:00Z", avatarUrl: "https://tr.rbxcdn.com/a" }));
+
 jest.mock("../roblox", () => ({
   searchGamepassesByNickRouted: (...args: unknown[]) => searchGamepassesByNickRouted(...args),
+  robloxProfileById: (...args: unknown[]) => (robloxProfileById as (...a: unknown[]) => unknown)(...args),
 }));
 
 import { searchGamepassesByNick } from "../gamepass-search";
@@ -62,5 +65,13 @@ describe("searchGamepassesByNick", () => {
 
     expect(result.matches.map((g) => g.gamepassId)).toEqual([3, 2]);
     expect(result.nonMatches.map((g) => g.gamepassId)).toEqual([1]);
+  });
+
+  it("карточке аккаунта — год создания и аватар (13.12.2026)", async () => {
+    searchGamepassesByNickRouted.mockResolvedValue({ account, gamepasses: [] });
+    const out = await searchGamepassesByNick("1212Angel2506", 1429);
+    expect(out.status).toBe("no_gamepasses");
+    if (out.status === "user_not_found") throw new Error("ожидали аккаунт");
+    expect(out.account).toEqual({ avatarUrl: "https://tr.rbxcdn.com/a", created: "2021-03-04T00:00:00Z" });
   });
 });

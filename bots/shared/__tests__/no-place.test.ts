@@ -126,7 +126,7 @@ describe("когда показываем инструкцию по плейсу
     expect(screen.text).toContain("game-pass:write");
     expect(screen.rows.flat()[0].id).toBe(QUEST.keyStored);
     expect(screen.rows.flat().some((b) => b.url?.includes("stage=place"))).toBe(false);
-    expect(screen.text).toContain("Сделали вместо этого новый ключ — просто пришлите его сюда");
+    expect(screen.text).toContain("Сделали новый ключ — просто пришлите его сюда");
   });
 });
 

@@ -161,7 +161,17 @@ export const questPlans = new Map<number, QuestPlanState>();
  * приходит обычным текстом и его нельзя спутать с чем-то ещё: сообщение с ним
  * бот удаляет сразу после чтения.
  */
-export const pendingApiKey = new Map<number, { wbCode: string; denomination: number; nick: string }>();
+export const pendingApiKey = new Map<number, {
+  wbCode: string;
+  denomination: number;
+  nick: string;
+  /**
+   * Ключ попросили прямо в карточке «Проверили аккаунт» (13.12.2026): ключ,
+   * ссылку и ник берём, а вопрос своими словами идёт обычным маршрутом —
+   * без «это не похоже на ключ».
+   */
+  soft?: boolean;
+}>();
 
 /**
  * То же, но для ПРЯМОГО заказа: у него ещё нет ни кода, ни заказа в базе —

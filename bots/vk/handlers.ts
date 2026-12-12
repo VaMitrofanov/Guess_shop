@@ -58,8 +58,10 @@ import {
   questResultScreen,
   type QuestButton,
   type QuestScreen,
+  type AccountFacts,
 } from "../shared/gamepass-quest";
 import { gamepassAutocreateEnabled } from "../shared/gamepass-autocreate-flag";
+import { gateCheckLines, SUB_GATE_WHY, subGateOrderText } from "../shared/sub-gate";
 import {
   createPassesByKey,
   createPassesWithStoredKey,
@@ -946,25 +948,39 @@ async function runVkGateNickSearch(ctx: MessageContext, vkUserId: number, code: 
 async function sendVkSubPrompt(ctx: MessageContext, refCode: string | null, denomination?: number, after?: string): Promise<void> {
   const groupId  = process.env.VK_GROUP_ID;
   const groupUrl = groupId ? `https://vk.com/club${groupId}` : "https://vk.com";
-  const orderLine = refCode && denomination
-    ? `📦 Заказ ${refCode} · ${denomination} R$ — создан\n\n`
-    : "";
   const payload: Record<string, string> = { command: "check_sub" };
   if (refCode) payload.ref = refCode;
   if (after) payload.after = after;
-  await ctx.reply({
-    message:
-      orderLine +
-      `⭐ Чтобы продолжить, подпишитесь на наше сообщество 👇\n` +
-      `После подписки бот точнее находит геймпассы по нику и вы получите персональную инструкцию — заказ оформляется прямо в ней.\n\n` +
-      `${groupUrl}\n\n` +
-      `После подписки нажмите кнопку «✅ Я вступил» ниже.`,
-    keyboard: Keyboard.builder()
-      .urlButton({ label: "🔔 Подписаться", url: groupUrl })
-      .row()
-      .textButton({ label: "✅ Я вступил", payload, color: "positive" })
-      .inline(),
-  });
+  const keyboard = Keyboard.builder()
+    .urlButton({ label: "🔔 Подписаться", url: groupUrl })
+    .row()
+    .textButton({ label: "✅ Я вступил", payload, color: "positive" })
+    .inline();
+  if (!refCode || !denomination) {
+    await ctx.reply({
+      message:
+        `⭐ Чтобы продолжить, подпишитесь на наше сообщество 👇 ${SUB_GATE_WHY}\n\n` +
+        `${groupUrl}\n\n` +
+        `После подписки нажмите кнопку «✅ Я вступил» ниже.`,
+      keyboard,
+    });
+    return;
+  }
+  // Ник со страницы кода — проверяем аккаунт ДО подписки (13.12.2026).
+  const row = await db.wbCode.findFirst({
+    where: { code: { equals: refCode, mode: "insensitive" } },
+    select: { robloxNick: true, selectedGamepassId: true },
+  }).catch(() => null);
+  const nick = row && !row.selectedGamepassId && typeof row.robloxNick === "string" && /^[A-Za-z0-9_]{3,20}$/.test(row.robloxNick)
+    ? row.robloxNick
+    : null;
+  const text = (check: "checking" | string[] | null) =>
+    plainText(subGateOrderText({ code: refCode, denomination, nick, check, channel: "vk", groupUrl }));
+  const sent: any = await ctx.reply({ message: text(nick ? "checking" : null), keyboard });
+  if (!nick) return;
+  const lines = await gateCheckLines(nick, denomination);
+  const edit = buildVkEditInPlace(ctx, ctx.senderId, sent);
+  await edit({ message: text(lines), keyboard });
 }
 
 // ── Бесшовный гейт (PLAN +5.D): stash текста, съеденного idle-гейтом ─────────
@@ -1819,8 +1835,7 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
     await ctx.reply({
       message:
         "👋 Привет! Я бот RobloxBank — помогу получить робуксы 💎\n\n" +
-        "⭐ Подпишитесь на наше сообщество 👇\n" +
-        "После подписки бот точнее находит геймпассы по нику и вы получите персональную инструкцию — заказ оформляется прямо в ней.\n\n" +
+        `⭐ Подпишитесь на наше сообщество 👇 ${SUB_GATE_WHY}\n\n` +
         `${coldGroupUrl}\n\n` +
         "🔑 Есть код с WB-карты? Напишите его прямо сюда.\n" +
         "💎 Нет кода? Можно купить Robux напрямую — без карты WB, быстрее и выгоднее.",
@@ -3796,6 +3811,10 @@ async function showVkQuestPlan(
     owned: OwnedPass[];
     /** Видны ли игры аккаунта — чтобы пустой результат не звучал как «игры нет». */
     gamesVisibility?: GamesVisibility | null;
+    /** Год аккаунта для карточки «Проверили аккаунт» (аватар ВК не показывает). */
+    account?: AccountFacts | null;
+    /** Карточка после ввода ника (13.12.2026): сохранённым ключом создаём сами. */
+    fromNick?: boolean;
   },
   edit?: (payload: { message: string; keyboard?: unknown }) => Promise<void>,
 ): Promise<CheckPlan> {
@@ -3821,11 +3840,52 @@ async function showVkQuestPlan(
       wbCode: opts.wbCode,
       gamesVisibility: opts.gamesVisibility,
       storedKey,
+      owned: opts.owned,
+      account: opts.account,
     }),
     "VK/quest-result",
     edit,
   );
+  // Ключ от этого аккаунта уже у нас — создаём сами, клиент ничего не жмёт.
+  if (opts.fromNick && storedKey && gamepassAutocreateEnabled() && targetsToCreate(plan).length > 0) {
+    await handleQuestStoredKey(ctx, vkUserId);
+  }
   return plan;
+}
+
+/**
+ * Пасс создан по ключу (присланному или сохранённому): сообщаем и сразу
+ * оформляем заказ (13.12.2026) — пасс сделали мы сами на аккаунте владельца
+ * ключа, переспрашивать «это ваш?» нечего. Зеркало `finishKeyCreated` в TG.
+ */
+async function finishVkKeyCreated(
+  ctx: MessageContext,
+  vkUserId: number,
+  quest: { wbCode: string; denomination: number; nick: string; owned: OwnedPass[]; gamesVisibility?: GamesVisibility | null },
+  created: Array<{ gamePassId: number | string; name?: string | null; priceInRobux: number }>,
+  showResult: (payload: string | { message: string; keyboard?: unknown }) => Promise<void>,
+): Promise<void> {
+  heldGameKeys.drop(vkUserId);
+  setState(vkUserId, { type: "AWAITING_LINK", wbCode: quest.wbCode, denomination: quest.denomination });
+  await showResult(
+    `✅ Геймпасс готов\n\n${keyCreateSuccessText(created.map((c) => c.priceInRobux), quest.nick)}\n\nОформляем заказ — это несколько секунд.`,
+  );
+  const owned: OwnedPass[] = [
+    ...quest.owned,
+    ...created.map((c) => ({
+      gamepassId: String(c.gamePassId),
+      name: c.name || `Пасс ${c.priceInRobux}`,
+      price: c.priceInRobux,
+      isForSale: true,
+    })),
+  ];
+  const plan = planFromOwned(quest.denomination, owned);
+  setQuestPlan(vkUserId, { wbCode: quest.wbCode, denomination: quest.denomination, nick: quest.nick, plan, owned, gamesVisibility: quest.gamesVisibility ?? null });
+  if (planIsReady(plan)) {
+    await handleQuestConfirm(ctx, vkUserId);
+    return;
+  }
+  await showVkQuestPlan(ctx, vkUserId, { wbCode: quest.wbCode, denomination: quest.denomination, nick: quest.nick, owned });
 }
 
 async function handleRobloxNickInput(
@@ -3919,7 +3979,15 @@ async function handleRobloxNickInput(
   await showVkQuestPlan(
     ctx,
     vkUserId,
-    { wbCode, denomination, nick, owned, gamesVisibility: outcome.games?.visibility },
+    {
+      wbCode,
+      denomination,
+      nick,
+      owned,
+      gamesVisibility: outcome.games?.visibility,
+      account: { ...outcome.account, gamesCount: outcome.games?.count ?? null },
+      fromNick: true,
+    },
     showResult,
   );
 }
@@ -4048,25 +4116,11 @@ async function handleQuestStoredKey(ctx: MessageContext, vkUserId: number): Prom
       if (stored) heldGameKeys.hold(vkUserId, stored.key);
     }
     if (await quietKeyVk(vkUserId, { wbCode: quest.wbCode, nick: quest.nick, code: outcome.error ?? null, title: verdict.title, text: verdict.text }, showResult)) return;
-    await showVkQuest(ctx, questKeyFailScreen({ verdict, wbCode: quest.wbCode, nick: quest.nick }), "VK/quest-keyfail", showResult);
+    await showVkQuest(ctx, questKeyFailScreen({ verdict, wbCode: quest.wbCode, nick: quest.nick, scopes: outcome.keyScopes }), "VK/quest-keyfail", showResult);
     if (verdict.placeHelp) await sendPlaceHelpVk(ctx, vkUserId, verdict.placeHelp, { wbCode: quest.wbCode, denomination: quest.denomination, nick: quest.nick });
     return;
   }
-  await showResult(`✅ Сделали за вас\n\n${keyCreateSuccessText(outcome.created.map((c) => c.priceInRobux), quest.nick)}`);
-  await showVkQuestPlan(ctx, vkUserId, {
-    wbCode: quest.wbCode,
-    denomination: quest.denomination,
-    nick: quest.nick,
-    owned: [
-      ...quest.owned,
-      ...outcome.created.map((c) => ({
-        gamepassId: String(c.gamePassId),
-        name: c.name || `Пасс ${c.priceInRobux}`,
-        price: c.priceInRobux,
-        isForSale: true,
-      })),
-    ],
-  });
+  await finishVkKeyCreated(ctx, vkUserId, quest, outcome.created, showResult);
 }
 
 /** Ветка «сделаем за тебя»: просим ключ. */
@@ -4369,25 +4423,7 @@ async function handleVkApiKeyInput(
   }
 
   if (!outcome.error && outcome.created.length > 0 && quest) {
-    setState(vkUserId, { type: "AWAITING_LINK", wbCode: pending.wbCode, denomination: pending.denomination });
-    const owned: OwnedPass[] = [
-      ...quest.owned,
-      ...outcome.created.map((c) => ({
-        gamepassId: String(c.gamePassId),
-        name: c.name || `Пасс ${c.priceInRobux}`,
-        price: c.priceInRobux,
-        isForSale: true,
-      })),
-    ];
-    await showResult(
-      `✅ Сделали за вас\n\n${keyCreateSuccessText(outcome.created.map((c) => c.priceInRobux), quest.nick)}`,
-    );
-    await showVkQuestPlan(ctx, vkUserId, {
-      wbCode: quest.wbCode,
-      denomination: quest.denomination,
-      nick: quest.nick,
-      owned,
-    });
+    await finishVkKeyCreated(ctx, vkUserId, quest, outcome.created, showResult);
     return;
   }
 
@@ -4412,7 +4448,7 @@ async function handleVkApiKeyInput(
   if (!verdict.switchTo && await quietKeyVk(vkUserId, { wbCode: pending.wbCode, nick: pending.nick, code: outcome.error ?? null, title: verdict.title, text: verdict.text }, showResult)) return;
   await showVkQuest(
     ctx,
-    questKeyFailScreen({ verdict, wbCode: pending.wbCode, nick: pending.nick }),
+    questKeyFailScreen({ verdict, wbCode: pending.wbCode, nick: pending.nick, scopes: outcome.keyScopes }),
     "VK/quest-keyfail",
     showResult,
   );

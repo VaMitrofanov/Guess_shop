@@ -21,6 +21,7 @@
  */
 
 import {
+  robloxProfileById,
   searchGamepassesByNickRouted,
   type GamepassSearchResult,
 } from "./roblox";
@@ -31,8 +32,14 @@ interface AnnotatedGamepass extends GamepassSearchResult {
   isPriceMatch: boolean;
 }
 
-/** Видны ли игры аккаунта; `undefined` — старый мост, различить нельзя. */
-type GamesInfo = { games?: { visibility: GamesVisibility; count: number } };
+/**
+ * Видны ли игры аккаунта; `undefined` — старый мост, различить нельзя.
+ * `account` — аватар и дата создания для карточки «Проверили аккаунт» (13.12.2026).
+ */
+type GamesInfo = {
+  games?: { visibility: GamesVisibility; count: number };
+  account?: { avatarUrl: string | null; created: string | null };
+};
 
 export type GamepassSearchOutcome =
   | { status: "user_not_found"; nick: string;           expectedPrice: number }
@@ -55,9 +62,15 @@ export async function searchGamepassesByNick(
     return { status: "user_not_found", nick, expectedPrice };
   }
   const userId = Number(account.id);
+  // По нику Roblox не отдаёт дату создания — дочитываем по id (мост, ≤ 4 с).
+  const byId = account.created ? null : await robloxProfileById(userId).catch(() => null);
+  const accountFacts = {
+    avatarUrl: account.avatarUrl ?? byId?.avatarUrl ?? null,
+    created: account.created ?? byId?.created ?? null,
+  };
 
   if (raw.length === 0) {
-    return { status: "no_gamepasses", nick, expectedPrice, userId, games };
+    return { status: "no_gamepasses", nick, expectedPrice, userId, games, account: accountFacts };
   }
 
   const annotated: AnnotatedGamepass[] = raw
@@ -70,5 +83,5 @@ export async function searchGamepassesByNick(
   const matches    = annotated.filter(g =>  g.isPriceMatch);
   const nonMatches = annotated.filter(g => !g.isPriceMatch);
 
-  return { status: "ok", nick, expectedPrice, userId, all: annotated, matches, nonMatches, games };
+  return { status: "ok", nick, expectedPrice, userId, all: annotated, matches, nonMatches, games, account: accountFacts };
 }

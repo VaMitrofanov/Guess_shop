@@ -700,7 +700,7 @@ export default function KeyCreate({ targets, nick, code, initialPlatform = "mobi
                 вместо этого новый ключ — вставь его в поле выше.
               </div>
               <button className="wbi-bigcheck" style={{ marginTop: 12 }} onClick={() => void run()} disabled={!apiKey.trim()}>
-                {`🔑 Право добавил — создать ${prices.length > 1 ? "пассы" : "пасс"}`}
+                {"🔄 Поправил — проверить"}
               </button>
               {error === "no_universe" && (
               <details style={{ marginTop: 12 }}>
@@ -732,7 +732,7 @@ export default function KeyCreate({ targets, nick, code, initialPlatform = "mobi
                 вместо этого новый ключ — вставь его в поле выше.
               </div>
               <button className="wbi-bigcheck" style={{ marginTop: 12 }} onClick={() => void run()} disabled={!apiKey.trim()}>
-                {`🔑 Право добавил — создать ${prices.length > 1 ? "пассы" : "пасс"}`}
+                {"🔄 Поправил — проверить"}
               </button>
             </div>
           )}

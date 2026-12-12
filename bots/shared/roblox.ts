@@ -1503,6 +1503,35 @@ async function lookupRobloxUserId(username: string): Promise<number | "not_found
   }
 }
 
+/**
+ * Профиль по id через мост (VK-бот в РФ), иначе напрямую — для даты создания
+ * аккаунта в карточке «Проверили аккаунт» (13.12.2026): по нику Roblox её не
+ * отдаёт. `null` — не ответил за 4 секунды; карточка обходится без года.
+ */
+export async function robloxProfileById(userId: number | string): Promise<{ created: string | null; avatarUrl: string | null } | null> {
+  const id = String(userId).trim();
+  if (!/^\d{1,20}$/.test(id)) return null;
+  const bridgeUrl = process.env.VALIDATOR_SOURCE_URL?.trim();
+  if (bridgeUrl) {
+    try {
+      const key = process.env.VALIDATOR_KEY?.trim();
+      const res = await fetch(`${bridgeUrl.replace(/\/+$/, "")}/roblox-user?userId=${encodeURIComponent(id)}`, {
+        headers: { Accept: "application/json", ...(key ? { "x-validator-key": key } : {}) },
+        signal: AbortSignal.timeout(4_000),
+      });
+      const body: any = await res.json().catch(() => null);
+      if (body?.ok === true && body.user) {
+        return { created: typeof body.user.created === "string" ? body.user.created : null, avatarUrl: typeof body.user.avatarUrl === "string" ? body.user.avatarUrl : null };
+      }
+    } catch { /* мост молчит — напрямую */ }
+  }
+  const profile = await Promise.race([
+    getRobloxUserProfileDirect({ userId: id }).catch(() => null),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), 4_000).unref?.()),
+  ]);
+  return profile ? { created: profile.created ?? null, avatarUrl: profile.avatarUrl } : null;
+}
+
 // Владелец ключа из строки ключа — `api-key-owner.ts` (общий с вебом).
 export { apiKeyOwnerId } from "./api-key-owner";
 /**
