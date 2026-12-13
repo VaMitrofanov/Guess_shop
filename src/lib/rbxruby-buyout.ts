@@ -16,6 +16,7 @@ import { sendTelegramMessage } from "@/lib/telegram";
 import { buysByRate, summarizeRate, trackRate, type RateBucket, type RateStats, type RateSummary } from "@/lib/rbxruby-rate-stats";
 import { adminTargets, type AdminTopic } from "../../bots/shared/admin-route";
 import { formatAdminNotice, orderRef } from "../../bots/shared/notify-format";
+import { loadSnapshotNoticeLine } from "../../bots/shared/buyer-snapshot";
 import { humanNoteLine, prependNote } from "../../bots/shared/order-hold";
 import {
   RBXRUBY_OPEN,
@@ -968,7 +969,8 @@ async function submit(c: Candidate, pass: Extract<PassCheck, { ok: true }>, acto
     await addNote(c.id, `RBXRUBY не принял заказ: ${msg}`);
     await alert("buyout", formatAdminNotice({
       marker: "action", zone: "ВЫКУП", title: "RBXRUBY не принял заказ",
-      lines: [orderRef({ code: c.wbCode, denomination: c.amount }, []), esc(msg), "Заказ вернулся в «К выкупу»."],
+      // 🧾 У клиента сейчас (`buyer-snapshot.ts`, 13.12.2026): ник, пасс, ключ — без карточки.
+      lines: [orderRef({ code: c.wbCode, denomination: c.amount }, []), esc(msg), "Заказ вернулся в «К выкупу».", await loadSnapshotNoticeLine(prisma, { orderId: c.id })],
       next: null,
     }));
     return false;
@@ -1117,7 +1119,7 @@ export async function applyRbxrubyState(orderId: string, info: RbxrubyOrder): Pr
   await addNote(orderId, `RBXRUBY: ${info.status} — ${why}`);
   await alert("buyout", formatAdminNotice({
     marker: "action", zone: "ВЫКУП", title: `RBXRUBY: ${info.status === "Error" ? "ошибка" : "отменён"}`,
-    lines: [orderRef({ code: order.wbCode, denomination: order.amount }, []), esc(String(why)), "Заказ вернулся в «К выкупу», автоматом повторно не пойдёт."],
+    lines: [orderRef({ code: order.wbCode, denomination: order.amount }, []), esc(String(why)), "Заказ вернулся в «К выкупу», автоматом повторно не пойдёт.", await loadSnapshotNoticeLine(prisma, { orderId })],
     next: null,
   }));
   return "failed";

@@ -294,6 +294,8 @@ export function notifyBuyoutGateBadReview(input: {
   refrozen?: boolean;
   /** Кто это у нас в TG/VK (`buyer-identity.ts`). */
   who?: string[];
+  /** 🧾 «У клиента сейчас» одной строкой (`buyer-snapshot.ts`), уже HTML. */
+  snapshotLine?: string | null;
 }): void {
   const ref: DbsRef = {
     wbOrderId: input.wbOrderId ?? "",
@@ -317,6 +319,7 @@ export function notifyBuyoutGateBadReview(input: {
       `${starsLine(input.stars)}${when ? ` · ${when}` : ""}`,
       text ? `💬 <i>${escapeHtml(text)}</i>` : null,
       claimHoldLine(outcome),
+      input.snapshotLine ?? null,
     ],
     next: "совпадение по имени — если это не он, снять заморозку в карточке",
   }, ref);

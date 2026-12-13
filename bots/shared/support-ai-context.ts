@@ -6,6 +6,8 @@ import { CODE_VIAS, codeOrderContextLine } from "./order-contacts";
 import { NOT_FOREIGN_REVIEW } from "./buyout-gate";
 import { gamepassDiagnosis, orderProblemRu } from "./support-ai-facts";
 import { passPriceFor } from "./wb-question-templates";
+import { loadBuyerSnapshot, snapshotForAi } from "./buyer-snapshot";
+import { ACTIVE_ORDER_STATUSES, PROBLEM_ORDER_STATUSES, inGroup } from "./order-status";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = any;
@@ -117,6 +119,13 @@ export async function loadSupportCustomer(
     const expected = passPriceFor(live.amount);
     const line = await gamepassDiagnosis((live as { gamepassId?: string | null }).gamepassId ?? live.gamepassUrl, expected).catch(() => null);
     if (line) facts.push(`${line} (заказ ${live.wbCode})`);
+  }
+  // 🧾 У клиента сейчас (13.12.2026, `buyer-snapshot.ts`): ник, игра, пасс, ключ —
+  // фактами по живому заказу (или последнему), чтобы не переспрашивать то, что знаем.
+  const snapOrder = rows.find((o) => inGroup(o.status, ACTIVE_ORDER_STATUSES) || inGroup(o.status, PROBLEM_ORDER_STATUSES)) ?? rows[0];
+  if (snapOrder) {
+    const snap = snapshotForAi(await loadBuyerSnapshot(db, { code: snapOrder.wbCode }).catch(() => null));
+    if (snap) facts.push(snap);
   }
   return { context: customerContext({ name: who.name, known, orders, wbNotes, codeOrders, facts }), orders, codeOrders };
 }

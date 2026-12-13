@@ -18,6 +18,7 @@ import { adminTargetsForNotice, replyToRootFor, twaStartappUrl } from "./admin-r
 import { orderThreadRoots } from "./order-thread";
 import { keyResultLabel } from "./order-key-view";
 import type { KeyOutcomeVia } from "./key-outcomes";
+import { loadSnapshotNoticeLine } from "./buyer-snapshot";
 
 /** На каком одинаковом отказе подряд зовём человека. */
 export const KEY_REFUSAL_STREAK = 3;
@@ -113,7 +114,10 @@ export async function watchKeyRefusals(
     const order = code
       ? await db.wbOrder.findFirst({ where: { wbCode: code }, select: { amount: true } }).catch(() => null)
       : null;
-    const snapshotLine = opts.snapshotLine ? await opts.snapshotLine(code, nick).catch(() => null) : null;
+    // 🧾 У клиента сейчас (`buyer-snapshot.ts`): по коду заказа; без кода строки нет.
+    const snapshotLine = opts.snapshotLine
+      ? await opts.snapshotLine(code, nick).catch(() => null)
+      : code ? await loadSnapshotNoticeLine(db, { code }) : null;
     const text = keyRefusalText({ via: entry.via, code, denomination: order?.amount ?? null, nick, streak, snapshotLine });
     const notice = { marker: "action" as const, zone: "ПОДДЕРЖКА" as const };
     const [targets, roots] = await Promise.all([

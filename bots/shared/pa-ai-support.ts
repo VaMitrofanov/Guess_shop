@@ -295,7 +295,8 @@ export function customerContext(input: {
     ].filter(Boolean).join("; "));
   }
   for (const c of (input.codeOrders ?? []).slice(0, 3)) lines.push(c);
-  for (const f of (input.facts ?? []).slice(0, 2)) lines.push(f);
+  // Пруф отзыва, живая проверка пасса и снимок «У клиента сейчас» (13.12.2026).
+  for (const f of (input.facts ?? []).slice(0, 3)) lines.push(f);
   if (input.wbNotes?.length) {
     lines.push("На Wildberries (по его заказам; не пересказывай дословно, учитывай тон — если был плохой отзыв или заявка на возврат, будь внимательнее в формулировках; эскалация — по обычным правилам (плохой отзыв и жалоба — не повод звать человека)):");
     for (const n of input.wbNotes.slice(0, 5)) lines.push(`• ${n}`);

@@ -21,6 +21,7 @@ import { OrderComposition, OrderPlaceBlock } from "../OrderSettingsBlocks";
 import WbClaimPanel from "../WbClaimPanel";
 import ReviewProofPanel from "../ReviewProofPanel";
 import OrderKeyPanel from "../OrderKeyPanel";
+import BuyerSnapshotPanel from "../BuyerSnapshotPanel";
 import { parseGamepassRef, parseGamepassRefs } from "@/lib/gamepass-id";
 import { isUnpaidDirect } from "@/lib/buyout-queue";
 import { gamepassToolsFor, type GamepassToolId } from "@/lib/gamepass-tools";
@@ -3402,6 +3403,10 @@ function OrderCard({
             </div>
           );
         })()}
+
+        {/* 🧾 У клиента сейчас: ник, аккаунт, игра, пасс, ключ, связь — одной
+            строкой, по нажатию шесть строк (холст «Ревью ботов», стр. 3, 13.12.2026). */}
+        {order.status !== "REJECTED" && <BuyerSnapshotPanel code={order.wbCode} token={token} />}
 
         {/* 🧭 Путь покупателя: чего ждём, касания, «Следующий шаг». Между
             пассом и заметками (макет «Карточка заказа v2», 28.10.2026). */}

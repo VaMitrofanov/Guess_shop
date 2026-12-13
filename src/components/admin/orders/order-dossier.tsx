@@ -34,6 +34,7 @@ import { canOrderAction, ORDER_ACTION_OFF_LABEL, ORDER_ACTIONS } from "@/lib/ord
 import OrderPlaceBox from "./order-place";
 import WbClaimPanel from "@/app/twa/_components/WbClaimPanel";
 import ReviewProofPanel from "@/app/twa/_components/ReviewProofPanel";
+import BuyerSnapshotPanel from "@/app/twa/_components/BuyerSnapshotPanel";
 
 const TONE_CLASS: Record<BuyoutTone, string> = {
   green: styles.toneGreen, red: styles.toneRed, orange: styles.toneOrange, neutral: styles.toneNeutral, muted: styles.toneMuted,
@@ -525,6 +526,8 @@ export default function OrderDossier({
                 )}
               </section>
             )}
+            {/* 🧾 У клиента сейчас — тот же снимок, что в TWA и в уведах (13.12.2026). */}
+            {order.status !== "REJECTED" && <BuyerSnapshotPanel key={order.wbCode} code={order.wbCode} token="" defaultOpen />}
             {/* 👤 Покупатель: история и рефералы (16.11.2026). */}
             {buyerInfo && (
               <div className={styles.box}>

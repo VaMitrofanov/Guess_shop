@@ -135,6 +135,7 @@ import {
   WB_CANCEL_BY_SELLER_CHAT,
 } from "./wb-cancel-mode";
 import { moveOrder, type OrderMoveDb } from "./order-status";
+import { loadSnapshotNoticeLine } from "./buyer-snapshot";
 
 const WORKER_STREAM = "wb-dbs-worker";
 const EVENTS_STREAM = "wb-buyer-chat-events";
@@ -2486,6 +2487,8 @@ async function syncBuyoutGate(db: Db, out: WbDeliverySyncResult) {
       text: reviewText(d.review),
       reviewedAt: d.review.createdDate ? new Date(d.review.createdDate) : null,
       refrozen: gateReleased.has(d.wbCode) || manualReleased.has(d.wbCode),
+      // 🧾 У клиента сейчас (`buyer-snapshot.ts`, 13.12.2026); заказа ещё нет — строки нет.
+      snapshotLine: internalByCode.get(d.wbCode) ? await loadSnapshotNoticeLine(db, { code: d.wbCode }) : null,
     });
   }
   for (const r of res.released) {

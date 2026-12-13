@@ -18,6 +18,7 @@ import { formatAdminNotice, orderRef } from "./notify-format";
 import { adminTargetsForNotice, chronicleInChat, replyToRootFor, twaStartappUrl } from "./admin-route";
 import { orderThreadRoots } from "./order-thread";
 import { recordBuyerDeadEnd, type BuyerStepClient } from "./buyer-step";
+import { loadSnapshotNoticeLine } from "./buyer-snapshot";
 
 export const GAMEPASS_STUCK_AFTER = 3;
 const DAY_MS = 24 * 3_600_000;
@@ -63,6 +64,8 @@ export function gamepassStuckText(input: {
   /** Уже HTML (ссылка на профиль) — вызывающий экранирует сам. */
   buyerHtml: string | null;
   attempts: GamepassFail[];
+  /** 🧾 «У клиента сейчас» одной строкой (`buyer-snapshot.ts`), уже HTML. */
+  snapshotLine?: string | null;
 }): string {
   const last = input.attempts[input.attempts.length - 1];
   const details = [...new Set(input.attempts.map((a) => a.detail))];
@@ -76,6 +79,7 @@ export function gamepassStuckText(input: {
         input.via === "tg-bot" ? "TG" : "VK",
       ]),
       `🎫 <code>${escapeHtml(last?.passId ?? "—")}</code> · ${input.attempts.length} попытки: ${escapeHtml(details.join("; "))}`,
+      input.snapshotLine ?? null,
     ],
   });
 }
@@ -106,7 +110,8 @@ export async function reportGamepassFail(
     const buyerHtml = typeof input.buyerHtml === "function"
       ? await input.buyerHtml().catch(() => null)
       : input.buyerHtml;
-    const text = gamepassStuckText({ ...input, buyerHtml, attempts });
+    const snapshotLine = input.wbCode ? await loadSnapshotNoticeLine(db, { code: input.wbCode }) : null;
+    const text = gamepassStuckText({ ...input, buyerHtml, attempts, snapshotLine });
     const notice = { marker: "waiting" as const, zone: "ПОДДЕРЖКА" as const };
     const [targets, roots] = await Promise.all([
       adminTargetsForNotice(notice),

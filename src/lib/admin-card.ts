@@ -5,6 +5,7 @@ import { resolveWbOrderRef } from "../../bots/shared/wb-order-source";
 import { orderCardRoots } from "../../bots/shared/order-thread";
 import { refreshDbsCardByCode } from "../../bots/shared/wb-dbs-thread";
 import { adminOrderCardCopy, buildAdminOrderCardText } from "../../bots/shared/admin-order-card";
+import { loadSnapshotNoticeLine } from "../../bots/shared/buyer-snapshot";
 
 /**
  * Карточка «ждёт выкупа» для заказа, собранного на сайте.
@@ -34,6 +35,8 @@ interface WebOrderCard {
   viaKey?: boolean;
   /** Заказ закрывается несколькими пассами — части покупают разные аккаунты. */
   splitParts?: { gamepassId: string; amount: number }[];
+  /** 🧾 «У клиента сейчас» одной строкой (`buyer-snapshot.ts`), уже HTML. */
+  snapshotLine?: string | null;
 }
 
 export function buildWebOrderCardText(
@@ -67,7 +70,9 @@ export async function sendWebOrderCard(order: WebOrderCard): Promise<void> {
   // У DBS-заказа корень ветки — живая карточка; у обычного WB-заказа её нет, и
   // корнем становится карточка активации кода («⌛ Ожидаем ссылку»).
   const threadRoots = wbRef.cardMessages ? null : await orderCardRoots(prisma, order.wbCode);
-  const text = buildWebOrderCardText(order, Date.now(), wbRef.wbOrderId, wbRef.source);
+  // 🧾 У клиента сейчас — одной строкой из снимка (`buyer-snapshot.ts`, 13.12.2026).
+  const snapshotLine = order.snapshotLine ?? await loadSnapshotNoticeLine(prisma, { code: order.wbCode });
+  const text = buildWebOrderCardText({ ...order, snapshotLine }, Date.now(), wbRef.wbOrderId, wbRef.source);
 
   const twaUrl = `https://robloxbank.ru/twa?q=${encodeURIComponent(order.wbCode)}`;
   // Копия ID — кнопкой Telegram (copy_text), без бота; «Открыть в TWA» в беседе

@@ -53,6 +53,8 @@ export interface AdminOrderCardInput {
   title?: string;
   /** Карточка отправлена с сайта — к источнику добавляется «(сайт)». */
   fromSite?: boolean;
+  /** 🧾 «У клиента сейчас» одной строкой (`buyer-snapshot.ts`), уже HTML. */
+  snapshotLine?: string | null;
 }
 
 export interface AdminOrderCardContext {
@@ -136,6 +138,7 @@ export function buildAdminOrderCardText(order: AdminOrderCardInput, ctx: AdminOr
       order.paidLine || null,
       whoLine,
       passLine,
+      order.snapshotLine || null,
     ],
     next: order.heldReason
       ? "проверить причину заморозки; выкуп — только после разморозки"

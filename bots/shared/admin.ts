@@ -64,6 +64,7 @@ export function generateDirectCode(): string {
 
 export { SUPPORT_CONTEXT_LABELS } from "./support-context-labels";
 import { SUPPORT_CONTEXT_LABELS } from "./support-context-labels";
+import { loadSnapshotNoticeLine } from "./buyer-snapshot";
 
 export interface SupportAlertPayload {
   platform:     "TG" | "VK";
@@ -916,8 +917,10 @@ export async function sendAdminOrderCard(order: OrderCardPayload): Promise<numbe
   // корнем становится карточка активации кода («⌛ Ожидаем ссылку»).
   const threadRoots = wbRef.cardMessages ? null : await orderCardRoots(db, order.wbCode);
   const orderSource = order.orderSource ?? wbRef.source;
+  // 🧾 У клиента сейчас — одной строкой из снимка (`buyer-snapshot.ts`, 13.12.2026).
+  const snapshotLine = await loadSnapshotNoticeLine(db, { code: order.wbCode });
   // Текст карточки — общий с сайтом (bots/shared/admin-order-card.ts, с 12.12.2026).
-  const text = buildAdminOrderCardText(order, { wbOrderId: wbRef.wbOrderId, orderSource });
+  const text = buildAdminOrderCardText({ ...order, snapshotLine }, { wbOrderId: wbRef.wbOrderId, orderSource });
 
   // Кнопки: копия ID (Telegram копирует сам, без бота) и заказ в TWA. В беседе
   // `web_app` превращается в ссылку `t.me/<бот>?startapp=<код>` (groupSafeMarkup).
