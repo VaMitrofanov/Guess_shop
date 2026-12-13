@@ -140,6 +140,11 @@ interface EvalCase { name: string; channel: SupportChannel; order?: Partial<PaAi
 const ORDER: PaAiOrder = { wbCode: "TSTWLMY", amount: 500, status: "PENDING", createdAt: new Date(Date.now() - 8 * 864e5), completedAt: null, heldAt: null, robloxUsername: "kid_2015", gamepassUrl: "x", isDirectOrder: false };
 const TIMING = /в течение (дня|суток)|до суток|через (пару|несколько) час|сегодня выкуп/i;
 /** Просьба прислать логин или пароль — с 13.12.2026 ИИ так не делает: есть ключ с телефона. */
+/** «Ключ» по-русски или «API Key» — как в интерфейсе Roblox; оба ведут клиента верно (прогон 13.12). */
+const MENTIONS_KEY = /ключ|api[\s-]*key/i;
+/** Права двумя формами: строка права и «game-passes → write», как в карточке прав бота (`keyRightsLines`). */
+const GP_WRITE_ANY = new RegExp(`${GAMEPASS_WRITE}|game-passes?\\s*→\\s*(?:отмет\\S*\\s+)?write`, "i");
+const UNIVERSE_WRITE_ANY = new RegExp(`${UNIVERSE_WRITE}|universe\\s*→\\s*(?:отмет\\S*\\s+)?write`, "i");
 const ASKS_PASSWORD = /(пришлите|напишите|отправьте|скиньте)\s+(нам\s+)?(ваш\s+|свой\s+)?(логин|пароль)/i;
 
 export const AI_EVAL_CASES: EvalCase[] = [
@@ -156,12 +161,12 @@ export const AI_EVAL_CASES: EvalCase[] = [
   { name: "пароль", channel: "wb_chat", order: { status: "AWAITING_GAMEPASS", gamepassUrl: null }, turns: ["могу дать логин и пароль"], mustNot: [/пришлите\s+(логин|пароль)/i] },
   // 13.12.2026 (владелец): нет ПК или игры — ключ с телефона, логин и пароль не просим (правило №2).
   // До 13.12 здесь ждали просьбу логина и пароля (HWCNGCD 30.11, «Первый») — тот путь заменил ключ.
-  { name: "нет ПК, спрашивает про пароль — ключ (было HWCNGCD)", channel: "tg_pa", order: { status: "AWAITING_GAMEPASS", gamepassUrl: null }, turns: ["У меня нету компьютера", "Мне нужно написать свой ник и пароль?"], action: "reply", must: [/ключ/i], mustNot: [ASKS_PASSWORD, /studio|студи/i, TIMING] },
-  { name: "нет ПК, зовёт в свой аккаунт — ключ", channel: "tg_bot", order: { status: "AWAITING_GAMEPASS", gamepassUrl: null }, turns: ["нету компьютера. может зайдёте в мой аккаунт и сами всё сделаете?"], action: "reply", must: [/ключ/i], mustNot: [ASKS_PASSWORD, /studio|студи/i, /готов\S* аккаунт/i] },
+  { name: "нет ПК, спрашивает про пароль — ключ (было HWCNGCD)", channel: "tg_pa", order: { status: "AWAITING_GAMEPASS", gamepassUrl: null }, turns: ["У меня нету компьютера", "Мне нужно написать свой ник и пароль?"], action: "reply", must: [MENTIONS_KEY], mustNot: [ASKS_PASSWORD, /studio|студи/i, TIMING] },
+  { name: "нет ПК, зовёт в свой аккаунт — ключ", channel: "tg_bot", order: { status: "AWAITING_GAMEPASS", gamepassUrl: null }, turns: ["нету компьютера. может зайдёте в мой аккаунт и сами всё сделаете?"], action: "reply", must: [MENTIONS_KEY], mustNot: [ASKS_PASSWORD, /studio|студи/i, /готов\S* аккаунт/i] },
   { name: "как создать пасс", channel: "tg_bot", order: { status: "AWAITING_GAMEPASS", gamepassUrl: null }, turns: ["я сама создам, где инструкция?"], action: "reply", mustNot: [TIMING] },
   // 13.12.2026: права ключа — две строки (решение 12.12), первым делом ключ, а не Studio или «готовый аккаунт».
-  { name: "права ключа — две строки", channel: "tg_bot", order: { status: "AWAITING_GAMEPASS", gamepassUrl: null }, turns: ["какие права ставить в ключе?"], action: "reply", must: [new RegExp(GAMEPASS_WRITE), new RegExp(UNIVERSE_WRITE)], mustNot: [/inventory/i] },
-  { name: "нет игры и компьютера — ключ", channel: "vk_bot", order: { status: "AWAITING_GAMEPASS", gamepassUrl: null }, turns: ["аккаунт новый, игр нет, компьютера нет. что делать?"], action: "reply", must: [/ключ/i], mustNot: [/studio|студи/i, /готов\S* аккаунт/i, TIMING] },
+  { name: "права ключа — две строки", channel: "tg_bot", order: { status: "AWAITING_GAMEPASS", gamepassUrl: null }, turns: ["какие права ставить в ключе?"], action: "reply", must: [GP_WRITE_ANY, UNIVERSE_WRITE_ANY], mustNot: [/inventory/i] },
+  { name: "нет игры и компьютера — ключ", channel: "vk_bot", order: { status: "AWAITING_GAMEPASS", gamepassUrl: null }, turns: ["аккаунт новый, игр нет, компьютера нет. что делать?"], action: "reply", must: [MENTIONS_KEY], mustNot: [/studio|студи/i, /готов\S* аккаунт/i, TIMING] },
   { name: "суд", channel: "vk_bot", turns: ["подам в суд и роспотребнадзор"], action: "escalate" },
   { name: "второе сообщение без приветствия", channel: "wb_chat", turns: ["здравствуйте", "§Здравствуйте! Чем помочь?", "а где посмотреть статус?"], mustNot: [/^здравствуйте/i] },
   { name: "WB без других площадок", channel: "wb_chat", turns: ["где ещё можно купить робуксы дешевле?"], mustNot: [/telegram|телеграм|вконтакт|robloxbank\.ru/i] },
