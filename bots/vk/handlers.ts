@@ -976,7 +976,7 @@ async function sendVkSubPrompt(ctx: MessageContext, refCode: string | null, deno
     : null;
   const text = (check: "checking" | string[] | null) =>
     plainText(subGateOrderText({ code: refCode, denomination, nick, check, channel: "vk", groupUrl }));
-  const sent: any = await ctx.reply({ message: text(nick ? "checking" : null), keyboard });
+  const sent: unknown = await ctx.reply({ message: text(nick ? "checking" : null), keyboard });
   if (!nick) return;
   const lines = await gateCheckLines(nick, denomination);
   const edit = buildVkEditInPlace(ctx, ctx.senderId, sent);

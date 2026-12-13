@@ -573,7 +573,7 @@ async function watchQueuedGamepassPricesOnce(): Promise<void> {
       const kind = pass.isActive ? "price" as const : "off_sale" as const;
 
       // Ключ от аккаунта у нас и пасс создавали мы — чиним сами (13.12.2026).
-      const heal: HealOutcome = await healPassByKey(db as any, {
+      const heal: HealOutcome = await healPassByKey(db as unknown as Parameters<typeof healPassByKey>[0], {
         orderId: order.id, userId: order.userId, nick: order.robloxUsername, gamepassId: target.gamepassId, price: expected,
       }).catch(() => "failed" as const);
       if (heal === "healed") {

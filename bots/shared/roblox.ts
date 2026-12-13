@@ -1519,7 +1519,7 @@ export async function robloxProfileById(userId: number | string): Promise<{ crea
         headers: { Accept: "application/json", ...(key ? { "x-validator-key": key } : {}) },
         signal: AbortSignal.timeout(4_000),
       });
-      const body: any = await res.json().catch(() => null);
+      const body = (await res.json().catch(() => null)) as { ok?: unknown; user?: { created?: unknown; avatarUrl?: unknown } } | null;
       if (body?.ok === true && body.user) {
         return { created: typeof body.user.created === "string" ? body.user.created : null, avatarUrl: typeof body.user.avatarUrl === "string" ? body.user.avatarUrl : null };
       }

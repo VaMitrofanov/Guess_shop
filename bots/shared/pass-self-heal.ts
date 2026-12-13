@@ -18,7 +18,9 @@ import { getGamepassDetails, patchGamePassOnSaleDirect } from "./roblox";
 import { loadRobloxApiKey, loadRobloxApiKeyForUser } from "./roblox-api-key-store";
 
 type HealDb = {
-  orderEvent: { findUnique: (args: any) => Promise<{ payload: unknown } | null> };
+  orderEvent: {
+    findUnique: (args: { where: { idempotencyKey: string }; select: { payload: true } }) => Promise<{ payload: unknown } | null>;
+  };
 } & Parameters<typeof loadRobloxApiKeyForUser>[0];
 
 export type HealOutcome = "healed" | "no_key" | "no_universe" | "failed";

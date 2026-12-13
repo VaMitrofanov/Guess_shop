@@ -3301,7 +3301,7 @@ async function sendOrderSubGate(ctx: any, code: string, denomination: number, ro
   const lines = await gateCheckLines(nick, denomination);
   await ctx.telegram
     .editMessageText(ctx.chat.id, sent.message_id, undefined, subGateOrderText({ code, denomination, nick, check: lines, channel: "tg" }), extra)
-    .catch((err: any) => console.warn("[TG] gate edit:", err?.message ?? err));
+    .catch((err: unknown) => console.warn("[TG] gate edit:", err instanceof Error ? err.message : err));
 }
 
 /**
@@ -3609,13 +3609,13 @@ async function runStoredKeyCreate(bot: Telegraf, ctx: any): Promise<void> {
   const chatId = ctx.chat?.id ?? ctx.from.id;
   const edit = async (text: string, extra: Record<string, unknown>) => {
     try {
-      await bot.telegram.editMessageText(chatId, working.message_id, undefined, text, extra as any);
+      await bot.telegram.editMessageText(chatId, working.message_id, undefined, text, extra as Parameters<typeof bot.telegram.editMessageText>[4]);
     } catch {
       await ctx.reply(text, extra);
     }
   };
 
-  const outcome = await createPassesWithStoredKey(db as any, {
+  const outcome = await createPassesWithStoredKey(db as unknown as Parameters<typeof createPassesWithStoredKey>[0], {
     userId,
     nick: quest.nick,
     targets: prices,
@@ -3639,7 +3639,7 @@ async function runStoredKeyCreate(bot: Telegraf, ctx: any): Promise<void> {
     // Игры по нику не видны: сохранённый ключ годный, ждём ссылку на игру
     // следующим сообщением — тем же путём, что и присланный ключ.
     if (verdict.needsGameLink) {
-      const stored = await loadRobloxApiKeyForUser(db as any, userId, quest.nick).catch(() => null);
+      const stored = await loadRobloxApiKeyForUser(db as unknown as Parameters<typeof loadRobloxApiKeyForUser>[0], userId, quest.nick).catch(() => null);
       if (stored) {
         heldGameKeys.hold(ctx.from.id, stored.key);
         pendingApiKey.set(ctx.from.id, { wbCode: quest.wbCode, denomination: quest.denomination, nick: quest.nick });
