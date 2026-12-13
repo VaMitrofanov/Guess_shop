@@ -61,7 +61,7 @@ export interface MatchedOrder {
 }
 
 interface ManualValidation {
-  code?: { ok: boolean; error?: string; denomination?: number; claimedBy?: RebindUser | null; existing?: MatchedOrder | null; frozen?: boolean };
+  code?: { ok: boolean; error?: string; denomination?: number; claimedBy?: RebindUser | null; existing?: MatchedOrder | null; frozen?: boolean; dbs?: boolean };
   gamepass?: {
     error?: string;
     gamepassId?: string;
@@ -253,6 +253,10 @@ export default function OrderSheet({
   const [newVk, setNewVk] = useState("");
   const [newName, setNewName] = useState("");
   const [notify, setNotify] = useState(true);
+  /** DBS без TG и ВК: оператор явно решил, что клиент есть только в чате WB. */
+  const [noClient, setNoClient] = useState(false);
+  /** Кто, скорее всего, клиент — по нику Roblox (профиль, прошлые заказы). */
+  const [hintsFor, setHintsFor] = useState<{ nick: string; users: Array<RebindUser & { reason?: string }> }>({ nick: "", users: [] });
   const [client, setClient] = useState<RebindUser | null>(null);
   const [clientQuery, setClientQuery] = useState("");
   const [clientResults, setClientResults] = useState<RebindUser[]>([]);
@@ -328,6 +332,27 @@ export default function OrderSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clientQuery, token, editing]);
 
+  /* Подсказка «кто клиент» по нику (13.12.2026): ручной заказ DBS без клиента
+     ложился на служебную учётку, и бот у покупателя «не видел заказ». */
+  const hintNick = nick.trim().replace(/^@/, "");
+  const clientHints = !editing && !client && hintNick.length >= 3 && hintsFor.nick === hintNick ? hintsFor.users : [];
+  useEffect(() => {
+    const nickTrim = nick.trim().replace(/^@/, "");
+    if (editing || client || nickTrim.length < 3) return;
+    const t = setTimeout(async () => {
+      try {
+        const r = await fetch("/api/twa/orders", {
+          method: "POST", headers,
+          body: JSON.stringify({ action: "client-suggestions", nick: nickTrim }),
+        });
+        const d = await r.json();
+        if (r.ok && Array.isArray(d.users)) setHintsFor({ nick: nickTrim, users: d.users });
+      } catch {}
+    }, 400);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nick, client, editing, token]);
+
   // Живая валидация. В режиме правки она нужна ровно так же: цена геймпасса и
   // его занятость проверяются теми же правилами — раньше правка их не звала и
   // молча принимала пасс не той цены, а всплывало это прайс-гардом при выкупе.
@@ -397,6 +422,8 @@ export default function OrderSheet({
     source !== (target.orderSource ?? "WB") ? "источник" : null,
   ].filter(Boolean) as string[] : [];
 
+  /** Заказ доставки DBS: назван номером заказа WB или кодом гейта DBS. */
+  const isDbs = !editing && !isDirect && (Boolean(wbState && !wbState.error) || codeState?.dbs === true);
   const missing: string[] = [];
   if (!editing) {
     if (isDirect) {
@@ -405,6 +432,7 @@ export default function OrderSheet({
       if (!selectedDirectPass) missing.push("геймпасс");
     } else {
       if (!effAmount) missing.push("номинал, код или номер заказа WB");
+      if (isDbs && !client && !noClient) missing.push("клиент (или «Только чат WB»)");
       if (wbCode.trim() && codeState?.ok !== true && !codeState?.existing) missing.push("рабочий код");
       if (wbState?.error) missing.push("рабочий номер заказа WB");
     }
@@ -531,6 +559,7 @@ export default function OrderSheet({
           gamepassUrl: gpInput.trim() || undefined,
           note: note.trim() || undefined,
           notify: !isDirect && notify && !!client,
+          noClient: isDbs && !client && noClient ? true : undefined,
           force,
         }),
       });
@@ -812,10 +841,43 @@ export default function OrderSheet({
               <input
                 value={clientQuery}
                 onChange={e => setClientQuery(e.target.value)}
-                placeholder={isDirect ? "Юзер: @username, имя или ID" : "Клиент (опц.): @username, имя, ID"}
+                placeholder={isDirect ? "Юзер: @username, имя или ID" : isDbs ? "Клиент: @username, имя, ID" : "Клиент (опц.): @username, имя, ID"}
                 style={inputStyle}
               />
               {searching && <div style={{ fontSize: 14, color: C.textTertiary }}>Поиск…</div>}
+              {clientHints.length > 0 && !clientQuery.trim() && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  <div style={{ fontSize: 14, color: C.textSecondary }}>Похоже, это клиент:</div>
+                  {clientHints.map(u => {
+                    const lbl = userLabel(u);
+                    return (
+                      <button key={u.id} type="button" className="twa-press-sm"
+                        onClick={() => { haptic.impact("light"); setClient(u); setNoClient(false); }}
+                        style={{
+                          display: "flex", alignItems: "center", gap: 8, width: "100%",
+                          padding: "9px 12px", borderRadius: 10, border: `1px solid ${C.accent}44`, cursor: "pointer",
+                          background: "rgba(167,139,250,0.09)", textAlign: "left", fontFamily: "inherit",
+                        }}>
+                        <span style={{
+                          fontSize: 14, fontWeight: 800, color: "#fff",
+                          background: lbl.platform === "TG" ? "#229ED9" : lbl.platform === "VK" ? "#0077FF" : C.elevated,
+                          borderRadius: 4, padding: "3px 6px", flexShrink: 0,
+                        }}>{lbl.platform}</span>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontSize: 14, fontWeight: 600, color: C.textPrimary, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{lbl.name}</div>
+                          {u.reason && <div style={{ fontSize: 14, color: C.textTertiary }}>{u.reason}</div>}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {isDbs && (
+                <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, color: noClient ? C.orange : C.textSecondary, cursor: "pointer" }}>
+                  <input type="checkbox" checked={noClient} onChange={e => { haptic.select(); setNoClient(e.target.checked); }} />
+                  Только чат WB — нет ни Telegram, ни ВК
+                </label>
+              )}
               {!newClientOpen && (
                 <button type="button" className="twa-press-sm" onClick={() => { haptic.select(); setNewClientOpen(true); }}
                   style={{

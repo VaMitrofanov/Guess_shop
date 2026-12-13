@@ -18,7 +18,8 @@ type Db = any;
 interface DbsBuyoutOrderInput {
   activationCode: string;
   wbCodeId: string;
-  /** Владелец кода, если покупатель его уже активировал; иначе служебный аккаунт. */
+  /** Владелец кода: активировал сам или его выбрал оператор при создании
+   *  (13.12.2026). Нет — служебный аккаунт (только чат WB, без TG и ВК). */
   wbCodeUserId: string | null;
   denomination: number;
   saleAmountKopecks: number | null;
@@ -70,6 +71,8 @@ export async function createDbsBuyoutOrder(db: Db, input: DbsBuyoutOrderInput): 
         isUsed: true,
         status: "CLAIMED",
         usedAt: new Date(),
+        // Клиента выбрал оператор — код его, как после активации в боте.
+        ...(input.wbCodeUserId ? { userId: input.wbCodeUserId } : {}),
         ...(input.nick ? { robloxNick: input.nick } : {}),
         selectedGamepassId: input.gamepassId,
       },

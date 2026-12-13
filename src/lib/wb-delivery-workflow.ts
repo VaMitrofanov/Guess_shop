@@ -167,6 +167,8 @@ const WbDeliveryActionSchema = z.object({
   buyer: z.string().trim().min(1).max(80).optional(),
   /** Operator confirmed a price or duplicate warning and wants it anyway. */
   force: z.boolean().optional(),
+  /** Ручной заказ без клиента: покупатель есть только в чате WB (13.12.2026). */
+  noClient: z.boolean().optional(),
 });
 
 
@@ -1103,9 +1105,33 @@ async function previewGamepass(order: ActionOrder, raw: string) {
 async function createInternalOrder(
   order: ActionOrder,
   actor: string,
-  input: { gamepass: string; robloxUsername?: string; force?: boolean },
+  input: { gamepass: string; robloxUsername?: string; force?: boolean; buyer?: string; noClient?: boolean },
 ): Promise<WbDeliveryActionResponse> {
   const activationCode = order.wbCode?.code ?? null;
+  /* 13.12.2026 (владелец): клиента выбираем сразу при создании. Код не
+     активирован — без выбранного покупателя заказ ложился на служебную учётку,
+     и бот у клиента «не видел заказ». Нет ни TG, ни ВК — это решение оператора
+     («только чат WB»), а не молчаливое умолчание. */
+  let buyerUserId: string | null = order.wbCode?.userId ?? null;
+  if (!buyerUserId) {
+    if (input.buyer?.trim()) {
+      const user = await resolveBuyerUser(db, input.buyer);
+      if (!user) {
+        throw new WbDeliveryWorkflowError(
+          `Покупатель «${input.buyer}» не найден. Он должен хотя бы раз написать боту — тогда у него появится аккаунт.`,
+          404,
+          "BUYER_NOT_FOUND",
+        );
+      }
+      buyerUserId = user.id;
+    } else if (!input.noClient) {
+      throw new WbDeliveryWorkflowError(
+        "Укажите покупателя (@username, Telegram ID или ссылку VK) — иначе заказ ляжет на служебную учётку. Нет ни TG, ни ВК — отметьте «Только чат WB».",
+        400,
+        "BUYER_REQUIRED",
+      );
+    }
+  }
   const existing = activationCode
     ? await db.wbOrder.findUnique({ where: { wbCode: activationCode }, select: { status: true } })
     : null;
@@ -1157,7 +1183,7 @@ async function createInternalOrder(
   const created = await createDbsBuyoutOrder(db, {
     activationCode: activationCode!,
     wbCodeId: order.wbCodeId!,
-    wbCodeUserId: order.wbCode?.userId ?? null,
+    wbCodeUserId: buyerUserId,
     denomination,
     saleAmountKopecks: order.finalPriceKopecks ?? order.priceKopecks ?? null,
     gamepassId: preview.gamepassId,
@@ -1177,7 +1203,7 @@ async function createInternalOrder(
   // Пока код не активирован, `wbCode.userId` пуст, и заказ уезжает на
   // служебный аккаунт. Раньше это происходило молча — и покупатель просто
   // переставал получать что-либо (F3). Теперь об этом говорят вслух.
-  if (!order.wbCode?.userId) {
+  if (!buyerUserId) {
     notifyDbsBuyerUnlinked(await dbsRef(db, order.id, order.wbOrderId));
   }
   return {
@@ -1476,6 +1502,8 @@ export async function performWbDeliveryAction(
       gamepass: input.gamepass,
       robloxUsername: input.robloxUsername,
       force: input.force,
+      buyer: input.buyer,
+      noClient: input.noClient,
     });
   }
   if (input.action === "revoke_gate") {

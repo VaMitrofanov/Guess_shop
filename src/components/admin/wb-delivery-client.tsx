@@ -417,7 +417,7 @@ export default function WbDeliveryClient({
                     key={selected.id}
                     order={selected}
                     onPreview={(gamepass) => post("preview_gamepass", selected.id, { gamepass })}
-                    onCreate={(gamepass, robloxUsername, force) => post("create_internal_order", selected.id, { gamepass, robloxUsername, force })}
+                    onCreate={(gamepass, robloxUsername, force, buyer, noClient) => post("create_internal_order", selected.id, { gamepass, robloxUsername, force, buyer, noClient })}
                     onDone={async (text) => { setNotice({ tone: "ok", text }); await refresh(true); }}
                   />
                 )}
@@ -513,11 +513,16 @@ function ActionCard({ icon, title, text, button, onClick, busy, danger = false }
 function BuyoutBlock({ order, onPreview, onCreate, onDone }: {
   order: WbDeliveryOrderDto;
   onPreview: (gamepass: string) => Promise<{ preview?: WbGamepassPreview }>;
-  onCreate: (gamepass: string, robloxUsername: string | undefined, force: boolean) => Promise<{ message: string }>;
+  onCreate: (gamepass: string, robloxUsername: string | undefined, force: boolean, buyer: string | undefined, noClient: boolean) => Promise<{ message: string }>;
   onDone: (message: string) => Promise<void>;
 }) {
   const [gamepass, setGamepass] = useState("");
   const [nick, setNick] = useState("");
+  /* 13.12.2026: клиента выбираем сразу. Без него заказ ложился на служебную
+     учётку, и бот у покупателя «не видел заказ». */
+  const [buyer, setBuyer] = useState("");
+  const [noClient, setNoClient] = useState(false);
+  const needBuyer = order.fulfillment?.buyerLinked !== true;
   const [preview, setPreview] = useState<WbGamepassPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<"preview" | "create" | null>(null);
@@ -552,9 +557,11 @@ function BuyoutBlock({ order, onPreview, onCreate, onDone }: {
     setBusy("create");
     setError(null);
     try {
-      const body = await onCreate(gamepass.trim(), nick.trim() || undefined, force);
+      const body = await onCreate(gamepass.trim(), nick.trim() || undefined, force, buyer.trim() || undefined, needBuyer && noClient && !buyer.trim());
       setGamepass("");
       setNick("");
+      setBuyer("");
+      setNoClient(false);
       await onDone(body.message);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Заказ не создан");
@@ -583,11 +590,18 @@ function BuyoutBlock({ order, onPreview, onCreate, onDone }: {
           <div><span>Ник Roblox</span><input value={nick} onChange={(event) => setNick(event.target.value)} aria-label="Ник Roblox" /></div>
           <div><span>Цена пасса</span><strong className={preview.priceOk ? css.goodText : css.badText}>{preview.price.toLocaleString("ru-RU")} R$</strong><small>{preview.expectedPrice ? `ожидается ${preview.expectedPrice.toLocaleString("ru-RU")} R$ за ${preview.denomination} R$` : "номинал не настроен"}</small></div>
           <div><span>Продаётся</span><strong className={preview.isForSale ? css.goodText : css.badText}>{preview.isForSale ? "да" : "нет"}</strong>{preview.duplicate ? <small className={css.badText}>уже есть заказ {preview.duplicate.wbCode}</small> : null}</div>
+          {needBuyer && (
+            <div>
+              <span>Клиент</span>
+              <input value={buyer} onChange={(event) => { setBuyer(event.target.value); if (event.target.value.trim()) setNoClient(false); }} placeholder="@username, Telegram ID или ссылка VK" aria-label="Клиент" disabled={noClient} />
+              <small><label><input type="checkbox" checked={noClient} onChange={(event) => setNoClient(event.target.checked)} /> Только чат WB — нет ни Telegram, ни ВК</label></small>
+            </div>
+          )}
         </div>
       )}
       {error && <div className={css.buyoutError}><AlertTriangle /> {error}</div>}
       <div className={css.buyoutActions}>
-        <button type="button" disabled={!preview || Boolean(busy)} onClick={() => void create(false)}>
+        <button type="button" disabled={!preview || Boolean(busy) || (needBuyer && !buyer.trim() && !noClient)} onClick={() => void create(false)}>
           {busy === "create" ? <Loader2 className={css.spin} /> : <Check />} Создать заказ на выкуп
         </button>
         {blocked && preview && (

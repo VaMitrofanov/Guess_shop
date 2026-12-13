@@ -984,7 +984,11 @@ export async function POST(req: NextRequest) {
             // а не отказом сервера после.
             out.code = { ok: false, error: `❄️ Код заморожен: ${holdOnCode.reason}`, frozen: true };
           } else {
-            out.code = { ok: true, denomination: codeRow.denomination, claimedBy: codeRow.user ?? null };
+            out.code = {
+              ok: true, denomination: codeRow.denomination, claimedBy: codeRow.user ?? null,
+              // Код гейта DBS: клиента форма требует выбрать явно (13.12.2026).
+              dbs: (await resolveWbOrderSource(prisma, rawCode)) === "WB_DBS",
+            };
           }
         }
       }
@@ -1220,6 +1224,19 @@ export async function POST(req: NextRequest) {
     const stamp = new Date().toISOString().slice(0, 10);
     const manualMark = `[MANUAL${isDirect ? " DIRECT" : ""} ${stamp} от ${actor.displayName}]`;
     const platform = client?.vkId && !client?.tgId ? "VK" : "TG";
+    // Источник — не хардкод. Код гейта DBS выглядит как обычный WB-код, и
+    // заказ, созданный по нему руками, раньше уезжал как `MANUAL`: та же
+    // ошибка, что 17.08 записала DBS-заказ как `WB`. `resolveWbOrderSource`
+    // смотрит, есть ли за кодом заказ маркетплейса, и никогда не бросает.
+    const orderSource = isDirect ? "DIRECT" : await resolveWbOrderSource(prisma, code);
+    /* 13.12.2026 (владелец): в ручном заказе DBS клиента выбираем сразу.
+       Без клиента заказ ложился на служебную учётку, и бот у покупателя «не
+       видел заказ». Нет ни TG, ни ВК — оператор отмечает это явно. */
+    if (orderSource === "WB_DBS" && !client && body.noClient !== true)
+      return NextResponse.json({
+        error: "Выберите клиента — иначе заказ ляжет на служебную учётку. Нет ни TG, ни ВК — отметьте «Только чат WB».",
+        needClient: true,
+      }, { status: 400 });
 
     const created = await prisma.$transaction(async (tx: any) => {
       const order = await tx.wbOrder.create({
@@ -1231,11 +1248,7 @@ export async function POST(req: NextRequest) {
           platform,
           wbCode: code,
           isDirectOrder: isDirect,
-          // Источник — не хардкод. Код гейта DBS выглядит как обычный WB-код, и
-          // заказ, созданный по нему руками, раньше уезжал как `MANUAL`: та же
-          // ошибка, что 17.08 записала DBS-заказ как `WB`. `resolveWbOrderSource`
-          // смотрит, есть ли за кодом заказ маркетплейса, и никогда не бросает.
-          orderSource: isDirect ? "DIRECT" : await resolveWbOrderSource(tx, code),
+          orderSource,
           adminNote: noteText ? `${manualMark} ${noteText}` : manualMark,
           pendingAt: gamepassUrl ? new Date() : null,
           // Сколько покупатель реально заплатил на WB — иначе прибыль по
@@ -1330,6 +1343,37 @@ export async function POST(req: NextRequest) {
   }
 
   // Не требует orderId — клиент шлёт только { action, query }.
+  /* Кто, скорее всего, клиент ручного заказа (13.12.2026): по нику Roblox — в
+     профиле или в прошлых заказах. Служебную учётку не предлагаем. */
+  if (action === "client-suggestions") {
+    const nick = String(body.nick ?? "").trim().replace(/^@/, "");
+    if (nick.length < 3) return NextResponse.json({ users: [] });
+    const select = { id: true, tgId: true, vkId: true, username: true, name: true, robloxUsername: true } as const;
+    const byProfile = await prisma.user.findMany({
+      where: { robloxUsername: { equals: nick, mode: "insensitive" }, NOT: { tgId: "admin" } },
+      select, take: 5, orderBy: { createdAt: "desc" },
+    });
+    const byOrders = await prisma.wbOrder.findMany({
+      where: { robloxUsername: { equals: nick, mode: "insensitive" }, isTest: false, user: { NOT: { tgId: "admin" } } },
+      select: { createdAt: true, wbCode: true, user: { select } },
+      orderBy: { createdAt: "desc" }, take: 10,
+    });
+    const seen = new Set<string>();
+    const users: Array<Record<string, unknown>> = [];
+    for (const u of byProfile) {
+      if (seen.has(u.id)) continue;
+      seen.add(u.id);
+      users.push({ ...u, reason: "этот ник в профиле" });
+    }
+    for (const o of byOrders) {
+      if (!o.user || seen.has(o.user.id)) continue;
+      seen.add(o.user.id);
+      const day = o.createdAt.toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit", timeZone: "Europe/Moscow" });
+      users.push({ ...o.user, reason: `заказ на этот ник ${day} (${o.wbCode})` });
+    }
+    return NextResponse.json({ users: users.slice(0, 5) });
+  }
+
   if (action === "search-users") {
     const q = String(body.query ?? "").trim();
     if (q.length < 2) return NextResponse.json({ error: "Минимум 2 символа" }, { status: 400 });
