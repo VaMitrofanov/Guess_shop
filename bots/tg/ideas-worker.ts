@@ -14,6 +14,12 @@
    4. Разработка берёт очередь скриптом `scripts/ideas.mjs` (list / show /
       start / done / reject). Смена статуса → бот отвечает в теме «🛠 взяли» /
       «✅ сделано: …» на исходное сообщение.
+
+   С 13.12.2026 (владелец: «не тратить токены на учёбу, разбирать здесь самой
+   топ-моделью») разбор делает сессия Claude Code: `scripts/ideas.mjs triage N
+   kind "заголовок" "суть" ["вопрос"]`. Бот только публикует карточку «🗂 #N»,
+   объявляет статусы и ведёт доску. Платный разбор через API — лишь при
+   `IDEAS_AI_TRIAGE=on` в окружении бота (по умолчанию выключен).
    ───────────────────────────────────────────────────────────────────────── */
 
 import Anthropic from "@anthropic-ai/sdk";
@@ -26,6 +32,7 @@ import { db } from "../shared/db";
 import { escapeHtml } from "../shared/notify";
 import { PA_AI_STRONG_MODEL } from "../shared/pa-ai-support";
 import { loadSettings } from "./pa-ai";
+import { updateCursorJson, type CursorJsonDb } from "../shared/cursor-json";
 
 export const IDEAS_STREAM = "admin-ideas";
 const IDEAS_MAX = 500;
@@ -45,6 +52,8 @@ export interface Idea {
   summary?: string;
   question?: string | null;
   triagedAt?: string;
+  /** Кто разобрал: `session` — Claude Code через `scripts/ideas.mjs triage`. */
+  triagedBy?: "api" | "session";
   triageMessageId?: number;
   notes?: IdeaNote[];
   /** Что сделано / почему нет — пишет разработка. */
@@ -56,29 +65,26 @@ export interface Idea {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Tg = any;
 
-async function metaOf(): Promise<Record<string, unknown>> {
-  const row = await db.wbSyncCursor.findUnique({ where: { stream: IDEAS_STREAM } }).catch(() => null);
-  return (row?.metadata ?? {}) as Record<string, unknown>;
-}
-
 async function loadItems(): Promise<Idea[]> {
   const row = await db.wbSyncCursor.findUnique({ where: { stream: IDEAS_STREAM } }).catch(() => null);
   const items = ((row?.metadata ?? {}) as { items?: Idea[] }).items;
   return Array.isArray(items) ? items : [];
 }
 
-/** Читаем-правим-пишем одним заходом; нумерация #N — сквозная. */
+/**
+ * Правим очередь под замком (13.12.2026): новая запись из темы и проход воркера
+ * в одну секунду раньше затирали друг друга. Нумерация #N — сквозная.
+ */
 async function updateItems(fn: (items: Idea[]) => void): Promise<Idea[]> {
-  const items = await loadItems();
-  let max = Math.max(0, ...items.map((i) => i.n ?? 0));
-  for (const i of items) if (!i.n) i.n = ++max;
-  fn(items);
-  for (const i of items) if (!i.n) i.n = ++max;
-  const kept = items.slice(-IDEAS_MAX);
-  await db.wbSyncCursor.upsert({
-    where: { stream: IDEAS_STREAM },
-    create: { stream: IDEAS_STREAM, metadata: { items: kept } as never },
-    update: { metadata: { ...(await metaOf()), items: kept } as never },
+  let kept: Idea[] = [];
+  await updateCursorJson(db as unknown as CursorJsonDb, IDEAS_STREAM, (meta) => {
+    const items = Array.isArray(meta.items) ? (meta.items as Idea[]) : [];
+    let max = Math.max(0, ...items.map((i) => i.n ?? 0));
+    for (const i of items) if (!i.n) i.n = ++max;
+    fn(items);
+    for (const i of items) if (!i.n) i.n = ++max;
+    kept = items.slice(-IDEAS_MAX);
+    return { ...meta, items: kept };
   });
   return kept;
 }
@@ -182,35 +188,56 @@ async function replyInTopic(telegram: Tg, chatId: number, thread: number, replyT
   return sent?.message_id ?? null;
 }
 
+/** Платный разбор через API включается только явно (по умолчанию — сессия). */
+export function ideasApiTriageOn(env: NodeJS.ProcessEnv = process.env): boolean {
+  return /^(on|1|true|yes)$/i.test(env.IDEAS_AI_TRIAGE?.trim() ?? "");
+}
+
+/** Разобрано сессией, карточки в теме ещё нет. */
+export function needsTriageCard(i: Idea): boolean {
+  return Boolean(i.triagedAt && i.triagedBy === "session" && !i.triageMessageId && i.title);
+}
+
+/** Карточка «🗂 #N» — одна на оба способа разбора. */
+export function triageCardHtml(i: Pick<Idea, "n" | "kind" | "title" | "summary" | "question">): string {
+  return [
+    `🗂 <b>#${i.n ?? 0} · ${KIND_RU[i.kind ?? ""] ?? i.kind ?? "задача"}</b> · ${escapeHtml(i.title ?? "")}`,
+    escapeHtml(i.summary ?? ""),
+    i.question ? `\n❓ ${escapeHtml(i.question)}\n<i>Ответьте на это сообщение — допишу к задаче.</i>` : "",
+    `\nСтатус: в очереди разработки`,
+  ].filter(Boolean).join("\n");
+}
+
 export async function runIdeasTick(telegram: Tg): Promise<void> {
   const s = await loadSettings();
   const thread = s.topics.ideas;
   if (!s.chatId || !thread) return;
   const items = await loadItems();
 
-  // 1) Разбор новых — по три за проход.
-  if (process.env.ANTHROPIC_API_KEY?.trim()) {
+  // 1) Разбор новых через API — только по явному флагу (13.12.2026: разбирает
+  //    сессия Claude Code, токены на это не тратим).
+  if (ideasApiTriageOn() && process.env.ANTHROPIC_API_KEY?.trim()) {
     for (const item of items.filter((i) => !i.triagedAt).slice(0, 3)) {
       const t = await triage(telegram, item).catch((e) => { console.warn("[ideas] разбор:", e instanceof Error ? e.message : e); return null; });
       if (!t) continue;
-      const n = item.n ?? 0;
-      const html = [
-        `🗂 <b>#${n} · ${KIND_RU[t.kind] ?? t.kind}</b> · ${escapeHtml(t.title)}`,
-        escapeHtml(t.summary),
-        t.question ? `\n❓ ${escapeHtml(t.question)}\n<i>Ответьте на это сообщение — допишу к задаче.</i>` : "",
-        `\nСтатус: в очереди разработки`,
-      ].filter(Boolean).join("\n");
-      const triageMessageId = await replyInTopic(telegram, s.chatId, thread, item.messageId, html);
+      const triageMessageId = await replyInTopic(telegram, s.chatId, thread, item.messageId, triageCardHtml({ ...item, ...t }));
       await updateItems((all) => {
         const x = all.find((i) => i.n === item.n);
         if (!x) return;
-        Object.assign(x, { kind: t.kind, title: t.title, summary: t.summary, question: t.question, triagedAt: new Date().toISOString(), status: x.status === "new" ? "queued" : x.status, announced: x.status === "new" ? "queued" : x.announced, ...(triageMessageId ? { triageMessageId } : {}) });
+        Object.assign(x, { kind: t.kind, title: t.title, summary: t.summary, question: t.question, triagedAt: new Date().toISOString(), triagedBy: "api", status: x.status === "new" ? "queued" : x.status, announced: x.status === "new" ? "queued" : x.announced, ...(triageMessageId ? { triageMessageId } : {}) });
       });
     }
   }
 
-  // 2) Статусы, которые поставила разработка, — объявить в теме.
-  for (const item of items.filter((i) => i.triagedAt && (i.status === "in_progress" || i.status === "done" || i.status === "rejected") && i.announced !== i.status)) {
+  // 1б) Разобрано сессией — карточку «🗂 #N» публикует бот.
+  for (const item of items.filter(needsTriageCard)) {
+    const triageMessageId = await replyInTopic(telegram, s.chatId, thread, item.messageId, triageCardHtml(item));
+    if (triageMessageId) await updateItems((all) => { const x = all.find((i) => i.n === item.n); if (x) x.triageMessageId = triageMessageId; });
+  }
+
+  // 2) Статусы, которые поставила разработка, — объявить в теме. Разбор для
+  //    этого не обязателен: задачу могут взять и сразу, без карточки.
+  for (const item of items.filter((i) => (i.status === "in_progress" || i.status === "done" || i.status === "rejected") && i.announced !== i.status)) {
     const head = item.status === "in_progress" ? "🛠 Взяли в работу" : item.status === "done" ? "✅ Сделано" : "🚫 Не делаем";
     const html = `${head} · <b>#${item.n}</b> ${escapeHtml(item.title ?? "")}${item.result ? `\n${escapeHtml(item.result)}` : ""}`;
     const ok = await replyInTopic(telegram, s.chatId, thread, item.messageId, html);
@@ -255,9 +282,8 @@ async function syncBoard(telegram: Tg, chatId: number, thread: number, items: Id
     id = sent.message_id;
     await telegram.pinChatMessage(chatId, id, { disable_notification: true }).catch(() => undefined);
   }
-  const fresh = await db.wbSyncCursor.findUnique({ where: { stream: IDEAS_STREAM } }).catch(() => null);
-  const m = (fresh?.metadata ?? {}) as Record<string, unknown>;
-  await db.wbSyncCursor.update({ where: { stream: IDEAS_STREAM }, data: { metadata: { ...m, boardMessageId: id, boardText: text } as never } }).catch(() => undefined);
+  // Тот же поток, что и записи, — под тем же замком, иначе новая запись теряется.
+  await updateCursorJson(db as unknown as CursorJsonDb, IDEAS_STREAM, (m) => ({ ...m, boardMessageId: id, boardText: text })).catch(() => undefined);
 }
 
 export function startIdeasWorker(bot: Telegraf): void {

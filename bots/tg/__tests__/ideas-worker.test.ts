@@ -28,3 +28,20 @@ describe("доска задач", () => {
     expect(t).toContain("#2 Курс · ❓ ждёт ответа");
   });
 });
+
+describe("разбор — в сессии, не за токены (13.12.2026)", () => {
+  const { ideasApiTriageOn, needsTriageCard, triageCardHtml } = jest.requireActual("../ideas-worker") as typeof import("../ideas-worker");
+  it("платный разбор через API выключен по умолчанию", () => {
+    expect(ideasApiTriageOn({} as NodeJS.ProcessEnv)).toBe(false);
+    expect(ideasApiTriageOn({ IDEAS_AI_TRIAGE: "on" } as NodeJS.ProcessEnv)).toBe(true);
+  });
+  it("разобранное сессией получает карточку один раз", () => {
+    const base = { ...item(3, 300), triagedAt: "2026-12-13T00:00:00Z", triagedBy: "session" as const, title: "Курс" };
+    expect(needsTriageCard(base)).toBe(true);
+    expect(needsTriageCard({ ...base, triageMessageId: 301 })).toBe(false);
+    expect(needsTriageCard({ ...base, triagedBy: "api" })).toBe(false);
+  });
+  it("карточка экранирует текст", () => {
+    expect(triageCardHtml({ n: 4, kind: "bug", title: "a<b", summary: "x", question: null })).toContain("a&lt;b");
+  });
+});

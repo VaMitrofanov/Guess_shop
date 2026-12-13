@@ -8,6 +8,11 @@
  *   node scripts/ideas.mjs start 5         # «🛠 Взяли в работу» в теме
  *   node scripts/ideas.mjs done 5 "что сделано"
  *   node scripts/ideas.mjs reject 5 "почему нет"
+ *   node scripts/ideas.mjs triage 5 bug "Заголовок" "Суть в 1–2 фразах" ["Вопрос автору"]
+ *
+ * Разбор (triage) с 13.12.2026 делает сессия Claude Code, а не API бота:
+ * владелец — «не тратить токены на учёбу, разбирать здесь». kind: bug | feature
+ * | data | idea | question. Карточку «🗂 #N» в теме публикует бот за минуту.
  *
  * Читает и пишет прод-базу через ssh + psql в контейнере Postgres.
  * Нужны PROD_SSH и PROD_PG_CONTAINER в окружении (значения — в HANDOFF.md).
@@ -50,7 +55,26 @@ if (cmd === "list" || cmd === "all") {
     select jsonb_agg(case when (x->>'n')::int = ${n} then x || '${patch}'::jsonb else x end order by o)
     from jsonb_array_elements(metadata::jsonb->'items') with ordinality as t(x, o))) where stream='admin-ideas';`);
   console.log(`#${n} → ${status}. Бот объявит в теме в течение минуты.`);
+} else if (cmd === "triage") {
+  const n = Number(nArg);
+  const [kind, title, summary, question] = rest;
+  const KINDS = ["bug", "feature", "data", "idea", "question"];
+  if (!Number.isInteger(n) || !items.some((x) => x.n === n)) { console.error("нет такой"); process.exit(1); }
+  if (!KINDS.includes(kind) || !title?.trim() || !summary?.trim()) {
+    console.error(`triage N ${KINDS.join("|")} "заголовок" "суть" ["вопрос"]`);
+    process.exit(1);
+  }
+  const item = items.find((x) => x.n === n);
+  const patch = JSON.stringify({
+    kind, title: title.trim(), summary: summary.trim(), question: question?.trim() || null,
+    triagedAt: new Date().toISOString(), triagedBy: "session",
+    ...(item.status === "new" ? { status: "queued", announced: "queued" } : {}),
+  }).replace(/'/g, "''");
+  psql(`update "WbSyncCursor" set metadata = jsonb_set(metadata::jsonb, '{items}', (
+    select jsonb_agg(case when (x->>'n')::int = ${n} then x || '${patch}'::jsonb else x end order by o)
+    from jsonb_array_elements(metadata::jsonb->'items') with ordinality as t(x, o))) where stream='admin-ideas';`);
+  console.log(`#${n} разобрана (${kind}). Карточку в теме бот опубликует в течение минуты.`);
 } else {
-  console.error('list | all | show N | start N | done N "текст" | reject N "текст"');
+  console.error('list | all | show N | start N | done N "текст" | reject N "текст" | triage N kind "заголовок" "суть" ["вопрос"]');
   process.exit(1);
 }
