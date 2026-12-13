@@ -626,7 +626,9 @@ email, provider Token, PaymentURL и bearer query `token` в ней маскир
 
 **TG-бот:** `DATABASE_URL`, `TG_TOKEN`, `TG_CHANNEL_ID` (опц., гейт подписки), `ADMIN_IDS`,
 `NEXT_PUBLIC_APP_URL` (или server-only `WEB_BASE_URL`) для callback bot-assisted web-login,
-`VALIDATOR_SOURCE_URL`, `VALIDATOR_KEY`, health-мониторинг (`HETZNER_API_TOKEN`, `VDSINA_*`).
+`VALIDATOR_SOURCE_URL`, `VALIDATOR_KEY`, оплата хостинга РФ (`VDSINA_API_TOKEN`, `VDSINA_ALERT_DAYS` —
+`bots/shared/hosting-billing.ts`). `HETZNER_API_TOKEN`, `VDSINA_EMAIL/PASSWORD/LOW_BALANCE/MONTHLY_COST`
+больше не читаются (с 13.12.2026) — из Coolify можно убрать.
 Для payment reconciliation worker обязательны те же `TINKOFF_TERMINAL_KEY` и
 `TINKOFF_SECRET_KEY`, что у Web; без них sweep fail-closed и не меняет заказ/льготы.
 

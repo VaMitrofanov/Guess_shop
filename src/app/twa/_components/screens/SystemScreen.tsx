@@ -5,27 +5,27 @@ import { haptic } from "../haptics";
 
 interface ServiceCheck { name: string; icon: string; ok: boolean; ms: number }
 
-interface HetznerServer {
-  name: string; status: string; city: string;
-  cores: number; memory: number; monthlyEur: number;
-}
-
+/** Хостинг РФ (VDSina): прогноз отключения кладёт TG-бот (`hosting-billing`). */
 interface ServerProvider {
   provider: string;
-  balance?: number; currency?: string; daysLeft?: number;
-  monthlyEur?: number; daysUntilBill?: number;
-  servers?: HetznerServer[];
+  balance?: number; currency?: string;
+  /** Дней до прогноза отключения (МСК); 0 — сегодня. */
+  daysLeft?: number;
+  /** YYYY-MM-DD — до какого дня хватит денег. */
+  forecast?: string;
+  checkedAt?: string;
+  /** Последняя проверка не удалась: auth | network | bad_response. */
+  error?: string;
 }
 
-interface NeonStats {
-  sizeMB: number; orderCount: number; unusedCodes: number;
-  activeConnections: number; daysUntilBill: number; nextBillDate: string;
+interface DbStats {
+  sizeMB: number; orderCount: number; unusedCodes: number; activeConnections: number;
 }
 
 interface SystemData {
   services: ServiceCheck[];
   providers: ServerProvider[];
-  neon: NeonStats | null;
+  db: DbStats | null;
   lastOrderMinAgo: number | null;
 }
 
@@ -65,43 +65,9 @@ function ServiceRow({ svc, last }: { svc: ServiceCheck; last: boolean }) {
   );
 }
 
-function HetznerCard({ provider }: { provider: ServerProvider }) {
-  const warn = (provider.daysUntilBill ?? 99) <= 5;
-  return (
-    <div style={{ background: C.card, borderRadius: 14, overflow: "hidden" }}>
-      <div style={{ padding: "13px 16px", display: "flex", alignItems: "center", justifyContent: "space-between", borderBottom: `1px solid ${C.border}` }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <span style={{ fontSize: 15 }}>🇩🇪</span>
-          <span style={{ fontSize: 15, fontWeight: 600, color: "#e5e5ea" }}>Hetzner</span>
-        </div>
-        <div style={{ textAlign: "right" }}>
-          <div style={{ fontSize: 14, fontWeight: 600, color: warn ? C.orange : "#e5e5ea" }}>
-            €{provider.monthlyEur?.toFixed(2)}/мес
-          </div>
-          <div style={{ fontSize: 14, color: warn ? C.orange : C.textSecondary }}>
-            оплата через {provider.daysUntilBill}д{warn ? " ⚠️" : ""}
-          </div>
-        </div>
-      </div>
-      {provider.servers?.map((srv, i) => (
-        <div key={srv.name} style={{
-          padding: "11px 16px", display: "flex", alignItems: "center", gap: 10,
-          borderBottom: i < (provider.servers!.length - 1) ? `1px solid ${C.border}` : "none",
-        }}>
-          <Pulse ok={srv.status === "running"} />
-          <div style={{ flex: 1 }}>
-            <div style={{ fontSize: 14, color: "#e5e5ea", fontWeight: 500 }}>{srv.name}</div>
-            <div style={{ fontSize: 14, color: C.textSecondary }}>{srv.city} · {srv.cores}vCPU · {srv.memory}GB</div>
-          </div>
-          <span style={{ fontSize: 14, color: C.textSecondary }}>€{srv.monthlyEur.toFixed(2)}</span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 function VdsinaCard({ provider }: { provider: ServerProvider }) {
-  const warn = (provider.daysLeft ?? 99) <= 10;
+  const warn = (provider.daysLeft ?? 99) <= 5;
+  const until = provider.forecast ? `${provider.forecast.slice(8, 10)}.${provider.forecast.slice(5, 7)}` : null;
   return (
     <div style={{ background: C.card, borderRadius: 14, padding: "14px 16px" }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
@@ -110,12 +76,19 @@ function VdsinaCard({ provider }: { provider: ServerProvider }) {
           <span style={{ fontSize: 15, fontWeight: 600, color: "#e5e5ea" }}>VDSina</span>
         </div>
         <div style={{ textAlign: "right" }}>
-          <div style={{ fontSize: 18, fontWeight: 700, color: warn ? C.orange : "#e5e5ea" }}>
-            {provider.balance?.toFixed(0)}{provider.currency}
-          </div>
-          {provider.daysLeft != null && (
+          {provider.balance != null && (
+            <div style={{ fontSize: 18, fontWeight: 700, color: warn ? C.orange : "#e5e5ea" }}>
+              {Math.round(provider.balance).toLocaleString("ru-RU")} {provider.currency}
+            </div>
+          )}
+          {until != null && provider.daysLeft != null && (
             <div style={{ fontSize: 14, color: warn ? C.orange : C.textSecondary }}>
-              ~{provider.daysLeft}д до конца{warn ? " ⚠️" : ""}
+              хватит до {until} · {provider.daysLeft} дн.{warn ? " ⚠️" : ""}
+            </div>
+          )}
+          {provider.error && (
+            <div style={{ fontSize: 14, color: C.orange }}>
+              {provider.error === "auth" ? "токен не принят" : "нет ответа"}
             </div>
           )}
         </div>
@@ -124,30 +97,26 @@ function VdsinaCard({ provider }: { provider: ServerProvider }) {
   );
 }
 
-function NeonCard({ neon }: { neon: NeonStats }) {
-  const warn = neon.daysUntilBill <= 5;
-  const sizeStr = neon.sizeMB >= 100 ? `${(neon.sizeMB / 1024).toFixed(2)} GB` : `${neon.sizeMB.toFixed(0)} MB`;
+function DbCard({ db }: { db: DbStats }) {
+  const sizeStr = db.sizeMB >= 1024 ? `${(db.sizeMB / 1024).toFixed(2)} GB` : `${db.sizeMB.toFixed(0)} MB`;
   return (
     <div style={{ background: C.card, borderRadius: 14, overflow: "hidden" }}>
       <div style={{ padding: "13px 16px", display: "flex", alignItems: "center", justifyContent: "space-between", borderBottom: `1px solid ${C.border}` }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <span style={{ fontSize: 15 }}>🐘</span>
-          <span style={{ fontSize: 15, fontWeight: 600, color: "#e5e5ea" }}>Neon Postgres</span>
-        </div>
-        <div style={{ fontSize: 14, color: warn ? C.orange : C.textSecondary }}>
-          оплата {neon.nextBillDate}{warn ? " ⚠️" : ""}
+          <span style={{ fontSize: 15, fontWeight: 600, color: "#e5e5ea" }}>Postgres</span>
         </div>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", gap: 0 }}>
         {[
           { label: "Размер", value: sizeStr },
-          { label: "Заказов", value: String(neon.orderCount) },
-          { label: "Кодов", value: String(neon.unusedCodes) },
-          { label: "Конн.", value: String(neon.activeConnections) },
+          { label: "Заказов", value: String(db.orderCount) },
+          { label: "Кодов", value: String(db.unusedCodes) },
+          { label: "Конн.", value: String(db.activeConnections) },
         ].map((m, i) => (
           <div key={i} style={{ padding: "12px 8px", textAlign: "center", borderRight: i < 3 ? `1px solid ${C.border}` : "none" }}>
             <div style={{ fontSize: 15, fontWeight: 700, color: "#e5e5ea" }}>{m.value}</div>
-            <div style={{ fontSize: 10, color: C.textSecondary, marginTop: 3 }}>{m.label}</div>
+            <div style={{ fontSize: 14, color: C.textSecondary, marginTop: 3 }}>{m.label}</div>
           </div>
         ))}
       </div>
@@ -235,19 +204,16 @@ export default function SystemScreen({ token }: { token: string }) {
         <section>
           <SectionHeader title="Серверы" />
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            {data.providers.map(p =>
-              p.provider === "hetzner" ? <HetznerCard key={p.provider} provider={p} />
-                : <VdsinaCard key={p.provider} provider={p} />
-            )}
+            {data.providers.map(p => <VdsinaCard key={p.provider} provider={p} />)}
           </div>
         </section>
       )}
 
       {/* Database */}
-      {data.neon && (
+      {data.db && (
         <section>
           <SectionHeader title="База данных" />
-          <NeonCard neon={data.neon} />
+          <DbCard db={data.db} />
         </section>
       )}
     </div>
