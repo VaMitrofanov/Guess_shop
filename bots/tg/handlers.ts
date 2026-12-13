@@ -55,7 +55,6 @@ import {
 import {
   QUEST,
   guideUrlFor,
-  KEY_ALBUM,
   keyStartScreen,
   planIsReady,
   questForkScreen,
@@ -89,6 +88,7 @@ import { clearGamepassFails, reportGamepassFail, type GamepassFailReason } from 
 import { heldOrderBuyerText, isOrderHeld } from "../shared/held-order-notice";
 import { parkRobloxKey } from "../shared/parked-key";
 import { keyNoOrderAdminText, keyNoOrderBuyerText, noOrderKeyCheck, NO_ORDER_PARK_REASON } from "../shared/key-no-order";
+import { forgetTgKeyAlbum, keyAlbumBuffers, rememberTgKeyAlbum, tgKeyAlbumFileIds } from "../shared/key-album";
 import { createChangeNickWindow, nickChangeAllowedFor, nickChangeTooLateText } from "../shared/change-nick-window";
 import { RBXRUBY_BUSY_TEXT, lockManualBuyBot, rbxrubyOpenFor } from "../shared/rbxruby-guard";
 import { grantReviewBonusTx, processReviewClaim } from "../shared/review-claim";
@@ -765,9 +765,7 @@ export function registerStart(bot: Telegraf): void {
     // создаём за вас»). Присланный потом ключ бот сохранит за аккаунтом.
     if (rawPayload.toLowerCase() === KEY_START) {
       // Кадры альбомом над шагами: пост обещает инструкцию с картинками в боте.
-      // Не дошли (Telegram не скачал кадр) — шаги текстом всё равно придут.
-      await ctx.replyWithMediaGroup(KEY_ALBUM.map((media) => ({ type: "photo" as const, media })))
-        .catch((err: unknown) => console.warn("[TG/key-start] альбом не ушёл:", err instanceof Error ? err.message : err));
+      await sendTgKeyAlbum(ctx);
       await showQuest(ctx, keyStartScreen());
       return;
     }
@@ -3961,6 +3959,25 @@ async function handleKeyWithoutOrder(ctx: Parameters<typeof handleApiKeyInput>[1
     : null);
   console.log(`[TG/stray-key] без заказа: сохранён=${saved}, права=${check.kind}${"code" in check ? `:${check.code}` : ""} (tgId=${ctx.from.id})`);
   await ctx.reply(keyNoOrderBuyerText({ nick, saved, check }), menuReplyKb());
+}
+
+/**
+ * Альбом «как выпустить ключ» (`key-album.ts`): первый раз — файлы из образа,
+ * дальше — по file_id. Не ушёл — шаги текстом всё равно придут следом.
+ */
+async function sendTgKeyAlbum(ctx: Context): Promise<void> {
+  const cached = tgKeyAlbumFileIds();
+  try {
+    const sent = await ctx.replyWithMediaGroup(cached
+      ? cached.map((media) => ({ type: "photo" as const, media }))
+      : keyAlbumBuffers().map((source) => ({ type: "photo" as const, media: { source } })));
+    if (!cached) {
+      rememberTgKeyAlbum(sent.map((m) => ("photo" in m && m.photo.length ? m.photo[m.photo.length - 1].file_id : "")));
+    }
+  } catch (err) {
+    if (cached) forgetTgKeyAlbum();
+    console.warn("[TG/key-start] альбом не ушёл:", err instanceof Error ? err.message : err);
+  }
 }
 
 /** Завести покупателя по Telegram, если его ещё нет (как ленивая регистрация по коду). */

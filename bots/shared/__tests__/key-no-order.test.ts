@@ -1,8 +1,8 @@
 import { readFileSync } from "fs";
 import { join } from "path";
-import { existsSync } from "fs";
+import { createHash } from "crypto";
 import { keyNoOrderAdminText, keyNoOrderBuyerText, noOrderKeyCheck, NO_ORDER_PARK_REASON } from "../key-no-order";
-import { KEY_ALBUM } from "../gamepass-quest";
+import { KEY_ALBUM_DIR, KEY_ALBUM_FRAMES, keyAlbumBuffers } from "../key-album";
 import { keyWorthParking } from "../parked-key";
 
 /** vk.com/id816434737, 12.12.2026: ключ без заказа больше не выбрасываем. */
@@ -48,13 +48,16 @@ describe("ключ без заказа", () => {
     expect(noOrderKeyCheck(null)).toEqual({ kind: "unknown" });
   });
 
-  test("альбом шагов ключа: 10 кадров (лимит альбома Telegram), все лежат на сайте", () => {
-    expect(KEY_ALBUM).toHaveLength(10);
-    for (const url of KEY_ALBUM) {
-      const file = url.replace("https://robloxbank.ru/", "");
-      expect(existsSync(join(__dirname, "../../../public", file))).toBe(true);
-    }
-    expect(KEY_ALBUM.some((u) => u.includes("universe"))).toBe(true);
+  /** 13.12.2026: по ссылке Telegram не дождался кадра с сайта (WEBPAGE_CURL_FAILED). */
+  test("альбом шагов ключа: 10 кадров (лимит альбома Telegram) в образе бота, байт в байт как на сайте", () => {
+    expect(KEY_ALBUM_FRAMES).toHaveLength(10);
+    expect(KEY_ALBUM_FRAMES.some((n) => n.includes("universe"))).toBe(true);
+    const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
+    keyAlbumBuffers().forEach((bytes, i) => {
+      const site = readFileSync(join(__dirname, "../../../public/guide", `${KEY_ALBUM_FRAMES[i]}.jpg`));
+      expect(sha(bytes)).toBe(sha(site));
+    });
+    expect(KEY_ALBUM_DIR.endsWith(join("bots", "shared", "assets", "key-album"))).toBe(true);
   });
 
   test("менеджеру: ник, сохранён ли ключ и сам ключ, HTML без голых < >", () => {
@@ -85,8 +88,12 @@ describe("ключ без заказа", () => {
   test("вход из поста: TG ?start=key шлёт альбом, ВК «ключ» — тоже", () => {
     const tg = readFileSync(join(__dirname, "../../tg/handlers.ts"), "utf8");
     const tgStart = tg.slice(tg.indexOf("rawPayload.toLowerCase() === KEY_START"), tg.indexOf("rawPayload.toLowerCase() === KEY_START") + 600);
-    expect(tgStart).toContain("replyWithMediaGroup(KEY_ALBUM");
+    expect(tgStart).toContain("sendTgKeyAlbum(ctx)");
     expect(tgStart).toContain("keyStartScreen()");
+    // Файлом из образа, не ссылкой на сайт.
+    const tgHelper = tg.slice(tg.indexOf("async function sendTgKeyAlbum"), tg.indexOf("async function sendTgKeyAlbum") + 900);
+    expect(tgHelper).toContain("keyAlbumBuffers()");
+    expect(tgHelper).not.toContain("robloxbank.ru/guide");
     const vk = readFileSync(join(__dirname, "../../vk/handlers.ts"), "utf8");
     const vkStart = vk.slice(vk.indexOf("isKeyWord(text)"), vk.indexOf("isKeyWord(text)") + 300);
     expect(vkStart).toContain("sendVkKeyAlbum(");

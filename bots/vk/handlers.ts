@@ -50,7 +50,6 @@ import {
   QUEST,
   guideUrlFor,
   isKeyWord,
-  KEY_ALBUM,
   keyStartScreen,
   planIsReady,
   plainText,
@@ -89,6 +88,7 @@ import { clearGamepassFails, reportGamepassFail, type GamepassFailReason } from 
 import { heldOrderBuyerText, isOrderHeld } from "../shared/held-order-notice";
 import { parkRobloxKey } from "../shared/parked-key";
 import { keyNoOrderAdminText, keyNoOrderBuyerText, noOrderKeyCheck, NO_ORDER_PARK_REASON } from "../shared/key-no-order";
+import { KEY_ALBUM_FRAMES, keyAlbumBuffers } from "../shared/key-album";
 import { createChangeNickWindow, nickChangeAllowedFor, nickChangeTooLateText } from "../shared/change-nick-window";
 import { reviewClaimViaWeb } from "../shared/codes-bot-api";
 import { classifyBuyerInput, errText, recordBuyerDeadEnd, STRAY_KEY_STATUSES, type BuyerStepClient, type StrayKeyDb } from "../shared/buyer-step";
@@ -4388,20 +4388,18 @@ async function ensureVkBuyer(vkUserId: number): Promise<void> {
 
 /**
  * Альбом «как выпустить ключ» (пост 13.12.2026: инструкция с картинками в боте).
- * ВК не берёт картинку по ссылке — качаем кадр с сайта и загружаем в диалог.
+ * Кадры — из образа (`key-album.ts`), загружаем в диалог по одному.
  * Не вышло — шаги текстом уже у клиента, молчим.
  */
 async function sendVkKeyAlbum(ctx: MessageContext, vkUserId: number): Promise<void> {
   try {
     const attachments: string[] = [];
-    for (const url of KEY_ALBUM) {
-      const res = await fetch(url, { signal: AbortSignal.timeout(15_000) }).catch(() => null);
-      if (!res?.ok) continue;
-      const photo = await vkUploadMessagePhoto(vkUserId, new Uint8Array(await res.arrayBuffer()), undefined, { type: "image/jpeg", name: "step.jpg" });
+    for (const bytes of keyAlbumBuffers()) {
+      const photo = await vkUploadMessagePhoto(vkUserId, new Uint8Array(bytes), undefined, { type: "image/jpeg", name: "step.jpg" });
       if (photo) attachments.push(photo);
     }
     if (attachments.length > 0) await ctx.send({ message: "📸", attachment: attachments.join(",") });
-    console.log(`[VK/key-start] альбом: ${attachments.length}/${KEY_ALBUM.length} кадров (vkUserId=${vkUserId})`);
+    console.log(`[VK/key-start] альбом: ${attachments.length}/${KEY_ALBUM_FRAMES.length} кадров (vkUserId=${vkUserId})`);
   } catch (err) {
     console.warn("[VK/key-start] альбом не ушёл:", err instanceof Error ? err.message : err);
   }
