@@ -7,14 +7,14 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
-import { BUYER_TONES, CHANNEL_NOTES, PA_AI_CATEGORIES, PA_AI_MODEL, PA_AI_STRONG_MODEL, PA_AI_SYSTEM, type SupportChannel } from "../shared/pa-ai-support";
+import { BUYER_TONES, CHANNEL_NOTES, PA_AI_CATEGORIES, PA_AI_MODEL, PA_AI_SYSTEM, type SupportChannel } from "../shared/pa-ai-support";
 import { SUPPORT_SETTINGS_STREAM, type SupportAiRequest, type SupportAiResult } from "../shared/support-ai";
 import { db } from "../shared/db";
 import { examplesBlock, loadExampleLibrary, pickExamples } from "../shared/support-ai-learn";
 import { SUPPORT_TOOLS, runSupportTool } from "./support-ai-tools";
 import { SUPPORT_WORKFLOW } from "../shared/support-workflow";
 import { recordUsage } from "./ai-usage";
-import { aiCanSpend, isCreditError, noteAiOk, noteCreditError } from "./ai-budget";
+import { aiCanSpend, isCreditError, noteAiError, noteAiOk } from "./ai-budget";
 
 /** Похожие ответы операторов под этот вопрос (28.11.2026: вся библиотека, не «последние 8»). */
 async function examplesFor(req: SupportAiRequest): Promise<string> {
@@ -120,29 +120,19 @@ export async function decideSupportDirect(req: SupportAiRequest, opts: { rules?:
     ...(rules ? [{ type: "text" as const, text: rules }] : []),
     ...(examples ? [{ type: "text" as const, text: examples }] : []),
   ];
-  // Ответ на отзыв видят все будущие покупатели — Sonnet (27.11.2026); чаты — Haiku.
-  const model = req.channel === "wb_review" ? PA_AI_STRONG_MODEL : PA_AI_MODEL;
+  // Отвечает только дешёвая модель — Haiku, и в чатах, и на отзывы (решение
+  // владельца 13.12.2026, docs/decisions/2026-12-13-ai-teach-here-answer-cheap.md):
+  // умная модель учит воркера в Claude Code по подписке, а не за токены.
+  // Второго мнения Sonnet при передаче человеку больше нет (было с 28.11).
   try {
-    let d = await runWithTools(model, system, messages, req, opts);
-    // Второе мнение (28.11.2026): Haiku хочет звать человека — Sonnet смотрит
-    // ту же переписку с теми же инструментами; ответит сам — берём его ответ.
-    // Человек стоит дороже вызова Sonnet (~$0.01–0.03).
+    const d = await runWithTools(PA_AI_MODEL, system, messages, req, opts);
     void noteAiOk();
-    if (d && d !== "out_of_money" && d.action === "escalate" && model === PA_AI_MODEL && !opts.exam && await aiCanSpend().catch(() => false)) {
-      const second = await runWithTools(PA_AI_STRONG_MODEL, system, messages, req, opts).catch(() => null);
-      if (second && second !== "out_of_money" && second.action === "reply" && second.reply.trim()) {
-        console.log(`[support-ai:${req.channel}] второе мнение Sonnet: ответил сам вместо передачи`);
-        d = { ...second, summary: second.summary || d.summary };
-      }
-    }
     return d;
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
     console.warn(`[support-ai:${req.channel}] вызов не прошёл: ${msg.slice(0, 200)}`);
-    if (isCreditError(error)) {
-      void noteCreditError();
-      return "out_of_money";
-    }
+    noteAiError(error);
+    if (isCreditError(error)) return "out_of_money";
     return null;
   }
 }
@@ -182,7 +172,7 @@ async function runWithTools(
     });
     const u = res.usage;
     recordUsage(model, u.input_tokens, u.output_tokens, u.cache_read_input_tokens ?? 0, u.cache_creation_input_tokens ?? 0);
-    console.log(`[support-ai:${req.channel}] ${model.includes("sonnet") ? "sonnet " : ""}токены: вход ${u.input_tokens} (+кэш ${u.cache_read_input_tokens ?? 0}/${u.cache_creation_input_tokens ?? 0}), выход ${u.output_tokens}`);
+    console.log(`[support-ai:${req.channel}] токены: вход ${u.input_tokens} (+кэш ${u.cache_read_input_tokens ?? 0}/${u.cache_creation_input_tokens ?? 0}), выход ${u.output_tokens}`);
     if (res.stop_reason === "refusal") {
       return { action: "escalate", category: "other", reply: "", summary: "Модель отказалась отвечать — посмотрите сами.", draft: "" };
     }

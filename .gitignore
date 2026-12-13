@@ -71,3 +71,4 @@ tsconfig.tsbuildinfo
 /scripts/update_sheets.py
 /scripts/broadcast-photos/
 /data/
+.ai-teach/

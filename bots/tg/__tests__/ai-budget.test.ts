@@ -14,7 +14,7 @@ const sent: string[] = [];
 jest.mock("../../shared/admin-route", () => ({ adminTargets: jest.fn(async () => [{ chatId: 1, extra: {} }]) }));
 jest.mock("../../shared/notify", () => ({ tgSend: jest.fn(async (_c: unknown, html: string) => { sent.push(html); }) }));
 
-import { aiCanSpend, budgetLevel, isCreditError, noteAiOk, noteCreditError, setAiBudget } from "../ai-budget";
+import { aiCanSpend, budgetLevel, isCreditError, isKeyError, noteAiError, noteAiOk, noteCreditError, noteKeyError, setAiBudget } from "../ai-budget";
 import { mskDay, recordUsage, spentTodayUsd } from "../ai-usage";
 
 describe("дневной лимит ИИ", () => {
@@ -57,5 +57,23 @@ describe("дневной лимит ИИ", () => {
     await noteAiOk();
     expect(sent).toHaveLength(2);
     expect(sent[1]).toContain("снова отвечает");
+  });
+
+  it("ключ отключён (401) — одно сообщение с тем, что сделать; новый ключ — «снова отвечает»", async () => {
+    // 12.12.2026: ключ отключили в консоли Anthropic — ИИ молчал 14 часов без единого сигнала.
+    const e401 = new Error('401 {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}');
+    expect(isKeyError(e401)).toBe(true);
+    expect(isCreditError(e401)).toBe(false);
+    expect(isKeyError(new Error("529 overloaded_error"))).toBe(false);
+    sent.length = 0;
+    noteAiError(e401);
+    await new Promise((r) => setTimeout(r, 0));
+    await noteKeyError();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain("не принимает ключ");
+    expect(sent[0]).toContain("ANTHROPIC_API_KEY");
+    await noteAiOk();
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toContain("ключ API снова принят");
   });
 });

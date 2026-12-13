@@ -1,7 +1,13 @@
 /* ─────────────────────────────────────────────────────────────────────────────
    Учитель воркера (28.11.2026). Владелец: «построй идеальный вариант
-   самообучения». Отвечает быстрая модель (Haiku/Sonnet), учит — умная (Opus),
-   раз в неделю, ночью, и только с ✅ владельца.
+   самообучения». Отвечает быстрая модель (Haiku), учит — умная (Opus), и только
+   с ✅ владельца.
+
+   С 13.12.2026 (решение владельца, docs/decisions/2026-12-13-ai-teach-here-answer-cheap.md)
+   учит Claude Opus 5.5 в Claude Code — по подписке, а не за токены API:
+   разбор, чистка шпаргалки и предложения правил — `scripts/ai-teach.mjs`
+   по просьбе владельца. Ночного прогона в боте больше нет; `/ai_teach api`
+   запускает старый разбор через API (платно) — только когда владелец просит.
 
    1. Сверка. Решения воркера за сутки (`AiSupportLog`) сводим с ответами
       операторов на тот же вопрос (библиотека `ai-examples`, её пополняет сбор).
@@ -32,7 +38,7 @@ import type { SupportChannel } from "../shared/pa-ai-support";
 import { card, loadSettings, saveSettings } from "./pa-ai";
 import { decideSupportDirect } from "./support-ai-direct";
 import { recordUsage, usageLine } from "./ai-usage";
-import { aiCanSpend, isCreditError, noteAiOk, noteCreditError } from "./ai-budget";
+import { aiCanSpend, noteAiError, noteAiOk } from "./ai-budget";
 
 export const TEACHER_MODEL = "claude-opus-5-5";
 const STREAM = "ai-teacher";
@@ -152,7 +158,7 @@ async function opusJson<T>(schema: z.ZodType<T>, system: string, user: string, m
   const timer = setTimeout(() => stream.abort(), 8 * 60_000);
   try {
     const msg = await stream.finalMessage().catch((error: unknown) => {
-      if (isCreditError(error)) void noteCreditError();
+      noteAiError(error);
       throw error;
     });
     void noteAiOk();
@@ -388,19 +394,19 @@ export function registerAiTeacher(bot: Telegraf): void {
 
   bot.command("ai_teach", async (ctx) => {
     if (!isAdmin(ctx.from?.id)) return;
-    await ctx.reply("🧑‍🏫 Запускаю разбор — карточки придут в «Сводки» через несколько минут.");
+    // 13.12.2026: учит Opus в Claude Code по подписке. Разбор через API — только явной командой.
+    if (!/^\/ai_teach(@\w+)?\s+api\b/i.test(ctx.message?.text ?? "")) {
+      await ctx.reply(
+        "🧑‍🏫 Воркера учит Claude Opus 5.5 в Claude Code — по подписке, без трат на токены (решение 13.12).\n" +
+        "Попросите Claude «обучи воркера»: он разберёт свежие ответы операторов, почистит шпаргалку и пришлёт правила на ✅.\n" +
+        "Старый разбор через API (платно, Opus): /ai_teach api",
+      );
+      return;
+    }
+    await ctx.reply("🧑‍🏫 Запускаю разбор через API — карточки придут в «Сводки» через несколько минут.");
     void runTeacher(bot, { force: true })
       .then((r) => console.log(`[ai-teacher] ${r ?? "пропуск"}`))
       .catch((e) => console.error("[ai-teacher]", e instanceof Error ? e.message : e));
   });
-
-  // Ночью: после 05:00 МСК, раз в TEACH_EVERY_DAYS дней (до утренней сводки в 09:00).
-  const tick = () => {
-    if (new Date(Date.now() + MSK).getUTCHours() < 5) return;
-    void runTeacher(bot)
-      .then((r) => { if (r) console.log(`[ai-teacher] ${r}`); })
-      .catch((e) => console.error("[ai-teacher]", e instanceof Error ? e.message : e));
-  };
-  setTimeout(tick, 15 * 60_000);
-  setInterval(tick, 30 * 60_000);
+  // Ночного прогона нет с 13.12.2026: учит Claude Code (см. шапку файла).
 }

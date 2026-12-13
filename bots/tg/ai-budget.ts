@@ -13,6 +13,11 @@
    • Пока баланс пуст, раз в 20 минут — проба копеечным вызовом Haiku. Баланс
      пополнили — сообщение «ИИ снова отвечает», без участия людей.
 
+   • Ключ API недействителен (401 `invalid x-api-key`, 12.12.2026: ключ
+     отключили в консоли — ИИ молчал 14 часов, и никто не знал): одно сообщение
+     с тем, что сделать. Новый ключ — в Coolify (TG_bot_AMS) и передеплой бота;
+     первый удачный вызов после этого скажет «снова отвечает».
+
    Счётчики трат — `ai-usage.ts` (все вызовы модели пишут туда токены).
    Состояние — строка `WbSyncCursor(ai-budget)`: это настройка, не счётчик.
    ───────────────────────────────────────────────────────────────────────── */
@@ -30,6 +35,8 @@ export interface AiBudgetState {
   budgetUsd: number;
   /** Баланс Anthropic пуст с этого момента (ISO); `null` — всё в порядке. */
   outAt: string | null;
+  /** Anthropic не принимает ключ (401) с этого момента (ISO); `null` — ключ рабочий. */
+  keyBadAt: string | null;
   /** Какие пороги дня уже объявлены: «2026-12-13:75». */
   alerted: string[];
 }
@@ -42,6 +49,7 @@ function parseState(meta: unknown): AiBudgetState {
   return {
     budgetUsd: Number.isFinite(budget) && budget > 0 ? Math.min(budget, MAX_AI_BUDGET_USD) : DEFAULT_AI_BUDGET_USD,
     outAt: typeof m.outAt === "string" ? m.outAt : null,
+    keyBadAt: typeof m.keyBadAt === "string" ? m.keyBadAt : null,
     alerted: Array.isArray(m.alerted) ? m.alerted.filter((a): a is string => typeof a === "string").slice(-20) : [],
   };
 }
@@ -106,6 +114,32 @@ export function isCreditError(error: unknown): boolean {
   return /credit balance|billing|insufficient/i.test(msg);
 }
 
+/** Ключ API не принят: 401 `invalid x-api-key` / `authentication_error`, 403 `permission_error`. */
+export function isKeyError(error: unknown): boolean {
+  const msg = error instanceof Error ? error.message : String(error ?? "");
+  return /invalid x-api-key|authentication_error|permission_error|^40[13]\b/i.test(msg);
+}
+
+/** Ключ отключён: запомнить и сказать один раз (повтор — не чаще раза в сутки). */
+export async function noteKeyError(): Promise<void> {
+  const state = await loadAiBudget(true).catch(() => null);
+  if (!state) return;
+  const reminder = state.keyBadAt && Date.now() - Date.parse(state.keyBadAt) > 24 * 3600_000 && !state.alerted.includes(`${mskDay()}:key`);
+  if (state.keyBadAt && !reminder) return;
+  await saveAiBudget({ keyBadAt: state.keyBadAt ?? new Date().toISOString(), alerted: [...state.alerted, `${mskDay()}:key`] }).catch(() => undefined);
+  await alert(
+    "⚠️ <b>ИИ-поддержка встала: Anthropic не принимает ключ API (401).</b>\n" +
+    "Ключ отключили или удалили в консоли. Пока так, вопросы своими словами бот передаёт менеджерам.\n" +
+    "Что сделать: console.anthropic.com → API Keys → новый ключ → Coolify, TG_bot_AMS, переменная ANTHROPIC_API_KEY → передеплой бота.",
+  );
+}
+
+/** Любая ошибка вызова модели: пустой баланс или отключённый ключ — одно сообщение админам. */
+export function noteAiError(error: unknown): void {
+  if (isCreditError(error)) void noteCreditError();
+  else if (isKeyError(error)) void noteKeyError();
+}
+
 /** Пустой баланс: запомнить и сказать один раз (повтор — не чаще раза в сутки). */
 export async function noteCreditError(): Promise<void> {
   const state = await loadAiBudget(true).catch(() => null);
@@ -120,15 +154,17 @@ export async function noteCreditError(): Promise<void> {
   );
 }
 
-/** Удачный вызов модели: если баланс был пуст — объявить, что ИИ снова отвечает. */
+/** Удачный вызов модели: если баланс был пуст или ключ не работал — объявить, что ИИ снова отвечает. */
 export async function noteAiOk(): Promise<void> {
   const state = await loadAiBudget().catch(() => null);
-  if (!state?.outAt) return;
-  const since = state.outAt;
-  await saveAiBudget({ outAt: null }).catch(() => undefined);
+  if (!state?.outAt && !state?.keyBadAt) return;
+  const what = state.outAt
+    ? `баланс Anthropic пополнен (стоял пустым с ${state.outAt.slice(0, 10)})`
+    : `ключ API снова принят (не работал с ${(state.keyBadAt ?? "").slice(0, 10)})`;
+  await saveAiBudget({ outAt: null, keyBadAt: null }).catch(() => undefined);
   const spent = await spentTodayUsd().catch(() => 0);
   await alert(
-    `✅ <b>ИИ-поддержка снова отвечает</b> — баланс Anthropic пополнен (стоял пустым с ${since.slice(0, 10)}).\n` +
+    `✅ <b>ИИ-поддержка снова отвечает</b> — ${what}.\n` +
     `Лимит в сутки: ${usd(state.budgetUsd)}, сегодня потрачено ${usd(spent)}. Поменять: /ai_budget N`,
   );
 }
