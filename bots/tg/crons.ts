@@ -509,7 +509,20 @@ async function sweepStalePurchaseBatches(): Promise<void> {
  * С чем сверять цену — решает `queued-price-watch.ts`: у разбитого заказа
  * эталон это номинал ЧАСТИ, а не заказа.
  */
+/** Прогон сторожа идёт до минуты на заказ, если чиним пасс (паузы проверки) — без наложений. */
+let priceWatchRunning = false;
+
 async function watchQueuedGamepassPrices(): Promise<void> {
+  if (priceWatchRunning) return;
+  priceWatchRunning = true;
+  try {
+    await watchQueuedGamepassPricesOnce();
+  } finally {
+    priceWatchRunning = false;
+  }
+}
+
+async function watchQueuedGamepassPricesOnce(): Promise<void> {
   const orders = await db.wbOrder.findMany({
     where: {
       isTest: false,
@@ -539,9 +552,11 @@ async function watchQueuedGamepassPrices(): Promise<void> {
   for (const order of orders as Watched[]) {
     let note = order.adminNote ?? "";
     // Всё проверили и всё в порядке — повод для «12 часов, всё в порядке».
-    let allOk = true;
+    // Проверять нечего (все части уже выкуплены) — тоже не повод: пасса «на месте» нет.
+    const targets = priceWatchTargets(order);
+    let allOk = targets.length > 0;
 
-    for (const target of priceWatchTargets(order)) {
+    for (const target of targets) {
       if (priceWatchFlagged(note, target.gamepassId)) { allOk = false; continue; }
 
       const pass = await getGamepassDetails(target.gamepassId).catch(() => null);

@@ -33,12 +33,21 @@ async function createdUniverse(db: HealDb, orderId: string, gamepassId: string):
 }
 
 /**
+ * Паузы перед проверками после PATCH. Публичные ответы Roblox о пассе кэшируются:
+ * сразу после починки они ещё показывают «не продаётся» или старую цену, и без
+ * пауз удачная починка выглядела бы неудачей — клиенту ушло бы «поправьте сами»,
+ * а заказ встал бы на стоп.
+ */
+export const HEAL_VERIFY_DELAYS_MS = [3_000, 15_000, 40_000];
+
+/**
  * Вернуть пассу продажу и цену ключом клиента. `healed` — Roblox подтвердил:
- * пасс снова продаётся ровно за `price`.
+ * пасс снова продаётся ровно за `price` (или Roblox недоступен, а PATCH принят).
  */
 export async function healPassByKey(
   db: HealDb,
   opts: { orderId: string; userId: string | null; nick: string | null; gamepassId: string; price: number },
+  deps: { sleep?: (ms: number) => Promise<void> } = {},
 ): Promise<HealOutcome> {
   const nick = opts.nick?.trim();
   if (!nick) return "no_key";
@@ -49,9 +58,14 @@ export async function healPassByKey(
   if (!universeId) return "no_universe";
   const ok = await patchGamePassOnSaleDirect(stored.key, universeId, Number(opts.gamepassId), opts.price);
   if (!ok) return "failed";
-  const after = await getGamepassDetails(opts.gamepassId).catch(() => null);
-  if (after && !after.validationSkipped && (!after.isActive || Math.abs(after.price - opts.price) > 2)) return "failed";
-  return "healed";
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  for (const ms of HEAL_VERIFY_DELAYS_MS) {
+    await sleep(ms);
+    const after = await getGamepassDetails(opts.gamepassId).catch(() => null);
+    if (!after || after.validationSkipped) return "healed"; // Roblox молчит — PATCH принят, верим ему
+    if (after.isActive && Math.abs(after.price - opts.price) <= 2) return "healed";
+  }
+  return "failed";
 }
 
 /** Сообщение клиенту: поправили сами. HTML для TG, VK снимает теги. */
