@@ -68,11 +68,13 @@ export async function healPassByKey(
   return "failed";
 }
 
+const nf = (n: number): string => n.toLocaleString("ru-RU");
+
 /** Сообщение клиенту: поправили сами. HTML для TG, VK снимает теги. */
 export function passHealedText(kind: "off_sale" | "price", opts: { price: number; was?: number | null }): string {
   const head = kind === "off_sale"
     ? "🔧 <b>Геймпасс сняли с продажи</b> — ключ от аккаунта у нас, включили продажу сами ✓"
-    : `🔧 <b>Цена геймпасса изменилась</b>${opts.was ? ` (стала ${opts.was} R$)` : ""} — ключ у нас, вернули ${opts.price} R$ сами ✓`;
+    : `🔧 <b>Цена геймпасса изменилась</b>${opts.was ? ` (стала ${nf(opts.was)} R$)` : ""} — ключ у нас, вернули ${nf(opts.price)} R$ сами ✓`;
   return `${head}\n\nЗаказ по-прежнему в очереди на выкуп — делать ничего не нужно. Выкупим — сразу напишем.`;
 }
 
@@ -80,11 +82,11 @@ export function passHealedText(kind: "off_sale" | "price", opts: { price: number
 export function passBrokenText(kind: "off_sale" | "price", opts: { price: number; was?: number | null }): string {
   const head = kind === "off_sale"
     ? "⚠️ <b>Геймпасс сняли с продажи</b> — пока он не продаётся, выкупить не можем."
-    : `⚠️ <b>Цена геймпасса изменилась</b>: сейчас ${opts.was ?? "другая"} R$, а нужна <b>${opts.price} R$</b> — с другой ценой выкупить не можем.`;
+    : `⚠️ <b>Цена геймпасса изменилась</b>: сейчас ${opts.was ? `${nf(opts.was)} R$` : "другая"}, а нужна <b>${nf(opts.price)} R$</b> — с другой ценой выкупить не можем.`;
   return (
     `${head}\n\n` +
     `Поправьте, пожалуйста: create.roblox.com → ваша игра → Monetization → Passes → этот геймпасс → ` +
-    `${kind === "off_sale" ? "включите продажу (Item for Sale)" : `цена ${opts.price} R$`} → Save.\n\n` +
+    `${kind === "off_sale" ? "включите продажу (Item for Sale)" : `цена ${nf(opts.price)} R$`} → Save.\n\n` +
     "Проверим сами и выкупим — писать нам не нужно."
   );
 }

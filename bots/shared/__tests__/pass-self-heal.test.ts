@@ -48,7 +48,8 @@ describe("чиним сами", () => {
   it("тексты клиенту: без сроков, без номеров заказа", () => {
     details.mockResolvedValue({ id: "1", name: "P", price: 1429, creatorId: 1, isActive: true });
     const healed = passHealedText("price", { price: 1429, was: 1000 });
-    expect(healed).toContain("вернули 1429 R$ сами");
+    expect(healed).toMatch(/вернули 1\s429 R\$ сами/u);
+    expect(passBrokenText("price", { price: 1429, was: 1000 })).toMatch(/сейчас 1\s000 R\$, а нужна <b>1\s429 R\$<\/b>/u);
     const broken = passBrokenText("off_sale", { price: 1429 });
     expect(broken).toContain("включите продажу");
     for (const t of [healed, broken]) expect(t).not.toMatch(/дн|час|сутк/);
