@@ -24,6 +24,7 @@ import { recordOperatorExamples } from "../shared/support-ai-learn";
 import { redactWbChatText } from "../shared/wb-delivery-crypto";
 import { Api, TelegramClient } from "telegram";
 import { StringSession } from "telegram/sessions";
+import { dedupeSessionEntities } from "./gramjs-entity-cache";
 import type { Dialog } from "telegram/tl/custom/dialog";
 import { db } from "../shared/db";
 import { setAdminDm } from "../shared/admin-route";
@@ -125,17 +126,39 @@ export async function paDeskClient(): Promise<TelegramClient> {
   return getClient();
 }
 
+let connecting: Promise<TelegramClient> | null = null;
+
 async function getClient(): Promise<TelegramClient> {
   if (client?.connected) return client;
-  client = new TelegramClient(
-    new StringSession(process.env.PA_SESSION!.trim()),
-    Number(process.env.PA_API_ID),
-    process.env.PA_API_HASH!.trim(),
-    { connectionRetries: 5, deviceModel: "RobloxBank Support Desk", appVersion: "1.0", systemVersion: "server" },
-  );
-  client.setLogLevel("error" as never);
-  await client.connect();
-  return client;
+  // Два вызова во время переподключения не должны поднять два клиента.
+  if (connecting) return connecting;
+  connecting = (async () => {
+    // 13.12.2026: старый клиент раньше просто бросали в памяти — со своим
+    // кэшем сущностей и таймерами. Теперь закрываем его перед новым.
+    if (client) {
+      const old = client;
+      client = null;
+      await old.destroy().catch(() => undefined);
+    }
+    const session = new StringSession(process.env.PA_SESSION!.trim());
+    // Кэш сущностей GramJS рос без конца (OOM раз в ~38 ч) — одна строка на id.
+    dedupeSessionEntities(session);
+    const fresh = new TelegramClient(
+      session,
+      Number(process.env.PA_API_ID),
+      process.env.PA_API_HASH!.trim(),
+      { connectionRetries: 5, deviceModel: "RobloxBank Support Desk", appVersion: "1.0", systemVersion: "server" },
+    );
+    fresh.setLogLevel("error" as never);
+    await fresh.connect();
+    client = fresh;
+    return fresh;
+  })();
+  try {
+    return await connecting;
+  } finally {
+    connecting = null;
+  }
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
