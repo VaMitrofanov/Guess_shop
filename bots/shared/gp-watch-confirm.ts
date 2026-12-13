@@ -13,6 +13,7 @@ import { searchGamepassesByNick } from "./gamepass-search";
 import { assertOwnsOrder, type Actor } from "./ownership";
 import { adminTargets } from "./admin-route";
 import { queueAdminDigest } from "./admin-digest";
+import { moveOrder, type OrderMoveDb } from "./order-status";
 
 const expectedPrice = (amount: number) => Math.ceil(amount / 0.7);
 
@@ -45,10 +46,10 @@ export async function confirmGpWatch(orderId: string, actor: Actor): Promise<GpW
     const pass = outcome.matches[0];
 
     // Atomic promotion — guards against the manager attaching a gamepass first.
-    const claim = await db.wbOrder.updateMany({
-      where: { id: order.id, status: "AWAITING_GAMEPASS" },
+    const claim = await moveOrder(db as unknown as OrderMoveDb, {
+      orderId: order.id, from: "AWAITING_GAMEPASS", to: "PENDING", actor: "client:gp-watch",
+      reason: "клиент подтвердил найденный пасс",
       data: {
-        status: "PENDING",
         pendingAt: new Date(),
         gamepassUrl: `https://www.roblox.com/game-pass/${pass.gamepassId}`,
         robloxUsername: probableNick, // now confirmed by the customer → authoritative

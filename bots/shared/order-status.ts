@@ -179,26 +179,34 @@ export async function moveOrder(
     fromAny?: readonly WbOrderStatus[];
     where?: Record<string, unknown>;
     strict?: boolean;
+    /**
+     * `false` — писать без условия на статус: `from` идёт только в журнал и в
+     * проверку перехода. Для мест, где раньше был безусловный `update`
+     * (13.12.2026, перевод писателей): поведение записи не меняется.
+     */
+    cas?: boolean;
   },
-): Promise<{ moved: boolean; unexpected: boolean }> {
+): Promise<{ moved: boolean; unexpected: boolean; count: number }> {
   const plan = planOrderMove(input);
   if (plan.unexpected) {
     console.warn(
       `[order-status] неожиданный переход ${input.from ?? "?"} → ${input.to} (${input.actor}) у ${input.orderId}` +
       (input.strict ? " — отказано" : ""),
     );
-    if (input.strict) return { moved: false, unexpected: true };
+    if (input.strict) return { moved: false, unexpected: true, count: 0 };
   }
-  const statusWhere = input.fromAny?.length
-    ? { status: { in: [...input.fromAny] } }
-    : input.from
-      ? { status: input.from }
-      : {};
+  const statusWhere = input.cas === false
+    ? {}
+    : input.fromAny?.length
+      ? { status: { in: [...input.fromAny] } }
+      : input.from
+        ? { status: input.from }
+        : {};
   const { count } = await db.wbOrder.updateMany({
     where: { id: input.orderId, ...statusWhere, ...(input.where ?? {}) },
     data: plan.data,
   });
-  if (count === 0) return { moved: false, unexpected: plan.unexpected };
+  if (count === 0) return { moved: false, unexpected: plan.unexpected, count };
   if (plan.event) {
     try {
       await db.orderEvent.create(plan.event);
@@ -206,7 +214,7 @@ export async function moveOrder(
       console.warn("[order-status] журнал не записан:", err instanceof Error ? err.message : err);
     }
   }
-  return { moved: true, unexpected: plan.unexpected };
+  return { moved: true, unexpected: plan.unexpected, count };
 }
 
 /**

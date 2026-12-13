@@ -4,6 +4,7 @@ import { holdForProblem } from "./order-hold";
 import { canAutoRejectInternalOrder } from "./wb-delivery-policy";
 import { revokeGateCode } from "./wb-code-revocation";
 import { buyerKeyOf, recordRiskEvents, type RiskEventInput } from "./risk-events";
+import { moveOrder, type OrderMoveDb } from "./order-status";
 
 /* ─────────────────────────────────────────────────────────────────────────────
    Сверка денег WB с выдачей (12.11.2026).
@@ -292,11 +293,11 @@ export async function closeRefundedOrder(
   const refund = f.money.refundId ?? "возврат";
   if (internal) {
     const mark = `[WB ВОЗВРАТ ${new Date().toISOString().slice(0, 10)}] деньги вернулись покупателю (${refund}) — выкуп закрыт автоматически`;
-    const closed = await db.wbOrder.updateMany({
-      // Условие по статусу — защита от гонки с выкупом, начатым между чтениями.
-      where: { id: internal.id, status: internal.status },
+    // Условие по статусу (from) — защита от гонки с выкупом, начатым между чтениями.
+    const closed = await moveOrder(db as unknown as OrderMoveDb, {
+      orderId: internal.id, from: internal.status, to: "REJECTED", actor: "worker:wb-sales",
+      reason: `деньги вернулись покупателю (${refund})`,
       data: {
-        status: "REJECTED",
         rejectionReason: `Заказ WB #${f.order.wbOrderId}: деньги вернулись покупателю (${refund})`,
         adminNote: internal.adminNote ? `${mark}\n${internal.adminNote}`.slice(0, 2_000) : mark,
       },

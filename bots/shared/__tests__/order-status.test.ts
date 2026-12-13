@@ -80,7 +80,7 @@ describe("moveOrder", () => {
   test("пишет статус с условием на текущий и журнал", async () => {
     const db = fakeDb();
     const res = await moveOrder(db, { orderId: "o1", from: "ERROR", to: "PENDING", actor: "admin:A", data: { pendingAt: 1 } });
-    expect(res).toEqual({ moved: true, unexpected: false });
+    expect(res).toEqual({ moved: true, unexpected: false, count: 1 });
     expect(db.updates[0]).toEqual({ where: { id: "o1", status: "ERROR" }, data: { pendingAt: 1, status: "PENDING" } });
     expect(db.events).toHaveLength(1);
   });
@@ -102,12 +102,12 @@ describe("moveOrder", () => {
     const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
     const soft = fakeDb();
     const r1 = await moveOrder(soft, { orderId: "o1", from: "AWAITING_GAMEPASS", to: "COMPLETED", actor: "worker:x" });
-    expect(r1).toEqual({ moved: true, unexpected: true });
+    expect(r1).toEqual({ moved: true, unexpected: true, count: 1 });
     expect(soft.events[0].data.payload.unexpected).toBe(true);
 
     const strict = fakeDb();
     const r2 = await moveOrder(strict, { orderId: "o1", from: "AWAITING_GAMEPASS", to: "COMPLETED", actor: "worker:x", strict: true });
-    expect(r2).toEqual({ moved: false, unexpected: true });
+    expect(r2).toEqual({ moved: false, unexpected: true, count: 0 });
     expect(strict.updates).toHaveLength(0);
     warn.mockRestore();
   });
@@ -153,5 +153,20 @@ describe("сторож литеральных списков статусов", 
       .filter(([file, n]) => n > (baseline[file] ?? 0))
       .map(([file, n]) => `${file}: ${n} (было ${baseline[file] ?? 0})`);
     expect(grown).toEqual([]);
+  });
+});
+
+describe("moveOrder без условия на статус (13.12.2026)", () => {
+  it("cas: false — пишет по id, from идёт в журнал", async () => {
+    const updates: Array<{ where: Record<string, unknown> }> = [];
+    const events: Array<{ data: { payload: Record<string, unknown> } }> = [];
+    const db = {
+      wbOrder: { updateMany: async (a: { where: Record<string, unknown> }) => { updates.push(a); return { count: 1 }; } },
+      orderEvent: { create: async (a: { data: { payload: Record<string, unknown> } }) => { events.push(a); return {}; } },
+    };
+    const res = await moveOrder(db as never, { orderId: "o9", from: "AWAITING_PAYMENT", to: "PAYMENT_PENDING", actor: "admin:A", cas: false });
+    expect(res.moved).toBe(true);
+    expect(updates[0].where).toEqual({ id: "o9" });
+    expect(events[0].data.payload.from).toBe("AWAITING_PAYMENT");
   });
 });

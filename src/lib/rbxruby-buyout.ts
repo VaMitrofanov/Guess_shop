@@ -9,7 +9,7 @@ import { firstAgeBasis } from "@/lib/first-in-line-view";
 import { bridgeConfigured, bridgeGamepassById, bridgeSearchGamepasses } from "@/lib/roblox-bridge";
 import { getGamepassDetails, getRobloxUserById, getUniverseGamepasses, getUserGamepasses, getUserGames } from "@/lib/roblox";
 import { buildOrderProfitSnapshot } from "@/lib/order-profit";
-import { recordOrderStatusChange } from "@/lib/order-status-event";
+import { moveOrder, type OrderMoveDb } from "../../bots/shared/order-status";
 import { notifyOrderCompleted } from "@/lib/twa-notify";
 import { recordCompletedNotice } from "@/lib/notice-delivery";
 import { sendTelegramMessage } from "@/lib/telegram";
@@ -53,6 +53,10 @@ import {
 export const RBXRUBY_SUBMIT = "RBXRUBY_SUBMIT";
 export const RBXRUBY_RESULT = "RBXRUBY_RESULT";
 const ACTOR = "RBXRUBY";
+/** Кто меняет статус в журнале заказа. */
+const ACTOR_STATUS = "worker:rbxruby";
+/** Статус — только через `moveOrder` (статус + журнал + проверка перехода, 13.12.2026). */
+const moveDb = (): OrderMoveDb => prisma as unknown as OrderMoveDb;
 
 export const RBXRUBY_EXCLUDE = "RBXRUBY_EXCLUDE";
 /**
@@ -937,9 +941,11 @@ async function submit(c: Candidate, pass: Extract<PassCheck, { ok: true }>, acto
     return false;
   }
   // Заказ выходит из «PENDING», чтобы человек не выкупил его параллельно руками.
-  const moved = await prisma.wbOrder.updateMany({
-    where: { id: c.id, status: "PENDING", heldAt: null },
-    data: { status: "IN_PROGRESS", takenAt: new Date() },
+  const moved = await moveOrder(moveDb(), {
+    orderId: c.id, from: "PENDING", to: "IN_PROGRESS", where: { heldAt: null }, actor: ACTOR_STATUS,
+    reason: opts.preorder ? "предзаказ в RBXRUBY" : "отправлен в RBXRUBY",
+    data: { takenAt: new Date() },
+    extra: { extId, ...(opts.preorder ? { preorder: true, maxRate: opts.maxRate } : {}) },
   });
   if (moved.count === 0) {
     await recordResult(c.id, extId, { status: "Cancelled", error: { message: "заказ сменил статус до отправки" } });
@@ -951,7 +957,6 @@ async function submit(c: Candidate, pass: Extract<PassCheck, { ok: true }>, acto
       placeId: pass.placeId, gamepassId: Number(c.gamepassId),
       ...(opts.maxRate ? { maxRate: opts.maxRate } : {}),
     });
-    await recordOrderStatusChange({ orderId: c.id, from: "PENDING", to: "IN_PROGRESS", actor: "worker:rbxruby", extra: { extId, status: created.status, ...(opts.preorder ? { preorder: true, maxRate: opts.maxRate } : {}) } });
     await addNote(c.id, `${opts.preorder ? `предзаказ в RBXRUBY по ≤ ${opts.maxRate} (${created.status === "Pending" ? "ждёт продавца" : created.status})` : `отправлен в RBXRUBY (${created.status})`}, ${pass.passPrice} R$${c.part ? ` — часть ${c.part.position + 1}/${c.part.count}` : ""}`);
     return true;
   } catch (e) {
@@ -959,7 +964,7 @@ async function submit(c: Candidate, pass: Extract<PassCheck, { ok: true }>, acto
     // 409 ORDER_ALREADY_EXISTS — заказ у площадки есть, доведёт синк.
     if (e instanceof RbxrubyError && e.code === "ORDER_ALREADY_EXISTS") return true;
     await recordResult(c.id, extId, { status: "Error", error: { message: msg } });
-    await prisma.wbOrder.updateMany({ where: { id: c.id, status: "IN_PROGRESS" }, data: { status: "PENDING" } });
+    await moveOrder(moveDb(), { orderId: c.id, from: "IN_PROGRESS", to: "PENDING", actor: ACTOR_STATUS, reason: "RBXRUBY не принял заказ", extra: { extId } });
     await addNote(c.id, `RBXRUBY не принял заказ: ${msg}`);
     await alert("buyout", formatAdminNotice({
       marker: "action", zone: "ВЫКУП", title: "RBXRUBY не принял заказ",
@@ -1009,7 +1014,7 @@ async function syncInFlight(): Promise<{ synced: number; completed: string[]; fa
       if (e instanceof RbxrubyError && e.status === 404) {
         // Площадка заказа не знает — значит, создание не прошло.
         await recordResult(s.orderId, extId, { status: "Error", error: { message: "RBXRUBY: заказ не найден" } });
-        await prisma.wbOrder.updateMany({ where: { id: s.orderId, status: "IN_PROGRESS" }, data: { status: "PENDING" } });
+        await moveOrder(moveDb(), { orderId: s.orderId, from: "IN_PROGRESS", to: "PENDING", actor: ACTOR_STATUS, reason: "RBXRUBY не знает заказа", extra: { extId } });
       } else {
         console.warn("[rbxruby] info", extId, e instanceof Error ? e.message : e);
       }
@@ -1065,11 +1070,11 @@ export async function applyRbxrubyState(orderId: string, info: RbxrubyOrder): Pr
       const next = parts.find((p) => !p.purchasedAt);
       await addNote(orderId, `RBXRUBY: часть ${(sp.partPosition ?? 0) + 1}/${sp.partCount ?? parts.length} выкуплена — $${info.price ?? "?"} по ${info.rate ?? "?"}${info.buyerRobloxUsername ? `, ${info.buyerRobloxUsername}` : ""}`);
       if (next) {
-        await prisma.wbOrder.updateMany({
-          where: { id: orderId, status: "IN_PROGRESS" },
-          data: { status: "PENDING", gamepassUrl: `https://www.roblox.com/game-pass/${next.gamepassId}` },
+        await moveOrder(moveDb(), {
+          orderId, from: "IN_PROGRESS", to: "PENDING", actor: ACTOR_STATUS, reason: "часть выкуплена, следующая — в очередь",
+          data: { gamepassUrl: `https://www.roblox.com/game-pass/${next.gamepassId}` },
+          extra: { extId: info.orderId, part: (sp.partPosition ?? 0) + 1, next: next.position + 1 },
         });
-        await recordOrderStatusChange({ orderId, from: "IN_PROGRESS", to: "PENDING", actor: "worker:rbxruby", extra: { extId: info.orderId, part: (sp.partPosition ?? 0) + 1, next: next.position + 1 } });
         return "completed";
       }
       // Последняя часть: себестоимость — сумма частей, курс — средний по факту.
@@ -1081,16 +1086,13 @@ export async function applyRbxrubyState(orderId: string, info: RbxrubyOrder): Pr
 
     const settings = await prisma.globalSettings.findUnique({ where: { id: "global" } });
     const money = buildOrderProfitSnapshot(order, { purchaseRate: rate, usdToRub: settings?.usdToRub ?? null }, robuxUsed);
-    await prisma.wbOrder.update({
-      where: { id: orderId },
+    await moveOrder(moveDb(), {
+      orderId, from: order.status, to: "COMPLETED", cas: false, actor: ACTOR_STATUS, reason: "выкуплен через RBXRUBY",
       data: {
-        status: "COMPLETED", buyoutErrorCode: null, completedAt: new Date(), priorityAt: null, priorityBy: null,
+        buyoutErrorCode: null, completedAt: new Date(), priorityAt: null, priorityBy: null,
         purchaserUsername: info.buyerRobloxUsername ?? ACTOR,
         ...(money ?? {}),
       },
-    });
-    await recordOrderStatusChange({
-      orderId, from: order.status, to: "COMPLETED", actor: "worker:rbxruby",
       extra: { wbCode: order.wbCode, amount: order.amount, extId: info.orderId, usd: info.price, rate: info.rate, seller: info.buyerRobloxUsername },
     });
     await addNote(orderId, `выкуплен через RBXRUBY: $${info.price ?? "?"} по ${info.rate ?? "?"}$/1k${info.buyerRobloxUsername ? `, аккаунт ${info.buyerRobloxUsername}` : ""}`);
@@ -1111,7 +1113,7 @@ export async function applyRbxrubyState(orderId: string, info: RbxrubyOrder): Pr
   // Error / Cancelled: резерв освобождаем, заказ — обратно людям.
   if (info.status === "Error") await rbxrubyCancel(info.orderId).catch(() => {});
   const why = info.error?.message || info.error?.reason || info.status;
-  await prisma.wbOrder.updateMany({ where: { id: orderId, status: "IN_PROGRESS" }, data: { status: "PENDING" } });
+  await moveOrder(moveDb(), { orderId, from: "IN_PROGRESS", to: "PENDING", actor: ACTOR_STATUS, reason: `RBXRUBY: ${info.status} — ${why}`, extra: { extId: info.orderId } });
   await addNote(orderId, `RBXRUBY: ${info.status} — ${why}`);
   await alert("buyout", formatAdminNotice({
     marker: "action", zone: "ВЫКУП", title: `RBXRUBY: ${info.status === "Error" ? "ошибка" : "отменён"}`,
@@ -2126,7 +2128,7 @@ export async function cancelAtRbxruby(orderId: string, by: string, opts: { exclu
   try {
     const info = await rbxrubyCancel(extId);
     await recordResult(orderId, extId, { ...info, status: "Cancelled", error: { message: `отменил ${by}` } });
-    await prisma.wbOrder.updateMany({ where: { id: orderId, status: "IN_PROGRESS" }, data: { status: "PENDING" } });
+    await moveOrder(moveDb(), { orderId, from: "IN_PROGRESS", to: "PENDING", actor: `admin:${by}`, reason: "RBXRUBY отменён вручную", extra: { extId } });
     if (exclude) await setRbxrubyExcluded(orderId, true, by);
     await addNote(orderId, exclude ? `RBXRUBY: отменён вручную (${by}), автоматом больше не пойдёт` : `RBXRUBY: отменён (${by}) — после разморозки уйдёт снова сам`);
     return { ok: true, message: "отменён, резерв вернулся" };

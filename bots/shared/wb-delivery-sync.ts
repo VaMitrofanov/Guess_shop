@@ -134,6 +134,7 @@ import {
   resumeWbOrderCancel,
   WB_CANCEL_BY_SELLER_CHAT,
 } from "./wb-cancel-mode";
+import { moveOrder, type OrderMoveDb } from "./order-status";
 
 const WORKER_STREAM = "wb-dbs-worker";
 const EVENTS_STREAM = "wb-buyer-chat-events";
@@ -2102,10 +2103,10 @@ async function propagateCancellation(db: Db, orderId: string, wbOrderId: string,
   } else if (internal) {
     if (canAutoRejectInternalOrder(internal.status)) {
       const mark = `[WB ОТМЕНА ${new Date().toISOString().slice(0, 10)}] заказ WB #${wbOrderId} отменён (${wbStatus}) — выкуп закрыт автоматически`;
-      await db.wbOrder.update({
-        where: { id: internal.id },
+      await moveOrder(db as unknown as OrderMoveDb, {
+        orderId: internal.id, from: internal.status, to: "REJECTED", cas: false, actor: "worker:wb-dbs",
+        reason: `заказ WB отменён (${wbStatus})`,
         data: {
-          status: "REJECTED",
           rejectionReason: `Заказ WB #${wbOrderId} отменён на Wildberries (${wbStatus})`,
           adminNote: internal.adminNote ? `${mark}\n${internal.adminNote}`.slice(0, 2_000) : mark,
         },

@@ -42,6 +42,7 @@ import { sendAdminOrderCard } from "./admin";
 import { notifyDbsChatGamepassAttached, notifyDbsChatGamepassRejected } from "./wb-delivery-admin-notify";
 import type { DbsRef } from "./wb-delivery-admin-notify";
 import { createDbsBuyoutOrder } from "./dbs-buyout-order";
+import { moveOrder, type OrderMoveDb } from "./order-status";
 import { notifyBuyerViaWbChat } from "./wb-chat-notify";
 import { wbChatSafeText } from "./wb-gate-link";
 import { vkDialogLink } from "./vk-links";
@@ -580,9 +581,10 @@ export async function attachGamepassFromSupport(
   }
 
   const gamepassUrl = `https://www.roblox.com/game-pass/${input.gamepassId}`;
-  const updated = await db.wbOrder.updateMany({
-    where: { id: order.id, status: "AWAITING_GAMEPASS" },
-    data: { gamepassUrl, gamepassId: input.gamepassId, robloxUsername: creator, status: "PENDING", pendingAt: new Date(), rejectionReason: null },
+  const updated = await moveOrder(db as unknown as OrderMoveDb, {
+    orderId: order.id, from: "AWAITING_GAMEPASS", to: "PENDING", actor: "bot:wb-chat",
+    reason: "пасс прислан в чат WB",
+    data: { gamepassUrl, gamepassId: input.gamepassId, robloxUsername: creator, pendingAt: new Date(), rejectionReason: null },
   }).catch(() => ({ count: 0 }));
   if (updated.count !== 1) return { kind: "skipped", why: "race" };
 
@@ -697,9 +699,11 @@ export async function commitSplitSet(db: any, order: ChatOrderRow, next: SplitPa
   const first = next[0];
   const gamepassUrl = `https://www.roblox.com/game-pass/${first.gamepassId}`;
   const done = await db.$transaction(async (tx: any) => {
-    const u = await tx.wbOrder.updateMany({
-      where: { id: order.id, status: "AWAITING_GAMEPASS" },
-      data: { gamepassUrl, gamepassId: first.gamepassId, robloxUsername: creator, status: "PENDING", pendingAt: new Date(), rejectionReason: null },
+    // Статус + журнал в той же транзакции, что и набор частей (13.12.2026).
+    const u = await moveOrder(tx as OrderMoveDb, {
+      orderId: order.id, from: "AWAITING_GAMEPASS", to: "PENDING", actor: via === "autopickup" ? "bot:autopickup" : "bot:wb-chat",
+      reason: `набор из ${next.length} пассов собран`,
+      data: { gamepassUrl, gamepassId: first.gamepassId, robloxUsername: creator, pendingAt: new Date(), rejectionReason: null },
     });
     if (u.count !== 1) return false;
     await tx.wbOrderGamepass.deleteMany({ where: { orderId: order.id } });

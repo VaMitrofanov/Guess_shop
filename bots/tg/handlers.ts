@@ -78,6 +78,7 @@ import {
 } from "../shared/gamepass-autocreate";
 import { GAME_LINK_HOWTO, keyCreateSuccessText, keyCreateVerdict, keyOtherAccountVerdict, keyParkedVerdict, keyStoredVerdict } from "../shared/gamepass-create-messages";
 import { operatorWroteRecently, quietKeyAdminText, quietKeyBuyerText } from "../shared/key-quiet";
+import { BUYOUT_QUEUE_STATUSES, PROBLEM_ORDER_STATUSES, moveOrder, planOrderMove, recordOrderMove, type OrderMoveDb } from "../shared/order-status";
 import { scopeHelp } from "../shared/no-place";
 import { adminTargets, adminTargetsForNotice, chronicleInChat, groupSafeMarkup, replyToRootFor } from "../shared/admin-route";
 import { parseGamepassRef, parseGamepassUrl } from "../shared/gamepass-id";
@@ -96,6 +97,14 @@ import { escapeReviewReason, normalizeCustomReviewReason, REVIEW_REJECT_REASONS,
 /** Узкие представления `db` для шага геймпасса — без `any`. */
 const stepDb = db as unknown as BuyerStepClient;
 const strayKeyDb = db as unknown as StrayKeyDb;
+/** Статус заказа меняем через `moveOrder` (статус + журнал + проверка перехода). */
+const moveDb = (): OrderMoveDb => db as unknown as OrderMoveDb;
+/** Кто меняет статус кнопкой из бота: админ — ручное действие, переход любой. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function tgAdminActor(ctx: any): string {
+  const f = ctx?.from;
+  return `admin:${f?.username ? `@${f.username}` : f?.first_name ?? f?.id ?? "?"}`;
+}
 import { auditGamepassSubmitted, ORDER_AUDIT_TYPE, type OrderAuditClient } from "../shared/order-audit";
 import { countPreviousOrders } from "../shared/order-loyalty";
 import { corridorHoldText, createCorridorOverride, findUnfinishedCorridorOrder, type CorridorGuardClient } from "../shared/corridor-guard";
@@ -2894,9 +2903,9 @@ export function registerText(bot: Telegraf): void {
         await ctx.reply("❌ Заказ не найден.", { parse_mode: "HTML" });
         return;
       }
-      await db.wbOrder.update({
-        where: { id: paymentDetailsOrderId },
-        data: { paymentDetails: text, status: "PAYMENT_PENDING" },
+      await moveOrder(moveDb(), {
+        orderId: paymentDetailsOrderId, from: dirOrder.status, to: "PAYMENT_PENDING", cas: false,
+        actor: tgAdminActor(ctx), reason: "реквизиты отправлены", data: { paymentDetails: text },
       });
       const payUser = await db.user.findUnique({ where: { id: dirOrder.userId } });
       if (payUser?.tgId) {
@@ -4698,11 +4707,18 @@ async function processGamepassSubmission(
           await tx.wbOrderGamepass.deleteMany({ where: { orderId: newOrder.id } });
         }
 
-        return { order: newOrder, duplicate: false, replacedUrl };
+        return { order: newOrder, duplicate: false, replacedUrl, prevStatus: existingOrder?.status ?? null };
       });
       order = txResult.order;
       duplicateSubmission = txResult.duplicate;
       replacedGamepassUrl = txResult.replacedUrl;
+      // Журнал перехода (13.12.2026): «Ждёт пасс»/«Отклонён» → «К выкупу» по пассу клиента.
+      if ("prevStatus" in txResult && txResult.prevStatus) {
+        await recordOrderMove(moveDb(), {
+          orderId: txResult.order.id, from: txResult.prevStatus, to: "PENDING", actor: "client:tg",
+          reason: txResult.replacedUrl ? "клиент заменил геймпасс" : "клиент прислал геймпасс",
+        });
+      }
     } catch (err: any) {
       if (err.isClaimed) {
         pendingLink.delete(ctx.from.id);
@@ -5958,13 +5974,10 @@ async function performAdminReject(bot: Telegraf, ctx: any, orderId: string, reas
     // Atomic guard: only reject orders still in an actionable state. Mirrors
     // admin_ok — prevents rejecting a COMPLETED order from a stale card or a
     // second admin's race.
-    const updated = await db.wbOrder.updateMany({
-      where: { id: orderId, status: { in: ["PENDING", "IN_PROGRESS"] } },
-      data: {
-        status: "REJECTED",
-        rejectionReason: reason.trim() || null,
-        adminId: tgId
-      },
+    const updated = await moveOrder(moveDb(), {
+      orderId, from: null, fromAny: BUYOUT_QUEUE_STATUSES, to: "REJECTED",
+      actor: tgAdminActor(ctx), reason: reason.trim() || null,
+      data: { rejectionReason: reason.trim() || null, adminId: tgId },
     });
 
     if (updated.count === 0) {
@@ -6624,7 +6637,7 @@ export function registerCallbacks(bot: Telegraf): void {
           lines.push(`\n⛔ <b>MANAGED PRICING ВКЛЮЧЁН!</b>`);
           lines.push(`Цена Roblox: <b>${info.priceInRobux} R$</b> · Цена продавца: <b>${info.userBasePriceInRobux} R$</b>`);
           lines.push(`Выкуп запрещён. Запустите заказ из TWA: там будет поиск полной замены по нику.`);
-          await db.wbOrder.update({ where: { id: orderId }, data: { status: "ERROR", buyoutErrorCode: "REGIONAL_PRICE" } });
+          await moveOrder(moveDb(), { orderId, from: order.status, to: "ERROR", cas: false, actor: tgAdminActor(ctx), reason: "региональная цена пасса", data: { buyoutErrorCode: "REGIONAL_PRICE" } });
           await ctx.reply(lines.join("\n"), { parse_mode: "HTML" });
           return;
         }
@@ -6730,9 +6743,9 @@ export function registerCallbacks(bot: Telegraf): void {
         }
 
         if (info.hasUnsafeBuyerPrice) {
-          await db.wbOrder.update({
-            where: { id: orderId },
-            data: { status: "ERROR", buyoutErrorCode: "REGIONAL_PRICE" },
+          await moveOrder(moveDb(), {
+            orderId, from: order.status, to: "ERROR", cas: false,
+            actor: tgAdminActor(ctx), reason: "региональная цена пасса", data: { buyoutErrorCode: "REGIONAL_PRICE" },
           });
           await ctx.reply(
             `⚠️ <b>Рег. цена ${info.priceInRobux}/${info.userBasePriceInRobux} R$</b>\n` +
@@ -6757,9 +6770,10 @@ export function registerCallbacks(bot: Telegraf): void {
           const currentRate = settings?.purchaseRate ?? null;
           const purchaserUsername = settings?.robloxAccountName ?? null;
           const money = buildOrderProfitSnapshot(order, settings ?? {}, result.price ?? info.priceInRobux);
-          const updated = await db.wbOrder.updateMany({
-            where: { id: orderId, status: { in: ["PENDING", "IN_PROGRESS", "ERROR"] } },
-            data: { status: "COMPLETED", buyoutErrorCode: null, adminId, purchaseRate: currentRate, purchaserUsername, completedAt: new Date(), ...(money ?? {}) },
+          const updated = await moveOrder(moveDb(), {
+            orderId, from: order.status, fromAny: [...BUYOUT_QUEUE_STATUSES, ...PROBLEM_ORDER_STATUSES], to: "COMPLETED",
+            actor: tgAdminActor(ctx), reason: "автовыкуп",
+            data: { buyoutErrorCode: null, adminId, purchaseRate: currentRate, purchaserUsername, completedAt: new Date(), ...(money ?? {}) },
           });
 
           if (updated.count > 0) {
@@ -6784,10 +6798,10 @@ export function registerCallbacks(bot: Telegraf): void {
         } else {
           const infrastructureFailure = isBrowserInfrastructureFailure(result.reason ?? result.msg);
           if (!infrastructureFailure) {
-            await db.wbOrder.updateMany({
-              where: { id: orderId, status: { in: ["PENDING", "IN_PROGRESS"] } },
+            await moveOrder(moveDb(), {
+              orderId, from: order.status, fromAny: BUYOUT_QUEUE_STATUSES, to: "ERROR",
+              actor: tgAdminActor(ctx), reason: "автовыкуп не прошёл",
               data: {
-                status: "ERROR",
                 buyoutErrorCode: /already.?own/i.test(result.reason ?? result.msg)
                   ? "GAMEPASS_REUSED"
                   : null,
@@ -6839,9 +6853,10 @@ export function registerCallbacks(bot: Telegraf): void {
 
         // Atomic guard: only update if the order is still in an actionable state.
         // Prevents double-notification when two admins click simultaneously.
-        const updatedCount = await db.wbOrder.updateMany({
-          where: { id: orderId, status: { in: ["PENDING", "IN_PROGRESS", "ERROR"] } },
-          data: { status: "COMPLETED", buyoutErrorCode: null, adminId, purchaseRate: currentRate, completedAt: new Date(), ...(money ?? {}) },
+        const updatedCount = await moveOrder(moveDb(), {
+          orderId, from: moneyOrder?.status ?? null, fromAny: [...BUYOUT_QUEUE_STATUSES, ...PROBLEM_ORDER_STATUSES], to: "COMPLETED",
+          actor: tgAdminActor(ctx), reason: "выкуплено вручную",
+          data: { buyoutErrorCode: null, adminId, purchaseRate: currentRate, completedAt: new Date(), ...(money ?? {}) },
         });
 
         if (updatedCount.count === 0) {
@@ -7493,9 +7508,9 @@ export function registerCallbacks(bot: Telegraf): void {
       // вовсе. Теперь источник — фактически применённые значения, записанные в
       // заказ при его создании; движение баланса идёт через `increment` с
       // записью в `BonusLedger`.
-      await db.wbOrder.update({
-        where: { id: ucdOrderId },
-        data: { status: "REJECTED", rejectionReason: "Отменён покупателем" },
+      await moveOrder(moveDb(), {
+        orderId: ucdOrderId, from: ucdOrder.status, to: "REJECTED", cas: false,
+        actor: "client:tg", reason: "Отменён покупателем", data: { rejectionReason: "Отменён покупателем" },
       });
       const refund = await revertOrderBenefits(ucdOrderId, {
         reason: "CANCELLED_BY_CUSTOMER",
@@ -7575,9 +7590,9 @@ export function registerCallbacks(bot: Telegraf): void {
       }
 
       const rublePrice  = directPrice(sqrOrder.amount);
-      await db.wbOrder.update({
-        where: { id: sqrOrderId },
-        data:  { status: "PAYMENT_PENDING", paymentDetails: "СБП QR" },
+      await moveOrder(moveDb(), {
+        orderId: sqrOrderId, from: sqrOrder.status, to: "PAYMENT_PENDING", cas: false,
+        actor: tgAdminActor(ctx), reason: "отправлен QR СБП", data: { paymentDetails: "СБП QR" },
       });
 
       const sqrUser = await db.user.findUnique({ where: { id: sqrOrder.userId } });
@@ -7641,9 +7656,9 @@ export function registerCallbacks(bot: Telegraf): void {
         await ctx.answerCbQuery("Заказ уже обрабатывается или завершён").catch(() => {});
         return;
       }
-      await db.wbOrder.update({
-        where: { id: cdoOrderId },
-        data: { status: "REJECTED", rejectionReason: "Отменён менеджером" },
+      await moveOrder(moveDb(), {
+        orderId: cdoOrderId, from: cdoOrder.status, to: "REJECTED", cas: false,
+        actor: tgAdminActor(ctx), reason: "Отменён менеджером", data: { rejectionReason: "Отменён менеджером" },
       });
       const cdoUser = await db.user.findUnique({ where: { id: cdoOrder.userId } });
       if (cdoUser?.tgId) {
@@ -7919,10 +7934,13 @@ export function registerCallbacks(bot: Telegraf): void {
               data: { status: "CONFIRMED", finalizedAt: confirmedAt },
             });
             if (attemptChanged.count !== 1) throw new Error("manual payment already processed");
-            await tx.wbOrder.update({
-              where: { id: payOkOrderId },
-              data: { status: "PENDING", pendingAt: confirmedAt, paidAt: confirmedAt },
+            // Статус и его журнал — в той же транзакции, что и подтверждение оплаты.
+            const move = planOrderMove({
+              orderId: payOkOrderId, from: payOkOrder.status, to: "PENDING", actor: tgAdminActor(ctx),
+              reason: "оплата подтверждена", data: { pendingAt: confirmedAt, paidAt: confirmedAt },
             });
+            await tx.wbOrder.update({ where: { id: payOkOrderId }, data: move.data });
+            if (move.event) await tx.orderEvent.create(move.event);
             const event = await tx.orderEvent.create({
               data: {
                 orderId: payOkOrderId,
@@ -7940,18 +7958,18 @@ export function registerCallbacks(bot: Telegraf): void {
             });
           });
         } else {
-          await db.wbOrder.update({
-            where: { id: payOkOrderId },
-            data: { status: "PENDING", pendingAt: confirmedAt, paidAt: confirmedAt },
+          await moveOrder(moveDb(), {
+            orderId: payOkOrderId, from: payOkOrder.status, to: "PENDING", cas: false,
+            actor: tgAdminActor(ctx), reason: "оплата подтверждена", data: { pendingAt: confirmedAt, paidAt: confirmedAt },
           });
         }
         // The durable outbox is the only customer notification path for the
         // canonical manual flow. Sending here as well creates duplicate messages.
       } else {
         // Legacy flow: no gamepassUrl → need user to create gamepass
-        await db.wbOrder.update({
-          where: { id: payOkOrderId },
-          data: { status: "AWAITING_GAMEPASS", paidAt: new Date() },
+        await moveOrder(moveDb(), {
+          orderId: payOkOrderId, from: payOkOrder.status, to: "AWAITING_GAMEPASS", cas: false,
+          actor: tgAdminActor(ctx), reason: "оплата подтверждена, ждём пасс", data: { paidAt: new Date() },
         });
         const payOkUser = await db.user.findUnique({ where: { id: payOkUserId } });
         if (payOkUser?.tgId) {

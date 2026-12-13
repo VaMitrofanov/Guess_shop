@@ -18,6 +18,7 @@
 
 import { PaymentAttemptStatus } from "@prisma/client";
 import { db } from "./db";
+import { UNPAID_ORDER_STATUSES, moveOrder, planOrderMove, type OrderMoveDb } from "./order-status";
 import {
   cancelTbankPaymentSession,
   getTbankPaymentState,
@@ -235,6 +236,16 @@ async function reconcileConfirmedAttempt(attemptId: string, providerStatus: stri
             rejectionReason: "Оплата подтверждена после автоотмены; льготы требуют ручной сверки",
           },
     });
+    // Журнал перехода статуса — в той же транзакции (13.12.2026, общий формат moveOrder).
+    const statusMove = planOrderMove({
+      orderId: attempt.orderId,
+      from: attempt.order.status,
+      to: benefitsReserved ? "PENDING" : "ERROR",
+      actor: "worker:tbank-reconcile",
+      reason: benefitsReserved ? "оплата подтверждена сверкой с банком" : "оплата после автоотмены — ручная сверка льгот",
+      now,
+    });
+    if (statusMove.event) await tx.orderEvent.create(statusMove.event);
 
     const event = await tx.orderEvent.upsert({
       where: { idempotencyKey: `tbank:${attempt.paymentId}:CONFIRMED:${attempt.amountKopecks}` },
@@ -308,6 +319,13 @@ async function closeUnpaidAttempt(
       },
       data: { status: "REJECTED", rejectionReason: "Оплата не завершена (статус сверён с банком)" },
     });
+    if (rejected.count === 1) {
+      const statusMove = planOrderMove({
+        orderId: attempt.orderId, from: attempt.order.status, to: "REJECTED",
+        actor: "worker:tbank-reconcile", reason: "оплата не завершена (сверка с банком)", now,
+      });
+      if (statusMove.event) await tx.orderEvent.create(statusMove.event);
+    }
     return rejected.count === 1 ? attempt.orderId : null;
   });
 
@@ -321,9 +339,10 @@ async function closeUnpaidAttempt(
 }
 
 async function closeOrderWithoutProviderAttempt(orderId: string) {
-  const updated = await db.wbOrder.updateMany({
-    where: { id: orderId, status: { in: ["AWAITING_PAYMENT", "PAYMENT_PENDING"] }, paidAt: null },
-    data: { status: "REJECTED", rejectionReason: "Оплата не была создана (авто-отмена через 2 ч)" },
+  const updated = await moveOrder(db as unknown as OrderMoveDb, {
+    orderId, from: null, fromAny: UNPAID_ORDER_STATUSES, where: { paidAt: null }, to: "REJECTED",
+    actor: "worker:payment-sweep", reason: "оплата не была создана (авто-отмена через 2 ч)",
+    data: { rejectionReason: "Оплата не была создана (авто-отмена через 2 ч)" },
   });
   if (updated.count !== 1) return { closed: false, reverted: false };
   const outcome = await revertOrderBenefits(orderId, { reason: "ABANDONED", kind: "WEB" });

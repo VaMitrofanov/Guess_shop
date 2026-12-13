@@ -74,6 +74,7 @@ import {
 } from "../shared/gamepass-autocreate";
 import { GAME_LINK_HOWTO, keyCreateSuccessText, keyCreateVerdict, keyOtherAccountVerdict, keyParkedVerdict, keyStoredVerdict } from "../shared/gamepass-create-messages";
 import { MANAGER_WINDOW_MS, quietKeyAdminText, quietKeyBuyerText } from "../shared/key-quiet";
+import { planOrderMove, recordOrderMove, type OrderMoveDb } from "../shared/order-status";
 import { adminTargets, adminTargetsForNotice, chronicleInChat, replyToRootFor } from "../shared/admin-route";
 import { parseGamepassRef, parseGamepassUrl } from "../shared/gamepass-id";
 import { enforceVkInlineKbLimits, vkButtonLabel } from "../shared/vk-kb";
@@ -2067,10 +2068,13 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
     if (bonusApplied > 0) updateData.balance = (ucdOrder.user.balance ?? 0) + bonusApplied;
 
     await db.$transaction(async (tx: any) => {
-      await tx.wbOrder.update({
-        where: { id: ucdOrderId },
-        data: { status: "REJECTED", rejectionReason: "Отменён покупателем" },
+      // Статус и его журнал — в одной транзакции с возвратом бонуса (13.12.2026).
+      const move = planOrderMove({
+        orderId: ucdOrderId, from: ucdOrder.status, to: "REJECTED", actor: "client:vk",
+        reason: "Отменён покупателем", data: { rejectionReason: "Отменён покупателем" },
       });
+      await tx.wbOrder.update({ where: { id: ucdOrderId }, data: move.data });
+      if (move.event) await tx.orderEvent.create(move.event);
       if (Object.keys(updateData).length > 0) {
         await tx.user.update({ where: { id: ucdOrder.user.id }, data: updateData });
       }
@@ -3365,11 +3369,18 @@ async function handleGamepassLink(
         await tx.wbOrderGamepass.deleteMany({ where: { orderId: newOrder.id } });
       }
 
-      return { order: newOrder, duplicate: false, replacedUrl };
+      return { order: newOrder, duplicate: false, replacedUrl, prevStatus: existingOrder?.status ?? null };
     });
     order = txResult.order;
     duplicateSubmission = txResult.duplicate;
     replacedGamepassUrl = txResult.replacedUrl;
+    // Журнал перехода (13.12.2026): «Ждёт пасс»/«Отклонён» → «К выкупу» по пассу клиента.
+    if ("prevStatus" in txResult && txResult.prevStatus) {
+      await recordOrderMove(db as unknown as OrderMoveDb, {
+        orderId: txResult.order.id, from: txResult.prevStatus, to: "PENDING", actor: "client:vk",
+        reason: txResult.replacedUrl ? "клиент заменил геймпасс" : "клиент прислал геймпасс",
+      });
+    }
   } catch (err: any) {
     if (err.isClaimed) {
       clearState(vkUserId);
