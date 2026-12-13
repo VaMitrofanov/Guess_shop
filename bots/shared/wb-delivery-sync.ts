@@ -61,6 +61,8 @@ import {
   wbAutoReceiveAllowed,
   wbAutoReceiveWithinWindow,
   wbAutoShipAction,
+  isWbStatusConflict,
+  WB_AUTO_SHIP_CONFLICT_PAUSE_MS,
   wbDeliverySecretIsLive,
   wbMarketplaceTerminalFlags,
   wbOrderAgeHours,
@@ -1206,9 +1208,15 @@ async function verifyGateDelivery(db: Db) {
  *
  * Fail-open per order: one rejection is recorded and the sweep moves on, so a
  * single bad order never stalls the queue behind it. */
+/** Заказ → до какого момента не трогать после 409 (память процесса: рестарт лишь
+ * даст одну лишнюю попытку). */
+const autoShipPausedUntil = new Map<string, number>();
+
 async function tryAutoShip(db: Db, out: WbDeliverySyncResult) {
   if (process.env.WB_DBS_AUTO_SHIP !== "true") return;
   if (process.env.WB_DBS_MUTATIONS_ENABLED !== "true") return;
+  const now = Date.now();
+  for (const [id, until] of autoShipPausedUntil) if (until <= now) autoShipPausedUntil.delete(id);
 
   const open = await db.wbMarketplaceOrder.findMany({
     where: {
@@ -1226,6 +1234,7 @@ async function tryAutoShip(db: Db, out: WbDeliverySyncResult) {
   for (const order of open) {
     const action = wbAutoShipAction(order.supplierStatus);
     if (!action) continue;
+    if (autoShipPausedUntil.has(order.id)) continue;
     try {
       const response = action === "confirm"
         ? await confirmDbsOrder(order.wbOrderId)
@@ -1243,11 +1252,18 @@ async function tryAutoShip(db: Db, out: WbDeliverySyncResult) {
     } catch (error) {
       // WB rejects `confirm` on an order it has already advanced elsewhere, and
       // that is not a fault — the next status poll will simply agree with WB.
-      await audit(db, order.id, "WB_AUTO_SHIP_FAILED", `auto-ship-fail:${order.id}:${action}:${Date.now()}`, {
+      // 13.12.2026: так выглядит и отмена покупателем в первую минуту — ждём
+      // сверку статусов (пауза), а не бьём заказ каждые 5 с. В журнал — одна
+      // запись на заказ, действие и код ошибки, а не на каждую попытку.
+      const code = safeErrorCode(error);
+      const conflict = isWbStatusConflict(code);
+      if (conflict) autoShipPausedUntil.set(order.id, Date.now() + WB_AUTO_SHIP_CONFLICT_PAUSE_MS);
+      await audit(db, order.id, "WB_AUTO_SHIP_FAILED", `auto-ship-fail:${order.id}:${action}:${code}`, {
         action,
-        error: safeErrorCode(error),
+        error: code,
       }).catch(() => {});
-      console.error(`[WbDbsSync] auto-ship ${action} failed for ${order.wbOrderId}:`, safeErrorCode(error));
+      if (conflict) console.warn(`[WbDbsSync] auto-ship ${action} for ${order.wbOrderId}: WB 409 — ждём сверку статусов`);
+      else console.error(`[WbDbsSync] auto-ship ${action} failed for ${order.wbOrderId}:`, code);
     }
   }
 }

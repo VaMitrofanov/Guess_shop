@@ -4,6 +4,7 @@ import {
   canCaptureDeliveryCode,
   canReceiveWbOrder,
   canSendWbGate,
+  isWbStatusConflict,
   wbAutoReceiveAllowed,
   wbAutoReceiveWithinWindow,
   wbOrderAgeHours,
@@ -268,6 +269,11 @@ describe("automatic WB delivery close", () => {
     expect(autoShip).toContain("wbAutoShipAction");
     // Never touches an order that is already settled one way or another.
     expect(autoShip).toContain("completedAt: null");
+    // 13.12.2026: 409 = покупатель отменил в первую минуту — пауза до сверки
+    // статусов и одна запись в журнал на заказ, действие и код (не Date.now()).
+    expect(autoShip).toContain("autoShipPausedUntil.has(order.id)");
+    expect(autoShip).toContain("isWbStatusConflict(code)");
+    expect(autoShip).not.toContain("${action}:${Date.now()}");
     expect(autoShip).toContain("cancelledAt: null");
     // Runs before the retry sweep: an order already in `deliver` is one the
     // buyer's code can close on arrival.
@@ -461,5 +467,13 @@ describe("код доставки — соседям по корзине", () =>
     const giveUp = worker.slice(worker.indexOf("async function giveUpSiblingCode"), worker.indexOf("/** Closing the delivery used to get exactly one attempt"));
     expect(giveUp).toContain('encryptedValue: "PURGED"');
     expect(giveUp).toContain("wbSiblingOwnCodeMessage(");
+  });
+});
+
+describe("auto-ship 409 (13.12.2026)", () => {
+  it("treats WB's 409 as a status conflict, not a fault", () => {
+    expect(isWbStatusConflict("MARKETPLACE_409_409")).toBe(true);
+    expect(isWbStatusConflict("MARKETPLACE_500_INTERNAL")).toBe(false);
+    expect(isWbStatusConflict("INTERNAL_SYNC_ERROR")).toBe(false);
   });
 });

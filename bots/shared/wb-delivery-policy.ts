@@ -527,6 +527,19 @@ export function canReceiveWbOrder(order: WbDeliveryPolicyOrder): boolean {
  * push it through the seller cabinet before the buyer sent their code. Once the
  * auto-reply cut the buyer's response time to minutes, they stopped winning
  * that race — which is the whole of F1. */
+/**
+ * Пауза автоотгрузки после 409 от WB (13.12.2026). Все 4 «ошибки 409» 08–09.12 —
+ * заказы, которые покупатель отменил в первую минуту: WB отвечает конфликтом
+ * статуса, а сверка статусов видит отмену только через 40–60 с. Без паузы бот
+ * бил тот же заказ каждые ~5 с (до 12 попыток и 12 записей в журнал).
+ */
+export const WB_AUTO_SHIP_CONFLICT_PAUSE_MS = 3 * 60_000;
+
+/** Ответ WB «статус заказа уже другой» — не сбой, а повод подождать сверку. */
+export function isWbStatusConflict(errorCode: string): boolean {
+  return /_409_/.test(errorCode) || /_409$/.test(errorCode);
+}
+
 export function wbAutoShipAction(supplierStatus: string): "confirm" | "deliver" | null {
   if (/cancel|reject|declin|defect|refus|receive|sold|complete/i.test(supplierStatus)) return null;
   if (/deliver/i.test(supplierStatus)) return null;
