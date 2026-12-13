@@ -4116,12 +4116,20 @@ async function sendPlaceHelpTg(
   }
 }
 
+/** Минимум контекста Telegraf для шага ключа — без `any` (lint-сторож считает по файлу). */
+interface KeyStepCtx {
+  from: { id: number; first_name?: string; last_name?: string; username?: string };
+  telegram: { getFileLink(fileId: string): Promise<URL | string> };
+  message?: { photo?: Array<{ file_id: string }> };
+  reply(text: string, extra?: Record<string, unknown>): Promise<unknown>;
+}
+
 /**
  * ИИ на шаге ключа (13.12.2026, `key-wait.ts`): вопрос своими словами или
  * скриншот. Модель видит, о чём бот просил последним отказом. `false` — ИИ
  * выключен или не взял сообщение: пусть работает старый путь.
  */
-async function tryKeyStepAi(bot: Telegraf, ctx: any, text: string, opts: { fileId?: string; step?: string } = {}): Promise<boolean> {
+async function tryKeyStepAi(bot: Telegraf, ctx: KeyStepCtx, text: string, opts: { fileId?: string; step?: string } = {}): Promise<boolean> {
   const tgId = String(ctx.from.id);
   let image: Awaited<ReturnType<typeof fetchSupportImage>> | undefined;
   if (opts.fileId) {
@@ -4143,7 +4151,7 @@ async function tryKeyStepAi(bot: Telegraf, ctx: any, text: string, opts: { fileI
 }
 
 /** Два промаха подряд на шаге ключа — менеджер с последними словами клиента (как в ВК). */
-async function handOffKeyStuckTg(bot: Telegraf, ctx: any, raw: string, order: { wbCode?: string; denomination?: number }): Promise<void> {
+async function handOffKeyStuckTg(bot: Telegraf, ctx: KeyStepCtx, raw: string, order: { wbCode?: string; denomination?: number }): Promise<void> {
   const tgId = String(ctx.from.id);
   keyWaitMisses.reset(ctx.from.id);
   const direct = pendingDirectKey.has(ctx.from.id);
@@ -4162,8 +4170,9 @@ async function handOffKeyStuckTg(bot: Telegraf, ctx: any, raw: string, order: { 
  * зеркало ВК: картинку смотрит ИИ (знает шаг и последнюю просьбу бота), не
  * взял — менеджер со скриншотом. Раньше такое фото в TG уходило в ветку отзыва.
  */
-async function handleTgStepScreenshot(bot: Telegraf, ctx: any, step: TextStep): Promise<void> {
-  const fileId = ctx.message.photo.at(-1)!.file_id;
+async function handleTgStepScreenshot(bot: Telegraf, ctx: KeyStepCtx, step: TextStep): Promise<void> {
+  const fileId = ctx.message?.photo?.at(-1)?.file_id;
+  if (!fileId) return;
   const where = step === "key"
     ? keyStepForAi(keyAsks.get(ctx.from.id), { screenshot: true })
     : textStepForAi(step, { screenshot: true });
@@ -5796,7 +5805,7 @@ export function registerPhoto(bot: Telegraf): void {
     //     у меня», а не отзыв (13.12.2026, RPYW7XB): смотрит ИИ, не вышло — менеджер.
     const textStep = textStepOfTg(ctx.from.id);
     if (textStep && !reviewExplicit && !ADMIN_IDS.includes(tgId) && (ctx.message.caption ?? "").trim().length < 3) {
-      await handleTgStepScreenshot(bot, ctx, textStep);
+      await handleTgStepScreenshot(bot, ctx as unknown as KeyStepCtx, textStep);
       return;
     }
 
