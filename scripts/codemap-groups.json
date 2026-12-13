@@ -68,19 +68,27 @@
         "src/lib/buyout-",
         "bots/shared/wb-delivery-sync",
         "src/app/api/twa/orders/",
-        "prisma/schema.prisma"
+        "prisma/schema.prisma",
+        "src/app/api/webhooks/tinkoff/",
+        "src/lib/payment-init-retry",
+        "src/app/api/orders/create/",
+        "src/app/api/internal/bot-payments/"
       ]
     },
     "E": {
       "name": "факты о клиенте",
-      "check": "Ник лежит в пяти местах (WbOrder.robloxUsername, probableNick, WbCode.robloxNick, UserRobloxAccount, RobloxApiKey.robloxUsername) + события AUDIT_NICK_ENTERED. Проверь карточки, уведы, ИИ, выкуп, ЛК.",
+      "check": "Ник лежит в пяти местах (WbOrder.robloxUsername, probableNick, WbCode.robloxNick, UserRobloxAccount, RobloxApiKey.robloxUsername) + события AUDIT_NICK_ENTERED. Собирает их одно чтение — bots/shared/buyer-snapshot.ts («У клиента сейчас»: карточка TWA, досье, строка 🧾 в уведах, факты ИИ). Новый факт о клиенте — туда и в его тест; проверь карточки, уведы, ИИ, выкуп, ЛК.",
       "patterns": [
         "src/lib/capture-nick",
         "bots/shared/order-contacts",
         "bots/shared/account-merge",
         "src/lib/account-",
         "bots/shared/buyer-contact",
-        "src/app/api/account/"
+        "src/app/api/account/",
+        "bots/shared/buyer-snapshot",
+        "src/app/api/twa/order-snapshot/",
+        "src/app/twa/_components/BuyerSnapshotPanel",
+        "bots/shared/support-ai-context"
       ]
     }
   }

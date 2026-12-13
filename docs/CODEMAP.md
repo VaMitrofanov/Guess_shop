@@ -20,7 +20,7 @@
 |---|---|---|
 | Чат WB (DBS) | `bots/shared/wb-delivery-sync.ts` (синк, код доставки, ссылка), `wb-chat-gamepass.ts`, `wb-chat-key.ts`, `wb-gate-link.ts` (тексты и ссылка `/wb/<код>`) | A D |
 | Инструкция `/guide` | `src/app/guide/` — `GuideClient.tsx` (фазы intro → gate → instruction), `GamepassCheck.tsx`, `KeyCreate.tsx`, `PlaceSteps.tsx`, `WBInstructionV2.tsx`; вход `/wb/[...slug]` → `/guide?source=wb&skip=1&code=…` | A C E |
-| Telegram-бот | `bots/tg/handlers.ts` (~8,5 тыс. строк), `bots/tg/session.ts` — шаги клиента в памяти (16 таблиц) | A D E |
+| Telegram-бот | `bots/tg/handlers.ts` (~8,5 тыс. строк), `bots/tg/session.ts` — шаги клиента в памяти (16 таблиц + просьба по ключу и счёт промахов, `key-wait.ts`) | A D E |
 | ВК-бот | `bots/vk/handlers.ts` (~6,2 тыс.), своя память шагов; лимиты клавиатуры 40 символов / 10 кнопок / 6 рядов | A D E |
 | Поддержка PA и ИИ | `bots/tg/pa-*.ts`, `bots/shared/pa-ai-support.ts`, `support-workflow.ts` — пересказывают путь словами; клиент GramJS аккаунта PA — только с `gramjs-entity-cache.ts` (кэш сущностей без утечки, OOM раз в ~38 ч до 13.12) | A E |
 | Витрина, касса, ЛК | `src/app/checkout`, `src/app/dashboard`, прямые заказы, коды | D E |
@@ -48,7 +48,7 @@
 | TWA (телефон) | `src/app/twa/_components/screens/OrdersScreen.tsx`, `OrderSheet.tsx` + ещё 13 экранов | B D |
 | `/admin` сайта | `src/components/admin/orders/orders-workspace.tsx`, `order-dossier.tsx` | B D |
 | API заказов | `src/app/api/twa/orders/route.ts` (42 действия); `/api/admin/orders` — тот же обработчик | B D |
-| Уведомления в беседы | `bots/shared/notify-format.ts` (единый язык), `admin-route.ts` (кому и в какую тему), `admin.ts`, `admin-order-card.ts` (карточка «ждёт выкупа» — одна на ботов и сайт) | B E |
+| Уведомления в беседы | `bots/shared/notify-format.ts` (единый язык), `admin-route.ts` (кому и в какую тему), `admin.ts`, `admin-order-card.ts` (карточка «ждёт выкупа» — одна на ботов и сайт); строка 🧾 «у клиента сейчас» — `loadSnapshotNoticeLine` из `buyer-snapshot.ts` | B E |
 
 Бэкенд у TWA и `/admin` общий — это правильно. Интерфейсы остаются своими, но логику экрана
 выносим в `src/lib/*` (как `buyer-journey.ts`), чтобы пара компонентов только рисовала.
@@ -80,9 +80,9 @@
 | **B** | Карточка заказа в TWA и на сайте | 9 пар: BuyerJourney ↔ buyer-journey-panel, GamepassTools ↔ gamepass-tools, OrderSheet ↔ order-editor, NickGamepasses ↔ order-detail-tools, FirstInLineBlock ↔ first-in-line-panel, HomeV3Twa ↔ home-v3, RbxrubyTwa ↔ rbxruby-panel, Dashboard ↔ overview-screen, WbDeliveryScreen ↔ wb-delivery-client | парный компонент | логика в `src/lib/*-view.ts` |
 | **B** | Карточка «ждёт выкупа» в беседе | `bots/shared/admin-order-card.ts` (текст), отправка — `admin.ts` и `src/lib/admin-card.ts` | — (сведено 12.12) | ✓ |
 | **C** | Запросы к Roblox | `bots/shared/roblox-reads.ts` (ник, профиль, аватар, карточка пасса); транспорты — `bots/shared/roblox.ts`, `src/lib/roblox.ts` + мост | тесты обоих транспортов (`roblox-reads`, `roblox-bridge-egress`, `gamepass-details-source`) | ✓ чтения сведены 12.12; поиск игр — `roblox-owned-games.ts` |
-| **D** | Статус заказа | `bots/shared/order-status.ts`: группы, таблица переходов, `moveOrder()` (статус + событие). С 13.12 через неё пишут TWA, `/admin`, TG и ВК, RBXRUBY, чат WB, свипы WB; прямая запись осталась в 7 местах оплаты сайта (сторож `order-status-writers.test.ts`), списки — база `scripts/status-lists-baseline.json`; `readyAt` — триггер | кнопки TWA и сайта, живой заказ, свипы и гейт, RBXRUBY, счётчики вкладок | оплата сайта и строгий режим ~19.12 |
+| **D** | Статус заказа | `bots/shared/order-status.ts`: группы, таблица переходов, `moveOrder()` (статус + событие). С 13.12 через неё пишут TWA, `/admin`, TG и ВК, RBXRUBY, чат WB, свипы WB и оплата сайта (Т-Банк, повтор оплаты, выбор пасса, цена-стоп); прямая запись осталась в 3 местах внутри транзакций с журналом рядом (сторож `order-status-writers.test.ts`), списки — база `scripts/status-lists-baseline.json`; `readyAt` — триггер | кнопки TWA и сайта, живой заказ, свипы и гейт, RBXRUBY, оплата, счётчики вкладок | строгий режим — не раньше 21.12 |
 | **D** | Живой заказ | `bots/shared/active-order.ts` (боты и сайт) | строка заказа в ЛК (`ActiveOrderBar`) | ✓ (сведено 12.12) |
-| **E** | Ник и аккаунт клиента | `WbOrder.robloxUsername`, `probableNick`, `WbCode.robloxNick`, `UserRobloxAccount`, `RobloxApiKey.robloxUsername`, события `AUDIT_NICK_ENTERED` | все чтения ника: карточки, уведы, ИИ, выкуп, ЛК | снимок клиента будущий buyer-snapshot.ts |
+| **E** | Ник и аккаунт клиента | `WbOrder.robloxUsername`, `probableNick`, `WbCode.robloxNick`, `UserRobloxAccount`, `RobloxApiKey.robloxUsername`, события `AUDIT_NICK_ENTERED`; одно чтение всего этого — `bots/shared/buyer-snapshot.ts` («У клиента сейчас», `/api/twa/order-snapshot`, `BuyerSnapshotPanel`) | все чтения ника: карточки, уведы (строка 🧾), ИИ, выкуп, ЛК | ✓ чтение одно с 13.12; хранение — в пяти местах, как было |
 | — | Возраст заказа | `bots/shared/order-age.ts` (сайт — реэкспорт) | — | ✓ (сведено 12.12) |
 | — | Ссылки на инструкцию | `wb-gate-link.ts`, `guideUrlFor`, `bot-links` ×2 | вторая копия | один файл |
 
