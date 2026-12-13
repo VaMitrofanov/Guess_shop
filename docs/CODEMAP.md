@@ -22,7 +22,7 @@
 | Инструкция `/guide` | `src/app/guide/` — `GuideClient.tsx` (фазы intro → gate → instruction), `GamepassCheck.tsx`, `KeyCreate.tsx`, `PlaceSteps.tsx`, `WBInstructionV2.tsx`; вход `/wb/[...slug]` → `/guide?source=wb&skip=1&code=…` | A C E |
 | Telegram-бот | `bots/tg/handlers.ts` (~8,5 тыс. строк), `bots/tg/session.ts` — шаги клиента в памяти (16 таблиц) | A D E |
 | ВК-бот | `bots/vk/handlers.ts` (~6,2 тыс.), своя память шагов; лимиты клавиатуры 40 символов / 10 кнопок / 6 рядов | A D E |
-| Поддержка PA и ИИ | `bots/tg/pa-*.ts`, `bots/shared/pa-ai-support.ts`, `support-workflow.ts` — пересказывают путь словами | A E |
+| Поддержка PA и ИИ | `bots/tg/pa-*.ts`, `bots/shared/pa-ai-support.ts`, `support-workflow.ts` — пересказывают путь словами; клиент GramJS аккаунта PA — только с `gramjs-entity-cache.ts` (кэш сущностей без утечки, OOM раз в ~38 ч до 13.12) | A E |
 | Витрина, касса, ЛК | `src/app/checkout`, `src/app/dashboard`, прямые заказы, коды | D E |
 
 ### 2. Ядро — правила бизнеса
@@ -57,7 +57,7 @@
 
 | Система | Где |
 |---|---|
-| База | `prisma/schema.prisma` (55 моделей); `WbOrder.readyAt` ставит триггер БД; `WbSyncCursor` — 43 потока JSON (курсоры вперемешку со счётчиками) |
+| База | `prisma/schema.prisma` (55 моделей); `WbOrder.readyAt` ставит триггер БД; `WbSyncCursor` — 43 потока JSON (курсоры вперемешку со счётчиками). Счётчик или список, который пишут несколько процессов, правим только `updateCursorJson()` (`bots/shared/cursor-json.ts`, замок на поток) — так уже уведы, примеры ИИ, карта «ответ на увед», оценки PA, очередь идей |
 | Roblox | чтения — `bots/shared/roblox-reads.ts` (адреса и разбор, общие); транспорт ботов — `bots/shared/roblox.ts`, сайта — `src/lib/roblox.ts` (мост `roblox-bridge.ts` первым) |
 | WB API | `src/lib/wb-api.ts`, `bots/shared/wb-delivery-*.ts` |
 | Транспорт TG и ВК | Telegraf, VK API, GramJS (аккаунт поддержки) |
@@ -79,7 +79,7 @@
 | **B** | Карточка заказа в TWA и на сайте | 9 пар: BuyerJourney ↔ buyer-journey-panel, GamepassTools ↔ gamepass-tools, OrderSheet ↔ order-editor, NickGamepasses ↔ order-detail-tools, FirstInLineBlock ↔ first-in-line-panel, HomeV3Twa ↔ home-v3, RbxrubyTwa ↔ rbxruby-panel, Dashboard ↔ overview-screen, WbDeliveryScreen ↔ wb-delivery-client | парный компонент | логика в `src/lib/*-view.ts` |
 | **B** | Карточка «ждёт выкупа» в беседе | `bots/shared/admin-order-card.ts` (текст), отправка — `admin.ts` и `src/lib/admin-card.ts` | — (сведено 12.12) | ✓ |
 | **C** | Запросы к Roblox | `bots/shared/roblox-reads.ts` (ник, профиль, аватар, карточка пасса); транспорты — `bots/shared/roblox.ts`, `src/lib/roblox.ts` + мост | тесты обоих транспортов (`roblox-reads`, `roblox-bridge-egress`, `gamepass-details-source`) | ✓ чтения сведены 12.12; поиск игр — `roblox-owned-games.ts` |
-| **D** | Статус заказа | `bots/shared/order-status.ts`: группы, таблица переходов, `moveOrder()` (статус + событие). Переведён `api/twa/orders`; остальные ~20 писателей и 129 списков — по очереди (тест держит базу `scripts/status-lists-baseline.json`); `readyAt` — триггер | кнопки TWA и сайта, живой заказ, свипы и гейт, RBXRUBY, счётчики вкладок | дом есть; переводить писателей по файлу |
+| **D** | Статус заказа | `bots/shared/order-status.ts`: группы, таблица переходов, `moveOrder()` (статус + событие). С 13.12 через неё пишут TWA, `/admin`, TG и ВК, RBXRUBY, чат WB, свипы WB; прямая запись осталась в 7 местах оплаты сайта (сторож `order-status-writers.test.ts`), списки — база `scripts/status-lists-baseline.json`; `readyAt` — триггер | кнопки TWA и сайта, живой заказ, свипы и гейт, RBXRUBY, счётчики вкладок | оплата сайта и строгий режим ~19.12 |
 | **D** | Живой заказ | `bots/shared/active-order.ts` (боты и сайт) | строка заказа в ЛК (`ActiveOrderBar`) | ✓ (сведено 12.12) |
 | **E** | Ник и аккаунт клиента | `WbOrder.robloxUsername`, `probableNick`, `WbCode.robloxNick`, `UserRobloxAccount`, `RobloxApiKey.robloxUsername`, события `AUDIT_NICK_ENTERED` | все чтения ника: карточки, уведы, ИИ, выкуп, ЛК | снимок клиента `buyer-snapshot.ts` |
 | — | Возраст заказа | `bots/shared/order-age.ts` (сайт — реэкспорт) | — | ✓ (сведено 12.12) |
