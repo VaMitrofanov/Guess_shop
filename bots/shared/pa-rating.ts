@@ -15,6 +15,8 @@
    дням (МСК). Миграции не нужно.
    ───────────────────────────────────────────────────────────────────────── */
 
+import { updateCursorJson, type CursorJsonDb } from "./cursor-json";
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = any;
 
@@ -115,15 +117,16 @@ async function load(db: Db): Promise<RatingMeta> {
   return (row?.metadata ?? {}) as RatingMeta;
 }
 
-async function save(db: Db, meta: RatingMeta): Promise<void> {
-  // Старше 60 дней — не храним.
-  const cutoff = Date.now() - 60 * 24 * 3600_000;
-  for (const [k, v] of Object.entries(meta.asked ?? {})) if (Date.parse(v) < cutoff) delete meta.asked![k];
-  for (const k of Object.keys(meta.days ?? {})) if (Date.parse(`${k}T00:00:00Z`) < cutoff) delete meta.days![k];
-  await db.wbSyncCursor.upsert({
-    where: { stream: RATING_STREAM },
-    create: { stream: RATING_STREAM, metadata: meta as never },
-    update: { metadata: meta as never },
+/** Правка учёта под замком (13.12.2026): голоса и опросы приходят параллельно. */
+async function mutate(db: Db, fn: (meta: RatingMeta) => void): Promise<void> {
+  await updateCursorJson(db as CursorJsonDb, RATING_STREAM, (raw) => {
+    const meta = raw as RatingMeta;
+    fn(meta);
+    // Старше 60 дней — не храним.
+    const cutoff = Date.now() - 60 * 24 * 3600_000;
+    for (const [k, v] of Object.entries(meta.asked ?? {})) if (Date.parse(v) < cutoff) delete meta.asked![k];
+    for (const k of Object.keys(meta.days ?? {})) if (Date.parse(`${k}T00:00:00Z`) < cutoff) delete meta.days![k];
+    return meta as Record<string, unknown>;
   });
 }
 
@@ -133,21 +136,21 @@ export async function loadAskedMap(db: Db): Promise<Record<string, string>> {
 
 export async function recordRatingAsked(db: Db, tgIds: string[]): Promise<void> {
   if (!tgIds.length) return;
-  const meta = await load(db);
-  meta.asked ??= {};
-  meta.days ??= {};
-  const day = mskDay();
-  const d = (meta.days[day] ??= { asked: 0, up: 0, down: 0 });
-  for (const id of tgIds) { meta.asked[id] = new Date().toISOString(); d.asked++; }
-  await save(db, meta);
+  await mutate(db, (meta) => {
+    meta.asked ??= {};
+    meta.days ??= {};
+    const day = mskDay();
+    const d = (meta.days[day] ??= { asked: 0, up: 0, down: 0 });
+    for (const id of tgIds) { meta.asked[id] = new Date().toISOString(); d.asked++; }
+  });
 }
 
 export async function recordRatingVote(db: Db, vote: "up" | "down"): Promise<void> {
-  const meta = await load(db);
-  meta.days ??= {};
-  const d = (meta.days[mskDay()] ??= { asked: 0, up: 0, down: 0 });
-  d[vote]++;
-  await save(db, meta);
+  await mutate(db, (meta) => {
+    meta.days ??= {};
+    const d = (meta.days[mskDay()] ??= { asked: 0, up: 0, down: 0 });
+    d[vote]++;
+  });
 }
 
 /** Строка для утренней сводки или `null`, если вчера никого не спрашивали. */

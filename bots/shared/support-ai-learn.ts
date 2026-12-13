@@ -19,6 +19,8 @@
    Ключи API, пароли и коды доставки в примеры не попадают.
    ───────────────────────────────────────────────────────────────────────── */
 
+import { updateCursorJson, type CursorJsonDb } from "./cursor-json";
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = any;
 
@@ -106,15 +108,20 @@ async function readMeta(db: Db): Promise<LibMeta> {
   return { items: m.items ?? [], blocked: m.blocked ?? [] };
 }
 
-async function writeMeta(db: Db, meta: LibMeta): Promise<void> {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const metadata = { items: meta.items, blocked: meta.blocked.slice(-5000) } as any;
-  await db.wbSyncCursor.upsert({
-    where: { stream: EXAMPLES_STREAM },
-    create: { stream: EXAMPLES_STREAM, metadata },
-    update: { metadata },
+/**
+ * Правка библиотеки под замком (13.12.2026): её пополняют и TG-, и ВК-бот, и
+ * «прочитал → дописал → записал» без замка терял пары соседа.
+ */
+async function updateMeta<R>(db: Db, fn: (meta: LibMeta) => { meta: LibMeta; result: R }): Promise<R> {
+  let result!: R;
+  await updateCursorJson(db as CursorJsonDb, EXAMPLES_STREAM, (raw) => {
+    const m = raw as Partial<LibMeta>;
+    const out = fn({ items: m.items ?? [], blocked: m.blocked ?? [] });
+    result = out.result;
+    return { ...raw, items: out.meta.items, blocked: out.meta.blocked.slice(-5000) };
   });
   libCache = null;
+  return result;
 }
 
 async function readAll(db: Db): Promise<OperatorExample[]> {
@@ -126,39 +133,38 @@ async function readAll(db: Db): Promise<OperatorExample[]> {
  * список (сбор не вернёт их обратно), образцовые — с отметкой `gold`.
  */
 export async function curateExamples(db: Db, verdict: { drop: string[]; gold: string[] }): Promise<{ dropped: number; gold: number }> {
-  const meta = await readMeta(db);
   const drop = new Set(verdict.drop.map(keyOf));
   const gold = new Set(verdict.gold.map(keyOf));
-  let dropped = 0;
-  let golded = 0;
-  const items = meta.items.filter((x) => {
-    if (drop.has(keyOf(x.question))) { dropped++; return false; }
-    return true;
-  }).map((x) => {
-    if (gold.has(keyOf(x.question)) && !x.gold) { golded++; return { ...x, gold: true }; }
-    return x;
+  return updateMeta(db, (meta) => {
+    let dropped = 0;
+    let golded = 0;
+    const items = meta.items.filter((x) => {
+      if (drop.has(keyOf(x.question))) { dropped++; return false; }
+      return true;
+    }).map((x) => {
+      if (gold.has(keyOf(x.question)) && !x.gold) { golded++; return { ...x, gold: true }; }
+      return x;
+    });
+    return { meta: { items, blocked: [...meta.blocked, ...drop] }, result: { dropped, gold: golded } };
   });
-  await writeMeta(db, { items, blocked: [...meta.blocked, ...drop] });
-  return { dropped, gold: golded };
 }
 
 /** Несколько пар разом (история каналов). Возвращает, сколько новых добавилось. */
 export async function recordOperatorExamples(db: Db, add: Array<Omit<OperatorExample, "at"> & { at?: string }>): Promise<number> {
   if (!add.length) return 0;
   try {
-    const meta = await readMeta(db);
-    const list = meta.items;
-    const blocked = new Set(meta.blocked);
     const now = new Date().toISOString();
-    const fresh = add.filter((x) => !blocked.has(keyOf(x.question))).map((x) => ({ ...x, at: x.at ?? now }));
-    if (!fresh.length) return 0;
-    // Образцовая отметка переживает обновление ответа на тот же вопрос.
-    const goldKeys = new Set(list.filter((x) => x.gold).map((x) => keyOf(x.question)));
-    const next = mergeExamples(list, fresh).map((x) => (goldKeys.has(keyOf(x.question)) && !x.gold ? { ...x, gold: true } : x));
-    const before = new Set(list.map((x) => keyOf(x.question)));
-    const added = next.filter((x) => !before.has(keyOf(x.question))).length;
-    await writeMeta(db, { items: next, blocked: meta.blocked });
-    return added;
+    return await updateMeta(db, (meta) => {
+      const list = meta.items;
+      const blocked = new Set(meta.blocked);
+      const fresh = add.filter((x) => !blocked.has(keyOf(x.question))).map((x) => ({ ...x, at: x.at ?? now }));
+      if (!fresh.length) return { meta, result: 0 };
+      // Образцовая отметка переживает обновление ответа на тот же вопрос.
+      const goldKeys = new Set(list.filter((x) => x.gold).map((x) => keyOf(x.question)));
+      const next = mergeExamples(list, fresh).map((x) => (goldKeys.has(keyOf(x.question)) && !x.gold ? { ...x, gold: true } : x));
+      const before = new Set(list.map((x) => keyOf(x.question)));
+      return { meta: { items: next, blocked: meta.blocked }, result: next.filter((x) => !before.has(keyOf(x.question))).length };
+    });
   } catch (e) {
     console.warn("[ai-learn] примеры не сохранились:", e instanceof Error ? e.message : e);
     return 0;

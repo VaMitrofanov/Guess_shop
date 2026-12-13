@@ -2,13 +2,14 @@ import { countConversation, countNoticeSent, flushNoticeStats, pendingNoticeStat
 
 function fakeDb(initial: unknown = null) {
   let metadata = initial;
-  return {
-    get: () => metadata,
+  const tx = {
+    $executeRaw: async () => 1,
     wbSyncCursor: {
       findUnique: async () => (metadata ? { metadata } : null),
       upsert: async (args: { create: { metadata: unknown } }) => { metadata = args.create.metadata; return {}; },
     },
   };
+  return { get: () => metadata, $transaction: async <T>(fn: (t: typeof tx) => Promise<T>) => fn(tx) };
 }
 
 describe("счётчик уведов (16.11.2026)", () => {
@@ -36,7 +37,7 @@ describe("счётчик уведов (16.11.2026)", () => {
 
   it("упала база — счётчики не теряются", async () => {
     countNoticeSent("-100", 5, t);
-    const broken = { wbSyncCursor: { findUnique: async () => { throw new Error("neon"); }, upsert: async () => ({}) } };
+    const broken = { $transaction: async () => { throw new Error("neon"); } };
     await expect(flushNoticeStats(broken as never)).rejects.toThrow("neon");
     expect(pendingNoticeStats().get("2026-11-16")?.sent["-100#5"]).toBe(1);
   });

@@ -12,6 +12,8 @@
    - утром TG-бот шлёт сводку за вчера в тему «Система» (`notice-stats-report`).
    ───────────────────────────────────────────────────────────────────────── */
 
+import { updateCursorJson, type CursorJsonDb } from "./cursor-json";
+
 export const NOTICE_STATS_STREAM = "admin-notice-stats";
 const FLUSH_MS = 10 * 60_000;
 const KEEP_DAYS = 8;
@@ -25,12 +27,7 @@ export interface NoticeDay {
   resurfaced: number;
 }
 
-type CursorDb = {
-  wbSyncCursor: {
-    findUnique(args: { where: { stream: string } }): Promise<{ metadata: unknown } | null>;
-    upsert(args: { where: { stream: string }; create: { stream: string; metadata: never }; update: { metadata: never } }): Promise<unknown>;
-  };
-};
+type CursorDb = CursorJsonDb;
 
 const pending = new Map<string, NoticeDay>();
 let timer: ReturnType<typeof setInterval> | null = null;
@@ -83,15 +80,12 @@ export async function flushNoticeStats(db: CursorDb): Promise<void> {
   const batch = new Map(pending);
   pending.clear();
   try {
-    const row = await db.wbSyncCursor.findUnique({ where: { stream: NOTICE_STATS_STREAM } });
-    const days = { ...((row?.metadata as { days?: Record<string, NoticeDay> } | null)?.days ?? {}) };
-    for (const [day, d] of batch) days[day] = addDay(days[day] ?? { sent: {}, merged: 0, resurfaced: 0 }, d);
-    const keep = Object.keys(days).sort().slice(-KEEP_DAYS);
-    const metadata = { ...((row?.metadata as object | null) ?? {}), days: Object.fromEntries(keep.map((k) => [k, days[k]])) };
-    await db.wbSyncCursor.upsert({
-      where: { stream: NOTICE_STATS_STREAM },
-      create: { stream: NOTICE_STATS_STREAM, metadata: metadata as never },
-      update: { metadata: metadata as never },
+    // Сбрасывают три процесса (TG, ВК, сайт) — под замком, иначе пачки затирают друг друга.
+    await updateCursorJson<{ days?: Record<string, NoticeDay> }>(db, NOTICE_STATS_STREAM, (meta) => {
+      const days = { ...(meta.days ?? {}) };
+      for (const [day, d] of batch) days[day] = addDay(days[day] ?? { sent: {}, merged: 0, resurfaced: 0 }, d);
+      const keep = Object.keys(days).sort().slice(-KEEP_DAYS);
+      return { ...meta, days: Object.fromEntries(keep.map((k) => [k, days[k]])) };
     });
   } catch (err) {
     for (const [day, d] of batch) pending.set(day, addDay(pending.get(day) ?? { sent: {}, merged: 0, resurfaced: 0 }, d));

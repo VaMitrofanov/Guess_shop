@@ -5,8 +5,9 @@
    ───────────────────────────────────────────────────────────────────────── */
 
 import type { PrismaClient } from "@prisma/client";
+import { updateCursorJson, type CursorJsonDb } from "./cursor-json";
 
-type Db = Pick<PrismaClient, "wbSyncCursor">;
+type Db = Pick<PrismaClient, "wbSyncCursor" | "$transaction">;
 
 export const WB_REPLY_CB = "wbr";
 export type WbReplyKind = "g" | "c" | "r" | "w";
@@ -41,15 +42,14 @@ async function loadMap(db: Db): Promise<ReplyMap> {
 
 /** Запомнить: это сообщение в Telegram — увед по заказу `wbOrderId`. */
 export async function rememberWbReplyMessage(db: Db, chatId: string | number, messageId: number, wbOrderId: string): Promise<void> {
-  const map = await loadMap(db);
   const key = `${chatId}:${messageId}`;
-  if (!map.m[key]) map.order.push(key);
-  map.m[key] = wbOrderId;
-  while (map.order.length > MAP_CAP) delete map.m[map.order.shift()!];
-  await db.wbSyncCursor.upsert({
-    where: { stream: MAP_STREAM },
-    create: { stream: MAP_STREAM, metadata: map as never },
-    update: { metadata: map as never },
+  // Уведы уходят пачкой — под замком, иначе соседние записи затирали друг друга (13.12.2026).
+  await updateCursorJson(db as unknown as CursorJsonDb, MAP_STREAM, (raw) => {
+    const map: ReplyMap = { m: { ...((raw as Partial<ReplyMap>).m ?? {}) }, order: [...((raw as Partial<ReplyMap>).order ?? [])] };
+    if (!map.m[key]) map.order.push(key);
+    map.m[key] = wbOrderId;
+    while (map.order.length > MAP_CAP) delete map.m[map.order.shift()!];
+    return { ...raw, ...map };
   }).catch(() => undefined);
 }
 
