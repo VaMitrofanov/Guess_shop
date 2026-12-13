@@ -36,10 +36,15 @@ import { db } from "../shared/db";
 import { VkDialogLabelSync, loadVkLabelSnapshots } from "../shared/vk-dialog-labels";
 import { syncOrderPins } from "../shared/order-pin";
 import { recordKeyOutcome, setKeyOutcomeSink } from "../shared/key-outcomes";
+import { watchKeyRefusals } from "../shared/key-refusal-notice";
 import { prismaCreatedUniverseStore, setCreatedUniverseStore } from "../shared/roblox";
 
 // 🔑 Учёт исходов ключа Roblox (15.11.2026): движок общий с сайтом, запись — здесь.
-setKeyOutcomeSink((entry) => { void recordKeyOutcome(db as never, { via: "vk-bot", ...entry }); });
+setKeyOutcomeSink((entry) => {
+  // Третий одинаковый отказ подряд — увед «ключ не выходит» (13.12.2026).
+  void recordKeyOutcome(db as never, { via: "vk-bot", ...entry })
+    .then(() => watchKeyRefusals(db as never, { via: "vk-bot", ...entry }));
+});
 // Игра, созданная ключом, — в базе: если мост недоступен, ВК создаёт игру сам.
 setCreatedUniverseStore(prismaCreatedUniverseStore(db as never));
 

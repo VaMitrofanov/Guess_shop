@@ -381,6 +381,10 @@ export default function KeyCreate({ targets, nick, code, initialPlatform = "mobi
                 Дальше — имя ключа: поле <b>обязательное</b>, но что писать — неважно, хоть{" "}
                 <span className="wbi-pill">1</span>. На работу ключа имя не влияет.
               </p>
+              <p className="wbi-t">
+                Roblox пишет <b>inappropriate content</b>? Его фильтр не пропустил имя — сотри имя и
+                описание, впиши <span className="wbi-pill">1</span> и сохрани ещё раз.
+              </p>
               <figure className="wbi-figure">
                 <span className="wbi-anno">
                   <img

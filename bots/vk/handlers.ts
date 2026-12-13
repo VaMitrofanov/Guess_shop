@@ -15,7 +15,8 @@ import { orderPinText, recordOrderPin } from "../shared/order-pin";
 import { db, getCustomerStatus, getGreeting, getIdleGreeting } from "../shared/db";
 import { sendAdminOrderCard, sendAdminReviewCard, sendAdminPaymentCard, notifySupportShown, ADMIN_IDS, DIRECT_PACKS, directPrice, customRate, BONUS_MIN_PACK, CUSTOM_MIN, CUSTOM_MAX, ROBLOX_NICK_RE } from "../shared/admin";
 import { vkGetName, vkSend, vkSendPhoto, stripHtml, tgSend, tgMessageId, escapeHtml } from "../shared/notify";
-import { getState, setState, clearState, getQuestPlan, setQuestPlan, clearQuestPlan, heldGameKeys, keyOwnerSwitch } from "./session";
+import { getState, setState, clearState, getQuestPlan, setQuestPlan, clearQuestPlan, heldGameKeys, keyOwnerSwitch, keyAsks } from "./session";
+import { STEP_SCREENSHOT_TEXT, keyStepForAi, keyWaitOffersStoredRetry, keyWaitRepromptText, textStepForAi, type TextStep } from "../shared/key-wait";
 import {
   AI_HANDOFF_PAUSE_MS,
   MAX_KEY_MISSES,
@@ -73,7 +74,7 @@ import {
   looksLikeApiKey,
   recordAutocreateTrace,
 } from "../shared/gamepass-autocreate";
-import { GAME_LINK_HOWTO, keyCreateSuccessText, keyCreateVerdict, keyOtherAccountVerdict, keyParkedVerdict, keyStoredVerdict } from "../shared/gamepass-create-messages";
+import { keyCreateSuccessText, keyCreateVerdict, keyOtherAccountVerdict, keyParkedVerdict, keyStoredVerdict } from "../shared/gamepass-create-messages";
 import { MANAGER_WINDOW_MS, quietKeyAdminText, quietKeyBuyerText } from "../shared/key-quiet";
 import { planOrderMove, recordOrderMove, type OrderMoveDb } from "../shared/order-status";
 import { adminTargets, adminTargetsForNotice, chronicleInChat, replyToRootFor } from "../shared/admin-route";
@@ -1643,6 +1644,8 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
       reply: (message) => ctx.reply(message),
       escalate: (problemText) => triggerSupport(ctx, vkUserId, "ai", { problemText }),
       firstName: () => vkGetName(vkUserId),
+      // На шаге ключа ИИ знает, о чём бот просил (13.12.2026, `key-wait.ts`).
+      ...(getState(vkUserId)?.type === "AWAITING_API_KEY" ? { step: keyStepForAi(keyAsks.get(vkUserId)) } : {}),
     }, messageHasPhoto(ctx) ? await extractPhotoUrl(ctx).then((u) => (u ? fetchSupportImage(u) : undefined)).catch(() => undefined) : undefined)
       .catch((err) => { console.error("[VK] ИИ-поддержка:", err); return false; })
   ) {
@@ -2179,6 +2182,17 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
   // «Напиши свой ник…» при заказе давно в очереди). Перепроверяем статус.
   // Ветка ключа идёт ПЕРЕД ником и ссылкой: ключ — длинная строка, и в разборе
   // ника он получил бы «ник не похож на ник Roblox».
+  // 📷 Фото без подписи на шаге, где бот ждёт ТЕКСТ (ключ, ссылку, ник), —
+  // не ввод, а «смотрите, что у меня» (13.12.2026, RPYW7XB: фото ошибки Roblox
+  // получило «Жду ссылку на вашу игру»). Смотрит ИИ, не вышло — менеджер.
+  {
+    const step = textStepOf(state?.type);
+    if (step && !text && messageHasPhoto(ctx)) {
+      await handleVkStepScreenshot(ctx, vkUserId, step);
+      return;
+    }
+  }
+
   // Ключ в прямом заказе — своя ветка: возврат идёт к подтверждению заказа.
   if (state?.type === "AWAITING_DIRECT_API_KEY") {
     await handleVkDirectApiKey(ctx, vkUserId, text);
@@ -4181,6 +4195,8 @@ async function handleQuestStoredKey(
       const stored = await loadRobloxApiKeyForUser(db as any, userId, quest.nick).catch(() => null);
       if (stored) heldGameKeys.hold(vkUserId, stored.key);
     }
+    // О чём просим — для повтора на «не то» и для ИИ (`key-wait.ts`).
+    keyAsks.remember(vkUserId, verdict);
     if (await quietKeyVk(vkUserId, { wbCode: quest.wbCode, nick: quest.nick, code: outcome.error ?? null, title: verdict.title, text: verdict.text }, showResult)) return;
     await showVkQuest(ctx, questKeyFailScreen({ verdict, wbCode: quest.wbCode, nick: quest.nick, scopes: outcome.keyScopes }), "VK/quest-keyfail", showResult);
     if (verdict.placeHelp) await sendPlaceHelpVk(ctx, vkUserId, verdict.placeHelp, { wbCode: quest.wbCode, denomination: quest.denomination, nick: quest.nick });
@@ -4446,6 +4462,39 @@ async function handleVkKeyOwnerSwitch(ctx: MessageContext, vkUserId: number): Pr
   await handleVkApiKeyInput(ctx, vkUserId, sw.key, next);
 }
 
+/** Шаг, на котором бот ждёт текст (ключ, ссылку на пасс, ник), — по состоянию ВК. */
+function textStepOf(stateType: string | undefined): TextStep | null {
+  if (stateType === "AWAITING_API_KEY" || stateType === "AWAITING_DIRECT_API_KEY") return "key";
+  if (stateType === "AWAITING_LINK") return "pass_link";
+  if (stateType === "AWAITING_ROBLOX_NICK" || stateType === "AWAITING_DIRECT_NICK_INPUT" || stateType === "AWAITING_NICK_EDIT") return "nick";
+  return null;
+}
+
+/**
+ * 📷 Фото без подписи на шаге, где бот ждёт текст (13.12.2026, RPYW7XB).
+ * Картинку смотрит ИИ поддержки: он знает шаг и последнюю просьбу бота и
+ * читает ошибки Roblox («…inappropriate content» — Roblox не пропустил имя
+ * ключа). ИИ выключен или фото не скачалось — скриншот уходит менеджеру.
+ */
+async function handleVkStepScreenshot(ctx: MessageContext, vkUserId: number, step: TextStep): Promise<void> {
+  const url = await extractPhotoUrl(ctx).catch(() => undefined);
+  const image = url ? await fetchSupportImage(url).catch(() => undefined) : undefined;
+  const where = step === "key"
+    ? keyStepForAi(keyAsks.get(vkUserId), { screenshot: true })
+    : textStepForAi(step, { screenshot: true });
+  console.log(`[VK] скриншот на шаге ${step}: vkUserId=${vkUserId}, картинка ${image ? "есть" : "не скачалась"}`);
+  const took = image
+    ? await tryVkAi(vkUserId, STEP_SCREENSHOT_TEXT, {
+        reply: (message) => ctx.reply(message),
+        escalate: (problemText) => triggerSupport(ctx, vkUserId, "ai", { problemText }),
+        firstName: () => vkGetName(vkUserId),
+        step: where,
+      }, image).catch((err) => { console.error("[VK] ИИ по скриншоту шага:", err); return false; })
+    : false;
+  if (took) return;
+  await deliverSupportIntake(ctx, vkUserId, `Скриншот на шаге: ${where}`, url);
+}
+
 async function handleVkApiKeyInput(
   ctx: MessageContext,
   vkUserId: number,
@@ -4457,11 +4506,6 @@ async function handleVkApiKeyInput(
   const heldKey = heldGameKeys.get(vkUserId);
   const game = heldKey ? parseExperienceRef(raw) : null;
   const key = game && heldKey ? heldKey : raw.trim();
-
-  if (!game && heldKey && !looksLikeApiKey(key)) {
-    await ctx.reply(`Жду ссылку на вашу игру: ${GAME_LINK_HOWTO}\n\nИли пришлите новый ключ.`);
-    return;
-  }
 
   if (!game && !looksLikeApiKey(key)) {
     void recordBuyerDeadEnd(stepDb, { wbCode: pending.wbCode, via: "vk-bot", reason: "key_format", sentLength: key.length, sent: key });
@@ -4478,10 +4522,17 @@ async function handleVkApiKeyInput(
       await triggerSupport(ctx, vkUserId, "key-stuck", { problemText: raw });
       return;
     }
+    // Повтор — о том, о чём просил последний отказ (13.12.2026, RPYW7XB): после
+    // «не та строка universe» не «жду ссылку на игру», а «добавьте universe».
+    const last = keyAsks.get(vkUserId);
+    const ask = last?.ask ?? (heldKey ? "game_link" : "key");
+    const kb = Keyboard.builder();
+    if (keyWaitOffersStoredRetry(ask, Boolean(last?.saved))) {
+      kb.textButton({ label: "🔄 Поправил — проверить", payload: { command: "quest_key_saved" }, color: "positive" }).row();
+    }
     await ctx.reply({
-      message:
-        "Это не похоже на ключ. Ключ — одна длинная строка без пробелов; скопируйте её целиком кнопкой «Copy Key To Clipboard».",
-      keyboard: Keyboard.builder()
+      message: plainText(keyWaitRepromptText(ask)),
+      keyboard: kb
         .urlButton({ label: "📸 Шаги с картинками", url: guideUrlFor(pending.wbCode, pending.nick, "key") })
         .row()
         .textButton({ label: "↩️ Другой способ", payload: { command: "quest_fork" }, color: "secondary" })
@@ -4513,6 +4564,7 @@ async function handleVkApiKeyInput(
 
   if (outcome.created.length > 0) {
     heldGameKeys.drop(vkUserId);
+    keyAsks.forget(vkUserId);
     // След пишем ДО ответа покупателю: пасс уже создан на чужом аккаунте, и
     // админ должен видеть, что именно он выкупает.
     await recordAutocreateTrace(db as any, {
@@ -4547,6 +4599,8 @@ async function handleVkApiKeyInput(
   // Ключ годный, не хватает ссылки на игру — держим его до следующего сообщения.
   if (verdict.needsGameLink && outcome.created.length === 0) heldGameKeys.hold(vkUserId, key);
   else heldGameKeys.drop(vkUserId);
+  // О чём просим — для повтора на «не то» и для ИИ (`key-wait.ts`).
+  keyAsks.remember(vkUserId, verdict);
   // Менеджер ведёт клиента — бот не спорит с ним о ключе (12.12.2026, `key-quiet.ts`).
   if (!verdict.switchTo && await quietKeyVk(vkUserId, { wbCode: pending.wbCode, nick: pending.nick, code: outcome.error ?? null, title: verdict.title, text: verdict.text }, showResult)) return;
   await showVkQuest(
@@ -5269,11 +5323,6 @@ async function handleVkDirectApiKey(ctx: MessageContext, vkUserId: number, raw: 
   const game = heldKey ? parseExperienceRef(raw) : null;
   const key = game && heldKey ? heldKey : raw.trim();
 
-  if (!game && heldKey && !looksLikeApiKey(key)) {
-    await ctx.reply(`Жду ссылку на вашу игру: ${GAME_LINK_HOWTO}\n\nИли пришлите новый ключ.`);
-    return;
-  }
-
   if (!game && !looksLikeApiKey(key)) {
     // Тот же предел, что и в ветке заказа по коду: два промаха — и разговор
     // уходит человеку, а не крутится на одной фразе.
@@ -5286,7 +5335,8 @@ async function handleVkDirectApiKey(ctx: MessageContext, vkUserId: number, raw: 
       await triggerSupport(ctx, vkUserId, "key-stuck-direct", { problemText: raw });
       return;
     }
-    await ctx.reply("Это не похоже на ключ. Ключ — одна длинная строка без пробелов; скопируйте её целиком кнопкой «Copy Key To Clipboard».");
+    // Повтор — о том, о чём просил последний отказ (`key-wait.ts`).
+    await ctx.reply(plainText(keyWaitRepromptText(keyAsks.get(vkUserId)?.ask ?? (heldKey ? "game_link" : "key"))));
     return;
   }
   resetKeyMisses(vkUserId);
@@ -5299,11 +5349,14 @@ async function handleVkDirectApiKey(ctx: MessageContext, vkUserId: number, raw: 
     const verdict = parked ? keyParkedVerdict(outcome.error, { autoRetry: false }) : keyCreateVerdict(outcome.error);
     if (verdict.needsGameLink) heldGameKeys.hold(vkUserId, key);
     else heldGameKeys.drop(vkUserId);
+    // Кнопки «Поправил — проверить» в прямом заказе нет (нет кода) — повтор без неё.
+    keyAsks.remember(vkUserId, { ...verdict, saved: false });
     await showVkQuest(ctx, questKeyFailScreen({ verdict, wbCode: "", nick: st.robloxUsername }), "VK/direct-key-fail");
     if (verdict.placeHelp) await sendPlaceHelpVk(ctx, vkUserId, verdict.placeHelp, { wbCode: null, denomination: null, nick: st.robloxUsername });
     return;
   }
   heldGameKeys.drop(vkUserId);
+  keyAsks.forget(vkUserId);
 
   const user = await db.user.findUnique({ where: { vkId: String(vkUserId) }, select: { id: true } });
   await rememberRobloxApiKey(db as any, {

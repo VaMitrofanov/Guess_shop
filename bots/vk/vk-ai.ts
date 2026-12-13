@@ -28,10 +28,15 @@ const memory = new TurnMemory();
 const debouncer = new Debouncer();
 const key = (vkUserId: number) => String(vkUserId);
 
-/** Состояния, в которых бот ждёт конкретный ввод — их ИИ не перехватывает. */
+/**
+ * Состояния, в которых бот ждёт конкретный ввод — их ИИ не перехватывает.
+ * Шаг ключа — можно (13.12.2026): сам ключ, ссылка и пасс до ИИ не доходят
+ * (`isBotFlowInput`), а вопрос своими словами раньше получал «это не похоже на
+ * ключ». ИИ видит, о чём бот просил (`deps.step`, `key-wait.ts`).
+ */
 export function vkStateAllowsAi(stateType: string | undefined): boolean {
   if (!stateType) return true;
-  return !stateType.startsWith("AWAITING_DIRECT") && stateType !== "AWAITING_API_KEY";
+  return !stateType.startsWith("AWAITING_DIRECT");
 }
 
 /** Реплика сообщества (менеджер или бот) — в историю для модели. */
@@ -55,6 +60,8 @@ export interface VkAiDeps {
   /** Обычный вызов поддержки с готовым описанием (алерт + пауза бота). */
   escalate: (problemText: string) => Promise<void>;
   firstName: () => Promise<string>;
+  /** Где человек в боте — одной фразой для модели (шаг ключа, скриншот на шаге). */
+  step?: string;
 }
 
 /** `true` — сообщение обработано ИИ; `false` — пусть работает старая логика. */
@@ -102,7 +109,7 @@ async function answerVkAi(vkUserId: number, text: string, deps: VkAiDeps, mode: 
   const { context: baseContext, orders, codeOrders } = await loadSupportCustomer(db, { userId: user?.id, name });
   // 📷 Скриншот с вопросом (27.11.2026): ВК качает картинку сам (CDN ВК за рубеж не отдаёт), Pending — распознаём здесь же.
   const ocrLine = image ? await screenshotFact(image.data, orders[0]?.amount, orders[0]?.robloxUsername) : null;
-  const context = ocrLine ? `${baseContext}\n${ocrLine}` : baseContext;
+  const context = `${ocrLine ? `${baseContext}\n${ocrLine}` : baseContext}${deps.step ? `\n\nГДЕ ЧЕЛОВЕК В БОТЕ: ${deps.step}` : ""}`;
   const turns = memory.get(key(vkUserId));
   const raw = await decideSupport({ channel: "vk_bot", context, turns, ...(image ? { image } : {}) });
   if (!raw || raw === "out_of_money") return "failed";

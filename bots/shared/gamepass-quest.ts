@@ -196,7 +196,7 @@ function needLine(targets: CreateTarget[]): string {
 export function keyStepsShort(platform: "mobile" | "pc" = "mobile"): string[] {
   return [
     `1. ${platform === "pc" ? "На roblox.com откройте <b>Create</b>" : "В приложении Roblox: <b>☰</b> слева вверху → в самом низу <b>Create</b>"}`,
-    "2. <b>Лупа</b> → <code>api</code> → <b>API Extensions</b> → <b>Create API Key</b>, имя любое",
+    "2. <b>Лупа</b> → <code>api</code> → <b>API Extensions</b> → <b>Create API Key</b>, имя — просто <code>1</code>",
     `3. <b>Select API System</b> → <code>pass</code> → <b>game-passes</b> (не legacy) → в рамке ▾ под ним отметьте <code>${GAMEPASS_WRITE}</code>`,
     `4. Ещё раз <b>Select API System</b> → <code>universe</code> → строка ровно <b>universe</b> → в рамке ▾ отметьте <code>${UNIVERSE_WRITE}</code>`,
     "5. <b>Save &amp; Generate Key</b> → галочка <b>I understand</b> → <b>Copy Key</b> → пришлите ключ сюда",
@@ -526,7 +526,7 @@ export function questKeyScreen(opts: {
     "<b>Как его выпустить:</b>",
     `1. ${platform === "pc" ? "Откройте <b>Create</b> в верхнем меню roblox.com" : "В приложении Roblox нажмите <b>☰</b> слева вверху → в самом низу меню <b>Create</b>"}`,
     "2. Нажмите <b>лупу</b> и напишите <code>api</code> → первый пункт <b>API Extensions</b>",
-    "3. Синяя кнопка <b>Create API Key</b> → имя любое, хоть <code>1</code>",
+    "3. Синяя кнопка <b>Create API Key</b> → имя — просто <code>1</code> (другие слова фильтр Roblox иногда не пропускает)",
     // 12.12.2026 (владелец): ровно две строки прав для всех — game-pass → write
     // и universe → write (`key-scopes.ts`). Права НЕ появляются сами: под
     // названием системы — пустая рамка ▾, в неё и отмечают (приёмка 07.09.2026).

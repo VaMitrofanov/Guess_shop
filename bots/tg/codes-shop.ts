@@ -24,6 +24,7 @@ import { adminTargets } from "../shared/admin-route";
 import { tgSend } from "../shared/notify";
 import { fetchGateFeedbacks } from "../shared/wb-delivery-api";
 import { loadKeyOutcomes, recordKeyOutcome, setKeyOutcomeSink, summarizeKeyOutcomes } from "../shared/key-outcomes";
+import { watchKeyRefusals } from "../shared/key-refusal-notice";
 import { KEY_RESULT_LABEL } from "../shared/order-key-view";
 
 /** Человеческие названия исходов ключа — общие с блоком «Ключ» в TWA. */
@@ -205,7 +206,11 @@ export function registerCodesShop(bot: Telegraf): void {
   });
 
   // 🔑 Почему ключ не сработал — сводка за 7 дней (только админы).
-  setKeyOutcomeSink((entry) => { void recordKeyOutcome(db as never, { via: "tg-bot", ...entry }); });
+  setKeyOutcomeSink((entry) => {
+    // Третий одинаковый отказ подряд — увед «ключ не выходит» (13.12.2026).
+    void recordKeyOutcome(db as never, { via: "tg-bot", ...entry })
+      .then(() => watchKeyRefusals(db as never, { via: "tg-bot", ...entry }));
+  });
   bot.command("key_stats", async (ctx) => {
     if (!ADMIN_IDS.includes(String(ctx.from.id))) return;
     const sum = summarizeKeyOutcomes(await loadKeyOutcomes(db as never, 7), 7);

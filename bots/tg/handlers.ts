@@ -37,7 +37,7 @@ import {
   type SupportIntakeDb,
 } from "../shared/support-intake";
 import { REVOKED_CODE_REFUSAL, isRevokedCode } from "../shared/wb-code-revocation";
-import { pendingLink, pendingReview, explicitReviewAt, pendingPhotoKind, pendingRejectionReason, pendingReviewRejectReason, linkFailCounts, pendingDirectFlow, pendingDirectPaymentEmail, pendingNickEdit, pendingPaymentDetails, pendingPaymentScreenshot, pendingRobloxNick, pendingApiKey, pendingDirectKey, heldGameKeys, keyOwnerSwitch, questPlans, type LinkFailState, type DirectFlowState, type LinkState } from "./session";
+import { pendingLink, pendingReview, explicitReviewAt, pendingPhotoKind, pendingRejectionReason, pendingReviewRejectReason, linkFailCounts, pendingDirectFlow, pendingDirectPaymentEmail, pendingNickEdit, pendingPaymentDetails, pendingPaymentScreenshot, pendingRobloxNick, pendingApiKey, pendingDirectKey, heldGameKeys, keyOwnerSwitch, keyAsks, keyWaitMisses, questPlans, type LinkFailState, type DirectFlowState, type LinkState } from "./session";
 import { getGamepassDetails, getGamepassProductInfo, purchaseGamepassVerified, getRobuxBalance, resetPurchaseCsrf, keyOwnerName, verifyGamePassKeyBridgeFirst } from "../shared/roblox";
 import { buildGamepassPurchaseScript, gamepassPageUrl } from "../shared/roblox-purchase-script";
 import { searchGamepassesByNick, type GamepassSearchOutcome } from "../shared/gamepass-search";
@@ -76,7 +76,7 @@ import {
   looksLikeApiKey,
   recordAutocreateTrace,
 } from "../shared/gamepass-autocreate";
-import { GAME_LINK_HOWTO, keyCreateSuccessText, keyCreateVerdict, keyOtherAccountVerdict, keyParkedVerdict, keyStoredVerdict } from "../shared/gamepass-create-messages";
+import { keyCreateSuccessText, keyCreateVerdict, keyOtherAccountVerdict, keyParkedVerdict, keyStoredVerdict } from "../shared/gamepass-create-messages";
 import { operatorWroteRecently, quietKeyAdminText, quietKeyBuyerText } from "../shared/key-quiet";
 import { BUYOUT_QUEUE_STATUSES, PROBLEM_ORDER_STATUSES, moveOrder, planOrderMove, recordOrderMove, type OrderMoveDb } from "../shared/order-status";
 import { scopeHelp } from "../shared/no-place";
@@ -120,7 +120,8 @@ import { PENDING_MENU_BUTTON, PENDING_PAGE_BUTTON, PENDING_PAGE_URL, pendingInfo
 import { robuxWaitText } from "../shared/robux-wait";
 import { PASS_ID_IMAGE, PASS_ID_IMAGE_CAPTION, passIdHelpText } from "../shared/passid-help";
 import { tryTgAi } from "./tg-ai";
-import { fetchSupportImage, SCREENSHOT_OWN_FLOW_RE } from "../shared/support-ai";
+import { fetchSupportImage, isConversationalText, SCREENSHOT_OWN_FLOW_RE } from "../shared/support-ai";
+import { KEY_WAIT_MAX_MISSES, STEP_SCREENSHOT_TEXT, keyStepForAi, keyWaitOffersStoredRetry, keyWaitRepromptText, textStepForAi, type TextStep } from "../shared/key-wait";
 import { reviewPitchDue, robuxGotCardText } from "../shared/robux-got-card";
 import { GP_HIDDEN_ITEM, STAGE_KEYS, faqContextLines, faqStage, gpPassPrice, personalFaqAnswer, priceLabelSuffix, stageNextLine, type FaqStage } from "../shared/smart-faq";
 import {
@@ -3679,6 +3680,8 @@ async function runStoredKeyCreate(
         pendingApiKey.set(ctx.from.id, { wbCode: quest.wbCode, denomination: quest.denomination, nick: quest.nick });
       }
     }
+    // О чём просим — для повтора на «не то» и для ИИ (`key-wait.ts`).
+    keyAsks.remember(ctx.from.id, verdict);
     if (await quietKeyTg(ctx, { wbCode: quest.wbCode, nick: quest.nick, code: outcome.error ?? null, title: verdict.title, text: verdict.text }, edit)) return;
     await showQuest(ctx, questKeyFailScreen({ verdict, wbCode: quest.wbCode, nick: quest.nick, scopes: outcome.keyScopes }), edit);
     if (verdict.placeHelp) await sendPlaceHelpTg(ctx, verdict.placeHelp, { wbCode: quest.wbCode, denomination: quest.denomination, nick: quest.nick });
@@ -4113,6 +4116,71 @@ async function sendPlaceHelpTg(
   }
 }
 
+/**
+ * ИИ на шаге ключа (13.12.2026, `key-wait.ts`): вопрос своими словами или
+ * скриншот. Модель видит, о чём бот просил последним отказом. `false` — ИИ
+ * выключен или не взял сообщение: пусть работает старый путь.
+ */
+async function tryKeyStepAi(bot: Telegraf, ctx: any, text: string, opts: { fileId?: string; step?: string } = {}): Promise<boolean> {
+  const tgId = String(ctx.from.id);
+  let image: Awaited<ReturnType<typeof fetchSupportImage>> | undefined;
+  if (opts.fileId) {
+    const link = await ctx.telegram.getFileLink(opts.fileId).catch(() => null);
+    image = link ? await fetchSupportImage(String(link)).catch(() => undefined) : undefined;
+    if (!image) return false;
+  }
+  return tryTgAi(text, {
+    tgId: ctx.from.id,
+    name: [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(" ") || "Покупатель",
+    username: ctx.from.username ?? null,
+    step: opts.step ?? keyStepForAi(keyAsks.get(ctx.from.id), { screenshot: Boolean(opts.fileId) }),
+    reply: (answer) => ctx.reply(answer, { link_preview_options: { is_disabled: true } }),
+    escalate: async (problemText) => {
+      await openIntake(intakeDb, { tgId }, { platform: "TG", contextKey: "ai", nudged: true });
+      await deliverSupportIntakeTg(bot, ctx, problemText, opts.fileId);
+    },
+  }, image).catch((err) => { console.error("[TG] ИИ на шаге ключа:", err); return false; });
+}
+
+/** Два промаха подряд на шаге ключа — менеджер с последними словами клиента (как в ВК). */
+async function handOffKeyStuckTg(bot: Telegraf, ctx: any, raw: string, order: { wbCode?: string; denomination?: number }): Promise<void> {
+  const tgId = String(ctx.from.id);
+  keyWaitMisses.reset(ctx.from.id);
+  const direct = pendingDirectKey.has(ctx.from.id);
+  pendingApiKey.delete(ctx.from.id);
+  pendingDirectKey.delete(ctx.from.id);
+  await ctx.reply("Похоже, с ключом не выходит — не мучайтесь, сейчас подключу живого человека 🤝");
+  await openIntake(intakeDb, { tgId }, {
+    platform: "TG", contextKey: direct ? "key-stuck-direct" : "key-stuck", nudged: true,
+    wbCode: order.wbCode, denomination: order.denomination,
+  });
+  await deliverSupportIntakeTg(bot, ctx, raw);
+}
+
+/**
+ * 📷 Фото без подписи на шаге, где бот ждёт текст (13.12.2026, RPYW7XB) —
+ * зеркало ВК: картинку смотрит ИИ (знает шаг и последнюю просьбу бота), не
+ * взял — менеджер со скриншотом. Раньше такое фото в TG уходило в ветку отзыва.
+ */
+async function handleTgStepScreenshot(bot: Telegraf, ctx: any, step: TextStep): Promise<void> {
+  const fileId = ctx.message.photo.at(-1)!.file_id;
+  const where = step === "key"
+    ? keyStepForAi(keyAsks.get(ctx.from.id), { screenshot: true })
+    : textStepForAi(step, { screenshot: true });
+  console.log(`[TG] скриншот на шаге ${step}: tgId=${ctx.from.id}`);
+  if (await tryKeyStepAi(bot, ctx, STEP_SCREENSHOT_TEXT, { fileId, step: where })) return;
+  await openIntake(intakeDb, { tgId: String(ctx.from.id) }, { platform: "TG", contextKey: "step-screenshot", nudged: true });
+  await deliverSupportIntakeTg(bot, ctx, `Скриншот на шаге: ${where}`, fileId);
+}
+
+/** Шаг, на котором бот ждёт текст (ключ, ссылку на пасс, ник), — по памяти TG. */
+function textStepOfTg(userId: number): TextStep | null {
+  if (pendingApiKey.has(userId) || pendingDirectKey.has(userId)) return "key";
+  if (pendingRobloxNick.has(userId)) return "nick";
+  if (pendingLink.has(userId)) return "pass_link";
+  return null;
+}
+
 async function handleApiKeyInput(bot: Telegraf, ctx: any, raw: string): Promise<void> {
   const pending = pendingApiKey.get(ctx.from.id);
   if (!pending) return;
@@ -4126,17 +4194,26 @@ async function handleApiKeyInput(bot: Telegraf, ctx: any, raw: string): Promise<
 
   if (!game && !looksLikeApiKey(key)) {
     void recordBuyerDeadEnd(stepDb, { wbCode: pending.wbCode, via: "tg-bot", reason: "key_format", sentLength: key.length, sent: key });
-    await ctx.reply(
-      heldKey
-        ? `Жду ссылку на вашу игру: ${GAME_LINK_HOWTO}\n\nИли пришлите новый ключ.`
-        : "Это не похоже на ключ. Ключ — одна длинная строка без пробелов; скопируйте её целиком кнопкой <b>Copy Key To Clipboard</b>.",
-      { parse_mode: "HTML", ...Markup.inlineKeyboard([
-        [Markup.button.url("📸 Шаги с картинками", guideUrlFor(pending.wbCode, pending.nick, "key"))],
-        [Markup.button.callback("↩️ Другой способ", QUEST.fork)],
-      ]) },
-    );
+    // Вопрос своими словами — к ИИ: он знает, о чём бот просил (13.12.2026,
+    // `key-wait.ts`). Раньше любой текст получал «это не похоже на ключ».
+    if (isConversationalText(raw) && await tryKeyStepAi(bot, ctx, raw)) return;
+    // Второй промах подряд — менеджер, а не та же фраза по кругу (как в ВК).
+    if (keyWaitMisses.note(ctx.from.id) >= KEY_WAIT_MAX_MISSES) {
+      await handOffKeyStuckTg(bot, ctx, raw, { wbCode: pending.wbCode, denomination: pending.denomination });
+      return;
+    }
+    // Повтор — о том, о чём просил последний отказ (RPYW7XB: после «не та
+    // строка universe» бот отвечал «жду ссылку на игру»).
+    const last = keyAsks.get(ctx.from.id);
+    const ask = last?.ask ?? (heldKey ? "game_link" : "key");
+    await ctx.reply(keyWaitRepromptText(ask), { parse_mode: "HTML", ...Markup.inlineKeyboard([
+      ...(keyWaitOffersStoredRetry(ask, Boolean(last?.saved)) ? [[Markup.button.callback("🔄 Поправил — проверить", QUEST.keyStored)]] : []),
+      [Markup.button.url("📸 Шаги с картинками", guideUrlFor(pending.wbCode, pending.nick, "key"))],
+      [Markup.button.callback("↩️ Другой способ", QUEST.fork)],
+    ]) });
     return;
   }
+  keyWaitMisses.reset(ctx.from.id);
 
   // По ключу создаём ЭТАЛОННЫЙ набор под номинал, а не «чего не хватает»:
   // руками тут никто ничего не делает, и подбирать под то, что валяется на
@@ -4166,6 +4243,7 @@ async function handleApiKeyInput(bot: Telegraf, ctx: any, raw: string): Promise<
   const outcome = await createPassesByKey({ apiKey: key, nick: pending.nick, targets: prices, game, wbCode: pending.wbCode });
 
   if (outcome.created.length > 0) {
+    keyAsks.forget(ctx.from.id);
     // След пишем ДО ответа покупателю: пасс уже создан на чужом аккаунте, и
     // админ должен видеть, что именно он выкупает, даже если дальше что-то
     // упадёт. Ошибка следа не превращает созданный пасс в отказ.
@@ -4201,6 +4279,8 @@ async function handleApiKeyInput(bot: Telegraf, ctx: any, raw: string): Promise<
   // Ключ годный, не хватает ссылки на игру — держим его до следующего сообщения.
   if (verdict.needsGameLink && outcome.created.length === 0) heldGameKeys.hold(ctx.from.id, key);
   else heldGameKeys.drop(ctx.from.id);
+  // О чём просим — для повтора на «не то» и для ИИ (`key-wait.ts`).
+  keyAsks.remember(ctx.from.id, verdict);
   // Менеджер ведёт клиента в PA — бот не спорит с ним о ключе (12.12.2026, `key-quiet.ts`).
   if (!verdict.switchTo && await quietKeyTg(ctx, { wbCode: pending.wbCode, nick: pending.nick, code: outcome.error ?? null, title: verdict.title, text: verdict.text }, edit)) return;
   await showQuest(ctx, questKeyFailScreen({ verdict, wbCode: pending.wbCode, nick: pending.nick, scopes: outcome.keyScopes }), edit);
@@ -4317,14 +4397,16 @@ async function handleDirectApiKeyInput(bot: Telegraf, ctx: any, raw: string): Pr
   ]);
 
   if (!game && !looksLikeApiKey(key)) {
-    await ctx.reply(
-      heldKey
-        ? `Жду ссылку на вашу игру: ${GAME_LINK_HOWTO}\n\nИли пришлите новый ключ.`
-        : "Это не похоже на ключ. Ключ — одна длинная строка без пробелов; скопируйте её целиком кнопкой <b>Copy Key To Clipboard</b>.",
-      { parse_mode: "HTML", ...backKb },
-    );
+    if (isConversationalText(raw) && await tryKeyStepAi(bot, ctx, raw)) return;
+    if (keyWaitMisses.note(ctx.from.id) >= KEY_WAIT_MAX_MISSES) {
+      await handOffKeyStuckTg(bot, ctx, raw, {});
+      return;
+    }
+    // Повтор — о том, о чём просил последний отказ (`key-wait.ts`).
+    await ctx.reply(keyWaitRepromptText(keyAsks.get(ctx.from.id)?.ask ?? (heldKey ? "game_link" : "key")), { parse_mode: "HTML", ...backKb });
     return;
   }
+  keyWaitMisses.reset(ctx.from.id);
 
   const working = await ctx.reply(questKeyWorkingText(pending.targets), { parse_mode: "HTML" });
   const edit = async (t: string, extra: Record<string, unknown>) => {
@@ -4337,6 +4419,7 @@ async function handleDirectApiKeyInput(bot: Telegraf, ctx: any, raw: string): Pr
 
   if (outcome.created.length > 0) {
     heldGameKeys.drop(ctx.from.id);
+    keyAsks.forget(ctx.from.id);
     // Ключ храним зашифрованным на пользователе — следующий заказ создаст пасс
     // сам, без единого действия покупателя. Это и есть обещание «раз и навсегда».
     const dbUser = await db.user.findUnique({ where: { tgId: String(ctx.from.id) }, select: { id: true } });
@@ -4360,6 +4443,8 @@ async function handleDirectApiKeyInput(bot: Telegraf, ctx: any, raw: string): Pr
   const verdict = parked ? keyParkedVerdict(outcome.error, { autoRetry: false }) : keyCreateVerdict(outcome.error);
   if (verdict.needsGameLink) heldGameKeys.hold(ctx.from.id, key);
   else heldGameKeys.drop(ctx.from.id);
+  // Кнопки «Поправил — проверить» в прямом заказе нет (нет кода) — повтор без неё.
+  keyAsks.remember(ctx.from.id, { ...verdict, saved: false });
   await showQuest(ctx, questKeyFailScreen({ verdict, wbCode: "", nick: pending.nick }), edit);
   if (verdict.placeHelp) await sendPlaceHelpTg(ctx, verdict.placeHelp, { wbCode: null, denomination: null, nick: pending.nick });
 }
@@ -5707,6 +5792,14 @@ export function registerPhoto(bot: Telegraf): void {
       }
     }
 
+    // 0c½. 📷 Фото без подписи на шаге ввода (ключ, ссылка, ник) — «смотрите, что
+    //     у меня», а не отзыв (13.12.2026, RPYW7XB): смотрит ИИ, не вышло — менеджер.
+    const textStep = textStepOfTg(ctx.from.id);
+    if (textStep && !reviewExplicit && !ADMIN_IDS.includes(tgId) && (ctx.message.caption ?? "").trim().length < 3) {
+      await handleTgStepScreenshot(bot, ctx, textStep);
+      return;
+    }
+
     // 0d. 📷 Скриншот с вопросом в подписи → ИИ (27.11.2026): модель видит картинку,
     //     Pending распознаётся. Фото без подписи и подписи про отзыв/оплату — прежним путём.
     {
@@ -5719,7 +5812,10 @@ export function registerPhoto(bot: Telegraf): void {
           tgId: ctx.from.id,
           name: [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(" ") || "Покупатель",
           username: ctx.from.username ?? null,
-          step: "прислал скриншот с вопросом",
+          // На шаге ключа ИИ знает, о чём бот просил (`key-wait.ts`).
+          step: textStep === "key"
+            ? `${keyStepForAi(keyAsks.get(ctx.from.id))}; прислал скриншот с вопросом`
+            : "прислал скриншот с вопросом",
           reply: (answer) => ctx.reply(answer, { link_preview_options: { is_disabled: true } }),
           escalate: async (problemText) => {
             await openIntake(intakeDb, { tgId }, { platform: "TG", contextKey: "ai", nudged: true });

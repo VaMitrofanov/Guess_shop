@@ -14,6 +14,7 @@
  */
 
 import { createHeldApiKeyStore, createKeyOwnerSwitchStore } from "../shared/held-api-key";
+import { createKeyAskStore } from "../shared/key-wait";
 import type { OwnedPass, PlanPart } from "../shared/gamepass-plan";
 import type { GamesVisibility } from "../shared/roblox-owned-games";
 
@@ -68,6 +69,12 @@ export const heldGameKeys = createHeldApiKeyStore();
 
 /** Ключ с другого аккаунта ждёт «робуксы на владельца ключа?» (11.12.2026). */
 export const keyOwnerSwitch = createKeyOwnerSwitchStore();
+
+/**
+ * О чём бот просил последним отказом по ключу (13.12.2026, `key-wait.ts`):
+ * повтор на «не то» — про то же самое, а не всегда «жду ссылку на игру».
+ */
+export const keyAsks = createKeyAskStore();
 
 export function getState(vkUserId: number): VKState | undefined {
   return store.get(vkUserId);
