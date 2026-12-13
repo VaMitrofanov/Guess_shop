@@ -1,5 +1,7 @@
 # RobloxBank.ru: ультра-ревью и master plan эквайринга
 
+> **Архив (13.12.2026).** Выполненный, заменённый или замороженный план — не справка, факты могли устареть. Как устроено сейчас — [оглавление документации](../README.md) и страницы блоков.
+
 **Статус:** production checkout публично открыт. Первый боевой payment/refund E2E успешно
 завершён, а rollout `allowlist → 10% → 50% → on` полностью пройден 28.07. Актуальная
 последовательность работ и остаточные задачи:
@@ -155,7 +157,7 @@ batch после согласования.
   mobile overflow `/legal/policy`, устаревшие FAQ/guarantees и отсутствие платёжных
   логотипов. Формальный launch денег остаётся NO-GO из-за РФ primary ПД,
   category/Roblox/brand/age, terminal/KKT/OFD и payment/refund E2E. Полный отчёт:
-  [tbank-precheck-2026-07-17.md](archive/tbank-precheck-2026-07-17.md).
+  [tbank-precheck-2026-07-17.md](tbank-precheck-2026-07-17.md).
 
 - **2026-07-16, owner-feedback checkout batch (локально, до deploy):** калькулятор витрины
   после валидного ника с debounce сам проверяет Roblox, показывает реальный headshot,
@@ -295,7 +297,7 @@ batch после согласования.
 `SITE_ACQUIRING_ENABLED=true` не задан, поэтому код технически не позволяет создать `Init`
 и принять деньги. Ссылку можно использовать для предварительного просмотра только после
 быстрых UI/auth/Guide фиксов из
-[аудита 17.07](archive/tbank-precheck-2026-07-17.md). Боевой запуск остаётся NO-GO до launch-gates
+[аудита 17.07](tbank-precheck-2026-07-17.md). Боевой запуск остаётся NO-GO до launch-gates
 раздела 10.
 
 Представлять текущий сайт как полностью готовый к формальной приёмке и принимать на нём
@@ -308,7 +310,7 @@ batch после согласования.
 | P1 | Предварительная витрина требует release mobile-fix | На release-candidate устранён overflow карточки главной; требуется обычный Web/Guide rollout и production mobile smoke, VK ID остаётся скрыт fail-closed |
 | P0 | Канонический checkout развёрнут, но не прошёл payment E2E | Migration применена и код задеплоен 13.07 без legacy `Product/default-calc`; kill-switch выключен, боевой Init/receipt/callback test matrix впереди |
 | P0 | Цена не прошла payment E2E | Quote уже одноразово потребляется каноническим order flow, но сумма ещё не проверена реальным Init/receipt/callback test matrix |
-| P0 | Общий клиентский аккаунт не завершён | Email и TG login/link, identity foundation и ЛК с `WbOrder`/бонусами готовы; остаются email verification/reset/throttling/evidence consent, real-provider acceptance, безопасные VK link/unlink и recovery. Детали: `docs/auth-account-readiness-plan.md` |
+| P0 | Общий клиентский аккаунт не завершён | Email и TG login/link, identity foundation и ЛК с `WbOrder`/бонусами готовы; остаются email verification/reset/throttling/evidence consent, real-provider acceptance, безопасные VK link/unlink и recovery. Детали: `docs/archive/auth-account-readiness-plan.md` |
 | P0 | Payment E2E не завершён | Strict callback/event/outbox foundation и production migrations готовы; outbox worker развёрнут, но нет terminal/refund/ККТ test matrix и reconciliation UI |
 | P0 | Нет готовой фискализации | Checkout собирает email и формирует `Receipt/Items` fail-closed, но нет согласованных ККТ-классификаторов, возвратного/закрывающего чека и проверенного сценария ОФД |
 | P0 | Не выполнен публичный чек-лист Т-Банка | Юридические реквизиты, email, телефон, часы поддержки и SLA заполнены; остаются юридическая приёмка, ККТ/ОФД и проверка возвратов |

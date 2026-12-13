@@ -1147,7 +1147,7 @@ best-effort (`void`), пользовательский поток они не р
 прямо в боте. Manual создаёт `MANUAL_TRANSFER` attempt, выдаёт env-реквизиты и ждёт proof;
 `pay_ok` разрешён только после реальной ручной сверки и не может подтвердить TBANK.
 Recovery после рестарта снова показывает выбор для PENDING intent. Детали и residual ККТ-
-риск — [bot-acquiring-plan.md](bot-acquiring-plan.md) и риск №32 в [security.md](ops/security.md).
+риск — [bot-acquiring-plan.md](archive/bot-acquiring-plan.md) и риск №32 в [security.md](ops/security.md).
 
 **Клавиатура паков (2026-07-05, компакт + каталог).** Шаг 1: `[🔄 прошлый пак]` (если был
 COMPLETED-прямой) + топ-3 `500/1000/2000` с ценами + `[📋 Все паки (100–2000)]` +
@@ -1612,7 +1612,7 @@ browser service claim откатывается в `PENDING`, пишется `[AU
 пауза и остаётся ручной script fallback. Точные коды различают invalid cookie, другой
 аккаунт, 2FA, busy, временный отказ Roblox, price/seller/ownership guard и неподтверждённый баланс. Контур
 задеплоен 17.07 и прошёл Web/TG readiness; production canary с новой funded cookie ещё обязателен. Runbook — в
-[`roblox-plus-buyout-plan.md`](roblox-plus-buyout-plan.md).
+[`roblox-plus-buyout-plan.md`](archive/roblox-plus-buyout-plan.md).
 
 **❄️ Заморозка в автовыкупе (30.08.2026) — два рубежа.** Первый: `heldAt: null` в `where`
 самой выборки PENDING. Второй: пакетная перепроверка `OrderHold` по кодам выбранной пачки
@@ -2427,7 +2427,7 @@ Telegram (`paChatTranscript` в `pa-desk-worker.ts` → `transcriptTurns` в `pa
   «🧪 Тест ИИ», «📊 Сводки», «🤖 Ассистент» с закреплёнными памятками и описание беседы.
   Карточки ИИ-поддержки идут по темам (`card(..., topic)`), id тем — в `WbSyncCursor pa-support`.
 - **Сводка** — раз в день после 09:00 МСК в «📊 Сводки» (итоги вчера + что горит), `/digest` — сейчас.
-Планы — `docs/ai-assistant-plan.md`.
+Планы — `docs/archive/ai-assistant-plan.md`.
 
 ### Единый профиль покупателя WB ↔ TG/VK (12.11.2026)
 
@@ -2446,7 +2446,7 @@ WB, нику, @username, имени: каналы, все заказы, имен
 
 Команды без ИИ (беседа админов и личка админа): `/who <код | номер WB | ник | @username | имя>` —
 профиль покупателя; `/reviews [N]` — последние плохие отзывы WB: звёзды, имя на WB, код заказа и
-кто это у нас (TG/VK). Anthropic API с серверов HK/RF отвечает 403 — см. `docs/ai-assistant-plan.md`.
+кто это у нас (TG/VK). Anthropic API с серверов HK/RF отвечает 403 — см. `docs/archive/ai-assistant-plan.md`.
 
 **Метка «плохой отзыв WB» (13.11.2026).** Покупатель, у которого последняя версия хоть одного
 отзыва на WB — ★1–3 (по его заказам; `BAD_REVIEW_STARS_SQL` в `vk-dialog-labels.ts`, исправленный

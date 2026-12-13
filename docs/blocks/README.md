@@ -18,12 +18,12 @@
 | Блок | Страница | Пока брать из |
 |---|---|---|
 | Путь клиента | [client-path.md](client-path.md) | — |
-| Ядро заказа (статус, заморозка, пометки) | [order-core.md](order-core.md) | заморозка — `twa-admin.md` |
-| Геймпасс и ключ | [gamepass-key.md](gamepass-key.md) | история — `roblox-gamepass-autocreate.md` |
-| Выкуп (руками, RBXRUBY) | — | `rbxruby-buyout.md`, `twa-admin.md` |
-| WB DBS и чат WB | — | `wb-dbs-delivery-plan.md`, `corridor-and-site.md` |
-| Платформа ботов (сессии, уведы, темы) | — | `bots.md` |
-| Рабочие места (TWA и /admin) | — | `twa-admin.md`, `admin-console-plan.md` |
-| Деньги (WB-финансы, Т-Банк, ККТ) | — | `payments-and-kkt.md`, `site-acquiring-master-plan.md` |
-| Коды Roblox | — | `roblox-codes-site.md`, `roblox-codes-plan.md` |
-| ИИ поддержки | — | `bots.md`, `ai-assistant-plan.md` |
+| Ядро заказа (статус, заморозка, пометки) | [order-core.md](order-core.md) | заморозка — [twa-admin.md](../twa-admin.md) |
+| Геймпасс и ключ | [gamepass-key.md](gamepass-key.md) | история — [roblox-gamepass-autocreate.md](../roblox-gamepass-autocreate.md) |
+| ИИ поддержки и «Фичи и баги» | [support-ai.md](support-ai.md) | — |
+| Выкуп (руками, RBXRUBY) | — | [rbxruby-buyout.md](../rbxruby-buyout.md), [twa-admin.md](../twa-admin.md) |
+| WB DBS и чат WB | — | [wb-dbs-delivery-plan.md](../wb-dbs-delivery-plan.md), [corridor-and-site.md](../corridor-and-site.md) |
+| Платформа ботов (сессии, уведы, темы) | — | [bots.md](../bots.md) |
+| Рабочие места (TWA и /admin) | — | [twa-admin.md](../twa-admin.md) |
+| Деньги (WB-финансы, Т-Банк, ККТ) | — | [payments-and-kkt.md](../payments-and-kkt.md) |
+| Коды Roblox | — | [roblox-codes-site.md](../roblox-codes-site.md) |

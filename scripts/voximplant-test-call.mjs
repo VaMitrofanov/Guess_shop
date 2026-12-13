@@ -35,7 +35,7 @@ const apiKey = process.env.VOXIMPLANT_API_KEY;
 const ruleId = process.env.VOXIMPLANT_RULE_ID;
 if (!account || !apiKey || !ruleId) {
   console.error('Нет VOXIMPLANT_ACCOUNT_ID / VOXIMPLANT_API_KEY / VOXIMPLANT_RULE_ID в .env.');
-  console.error('Это этап Г0 из docs/wb-voice-call-plan.md — аккаунт ещё не заведён.');
+  console.error('Это этап Г0 из docs/archive/wb-voice-call-plan.md — аккаунт ещё не заведён.');
   process.exit(1);
 }
 

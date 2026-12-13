@@ -358,7 +358,7 @@ lastError: "unsupported outbox topic: web.order.created"
 ### F7 — Все фоновые задачи сайта живут в TG-боте на сингапурском сервере — P1
 
 `payment-outbox` worker, `sweepStaleWebOrders`, `runRetention` стартуют из `bots/tg/crons.ts`
-(сервер SG, `5.223.95.11`), тогда как Web и БД — на RF. Если TG-бот лежит или
+(сервер SG), тогда как Web и БД — на RF. Если TG-бот лежит или
 перезапускается: подтверждённая оплата не даёт уведомления ни админу, ни клиенту, а
 брошенные заказы не возвращают бонус. Алерта на «воркер не тикает» нет.
 
@@ -491,7 +491,7 @@ JS — продублировать ключевые дарк-правила ч�
 **Что делать до запуска** — выбрать одно:
 1. сделать первичным CTA геймпасс (`#calculator`), а коды оставить тизером с честной
    подписью «Скоро» **без цены**; или
-2. полностью скрыть блок кодов до готовности K-этапов ([roblox-codes-plan.md](../roblox-codes-plan.md)).
+2. полностью скрыть блок кодов до готовности K-этапов ([roblox-codes-plan.md](roblox-codes-plan.md)).
 
 Рекомендую (1): тизер полезен, но он не должен быть главной кнопкой, а цена
 несуществующего товара на витрине — это ещё и вопрос к банку.
@@ -650,7 +650,7 @@ node scripts/smoke-corridor.mjs
 
 #### 0.2 · Поставить наблюдение за дрейфом (хвост с 26.07)
 
-На RF-сервере (`89.110.94.117`) в cron:
+На RF-сервере в cron:
 
 ```
 */15 * * * * cd /opt/robloxbank && node scripts/smoke-corridor.mjs --drift-only --alert
@@ -666,7 +666,7 @@ node scripts/smoke-corridor.mjs
    переменную, а не весь контент.
 2. На Traefik (RF) добавить редирект-middleware `www.robloxbank.ru` → `robloxbank.ru`,
    код **301**, с сохранением пути и query.
-3. В Coolify, application `RobloxBankWeb` (`z10ws7m1q45h281zwedmhei4`), **production scope**:
+3. В Coolify, application `RobloxBankWeb` (UUID — в `HANDOFF.md`), **production scope**:
    `NEXTAUTH_URL` = `https://robloxbank.ru`, `NEXT_PUBLIC_APP_URL` = `https://robloxbank.ru`.
    Preview scope не трогать.
 4. Redeploy Web (`NEXT_PUBLIC_*` — build-time, нужна пересборка).
@@ -846,7 +846,7 @@ curl -s  https://robloxbank.ru/api/health                      # ok
    плашечный знак с белым текстом, контраст 5.6:1 в обеих темах), но добавить комментарий,
    что это намеренное исключение.
 
-**Правило на будущее (внести в `docs/twa-design-redesign-plan.md` или новый раздел
+**Правило на будущее (внести в `docs/archive/twa-design-redesign-plan.md` или новый раздел
 `docs/architecture.md`):** в `navbar.tsx`, `footer.tsx` и `payment-methods.tsx` —
 единственных Tailwind-компонентах публичного шелла — **литеральные цвета запрещены**, кроме
 фирменного знака. Всё остальное через `--rb-*`.
@@ -1200,7 +1200,7 @@ refund и outbox от гейта **не зависят** — уже принят
 
 - [ultra-review-2026-07-25.md](ultra-review-2026-07-25.md) — предыдущее ревью, U1–U18 (закрыты)
 - [security.md](../ops/security.md) — риски №26 (CSP), №9 (ПД), №15 (ПВЗ-фрод) остаются открытыми
-- [site-acquiring-master-plan.md](../site-acquiring-master-plan.md) — этапы 5–7 и §9–§10
-- [site-launch-implementation-plan.md](../site-launch-implementation-plan.md) — controlled rollout
+- [site-acquiring-master-plan.md](site-acquiring-master-plan.md) — этапы 5–7 и §9–§10
+- [site-launch-implementation-plan.md](site-launch-implementation-plan.md) — controlled rollout
 - [payments-and-kkt.md](../payments-and-kkt.md) — outbox, refund, ККТ-матрица
 - [corridor-and-site.md](../corridor-and-site.md) — WB-гейт и Guide-контейнер

@@ -5,7 +5,7 @@
  * цене требует chef-challenge (проверку browser fingerprint). Голый HTTP его не проходит
  * никогда — ловит `blocksession: AutomatedTampering`. Реальный Chrome проходит: проверено
  * живой покупкой 17.07 (295 → 275 R$, ownership подтверждён). Подробности и результаты
- * тестов — docs/roblox-plus-buyout-plan.md.
+ * тестов — docs/archive/roblox-plus-buyout-plan.md.
  *
  * Контракт: JSON на stdin → JSON на stdout. Текст покупочного скрипта приходит ИЗВНЕ
  * (его собирает roblox-purchase-script.ts на стороне бота) — так на хосте не нужен репозиторий,

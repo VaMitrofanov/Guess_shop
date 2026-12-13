@@ -52,7 +52,7 @@ WB по умолчанию `off`.
 ### <a name="wb-voice-calls"></a>37. Голосовые звонки покупателю (Voximplant) — 🔵 ПЛАН (2026-08-23)
 
 Контур ещё не реализован; риск заведён заранее, потому что затрагивает и ПД, и внешнее
-регулирование. План — [wb-voice-call-plan.md](../wb-voice-call-plan.md).
+регулирование. План — [wb-voice-call-plan.md](../archive/wb-voice-call-plan.md).
 
 **Что появляется нового.** До сих пор проект **не имел** телефонов покупателей ни в одной
 точке: `WbDbsClientResponseSchema` (`bots/shared/wb-delivery-contract.ts`) — единственная
@@ -250,7 +250,7 @@ host-only (домен не задан) → после оплаты клиент 
 - смоук проверял только **присутствие** бандла VK ID в чанках гейта, а не то, какой в нём
   app id. Бандл был на месте, CSP в порядке, `smoke-corridor` — зелёный;
 - VK-вход отмечен в документации как «ждёт живой приёмки под настоящим аккаунтом»
-  (`site-acquiring-master-plan.md`), то есть автоматически его никто и не проверял.
+  ([`archive/site-acquiring-master-plan.md`](../archive/site-acquiring-master-plan.md)), то есть автоматически его никто и не проверял.
 
 **Закрыто:** значение исправлено на обоих сервисах, Web и Guide пересобраны (фингерпринт
 совпадает), живой прогон кнопки на `/login` открывает VK ID с формой входа в «RobloxBank».
@@ -328,7 +328,7 @@ Raw реквизиты находятся только в Web runtime env и в�
 production-эксплуатации fallback бухгалтер/владелец должны подтвердить допустимость получателя,
 кассовый контур, доставку чека и возвратный чек. Raw реквизиты разрешены только в secret
 env/HANDOFF, запрещены в Git/Trello/log/public API. Полный threat model и rollout —
-[bot-acquiring-plan.md](../bot-acquiring-plan.md).
+[bot-acquiring-plan.md](../archive/bot-acquiring-plan.md).
 
 ### 30. Служебные bearer-роуты без лимитов — 🟡 ЧАСТИЧНО ЗАКРЫТО (2026-07-28)
 
@@ -701,7 +701,7 @@ discount оставляет fail-closed. Реальный canary показал,
 передаёт проверенную buyer-price только после сверки base/арифметики скидки. Unknown/mixed
 discount остаётся fail-closed; guessed endpoints не используются. Покупка считается успехом
 только при ownership `false→true` и точной дельте баланса. Полный план —
-`docs/roblox-plus-buyout-plan.md`.
+`docs/archive/roblox-plus-buyout-plan.md`.
 
 ### 15. Компрометация кода до покупателя (ПВЗ-фрод) — HIGH, 🔴 ОТКРЫТО, план утверждён (2026-07-13)
 
@@ -845,7 +845,7 @@ PII/secret-safe structured logs и contract-test, запрещающий `.ROBLO
 headers вне browser service. Отдельный cookie аккаунта-приёмника drain остаётся в своём
 контуре и не передаётся donor helpers. SG service, Web→SG и TG→SG прошли readiness smoke с
 тестовой невалидной строкой; до новой cookie и canary 3/3 все денежные автоматические пути
-выключены. План и acceptance — `docs/roblox-plus-buyout-plan.md`,
+выключены. План и acceptance — `docs/archive/roblox-plus-buyout-plan.md`,
 deploy-инвариант — `docs/ops/deploy.md`.
 
 Дополнительный donor guard: buyer-specific preflight возвращает account ID вместе с
@@ -949,7 +949,7 @@ Roblox Corporation. Возможен cease-and-desist, UDRP-спор о доме
 **Продуктовый риск:** требование подписаться как условие выдачи уже оплаченного на WB товара
 создаёт спор, возвраты и обходы. Поэтому обязательным делается подтверждённый диалог/identity
 TG или VK; membership проверяется сервером и может давать бонус, но не удерживает номинал.
-План и rollout: `docs/site-launch-implementation-plan.md`, раздел 4.
+План и rollout: `docs/archive/site-launch-implementation-plan.md`, раздел 4.
 
 ### 24. IDOR в callback-кнопках ботов — ✅ ЗАКРЫТО 2026-07-26
 
@@ -1114,7 +1114,7 @@ read-modify-write; идемпотентная выдача на `PaymentAttempt.
 аудит доступа менеджера; фиксация `revealedAt` как доказательство для спора; автоматический
 возврат, если деньги взяты, а код не выдан. Логика родственна риску №15 (скретч-слой WB).
 
-**План и открытые вопросы:** `docs/roblox-codes-plan.md`.
+**План и открытые вопросы:** `docs/archive/roblox-codes-plan.md`.
 
 ### 12. Детерминированный пароль в seed — ✅ ЗАКРЫТО В КОДЕ (2026-07-12)
 

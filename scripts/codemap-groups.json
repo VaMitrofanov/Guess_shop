@@ -19,7 +19,7 @@
         "bots/shared/wb-chat-",
         "bots/shared/wb-gate-link",
         "bots/shared/buyer-step",
-        "bots/shared/buyer-journey",
+        "src/lib/buyer-journey",
         "bots/shared/pa-ai-support",
         "bots/shared/support-workflow",
         "bots/tg/pa-",
@@ -52,7 +52,6 @@
       "patterns": [
         "bots/shared/roblox",
         "src/lib/roblox",
-        "bots/shared/opencloud",
         "bots/shared/gamepass-autocreate",
         "bots/shared/key-scopes",
         "src/lib/rbxruby-buyout",
@@ -76,7 +75,6 @@
       "name": "факты о клиенте",
       "check": "Ник лежит в пяти местах (WbOrder.robloxUsername, probableNick, WbCode.robloxNick, UserRobloxAccount, RobloxApiKey.robloxUsername) + события AUDIT_NICK_ENTERED. Проверь карточки, уведы, ИИ, выкуп, ЛК.",
       "patterns": [
-        "bots/shared/capture-nick",
         "src/lib/capture-nick",
         "bots/shared/order-contacts",
         "bots/shared/account-merge",

@@ -175,7 +175,7 @@ TG-бота (тот же набор прав, до 03.05.2027). Срок ток�
 зелёная кнопка тратила робуксы донора, а крестик рядом отменял заказ без причины.
 Карточка удалена: поиск рендерит обычный `OrderCard` со вкладкой, вычисленной по самому
 заказу. Решения О1 (автовыкуп — в «Редко») и О2 (отмена только с причиной) закрыты этим
-же: в ленточной карточке они уже так и работают. План — `twa-order-menu-plan.md`.
+же: в ленточной карточке они уже так и работают. План — [`archive/twa-order-menu-plan.md`](archive/twa-order-menu-plan.md).
 
 ### 2а. Поиск по номеру заказа WB и по коду доставки (27.10.2026)
 
@@ -404,7 +404,7 @@ TypeScript/lint/build green; storefront 15/15, corridor 30/30, Web/Guide fingerp
 Глубокий редизайн реализован: TWA открывается с Главной, результат умного поиска появляется
 только после ввода, обычная карточка заказа трёхстрочная и раскрываемая, история плоская и
 постраничная, слив свёрнут в одну строку. Полный контракт и release gate — в
-[twa-design-redesign-plan.md](twa-design-redesign-plan.md).
+[twa-design-redesign-plan.md](archive/twa-design-redesign-plan.md).
 
 С 14.07.2026 экраны `Аккаунт` и `Заказы` используют слой **Premium Calm**: один donor hero,
 inset grouped rows вместо card-wall, компактная status-strip и детали заказа в bottom sheet.
@@ -427,7 +427,7 @@ inset grouped rows вместо card-wall, компактная status-strip и 
 не только раскрывает блок: после асинхронной загрузки она центрирует первую операцию,
 поэтому дополнительный ручной скролл не нужен; свернуть историю можно из её собственной
 шапки. Следующий слой Главной, поиска и общего sheet-shell реализован в «Этапе 3»
-[дизайн-плана](twa-design-redesign-plan.md#этап-3--action-center-умная-выдача-и-эргономика-sheet).
+[дизайн-плана](archive/twa-design-redesign-plan.md#этап-3--action-center-умная-выдача-и-эргономика-sheet).
 После четырёх визуальных итераций baseline концепта v3 зафиксирован как `Balanced Compact`:
 `Comfort typography` оказалась слишком мелкой, `Accessibility XL` — избыточно крупной, а
 `Balanced Large` всё ещё слишком возрастной и разреженной. Текущая шкала: hero `46 px`,
@@ -1666,7 +1666,7 @@ Roblox через SG-мост, а карточку открывают в осн�
   `MAX_SPLIT_PARTS` = 10 частей на заказ.
 - **На сайте лист другой** — две колонки, подбор «Набрать под заказ» (`planSplitFor`),
   степперы и клавиатура. Это осознанно не копия телефонного экрана; описание —
-  [admin-console-plan.md](admin-console-plan.md#разбиение-выкупа-на-сайте-03092026).
+  [admin-console-plan.md](archive/admin-console-plan.md#разбиение-выкупа-на-сайте-03092026).
 
 **Что нельзя.** Менять состав после того, как хотя бы одна часть выкуплена — только снять
 разбиение целиком (`clear-gamepass-split`), и снятие пишет в заметку, сколько уже списано.
@@ -2281,7 +2281,7 @@ Production-восстановление 14.07: после dump-а все 12 пр
 `RobloxPlusSubscription:10`. Roblox Plus субсидирует скидку, поэтому продавец должен получить
 обычный доход с полной base-price. Legacy economy POST, однако, вернул `PriceChanged` даже
 при `expectedPrice=buyerPrice`, без списания и владения. План корректной поддержки —
-[roblox-plus-buyout-plan.md](roblox-plus-buyout-plan.md).
+[roblox-plus-buyout-plan.md](archive/roblox-plus-buyout-plan.md).
 
 **Инцидент 16.07:** корректные non-Plus GP также перестали покупаться и возвращают
 `InvalidArguments` / `Invalid arguments.`. Причина не в GP: Roblox [объявил удаление](https://devforum.roblox.com/t/official-list-of-deprecated-web-endpoints/62889/118)
@@ -2320,7 +2320,7 @@ write-back, а автовыкуп после первого отказа ост�
   в `src/lib/roblox-purchase-script.ts` и несёт собственные [ЦЕНА-СТОП]/[ПРОДАВЕЦ-СТОП]/
   [АККАУНТ-СТОП] — исполняется в браузере менеджера, вне нашего контроля. Ответ содержит
   `pageUrl`: скрипт надо запускать на странице game-pass, где загружен модуль.
-  См. [roblox-plus-buyout-plan.md](roblox-plus-buyout-plan.md).
+  См. [roblox-plus-buyout-plan.md](archive/roblox-plus-buyout-plan.md).
 - **`roblox-account/purchase`** (экран «Поиск и выкуп»): productId/price/sellerId из body
   больше не являются источником истины — сервер перечитывает их по `gamepassId` с cookie.
   Если `gamepassId` привязан к
@@ -2412,7 +2412,7 @@ guard стоит после этих блоков. **Не добавлять б�
   purchase выполняются только внутри SG Chrome, при недоступности service нет RF fallback,
   а UI различает invalid cookie, busy и outage. SG/Web/TG readiness подтверждён; следующая
   операция — новая funded cookie и canary, а не включение автомата. Детальный статус —
-  `docs/roblox-plus-buyout-plan.md`.
+  `docs/archive/roblox-plus-buyout-plan.md`.
   Buyer-specific preflight возвращает identity и gamepass одним снимком; поэтому ручной
   purchase-script тоже fail-closed и не выдаётся без подтверждённого donor account guard.
 - **«К выкупу»**: параллельно грузит DIRECT + BUYOUT + AVITO и **склеивает с дедупом по `id`**

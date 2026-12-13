@@ -281,7 +281,7 @@ Production rollout:
 
 - feature commit `1d75fe0`, desktop visibility hotfix `e9f7e61`, финальное сохранение
   исходной desktop-сетки `4 × 2` — commit `3eeccc6`;
-- Coolify deployment `wjhps6rgvqm3u6imeyviuo2c` завершён со статусом `finished` для
+- Coolify deployment (id в Coolify) завершён со статусом `finished` для
   `3eeccc684048c085dcad6729171ba8d0884d5cee`;
 - Web после rollout — `running:healthy`, очередь deployments пуста;
 - авторизованный production smoke `430 × 932`: Dashboard, Orders, Buyout, Economics,

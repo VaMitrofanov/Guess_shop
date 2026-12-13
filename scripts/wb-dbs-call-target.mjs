@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Z1 из docs/wb-voice-call-plan.md — разведка подменного номера WB.
+ * Z1 из docs/archive/wb-voice-call-plan.md — разведка подменного номера WB.
  *
  * Спрашивает у Wildberries `POST /api/v3/dbs/orders/client` по одному заказу и
  * показывает, что реально приходит: есть ли подменный номер и какие поля отдаёт WB.

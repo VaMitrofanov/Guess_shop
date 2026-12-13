@@ -34,7 +34,7 @@
 | Блок | Главные файлы |
 |---|---|
 | Заказ: «живой», статус, заморозка, пометки | `bots/shared/order-status.ts` (группы статусов, переходы, `moveOrder()`), `active-order.ts` (живой заказ), `order-hold.ts`, `buyout-gate.ts`, `order-*.ts` |
-| Геймпасс и ключ | `bots/shared/gamepass-plan.ts` (план и разбивка), `gamepass-acceptance.ts` (правило приёма), `gamepass-quest.ts` (экраны квеста в ботах), `gamepass-autocreate.ts`, `key-scopes.ts` (права ключа), `roblox-api-key-store.ts` (ключ: `state`, `scopes`), `key-outcomes.ts` (исходы строками), `no-place.ts`, `gp-autopickup.ts` |
+| Геймпасс и ключ | `bots/shared/gamepass-plan.ts` (план и разбивка), `gamepass-acceptance.ts` (правило приёма), `gamepass-quest.ts` (экраны квеста в ботах), `key-album.ts` (альбом «как выпустить ключ» — файлы в образе ботов), `key-no-order.ts` (ключ без заказа: права сразу), `gamepass-autocreate.ts`, `key-scopes.ts` (права ключа), `roblox-api-key-store.ts` (ключ: `state`, `scopes`), `key-outcomes.ts` (исходы строками), `no-place.ts`, `gp-autopickup.ts` |
 | Выкуп | `src/lib/rbxruby-buyout.ts`, `buyout-*.ts`, `src/lib/browser-purchase.ts` |
 | Клиент | `bots/shared/order-contacts.ts`, `account-merge.ts`, `buyer-contact.ts`, `src/lib/capture-nick.ts` |
 | Деньги | `src/lib/wb-api.ts`, `src/lib/tinkoff.ts`, `bots/shared/payment-outbox.ts` |
@@ -62,7 +62,8 @@
 | WB API | `src/lib/wb-api.ts`, `bots/shared/wb-delivery-*.ts` |
 | Транспорт TG и ВК | Telegraf, VK API, GramJS (аккаунт поддержки) |
 | Платежи и таблицы | Т-Банк, ККТ, Google Sheets |
-| Anthropic | ИИ поддержки, судья, учитель |
+| Anthropic | ИИ поддержки, судья, учитель ([блок](blocks/support-ai.md)) |
+| Хостинг РФ (VDSina) | прогноз отключения и увед «пора пополнить» — `bots/shared/hosting-billing.ts`, монитор `bots/tg/admin/hub-system.ts` (токен только у TG-бота), экран «Система» в TWA читает поток `hosting-billing` |
 
 **Надстройки** (читают ядро, правил не задают): ИИ поддержки, аналитика сайта, B2B-партнёры,
 апдейты и посты (`bots/shared/release-notes.ts`), розыгрыши и лояльность, сводки.
@@ -81,7 +82,7 @@
 | **C** | Запросы к Roblox | `bots/shared/roblox-reads.ts` (ник, профиль, аватар, карточка пасса); транспорты — `bots/shared/roblox.ts`, `src/lib/roblox.ts` + мост | тесты обоих транспортов (`roblox-reads`, `roblox-bridge-egress`, `gamepass-details-source`) | ✓ чтения сведены 12.12; поиск игр — `roblox-owned-games.ts` |
 | **D** | Статус заказа | `bots/shared/order-status.ts`: группы, таблица переходов, `moveOrder()` (статус + событие). С 13.12 через неё пишут TWA, `/admin`, TG и ВК, RBXRUBY, чат WB, свипы WB; прямая запись осталась в 7 местах оплаты сайта (сторож `order-status-writers.test.ts`), списки — база `scripts/status-lists-baseline.json`; `readyAt` — триггер | кнопки TWA и сайта, живой заказ, свипы и гейт, RBXRUBY, счётчики вкладок | оплата сайта и строгий режим ~19.12 |
 | **D** | Живой заказ | `bots/shared/active-order.ts` (боты и сайт) | строка заказа в ЛК (`ActiveOrderBar`) | ✓ (сведено 12.12) |
-| **E** | Ник и аккаунт клиента | `WbOrder.robloxUsername`, `probableNick`, `WbCode.robloxNick`, `UserRobloxAccount`, `RobloxApiKey.robloxUsername`, события `AUDIT_NICK_ENTERED` | все чтения ника: карточки, уведы, ИИ, выкуп, ЛК | снимок клиента `buyer-snapshot.ts` |
+| **E** | Ник и аккаунт клиента | `WbOrder.robloxUsername`, `probableNick`, `WbCode.robloxNick`, `UserRobloxAccount`, `RobloxApiKey.robloxUsername`, события `AUDIT_NICK_ENTERED` | все чтения ника: карточки, уведы, ИИ, выкуп, ЛК | снимок клиента будущий buyer-snapshot.ts |
 | — | Возраст заказа | `bots/shared/order-age.ts` (сайт — реэкспорт) | — | ✓ (сведено 12.12) |
 | — | Ссылки на инструкцию | `wb-gate-link.ts`, `guideUrlFor`, `bot-links` ×2 | вторая копия | один файл |
 
@@ -115,7 +116,9 @@
 `npm run gates` = `lint` (критичный коридор с нулём предупреждений + гейт старого долга по файлам,
 `scripts/lint-baseline.json`) → `tsc` сайта → `tsc` ботов → `jest` → `jest` ботов. С 12.12.2026
 всё зелёное: **красный = новая регрессия**. Для локальной проверки боты должны иметь свои
-`node_modules` (`npm ci --prefix bots/tg`, `--prefix bots/vk`).
+`node_modules` (`npm ci --prefix bots/tg`, `--prefix bots/vk`). Документацию сторожит
+`scripts/__tests__/docs-integrity.test.ts` (в `jest`): ссылки, пути к коду, шаблоны групп, страницы
+блоков, оглавление решений, секреты в `docs/` — подробности в [оглавлении](README.md#проверка-документации).
 
 ## Правило для каждой задачи
 

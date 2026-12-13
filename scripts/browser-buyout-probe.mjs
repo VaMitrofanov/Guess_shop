@@ -1,7 +1,7 @@
 /**
  * Диагностика браузерного транспорта выкупа. Ничего не покупает, cookie не трогает,
  * POST к Roblox не шлёт — только открывает страницу пасса и снимает то, на что смотрит
- * chef-challenge Roblox (см. docs/roblox-plus-buyout-plan.md).
+ * chef-challenge Roblox (см. docs/archive/roblox-plus-buyout-plan.md).
  *
  * Запуск только на SG-сервере выкупа. Probe не проверяет donor readiness: для этого
  * используется Bearer-auth `/session`; donor-cookie нельзя проверять с RF/Node напрямую.

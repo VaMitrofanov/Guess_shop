@@ -62,7 +62,7 @@ launch-gate. Они остаются открытыми рисками; этот
   работу при master off.
 - Production E2E выполняется сначала на allowlist: минимальная оплата → signed webhook →
   order/outbox/ЛК/check → полный возврат и reconciliation. Полная матрица:
-  [site-launch-implementation-plan.md](site-launch-implementation-plan.md#5-боевой-e2e-и-включение).
+  [site-launch-implementation-plan.md](archive/site-launch-implementation-plan.md#5-боевой-e2e-и-включение).
 - **Checkout reliability update 25.07.2026:** consent checkbox теперь явно отображает
   controlled state с короткой анимацией; `POST /api/orders/create` перед `Init` сначала
   проверяет pass через обычные Roblox item-detail API, а при их временной недоступности
@@ -155,7 +155,7 @@ Manual fallback создаёт `PaymentAttempt(provider=MANUAL_TRANSFER, INITIAT
 лишь config version. Proof не меняет paid-state. Защищённый `pay_ok` требует manual provider
 и атомарно пишет attempt `CONFIRMED`, `paidAt/status`, event и outbox. Это не автоматизирует
 ККТ: кассовый чек по переводу и допустимость получателя остаются ответственностью
-владельца/бухгалтера. Полный контракт — [bot-acquiring-plan.md](bot-acquiring-plan.md).
+владельца/бухгалтера. Полный контракт — [bot-acquiring-plan.md](archive/bot-acquiring-plan.md).
 Клиентское подтверждение в canonical manual flow доставляет только outbox, без второго
 прямого сообщения из admin callback.
 
