@@ -3,7 +3,7 @@
  *
  *   node scripts/render-update-cover.mjs <id> "<плашка>" "<заголовок, строки через |>" "<подзаголовок>" [тема] [рисунок]
  *   тема:    violet (по умолчанию) | mint | night | party
- *   рисунок: card (по умолчанию) | cabinet | gift | codes | profile
+ *   рисунок: card (по умолчанию) | cabinet | gift | codes | profile | key
  *
  * Заголовок: слово в *звёздочках* красится акцентом (жёлтым).
  * Рисунок справа — под тему поста: пост в канал без картинки или с одинаковой
@@ -19,7 +19,7 @@ import puppeteer from "puppeteer-core";
 
 const [id, badge, titleRaw, subtitle, theme = "violet", art = "card"] = process.argv.slice(2);
 if (!id || !badge || !titleRaw || !subtitle) {
-  console.error('node scripts/render-update-cover.mjs <id> "<плашка>" "<заголовок|строки>" "<подзаголовок>" [violet|mint|night|party] [card|cabinet|gift|codes|profile]');
+  console.error('node scripts/render-update-cover.mjs <id> "<плашка>" "<заголовок|строки>" "<подзаголовок>" [violet|mint|night|party] [card|cabinet|gift|codes|profile|key]');
   process.exit(2);
 }
 
@@ -71,6 +71,17 @@ const ART = {
   <div class="tk t3"><small>КОД ROBUX</small><b>5 250</b><span>R$</span></div>
 </div>
 <div class="pill-row"><span>10</span><span>50</span><span>100</span><span>199</span><span>500</span><span>800</span><span>1 000</span><span>…10 000</span></div>`,
+
+  /* Ключ Roblox: ровно две галочки прав (bots/shared/key-scopes.ts) — пост 13.12.2026. */
+  key: `<div class="ring"></div>
+<div class="panel kp">
+  <div class="kp-h"><span class="kp-dot"></span><b>Create API Key</b></div>
+  <div class="kp-row"><i>✓</i><div><b>game-passes</b><small>write</small></div></div>
+  <div class="kp-row"><i>✓</i><div><b>universe</b><small>write</small></div></div>
+  <div class="kp-btn">Save &amp; Generate Key</div>
+</div>
+<div class="two">2</div>
+<div class="made"><span>🎮 Игра</span><span>🎟 Геймпасс</span><span>✨ Сами</span></div>`,
 
   profile: `<div class="ring"></div>
 <div class="hub">
@@ -142,6 +153,19 @@ p{position:relative;z-index:2;margin:0;font-size:36px;font-weight:600;color:#ece
 .t3{left:220px;top:230px;background:#ffd36b;color:#3d2a00;transform:rotate(8deg)}
 .pill-row{position:absolute;z-index:2;right:70px;bottom:58px;width:560px;display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
 .pill-row span{font-size:19px;font-weight:800;padding:7px 14px;border-radius:999px;background:rgba(255,255,255,.16);border:2px solid rgba(255,255,255,.35)}
+
+/* ключ */
+.kp{right:86px;top:118px;width:430px;padding:28px;transform:rotate(3deg);display:flex;flex-direction:column;gap:16px}
+.kp-h{display:flex;align-items:center;gap:12px}.kp-h b{font:800 26px Unbounded,sans-serif;letter-spacing:-.03em}
+.kp-dot{width:14px;height:14px;border-radius:50%;background:#45d6aa;box-shadow:0 0 0 6px #d4f6ea}
+.kp-row{display:flex;align-items:center;gap:18px;background:#f2effb;border-radius:18px;padding:16px 18px}
+.kp-row i{flex:none;width:48px;height:48px;border-radius:13px;background:#45d6aa;color:#fff;display:grid;place-items:center;font:800 28px Inter,sans-serif;font-style:normal;box-shadow:inset -4px -4px 0 rgba(0,0,0,.12)}
+.kp-row b{display:block;font-size:28px;font-weight:800;letter-spacing:-.01em}
+.kp-row small{display:inline-block;margin-top:6px;font-size:18px;font-weight:800;color:#7556e8;background:#ece7ff;padding:3px 12px;border-radius:999px}
+.kp-btn{margin-top:2px;text-align:center;font-size:21px;font-weight:800;color:#fff;background:#7556e8;border-radius:14px;padding:15px}
+.two{position:absolute;z-index:3;right:500px;top:50px;width:100px;height:100px;border-radius:50%;background:#ffd36b;color:#251b3f;display:grid;place-items:center;font:800 56px Unbounded,sans-serif;box-shadow:6px 6px 0 #251b3f;transform:rotate(-10deg)}
+.made{position:absolute;z-index:2;right:92px;bottom:74px;display:flex;gap:10px}
+.made span{font-size:20px;font-weight:800;padding:10px 18px;border-radius:999px;background:#251b3f;color:#fff;box-shadow:4px 4px 0 #45d6aa}
 
 /* профиль */
 .hub{position:absolute;z-index:1;right:80px;top:150px;width:470px;height:420px}

@@ -6,15 +6,17 @@
    узнавали только админы, а клиент — от менеджера, если тот успевал написать.
 
    Теперь:
-   • ключ от аккаунта у нас и пасс создавали мы (знаем его игру) — одним
-     PATCH возвращаем продажу и нужную цену, проверяем и пишем клиенту
-     «поправили сами, делать ничего не нужно»;
+   • ключ от аккаунта у нас — одним PATCH возвращаем продажу и нужную цену и
+     проверяем. Игру пасса знаем, если его создавали мы; пасс, сделанный
+     клиентом, тоже чиним — игру спрашиваем у Roblox (ключ даёт право на
+     геймпассы всего аккаунта). Клиенту НЕ пишем: владелец 13.12.2026 —
+     «уведомляем по готовности, каждый шаг путает». Он узнает о выкупе;
    • ключа нет — клиенту одно сообщение: что поменялось и что поставить.
    Админам — как раньше, карточка в «Нужно действие», плюс исход починки.
    ───────────────────────────────────────────────────────────────────────── */
 
 import { orderAuditKey, ORDER_AUDIT_TYPE } from "./order-audit";
-import { getGamepassDetails, patchGamePassOnSaleDirect } from "./roblox";
+import { getGamepassDetails, getGamepassUniverseId, patchGamePassOnSaleDirect } from "./roblox";
 import { loadRobloxApiKey, loadRobloxApiKeyForUser } from "./roblox-api-key-store";
 
 type HealDb = {
@@ -49,14 +51,15 @@ export const HEAL_VERIFY_DELAYS_MS = [3_000, 15_000, 40_000];
 export async function healPassByKey(
   db: HealDb,
   opts: { orderId: string; userId: string | null; nick: string | null; gamepassId: string; price: number },
-  deps: { sleep?: (ms: number) => Promise<void> } = {},
+  deps: { sleep?: (ms: number) => Promise<void>; universeOf?: (gamepassId: string) => Promise<string | null> } = {},
 ): Promise<HealOutcome> {
   const nick = opts.nick?.trim();
   if (!nick) return "no_key";
   const stored = (opts.userId ? await loadRobloxApiKeyForUser(db, opts.userId, nick) : null)
     ?? await loadRobloxApiKey(db, nick);
   if (!stored) return "no_key";
-  const universeId = await createdUniverse(db, opts.orderId, opts.gamepassId);
+  const universeId = (await createdUniverse(db, opts.orderId, opts.gamepassId))
+    ?? (await (deps.universeOf ?? getGamepassUniverseId)(opts.gamepassId).catch(() => null));
   if (!universeId) return "no_universe";
   const ok = await patchGamePassOnSaleDirect(stored.key, universeId, Number(opts.gamepassId), opts.price);
   if (!ok) return "failed";
@@ -71,14 +74,6 @@ export async function healPassByKey(
 }
 
 const nf = (n: number): string => n.toLocaleString("ru-RU");
-
-/** Сообщение клиенту: поправили сами. HTML для TG, VK снимает теги. */
-export function passHealedText(kind: "off_sale" | "price", opts: { price: number; was?: number | null }): string {
-  const head = kind === "off_sale"
-    ? "🔧 <b>Геймпасс сняли с продажи</b> — ключ от аккаунта у нас, включили продажу сами ✓"
-    : `🔧 <b>Цена геймпасса изменилась</b>${opts.was ? ` (стала ${nf(opts.was)} R$)` : ""} — ключ у нас, вернули ${nf(opts.price)} R$ сами ✓`;
-  return `${head}\n\nЗаказ по-прежнему в очереди на выкуп — делать ничего не нужно. Выкупим — сразу напишем.`;
-}
 
 /** Сообщение клиенту: ключа нет — что поправить. */
 export function passBrokenText(kind: "off_sale" | "price", opts: { price: number; was?: number | null }): string {

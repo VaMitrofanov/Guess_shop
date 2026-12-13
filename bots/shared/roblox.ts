@@ -1824,6 +1824,19 @@ async function resolveOrCreateUniverseDirect(
   return { ...found, failure: gamesFailure, createError: made.error };
 }
 
+/**
+ * Игра (universe), в которой живёт геймпасс. Нужна, чтобы починить ключом пасс,
+ * сделанный самим клиентом (13.12.2026): PATCH пасса идёт через его игру.
+ */
+export async function getGamepassUniverseId(gamepassId: string): Promise<string | null> {
+  if (!/^\d{1,20}$/.test(gamepassId)) return null;
+  const res = await rFetch(`https://apis.roblox.com/universes/v1/assets/${gamepassId}/universe`).catch(() => null);
+  if (!res?.ok) return null;
+  const body = (await res.json().catch(() => null)) as { universeId?: unknown } | null;
+  const id = body?.universeId;
+  return typeof id === "number" || (typeof id === "string" && /^\d+$/.test(id)) ? String(id) : null;
+}
+
 /** Довести пасс до «в продаже» (PATCH, 204). Подстраховка на случай isForSale=false. */
 export async function patchGamePassOnSaleDirect(
   apiKey: string,

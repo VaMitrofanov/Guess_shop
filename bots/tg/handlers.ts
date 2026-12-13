@@ -55,11 +55,13 @@ import {
 import {
   QUEST,
   guideUrlFor,
+  keyStartScreen,
   planIsReady,
   questForkScreen,
   questKeyFailScreen,
   questKeyScreen,
   questKeyWorkingText,
+  questStoredKeyWorkingText,
   questNoAccountScreen,
   questResultScreen,
   type AccountFacts,
@@ -690,6 +692,7 @@ const ORDER_DONE_JPG = path.resolve(__dirname, "../shared/assets/brand", COMPLET
 
 /** Диплинк на карточку «Мой заказ»: t.me/RobloxBankBot?start=order. */
 const ORDER_START = "order";
+const KEY_START = "key";
 /** Диплинки кольца Pending в ЛК — `ROBUX_SURVEY_LINKS` в src/lib/bot-links.ts. */
 const ROBUX_SURVEY_STARTS: Record<string, "got" | "low" | undefined> = { rbx_got: "got", rbx_low: "low" };
 
@@ -745,6 +748,13 @@ export function registerStart(bot: Telegraf): void {
     const surveyStart = ROBUX_SURVEY_STARTS[rawPayload.toLowerCase()];
     if (surveyStart) {
       await replyRobuxSurvey(ctx, tgId, surveyStart);
+      return;
+    }
+
+    // 🔑 `?start=key` — шаги ключа без заказа (13.12.2026, пост «Игру и геймпасс
+    // создаём за вас»). Присланный потом ключ бот сохранит за аккаунтом.
+    if (rawPayload.toLowerCase() === KEY_START) {
+      await showQuest(ctx, keyStartScreen());
       return;
     }
 
@@ -3560,6 +3570,12 @@ async function showQuestPlan(
     owned: opts.owned,
     gamesVisibility: opts.gamesVisibility ?? null,
   });
+  // Ключ от этого аккаунта уже у нас — без экрана выбора: делаем сами и пишем
+  // по готовности (владелец, 13.12.2026: «каждый шаг путает клиентов»).
+  if (opts.fromNick && storedKey && gamepassAutocreateEnabled() && targetsToCreate(plan).length > 0) {
+    await runStoredKeyCreate(opts.fromNick.bot, ctx, { edit });
+    return plan;
+  }
   await showQuest(
     ctx,
     questResultScreen({
@@ -3576,13 +3592,8 @@ async function showQuestPlan(
     edit,
   );
   if (opts.fromNick && gamepassAutocreateEnabled() && targetsToCreate(plan).length > 0) {
-    if (storedKey) {
-      // Ключ от этого аккаунта уже у нас — создаём сами, клиент ничего не жмёт.
-      await runStoredKeyCreate(opts.fromNick.bot, ctx);
-    } else {
-      // Ключ попросили в самой карточке — следующее сообщение с ключом в работу.
-      pendingApiKey.set(ctx.from.id, { wbCode: opts.wbCode, denomination: opts.denomination, nick: opts.nick, soft: true });
-    }
+    // Ключ попросили в самой карточке — следующее сообщение с ключом в работу.
+    pendingApiKey.set(ctx.from.id, { wbCode: opts.wbCode, denomination: opts.denomination, nick: opts.nick, soft: true });
   }
   return plan;
 }
@@ -3591,7 +3602,12 @@ async function showQuestPlan(
  * ✨ Создать сохранённым ключом (13.12.2026: и по кнопке, и сам — сразу после
  * карточки «Проверили аккаунт», если ключ от этого аккаунта уже у нас).
  */
-async function runStoredKeyCreate(bot: Telegraf, ctx: any): Promise<void> {
+async function runStoredKeyCreate(
+  bot: Telegraf,
+  ctx: any,
+  /** Сам, после ввода ника: работаем в том же пузыре «Ищу…», без новой строки. */
+  opts: { edit?: (text: string, extra: Record<string, unknown>) => Promise<void> } = {},
+): Promise<void> {
   const quest = questPlans.get(ctx.from.id);
   const targets = quest && targetsToCreate(quest.plan).length > 0
     ? createTargetsFor(quest.denomination)
@@ -3605,15 +3621,21 @@ async function runStoredKeyCreate(bot: Telegraf, ctx: any): Promise<void> {
     return;
   }
   const prices = targets.map((t) => t.price);
-  const working = await ctx.reply(questKeyWorkingText(prices), { parse_mode: "HTML" });
-  const chatId = ctx.chat?.id ?? ctx.from.id;
-  const edit = async (text: string, extra: Record<string, unknown>) => {
-    try {
-      await bot.telegram.editMessageText(chatId, working.message_id, undefined, text, extra as Parameters<typeof bot.telegram.editMessageText>[4]);
-    } catch {
-      await ctx.reply(text, extra);
-    }
-  };
+  let edit: (text: string, extra: Record<string, unknown>) => Promise<void>;
+  if (opts.edit) {
+    edit = opts.edit;
+    await edit(questStoredKeyWorkingText(prices, quest.nick), { parse_mode: "HTML" });
+  } else {
+    const working = await ctx.reply(questKeyWorkingText(prices), { parse_mode: "HTML" });
+    const chatId = ctx.chat?.id ?? ctx.from.id;
+    edit = async (text: string, extra: Record<string, unknown>) => {
+      try {
+        await bot.telegram.editMessageText(chatId, working.message_id, undefined, text, extra as Parameters<typeof bot.telegram.editMessageText>[4]);
+      } catch {
+        await ctx.reply(text, extra);
+      }
+    };
+  }
 
   const outcome = await createPassesWithStoredKey(db as unknown as Parameters<typeof createPassesWithStoredKey>[0], {
     userId,

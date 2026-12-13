@@ -19,7 +19,7 @@ import { getGamepassDetails } from "../shared/roblox";
 import { expectedGamepassPrice } from "../shared/gamepass-plan";
 import { formatAdminNotice, orderRef } from "../shared/notify-format";
 import { priceWatchFlagged, priceWatchTargets, type PriceWatchPart } from "../shared/queued-price-watch";
-import { healPassByKey, passBrokenText, passHealedText, type HealOutcome } from "../shared/pass-self-heal";
+import { healPassByKey, passBrokenText, type HealOutcome } from "../shared/pass-self-heal";
 import { notifyBuyerViaWbChat, wbChatGamepassNudgeMessage } from "../shared/wb-chat-notify";
 import { vkDialogLink } from "../shared/vk-links";
 import { adminTargets } from "../shared/admin-route";
@@ -572,7 +572,8 @@ async function watchQueuedGamepassPricesOnce(): Promise<void> {
       const scope = target.partLabel ? ` (${target.partLabel}, номинал ${target.amount} R$)` : "";
       const kind = pass.isActive ? "price" as const : "off_sale" as const;
 
-      // Ключ от аккаунта у нас и пасс создавали мы — чиним сами (13.12.2026).
+      // Ключ от аккаунта у нас — чиним сами (13.12.2026), и пасс, который
+      // делали мы, и пасс клиента: ключ даёт право на геймпассы всего аккаунта.
       const heal: HealOutcome = await healPassByKey(db as unknown as Parameters<typeof healPassByKey>[0], {
         orderId: order.id, userId: order.userId, nick: order.robloxUsername, gamepassId: target.gamepassId, price: expected,
       }).catch(() => "failed" as const);
@@ -580,7 +581,8 @@ async function watchQueuedGamepassPricesOnce(): Promise<void> {
         const healedLine = `[ПАСС-ПОЧИНЕН ${stamp}] пасс ${target.gamepassId}${scope}: ${kind === "off_sale" ? "снова в продаже" : `цена ${pass.price} → ${expected} R$`} — ключом клиента, сами`;
         note = (note ? `${note}\n${healedLine}` : healedLine).slice(-2000);
         await db.wbOrder.update({ where: { id: order.id }, data: { adminNote: note } }).catch(() => {});
-        await notifyOrderBuyer(order.user, passHealedText(kind, { price: expected, was: pass.price || null }));
+        // Клиенту — ничего (владелец, 13.12.2026: «уведомляем по готовности,
+        // не каждый шаг — это путает»). Он узнает о выкупе, а не о починке.
         const done = formatAdminNotice({
           marker: "done",
           zone: "ВЫКУП",
@@ -589,7 +591,7 @@ async function watchQueuedGamepassPricesOnce(): Promise<void> {
             orderRef({ code: order.wbCode, denomination: order.amount }, [order.robloxUsername ?? "—"]),
             `🎫 Пасс <code>${target.gamepassId}</code>: снова ${expected} R$ и в продаже`,
           ],
-          next: "ничего — клиенту написали, выкупать можно",
+          next: "ничего — выкупать можно, клиенту не пишем (узнает о выкупе)",
         });
         const feed = await adminTargets("feed");
         await Promise.allSettled(feed.map((t) => tgSend(t.chatId, done, t.extra)));

@@ -1,8 +1,10 @@
 const patch = jest.fn(async () => true);
+const universeOf = jest.fn(async (): Promise<string | null> => null);
 const details = jest.fn(async () => ({ id: "1", name: "P", price: 1429, creatorId: 1, isActive: true }));
 jest.mock("../roblox", () => ({
   patchGamePassOnSaleDirect: (...a: unknown[]) => (patch as (...x: unknown[]) => unknown)(...a),
   getGamepassDetails: (...a: unknown[]) => (details as (...x: unknown[]) => unknown)(...a),
+  getGamepassUniverseId: (...a: unknown[]) => (universeOf as (...x: unknown[]) => unknown)(...a),
 }));
 const keys: Record<string, string | null> = {};
 jest.mock("../roblox-api-key-store", () => ({
@@ -10,7 +12,7 @@ jest.mock("../roblox-api-key-store", () => ({
   loadRobloxApiKey: async () => null,
 }));
 
-import { healPassByKey, passBrokenText, passHealedText } from "../pass-self-heal";
+import { healPassByKey, passBrokenText } from "../pass-self-heal";
 
 const noWait = { sleep: async () => undefined };
 const db = (universeId: string | null) => ({
@@ -18,7 +20,7 @@ const db = (universeId: string | null) => ({
 }) as never;
 
 describe("чиним сами", () => {
-  beforeEach(() => { patch.mockClear(); keys.u1 = "KEY"; });
+  beforeEach(() => { patch.mockClear(); universeOf.mockReset(); universeOf.mockResolvedValue(null); keys.u1 = "KEY"; });
 
   it("ключ есть, пасс создавали мы — PATCH и проверка", async () => {
     expect(await healPassByKey(db("777"), { orderId: "o", userId: "u1", nick: "Kid", gamepassId: "123", price: 1429 }, noWait)).toBe("healed");
@@ -31,8 +33,15 @@ describe("чиним сами", () => {
     expect(patch).not.toHaveBeenCalled();
   });
 
-  it("пасс делал клиент (игра неизвестна) — no_universe", async () => {
+  it("пасс делал клиент — игру спрашиваем у Roblox и чиним тем же ключом", async () => {
+    universeOf.mockResolvedValueOnce("555");
+    expect(await healPassByKey(db(null), { orderId: "o", userId: "u1", nick: "Kid", gamepassId: "123", price: 1429 }, noWait)).toBe("healed");
+    expect(patch).toHaveBeenCalledWith("KEY", "555", 123, 1429);
+  });
+
+  it("игру пасса не узнать — no_universe, Roblox не трогаем", async () => {
     expect(await healPassByKey(db(null), { orderId: "o", userId: "u1", nick: "Kid", gamepassId: "123", price: 1429 }, noWait)).toBe("no_universe");
+    expect(patch).not.toHaveBeenCalled();
   });
 
   it("Roblox сначала отдаёт старое из кэша — ждём и проверяем ещё раз", async () => {
@@ -45,13 +54,11 @@ describe("чиним сами", () => {
     expect(await healPassByKey(db("777"), { orderId: "o", userId: "u1", nick: "Kid", gamepassId: "123", price: 1429 }, noWait)).toBe("failed");
   });
 
-  it("тексты клиенту: без сроков, без номеров заказа", () => {
+  it("текст клиенту без ключа: без сроков, без номеров заказа", () => {
     details.mockResolvedValue({ id: "1", name: "P", price: 1429, creatorId: 1, isActive: true });
-    const healed = passHealedText("price", { price: 1429, was: 1000 });
-    expect(healed).toMatch(/вернули 1\s429 R\$ сами/u);
     expect(passBrokenText("price", { price: 1429, was: 1000 })).toMatch(/сейчас 1\s000 R\$, а нужна <b>1\s429 R\$<\/b>/u);
     const broken = passBrokenText("off_sale", { price: 1429 });
     expect(broken).toContain("включите продажу");
-    for (const t of [healed, broken]) expect(t).not.toMatch(/дн|час|сутк/);
+    expect(broken).not.toMatch(/дн|час|сутк/);
   });
 });

@@ -48,12 +48,15 @@ import {
 import {
   QUEST,
   guideUrlFor,
+  isKeyWord,
+  keyStartScreen,
   planIsReady,
   plainText,
   questForkScreen,
   questKeyFailScreen,
   questKeyScreen,
   questKeyWorkingText,
+  questStoredKeyWorkingText,
   questNoAccountScreen,
   questResultScreen,
   type QuestButton,
@@ -1187,6 +1190,13 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
   // 🎟 Коды и приглашения (15.11.2026, ./codes-shop.ts): ref `r_<код>`,
   // кнопки `codes*` и текст «коды» — до активации кода WB по ref.
   if (await tryVkCodesShop(ctx, vkUserId, ref ?? null)) return;
+
+  // 🔑 Шаги ключа без заказа (13.12.2026, пост «Игру и геймпасс создаём за
+  // вас»): ref `key` или слово «ключ». Присланный потом ключ бот сохранит.
+  if ((ref && ref.trim().toLowerCase() === "key") || (!ref && isKeyWord(text))) {
+    await showVkQuest(ctx, keyStartScreen(), "key-start");
+    return;
+  }
 
   if (ref) {
     await handleRefActivation(ctx, vkUserId, ref.trim().toUpperCase());
@@ -3856,6 +3866,12 @@ async function showVkQuestPlan(
     owned: opts.owned,
     gamesVisibility: opts.gamesVisibility ?? null,
   });
+  // Ключ от этого аккаунта уже у нас — без экрана выбора: делаем сами и пишем
+  // по готовности (владелец, 13.12.2026: «каждый шаг путает клиентов»).
+  if (opts.fromNick && storedKey && gamepassAutocreateEnabled() && targetsToCreate(plan).length > 0) {
+    await handleQuestStoredKey(ctx, vkUserId, { edit });
+    return plan;
+  }
   await showVkQuest(
     ctx,
     questResultScreen({
@@ -3872,10 +3888,6 @@ async function showVkQuestPlan(
     "VK/quest-result",
     edit,
   );
-  // Ключ от этого аккаунта уже у нас — создаём сами, клиент ничего не жмёт.
-  if (opts.fromNick && storedKey && gamepassAutocreateEnabled() && targetsToCreate(plan).length > 0) {
-    await handleQuestStoredKey(ctx, vkUserId);
-  }
   return plan;
 }
 
@@ -4097,7 +4109,12 @@ async function handleQuestFork(ctx: MessageContext, vkUserId: number): Promise<v
 /**
  * «✨ Создать за меня» — сохранённым ключом, без единого действия покупателя.
  */
-async function handleQuestStoredKey(ctx: MessageContext, vkUserId: number): Promise<void> {
+async function handleQuestStoredKey(
+  ctx: MessageContext,
+  vkUserId: number,
+  /** Сам, после ввода ника: строка «создаём сами» встаёт на место «Ищу…». */
+  opts: { edit?: (payload: { message: string; keyboard?: unknown }) => Promise<void> } = {},
+): Promise<void> {
   const quest = getQuestPlan(vkUserId);
   const targets = quest && targetsToCreate(quest.plan).length > 0
     ? createTargetsFor(quest.denomination)
@@ -4113,8 +4130,16 @@ async function handleQuestStoredKey(ctx: MessageContext, vkUserId: number): Prom
     return;
   }
   const prices = targets.map((t) => t.price);
-  const workingMsg: any = await ctx.reply(plainText(questKeyWorkingText(prices)));
-  const showResult = buildVkEditInPlace(ctx, vkUserId, workingMsg);
+  let showResult: (payload: string | { message: string; keyboard?: unknown }) => Promise<void>;
+  if (opts.edit) {
+    await opts.edit({ message: plainText(questStoredKeyWorkingText(prices, quest.nick)) });
+    // Пузырь «Ищу…» уже занят строкой «создаём сами» — итог приходит ниже
+    // (редактор без сообщения сразу уходит в обычный reply).
+    showResult = buildVkEditInPlace(ctx, vkUserId, null);
+  } else {
+    const workingMsg: any = await ctx.reply(plainText(questKeyWorkingText(prices)));
+    showResult = buildVkEditInPlace(ctx, vkUserId, workingMsg);
+  }
 
   const outcome = await createPassesWithStoredKey(db as any, {
     userId,
