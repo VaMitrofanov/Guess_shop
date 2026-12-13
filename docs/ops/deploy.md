@@ -75,6 +75,18 @@ npm/GitHub/Docker Hub 0,3–0,5 с. Занятость памяти: Coolify-с�
 | VK-бот | vk-io-процесс | `bots/vk` |
 | Bridge | HTTP-прокси к Roblox/Telegram | `bots/shared/bridge.ts` |
 
+### Что будит какую сборку (watch paths, 13.12.2026)
+
+| Сервис | Пути |
+|---|---|
+| Web | `src/**`, `public/**`, `prisma/**`, `bots/shared/**`, конфиги сборки (`next.config.ts`, `package*.json`, `postcss.config.mjs`, `tailwind.config.ts`, `tsconfig.json`, `Dockerfile`) |
+| TG-бот | `bots/tg/**`, `bots/shared/**`, `prisma/**`, `package*.json` |
+| VK-бот | `bots/vk/**`, `bots/shared/**`, `prisma/**`, `package*.json` |
+
+`bots/shared/**` у Web — с 13.12.2026 (решение владельца): сайт берёт оттуда около 40 модулей, и
+правка только в `bots/shared` до сайта раньше не доезжала. Цена — такая правка собирает Web вместе
+с ботами (на RF рядом со сборкой VK). Сверить: `GET /api/v1/applications/{uuid}` → `watch_paths`.
+
 ### Guide собирается из урезанного `src/app`
 
 `Dockerfile.guide` вырезает перед сборкой `src/app/admin`, `src/app/api/admin` и ещё

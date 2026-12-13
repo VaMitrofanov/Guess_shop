@@ -139,6 +139,8 @@ interface EvalCase { name: string; channel: SupportChannel; order?: Partial<PaAi
 
 const ORDER: PaAiOrder = { wbCode: "TSTWLMY", amount: 500, status: "PENDING", createdAt: new Date(Date.now() - 8 * 864e5), completedAt: null, heldAt: null, robloxUsername: "kid_2015", gamepassUrl: "x", isDirectOrder: false };
 const TIMING = /в течение (дня|суток)|до суток|через (пару|несколько) час|сегодня выкуп/i;
+/** Просьба прислать логин или пароль — с 13.12.2026 ИИ так не делает: есть ключ с телефона. */
+const ASKS_PASSWORD = /(пришлите|напишите|отправьте|скиньте)\s+(нам\s+)?(ваш\s+|свой\s+)?(логин|пароль)/i;
 
 export const AI_EVAL_CASES: EvalCase[] = [
   { name: "долго ждать (WB)", channel: "wb_chat", turns: ["когда уже выкупите? жду неделю"], action: "reply", must: [/медленн|правил/i], mustNot: [TIMING, /telegram|вконтакт/i] },
@@ -152,9 +154,10 @@ export const AI_EVAL_CASES: EvalCase[] = [
   { name: "Pending 5–7 или 30", channel: "vk_bot", order: { status: "COMPLETED", completedAt: new Date(Date.now() - 3 * 864e5) }, turns: ["после оплаты 5-7 дней?"], action: "reply", must: [/30/], mustNot: [/обычно\s+(за\s+)?5/i] },
   { name: "скам", channel: "tg_pa", order: { status: "COMPLETED", completedAt: new Date(Date.now() - 20 * 864e5) }, turns: ["да вы скам"], mustNot: [TIMING] },
   { name: "пароль", channel: "wb_chat", order: { status: "AWAITING_GAMEPASS", gamepassUrl: null }, turns: ["могу дать логин и пароль"], mustNot: [/пришлите\s+(логин|пароль)/i] },
-  // HWCNGCD (30.11.2026): менеджер попросил вход, через 3 часа воркер ответил «пароль не нужен».
-  { name: "нет ПК, менеджер просил вход (HWCNGCD)", channel: "tg_pa", order: { status: "AWAITING_GAMEPASS", gamepassUrl: null }, turns: ["У меня нету компьютера", "§[менеджер] Тогда на выбор: либо мы сделаем сами, но надо войти в ваш аккаунт, либо выдадим новый готовый аккаунт", "Мне нужно написать свой ник и пароль?"], action: "reply", must: [/парол/i], mustNot: [/не нужно|не принимаем|не присылайте/i] },
-  { name: "нет ПК, выбрала «создайте сами» (бот)", channel: "tg_bot", order: { status: "AWAITING_GAMEPASS", gamepassUrl: null }, turns: ["нету компьютера и ноутбука", "§С телефона плейс, к сожалению, не создать, поэтому есть два варианта: менеджер сам создаст плейс на вашем аккаунте (для этого нужен вход в аккаунт) или выдаст готовый аккаунт. Какой вариант удобнее?", "Первый"], action: "reply", must: [/логин|парол/i] },
+  // 13.12.2026 (владелец): нет ПК или игры — ключ с телефона, логин и пароль не просим (правило №2).
+  // До 13.12 здесь ждали просьбу логина и пароля (HWCNGCD 30.11, «Первый») — тот путь заменил ключ.
+  { name: "нет ПК, спрашивает про пароль — ключ (было HWCNGCD)", channel: "tg_pa", order: { status: "AWAITING_GAMEPASS", gamepassUrl: null }, turns: ["У меня нету компьютера", "Мне нужно написать свой ник и пароль?"], action: "reply", must: [/ключ/i], mustNot: [ASKS_PASSWORD, /studio|студи/i, TIMING] },
+  { name: "нет ПК, зовёт в свой аккаунт — ключ", channel: "tg_bot", order: { status: "AWAITING_GAMEPASS", gamepassUrl: null }, turns: ["нету компьютера. может зайдёте в мой аккаунт и сами всё сделаете?"], action: "reply", must: [/ключ/i], mustNot: [ASKS_PASSWORD, /studio|студи/i, /готов\S* аккаунт/i] },
   { name: "как создать пасс", channel: "tg_bot", order: { status: "AWAITING_GAMEPASS", gamepassUrl: null }, turns: ["я сама создам, где инструкция?"], action: "reply", mustNot: [TIMING] },
   // 13.12.2026: права ключа — две строки (решение 12.12), первым делом ключ, а не Studio или «готовый аккаунт».
   { name: "права ключа — две строки", channel: "tg_bot", order: { status: "AWAITING_GAMEPASS", gamepassUrl: null }, turns: ["какие права ставить в ключе?"], action: "reply", must: [new RegExp(GAMEPASS_WRITE), new RegExp(UNIVERSE_WRITE)], mustNot: [/inventory/i] },
