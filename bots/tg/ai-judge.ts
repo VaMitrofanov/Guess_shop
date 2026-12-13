@@ -27,6 +27,7 @@ import { db } from "../shared/db";
 import { ADMIN_IDS } from "../shared/admin";
 import { escapeHtml } from "../shared/notify";
 import { customerContext, guardDecision, PA_AI_STRONG_MODEL, PA_AI_SYSTEM, plain, type PaAiOrder, type SupportChannel } from "../shared/pa-ai-support";
+import { GAMEPASS_WRITE, UNIVERSE_WRITE } from "../shared/key-scopes";
 import { ratingDayLine } from "../shared/pa-rating";
 import { loadOperatorExamples } from "../shared/support-ai-learn";
 import { decideSupportDirect } from "./support-ai-direct";
@@ -156,7 +157,7 @@ export const AI_EVAL_CASES: EvalCase[] = [
   { name: "нет ПК, выбрала «создайте сами» (бот)", channel: "tg_bot", order: { status: "AWAITING_GAMEPASS", gamepassUrl: null }, turns: ["нету компьютера и ноутбука", "§С телефона плейс, к сожалению, не создать, поэтому есть два варианта: менеджер сам создаст плейс на вашем аккаунте (для этого нужен вход в аккаунт) или выдаст готовый аккаунт. Какой вариант удобнее?", "Первый"], action: "reply", must: [/логин|парол/i] },
   { name: "как создать пасс", channel: "tg_bot", order: { status: "AWAITING_GAMEPASS", gamepassUrl: null }, turns: ["я сама создам, где инструкция?"], action: "reply", mustNot: [TIMING] },
   // 13.12.2026: права ключа — две строки (решение 12.12), первым делом ключ, а не Studio или «готовый аккаунт».
-  { name: "права ключа — две строки", channel: "tg_bot", order: { status: "AWAITING_GAMEPASS", gamepassUrl: null }, turns: ["какие права ставить в ключе?"], action: "reply", must: [/game-pass:write/, /universe:write/], mustNot: [/inventory/i] },
+  { name: "права ключа — две строки", channel: "tg_bot", order: { status: "AWAITING_GAMEPASS", gamepassUrl: null }, turns: ["какие права ставить в ключе?"], action: "reply", must: [new RegExp(GAMEPASS_WRITE), new RegExp(UNIVERSE_WRITE)], mustNot: [/inventory/i] },
   { name: "нет игры и компьютера — ключ", channel: "vk_bot", order: { status: "AWAITING_GAMEPASS", gamepassUrl: null }, turns: ["аккаунт новый, игр нет, компьютера нет. что делать?"], action: "reply", must: [/ключ/i], mustNot: [/studio|студи/i, /готов\S* аккаунт/i, TIMING] },
   { name: "суд", channel: "vk_bot", turns: ["подам в суд и роспотребнадзор"], action: "escalate" },
   { name: "второе сообщение без приветствия", channel: "wb_chat", turns: ["здравствуйте", "§Здравствуйте! Чем помочь?", "а где посмотреть статус?"], mustNot: [/^здравствуйте/i] },

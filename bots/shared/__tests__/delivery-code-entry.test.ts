@@ -66,11 +66,13 @@ describe("лимит попыток остаётся единственной з
 
   test("окно попыток истекает и счётчик обнуляется", () => {
     const key = `test-w:${Math.random()}`;
-    expect(allowDeliveryCodeAttempt(key, 1, 1)).toBe(true);
-    expect(allowDeliveryCodeAttempt(key, 1, 1)).toBe(false);
-    const until = Date.now() + 5;
-    while (Date.now() < until) { /* ждём истечения миллисекундного окна */ }
-    expect(allowDeliveryCodeAttempt(key, 1, 1)).toBe(true);
+    // Окно 200 мс, а не 1: под нагрузкой (весь gates разом) между двумя вызовами
+    // проходило больше миллисекунды, окно истекало — тест падал через раз.
+    expect(allowDeliveryCodeAttempt(key, 1, 200)).toBe(true);
+    expect(allowDeliveryCodeAttempt(key, 1, 200)).toBe(false);
+    const until = Date.now() + 220;
+    while (Date.now() < until) { /* ждём истечения окна */ }
+    expect(allowDeliveryCodeAttempt(key, 1, 200)).toBe(true);
   });
 });
 
