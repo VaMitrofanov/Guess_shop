@@ -1,7 +1,7 @@
 import { readFileSync } from "fs";
 import { join } from "path";
 import { createHash } from "crypto";
-import { keyNoOrderAdminText, keyNoOrderBuyerText, noOrderKeyCheck, NO_ORDER_PARK_REASON } from "../key-no-order";
+import { checkKeyWithoutOrder, keyNoOrderAdminText, keyNoOrderBuyerText, noOrderKeyCheck, NO_ORDER_PARK_REASON } from "../key-no-order";
 import { KEY_ALBUM_DIR, KEY_ALBUM_FRAMES, keyAlbumBuffers } from "../key-album";
 import { keyWorthParking } from "../parked-key";
 
@@ -48,6 +48,27 @@ describe("ключ без заказа", () => {
     expect(noOrderKeyCheck(null)).toEqual({ kind: "unknown" });
   });
 
+  /** Ревью 13.12.2026: ника из ключа нет — раньше проверку пропускали и просили «пришлите ещё раз» по кругу. */
+  test("ключ без ника всё равно проверяем: битый — понятный ответ, а не круг", async () => {
+    const calls: Array<{ apiKey: string; username?: string }> = [];
+    const dead = await checkKeyWithoutOrder("обрезанный", null, async (p) => { calls.push(p); return { ok: false, error: "bad_key" }; });
+    expect(calls).toEqual([{ apiKey: "обрезанный" }]);
+    expect(dead).toEqual({ kind: "dead", code: "bad_key" });
+    const text = keyNoOrderBuyerText({ nick: null, saved: false, check: dead });
+    expect(text).toContain("Copy Key To Clipboard");
+    expect(text).not.toContain("пришлите ключ ещё раз");
+    // С ником — проверяем как раньше, с владельцем.
+    await checkKeyWithoutOrder("k", "kid", async (p) => { calls.push(p); return { ok: true }; });
+    expect(calls[1]).toEqual({ apiKey: "k", username: "kid" });
+    // Мост и Roblox молчат — «проверим на заказе», без ошибки клиенту.
+    expect(await checkKeyWithoutOrder("k", null, async () => { throw new Error("timeout"); })).toEqual({ kind: "unknown" });
+    // Оба бота зовут одну проверку из ядра.
+    for (const bot of ["tg", "vk"]) {
+      const src = readFileSync(join(__dirname, `../../${bot}/handlers.ts`), "utf8");
+      expect(src).toContain("checkKeyWithoutOrder(key, nick, verifyGamePassKeyBridgeFirst)");
+    }
+  });
+
   /** 13.12.2026: по ссылке Telegram не дождался кадра с сайта (WEBPAGE_CURL_FAILED). */
   test("альбом шагов ключа: 10 кадров (лимит альбома Telegram) в образе бота, байт в байт как на сайте", () => {
     expect(KEY_ALBUM_FRAMES).toHaveLength(10);
@@ -74,8 +95,7 @@ describe("ключ без заказа", () => {
       expect(body).toContain("parkRobloxKey(");
       // Новичка из поста заводим в базе до ключа, права проверяем сразу.
       expect(body).toMatch(/ensure(Tg|Vk)Buyer\(/);
-      expect(body).toContain("noOrderKeyCheck(");
-      expect(body).toContain("verifyGamePassKeyBridgeFirst(");
+      expect(body).toContain("checkKeyWithoutOrder(key, nick, verifyGamePassKeyBridgeFirst)");
       expect(body).toContain("NO_ORDER_PARK_REASON");
       expect(body).toContain("quietKeyBuyerText(");
       expect(body).toContain("keyNoOrderAdminText(");

@@ -50,6 +50,22 @@ export function noOrderKeyCheck(result: { ok: boolean; error?: string } | null |
   return { kind: "unknown" };
 }
 
+/**
+ * Проверка ключа без заказа — одна на TG и ВК. Ник из ключа не достали (ключ
+ * обрезан при копировании, мост молчит) — всё равно проверяем: битый ключ иначе
+ * ходил бы по кругу «пришлите ключ ещё раз» (ревью 13.12.2026). `verify` —
+ * `verifyGamePassKeyBridgeFirst`: передаём снаружи, чтобы сюда не тянуть клиент
+ * Roblox (файл читает и сайт).
+ */
+export async function checkKeyWithoutOrder(
+  key: string,
+  nick: string | null,
+  verify: (params: { apiKey: string; username?: string }) => Promise<{ ok: boolean; error?: string }>,
+): Promise<NoOrderKeyCheck> {
+  const result = await verify(nick ? { apiKey: key, username: nick } : { apiKey: key }).catch(() => null);
+  return noOrderKeyCheck(result);
+}
+
 /** Где взять заказ: код WB или покупка прямо в боте (кнопка меню TG и ВК). */
 export const NO_ORDER_WAYS =
   "Заказ с WB — пришлите код с карточки (7 букв и цифр). Купить здесь — кнопка «💎 Купить напрямую» в меню.";

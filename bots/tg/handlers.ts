@@ -87,7 +87,7 @@ import { placeHelpAdminText, recordPlaceHelp, shouldNotifyPlaceHelp, type PlaceH
 import { clearGamepassFails, reportGamepassFail, type GamepassFailReason } from "../shared/gamepass-stuck-notice";
 import { heldOrderBuyerText, isOrderHeld } from "../shared/held-order-notice";
 import { parkRobloxKey } from "../shared/parked-key";
-import { keyNoOrderAdminText, keyNoOrderBuyerText, noOrderKeyCheck, NO_ORDER_PARK_REASON } from "../shared/key-no-order";
+import { checkKeyWithoutOrder, keyNoOrderAdminText, keyNoOrderBuyerText, NO_ORDER_PARK_REASON } from "../shared/key-no-order";
 import { forgetTgKeyAlbum, keyAlbumBuffers, rememberTgKeyAlbum, tgKeyAlbumFileIds } from "../shared/key-album";
 import { createChangeNickWindow, nickChangeAllowedFor, nickChangeTooLateText } from "../shared/change-nick-window";
 import { RBXRUBY_BUSY_TEXT, lockManualBuyBot, rbxrubyOpenFor } from "../shared/rbxruby-guard";
@@ -3954,9 +3954,8 @@ async function handleKeyWithoutOrder(ctx: Parameters<typeof handleApiKeyInput>[1
     return;
   }
   // Права — сразу, а не на заказе: не хватает строки — клиент узнает сейчас.
-  const check = noOrderKeyCheck(nick
-    ? await verifyGamePassKeyBridgeFirst({ apiKey: key, username: nick }).catch(() => null)
-    : null);
+  // Ника нет — проверяем всё равно: битый ключ получит понятный ответ, а не круг.
+  const check = await checkKeyWithoutOrder(key, nick, verifyGamePassKeyBridgeFirst);
   console.log(`[TG/stray-key] без заказа: сохранён=${saved}, права=${check.kind}${"code" in check ? `:${check.code}` : ""} (tgId=${ctx.from.id})`);
   await ctx.reply(keyNoOrderBuyerText({ nick, saved, check }), menuReplyKb());
 }

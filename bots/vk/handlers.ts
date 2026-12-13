@@ -33,7 +33,7 @@ import {
 } from "./support-pause";
 import { Keyboard } from "vk-io";
 import { getGamepassDetails, getGamepassProductInfo, keyOwnerName, verifyGamePassKeyBridgeFirst } from "../shared/roblox";
-import { vkUploadMessagePhoto } from "../shared/vk-photo";
+import { vkUploadMessagePhotos } from "../shared/vk-photo";
 import { searchGamepassesByNick, type GamepassSearchOutcome } from "../shared/gamepass-search";
 import { parseExperienceRef, type GamesVisibility } from "../shared/roblox-owned-games";
 import {
@@ -87,7 +87,7 @@ import { placeHelpAdminText, recordPlaceHelp, shouldNotifyPlaceHelp, type PlaceH
 import { clearGamepassFails, reportGamepassFail, type GamepassFailReason } from "../shared/gamepass-stuck-notice";
 import { heldOrderBuyerText, isOrderHeld } from "../shared/held-order-notice";
 import { parkRobloxKey } from "../shared/parked-key";
-import { keyNoOrderAdminText, keyNoOrderBuyerText, noOrderKeyCheck, NO_ORDER_PARK_REASON } from "../shared/key-no-order";
+import { checkKeyWithoutOrder, keyNoOrderAdminText, keyNoOrderBuyerText, NO_ORDER_PARK_REASON } from "../shared/key-no-order";
 import { KEY_ALBUM_FRAMES, keyAlbumBuffers } from "../shared/key-album";
 import { createChangeNickWindow, nickChangeAllowedFor, nickChangeTooLateText } from "../shared/change-nick-window";
 import { reviewClaimViaWeb } from "../shared/codes-bot-api";
@@ -4366,9 +4366,8 @@ async function handleVkKeyWithoutOrder(ctx: MessageContext, vkUserId: number, ra
     return;
   }
   // Права — сразу, а не на заказе: не хватает строки — клиент узнает сейчас.
-  const check = noOrderKeyCheck(nick
-    ? await verifyGamePassKeyBridgeFirst({ apiKey: key, username: nick }).catch(() => null)
-    : null);
+  // Ника нет — проверяем всё равно: битый ключ получит понятный ответ, а не круг.
+  const check = await checkKeyWithoutOrder(key, nick, verifyGamePassKeyBridgeFirst);
   console.log(`[VK/stray-key] без заказа: сохранён=${saved}, права=${check.kind}${"code" in check ? `:${check.code}` : ""} (vkUserId=${vkUserId})`);
   await ctx.reply(keyNoOrderBuyerText({ nick, saved, check }));
 }
@@ -4393,11 +4392,10 @@ async function ensureVkBuyer(vkUserId: number): Promise<void> {
  */
 async function sendVkKeyAlbum(ctx: MessageContext, vkUserId: number): Promise<void> {
   try {
-    const attachments: string[] = [];
-    for (const bytes of keyAlbumBuffers()) {
-      const photo = await vkUploadMessagePhoto(vkUserId, new Uint8Array(bytes), undefined, { type: "image/jpeg", name: "step.jpg" });
-      if (photo) attachments.push(photo);
-    }
+    // По три кадра разом и с повторами: сервер загрузки ВК теряет 1–2 кадра из 10
+    // (замер 13.12.2026), а без кадра инструкция рвётся на середине.
+    const photos = await vkUploadMessagePhotos(vkUserId, keyAlbumBuffers().map((bytes) => new Uint8Array(bytes)), { type: "image/jpeg", name: "step.jpg" });
+    const attachments = photos.filter((p): p is string => Boolean(p));
     if (attachments.length > 0) await ctx.send({ message: "📸", attachment: attachments.join(",") });
     console.log(`[VK/key-start] альбом: ${attachments.length}/${KEY_ALBUM_FRAMES.length} кадров (vkUserId=${vkUserId})`);
   } catch (err) {
