@@ -8,7 +8,7 @@
  * исполнены в DOM. Пройденная вручную цепочка chef → twostepverification (email-код
  * принят) → `blocksession: Denied.AutomatedTampering` → `ApplicationError` показала,
  * что подтверждение по email не заменяет fingerprint. Голый HTTP-клиент этот поток не
- * проходит ни на какой URL — см. docs/roblox-plus-buyout-plan.md, тесты 7–8.
+ * проходит ни на какой URL — см. docs/archive/roblox-plus-buyout-plan.md, тесты 7–8.
  *
  * Что работает. `window.RobloxItemPurchase.startGamepassPurchaseFlow` — модуль самой
  * страницы roblox.com. Он ходит через httpService Roblox, который добавляет HBA-подпись

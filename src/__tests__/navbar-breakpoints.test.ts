@@ -61,7 +61,7 @@ describe("брейкпоинты шапки (D2, D12)", () => {
     const code = navbar.replace(/\/\*[\s\S]*?\*\//g, "");
     const literals = [...code.matchAll(/(?:bg|text|border)-\[#[0-9a-fA-F]{3,8}\]/g)].map((m) => m[0]);
     // Фирменный знак R$ — единственное исключение, оно зафиксировано в
-    // docs/launch-roadmap.md §6.
+    // docs/archive/launch-roadmap.md §6.
     expect(literals).toEqual(["bg-[#7556e8]"]);
   });
 });

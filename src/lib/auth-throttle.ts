@@ -1,7 +1,7 @@
 import { rateLimit } from "@/lib/rate-limit";
 
 /**
- * Throttle for password sign-in (docs/auth-account-readiness-plan.md, P0:
+ * Throttle for password sign-in (docs/archive/auth-account-readiness-plan.md, P0:
  * "нет отдельного throttling для password sign-in").
  *
  * Registration was already limited; the credentials provider was not, so a

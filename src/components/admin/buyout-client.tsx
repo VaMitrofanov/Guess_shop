@@ -23,7 +23,7 @@ import { cn } from "@/lib/utils";
 import { bulkPause, shouldStopBatch, sleep, type BatchItem } from "@/lib/buyout-batch";
 
 /* ─────────────────────────────────────────────────────────────────────────────
-   Рабочее место закупщика (docs/admin-console-plan.md §7 A4).
+   Рабочее место закупщика (docs/archive/admin-console-plan.md §7 A4).
 
    Границы очереди и выгрузка приходят с сервера из общего `buildTabWhere` —
    того же, что рисует ленту заказов в TWA. Копии правил здесь нет намеренно:
