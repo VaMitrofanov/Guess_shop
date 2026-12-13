@@ -32,7 +32,8 @@ import {
   type SupportPauseDb,
 } from "./support-pause";
 import { Keyboard } from "vk-io";
-import { getGamepassDetails, getGamepassProductInfo, keyOwnerName } from "../shared/roblox";
+import { getGamepassDetails, getGamepassProductInfo, keyOwnerName, verifyGamePassKeyBridgeFirst } from "../shared/roblox";
+import { vkUploadMessagePhoto } from "../shared/vk-photo";
 import { searchGamepassesByNick, type GamepassSearchOutcome } from "../shared/gamepass-search";
 import { parseExperienceRef, type GamesVisibility } from "../shared/roblox-owned-games";
 import {
@@ -49,6 +50,7 @@ import {
   QUEST,
   guideUrlFor,
   isKeyWord,
+  KEY_ALBUM,
   keyStartScreen,
   planIsReady,
   plainText,
@@ -86,7 +88,7 @@ import { placeHelpAdminText, recordPlaceHelp, shouldNotifyPlaceHelp, type PlaceH
 import { clearGamepassFails, reportGamepassFail, type GamepassFailReason } from "../shared/gamepass-stuck-notice";
 import { heldOrderBuyerText, isOrderHeld } from "../shared/held-order-notice";
 import { parkRobloxKey } from "../shared/parked-key";
-import { keyNoOrderAdminText, keyNoOrderBuyerText, NO_ORDER_PARK_REASON } from "../shared/key-no-order";
+import { keyNoOrderAdminText, keyNoOrderBuyerText, noOrderKeyCheck, NO_ORDER_PARK_REASON } from "../shared/key-no-order";
 import { createChangeNickWindow, nickChangeAllowedFor, nickChangeTooLateText } from "../shared/change-nick-window";
 import { reviewClaimViaWeb } from "../shared/codes-bot-api";
 import { classifyBuyerInput, errText, recordBuyerDeadEnd, STRAY_KEY_STATUSES, type BuyerStepClient, type StrayKeyDb } from "../shared/buyer-step";
@@ -1196,6 +1198,8 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
   // вас»): ref `key` или слово «ключ». Присланный потом ключ бот сохранит.
   if ((ref && ref.trim().toLowerCase() === "key") || (!ref && isKeyWord(text))) {
     await showVkQuest(ctx, keyStartScreen(), "key-start");
+    // Кадры — вторым сообщением: шаги приходят сразу, картинки догружаются.
+    void sendVkKeyAlbum(ctx, vkUserId);
     return;
   }
 
@@ -4347,6 +4351,9 @@ async function handleVkStrayApiKey(ctx: MessageContext, vkUserId: number, raw: s
 async function handleVkKeyWithoutOrder(ctx: MessageContext, vkUserId: number, raw: string): Promise<void> {
   const key = raw.trim();
   const nick = await keyOwnerName(key).catch(() => null);
+  // Клиент из поста мог ещё ничего не покупать: строки в базе нет, и ключ было
+  // не к кому сохранить (13.12.2026). Заводим, как при активации кода.
+  if (nick) await ensureVkBuyer(vkUserId);
   const saved = nick
     ? await parkRobloxKey(db, { key, nick, error: NO_ORDER_PARK_REASON, vkId: vkUserId })
     : false;
@@ -4358,8 +4365,46 @@ async function handleVkKeyWithoutOrder(ctx: MessageContext, vkUserId: number, ra
     console.log(`[VK/stray-key] без заказа при менеджере: сохранён=${saved} (vkUserId=${vkUserId})`);
     return;
   }
-  console.log(`[VK/stray-key] без заказа: сохранён=${saved} (vkUserId=${vkUserId})`);
-  await ctx.reply(keyNoOrderBuyerText({ nick, saved }));
+  // Права — сразу, а не на заказе: не хватает строки — клиент узнает сейчас.
+  const check = noOrderKeyCheck(nick
+    ? await verifyGamePassKeyBridgeFirst({ apiKey: key, username: nick }).catch(() => null)
+    : null);
+  console.log(`[VK/stray-key] без заказа: сохранён=${saved}, права=${check.kind}${"code" in check ? `:${check.code}` : ""} (vkUserId=${vkUserId})`);
+  await ctx.reply(keyNoOrderBuyerText({ nick, saved, check }));
+}
+
+/** Завести покупателя по ВК, если его ещё нет (как ленивая регистрация по коду). */
+async function ensureVkBuyer(vkUserId: number): Promise<void> {
+  const vkId = String(vkUserId);
+  try {
+    const known = await db.user.findUnique({ where: { vkId }, select: { id: true } });
+    if (known) return;
+    const name = await vkGetName(vkUserId).catch(() => "");
+    await db.user.upsert({ where: { vkId }, create: { vkId, name: name || null }, update: {} });
+  } catch (err) {
+    console.warn("[VK/stray-key] покупателя не завели:", err instanceof Error ? err.message : err);
+  }
+}
+
+/**
+ * Альбом «как выпустить ключ» (пост 13.12.2026: инструкция с картинками в боте).
+ * ВК не берёт картинку по ссылке — качаем кадр с сайта и загружаем в диалог.
+ * Не вышло — шаги текстом уже у клиента, молчим.
+ */
+async function sendVkKeyAlbum(ctx: MessageContext, vkUserId: number): Promise<void> {
+  try {
+    const attachments: string[] = [];
+    for (const url of KEY_ALBUM) {
+      const res = await fetch(url, { signal: AbortSignal.timeout(15_000) }).catch(() => null);
+      if (!res?.ok) continue;
+      const photo = await vkUploadMessagePhoto(vkUserId, new Uint8Array(await res.arrayBuffer()), undefined, { type: "image/jpeg", name: "step.jpg" });
+      if (photo) attachments.push(photo);
+    }
+    if (attachments.length > 0) await ctx.send({ message: "📸", attachment: attachments.join(",") });
+    console.log(`[VK/key-start] альбом: ${attachments.length}/${KEY_ALBUM.length} кадров (vkUserId=${vkUserId})`);
+  } catch (err) {
+    console.warn("[VK/key-start] альбом не ушёл:", err instanceof Error ? err.message : err);
+  }
 }
 
 /**

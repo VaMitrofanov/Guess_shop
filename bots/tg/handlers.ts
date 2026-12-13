@@ -38,7 +38,7 @@ import {
 } from "../shared/support-intake";
 import { REVOKED_CODE_REFUSAL, isRevokedCode } from "../shared/wb-code-revocation";
 import { pendingLink, pendingReview, explicitReviewAt, pendingPhotoKind, pendingRejectionReason, pendingReviewRejectReason, linkFailCounts, pendingDirectFlow, pendingDirectPaymentEmail, pendingNickEdit, pendingPaymentDetails, pendingPaymentScreenshot, pendingRobloxNick, pendingApiKey, pendingDirectKey, heldGameKeys, keyOwnerSwitch, questPlans, type LinkFailState, type DirectFlowState, type LinkState } from "./session";
-import { getGamepassDetails, getGamepassProductInfo, purchaseGamepassVerified, getRobuxBalance, resetPurchaseCsrf, keyOwnerName } from "../shared/roblox";
+import { getGamepassDetails, getGamepassProductInfo, purchaseGamepassVerified, getRobuxBalance, resetPurchaseCsrf, keyOwnerName, verifyGamePassKeyBridgeFirst } from "../shared/roblox";
 import { buildGamepassPurchaseScript, gamepassPageUrl } from "../shared/roblox-purchase-script";
 import { searchGamepassesByNick, type GamepassSearchOutcome } from "../shared/gamepass-search";
 import { parseExperienceRef, type GamesVisibility } from "../shared/roblox-owned-games";
@@ -55,6 +55,7 @@ import {
 import {
   QUEST,
   guideUrlFor,
+  KEY_ALBUM,
   keyStartScreen,
   planIsReady,
   questForkScreen,
@@ -87,7 +88,7 @@ import { placeHelpAdminText, recordPlaceHelp, shouldNotifyPlaceHelp, type PlaceH
 import { clearGamepassFails, reportGamepassFail, type GamepassFailReason } from "../shared/gamepass-stuck-notice";
 import { heldOrderBuyerText, isOrderHeld } from "../shared/held-order-notice";
 import { parkRobloxKey } from "../shared/parked-key";
-import { keyNoOrderAdminText, keyNoOrderBuyerText, NO_ORDER_PARK_REASON } from "../shared/key-no-order";
+import { keyNoOrderAdminText, keyNoOrderBuyerText, noOrderKeyCheck, NO_ORDER_PARK_REASON } from "../shared/key-no-order";
 import { createChangeNickWindow, nickChangeAllowedFor, nickChangeTooLateText } from "../shared/change-nick-window";
 import { RBXRUBY_BUSY_TEXT, lockManualBuyBot, rbxrubyOpenFor } from "../shared/rbxruby-guard";
 import { grantReviewBonusTx, processReviewClaim } from "../shared/review-claim";
@@ -763,6 +764,10 @@ export function registerStart(bot: Telegraf): void {
     // 🔑 `?start=key` — шаги ключа без заказа (13.12.2026, пост «Игру и геймпасс
     // создаём за вас»). Присланный потом ключ бот сохранит за аккаунтом.
     if (rawPayload.toLowerCase() === KEY_START) {
+      // Кадры альбомом над шагами: пост обещает инструкцию с картинками в боте.
+      // Не дошли (Telegram не скачал кадр) — шаги текстом всё равно придут.
+      await ctx.replyWithMediaGroup(KEY_ALBUM.map((media) => ({ type: "photo" as const, media })))
+        .catch((err: unknown) => console.warn("[TG/key-start] альбом не ушёл:", err instanceof Error ? err.message : err));
       await showQuest(ctx, keyStartScreen());
       return;
     }
@@ -3935,6 +3940,9 @@ async function routeOffKeyInput(
 async function handleKeyWithoutOrder(ctx: Parameters<typeof handleApiKeyInput>[1], raw: string): Promise<void> {
   const key = raw.trim();
   const nick = await keyOwnerName(key).catch(() => null);
+  // Клиент из канала («?start=key») мог ещё ничего не покупать: строки в базе
+  // нет, и ключ было не к кому сохранить (13.12.2026). Заводим, как при коде.
+  if (nick) await ensureTgBuyer(ctx);
   const saved = nick
     ? await parkRobloxKey(db, { key, nick, error: NO_ORDER_PARK_REASON, tgId: ctx.from.id })
     : false;
@@ -3947,8 +3955,26 @@ async function handleKeyWithoutOrder(ctx: Parameters<typeof handleApiKeyInput>[1
     console.log(`[TG/stray-key] без заказа при менеджере: сохранён=${saved} (tgId=${ctx.from.id})`);
     return;
   }
-  console.log(`[TG/stray-key] без заказа: сохранён=${saved} (tgId=${ctx.from.id})`);
-  await ctx.reply(keyNoOrderBuyerText({ nick, saved }), menuReplyKb());
+  // Права — сразу, а не на заказе: не хватает строки — клиент узнает сейчас.
+  const check = noOrderKeyCheck(nick
+    ? await verifyGamePassKeyBridgeFirst({ apiKey: key, username: nick }).catch(() => null)
+    : null);
+  console.log(`[TG/stray-key] без заказа: сохранён=${saved}, права=${check.kind}${"code" in check ? `:${check.code}` : ""} (tgId=${ctx.from.id})`);
+  await ctx.reply(keyNoOrderBuyerText({ nick, saved, check }), menuReplyKb());
+}
+
+/** Завести покупателя по Telegram, если его ещё нет (как ленивая регистрация по коду). */
+async function ensureTgBuyer(ctx: { from: { id: number; first_name?: string; last_name?: string; username?: string } }): Promise<void> {
+  const tgId = String(ctx.from.id);
+  await db.user.upsert({
+    where: { tgId },
+    create: {
+      tgId,
+      name: [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(" ") || null,
+      username: ctx.from.username ?? null,
+    },
+    update: {},
+  }).catch((err: unknown) => console.warn("[TG/stray-key] покупателя не завели:", err instanceof Error ? err.message : err));
 }
 
 /**

@@ -1,6 +1,8 @@
 import { readFileSync } from "fs";
 import { join } from "path";
-import { keyNoOrderAdminText, keyNoOrderBuyerText, NO_ORDER_PARK_REASON } from "../key-no-order";
+import { existsSync } from "fs";
+import { keyNoOrderAdminText, keyNoOrderBuyerText, noOrderKeyCheck, NO_ORDER_PARK_REASON } from "../key-no-order";
+import { KEY_ALBUM } from "../gamepass-quest";
 import { keyWorthParking } from "../parked-key";
 
 /** vk.com/id816434737, 12.12.2026: ключ без заказа больше не выбрасываем. */
@@ -9,13 +11,50 @@ describe("ключ без заказа", () => {
     expect(keyWorthParking(NO_ORDER_PARK_REASON)).toBe(true);
   });
 
-  test("клиенту: просим код WB, ключ второй раз не нужен; без «удалите»", () => {
+  test("клиенту: код WB или «Купить напрямую», ключ второй раз не нужен; без «удалите»", () => {
     const t = keyNoOrderBuyerText({ nick: "kid123", saved: true });
     expect(t).toContain("kid123");
-    expect(t).toContain("код с карточки WB");
+    expect(t).toContain("пришлите код с карточки");
+    expect(t).toContain("«💎 Купить напрямую»");
     expect(t).toContain("второй раз ключ присылать не нужно");
+    expect(t).not.toContain("права в порядке");
     expect(t).not.toMatch(/удалите|нет заказа, который ждёт/i);
-    expect(keyNoOrderBuyerText({ nick: null, saved: false })).toContain("а потом ключ ещё раз");
+    expect(keyNoOrderBuyerText({ nick: null, saved: false })).toContain("Потом пришлите ключ ещё раз");
+  });
+
+  /** Пост 13.12.2026: «2 действия в ключе — дальше бот всё делает сам». */
+  test("права проверены: в порядке — так и пишем; не хватает — какую строку добавить", () => {
+    expect(keyNoOrderBuyerText({ nick: "kid", saved: true, check: { kind: "ok" } })).toContain("права в порядке");
+    const noUniverse = keyNoOrderBuyerText({ nick: "kid", saved: true, check: { kind: "scope", code: "no_universe" } });
+    expect(noUniverse).toContain("universe → write");
+    expect(noUniverse).toMatch(/\n1\. .*\n2\. .*\n3\. /);
+    expect(noUniverse).toContain("Ключ заново присылать не нужно");
+    expect(noUniverse).toContain("«💎 Купить напрямую»");
+    const wrongRow = keyNoOrderBuyerText({ nick: "kid", saved: true, check: { kind: "scope", code: "scope_wrong_universe" } });
+    expect(wrongRow).toContain("universe.commerce-product");
+    // Нет строки game-pass — напоминаем и про вторую, universe.
+    const noGamepass = keyNoOrderBuyerText({ nick: "kid", saved: true, check: { kind: "scope", code: "bad_scope" } });
+    expect(noGamepass).toContain("game-pass → write");
+    expect(noGamepass).toContain("И проверьте вторую строку — universe → write");
+    expect(keyNoOrderBuyerText({ nick: "kid", saved: true, check: { kind: "dead", code: "bad_key" } })).toContain("Copy Key To Clipboard");
+  });
+
+  test("вердикт проверки ключа → что сказать", () => {
+    expect(noOrderKeyCheck({ ok: true })).toEqual({ kind: "ok" });
+    expect(noOrderKeyCheck({ ok: false, error: "games_hidden" })).toEqual({ kind: "scope", code: "games_hidden" });
+    expect(noOrderKeyCheck({ ok: false, error: "bad_scope_write" })).toEqual({ kind: "scope", code: "bad_scope_write" });
+    expect(noOrderKeyCheck({ ok: false, error: "key_disabled" })).toEqual({ kind: "dead", code: "key_disabled" });
+    expect(noOrderKeyCheck({ ok: false, error: "network" })).toEqual({ kind: "unknown" });
+    expect(noOrderKeyCheck(null)).toEqual({ kind: "unknown" });
+  });
+
+  test("альбом шагов ключа: 10 кадров (лимит альбома Telegram), все лежат на сайте", () => {
+    expect(KEY_ALBUM).toHaveLength(10);
+    for (const url of KEY_ALBUM) {
+      const file = url.replace("https://robloxbank.ru/", "");
+      expect(existsSync(join(__dirname, "../../../public", file))).toBe(true);
+    }
+    expect(KEY_ALBUM.some((u) => u.includes("universe"))).toBe(true);
   });
 
   test("менеджеру: ник, сохранён ли ключ и сам ключ, HTML без голых < >", () => {
@@ -28,8 +67,12 @@ describe("ключ без заказа", () => {
   test("оба бота: при менеджере — тихо и карточка, без менеджера — просьба кода", () => {
     for (const [file, fn] of [["../../tg/handlers.ts", "handleKeyWithoutOrder"], ["../../vk/handlers.ts", "handleVkKeyWithoutOrder"]] as const) {
       const src = readFileSync(join(__dirname, file), "utf8");
-      const body = src.slice(src.indexOf(`async function ${fn}`), src.indexOf(`async function ${fn}`) + 1500);
+      const body = src.slice(src.indexOf(`async function ${fn}`), src.indexOf(`async function ${fn}`) + 3000);
       expect(body).toContain("parkRobloxKey(");
+      // Новичка из поста заводим в базе до ключа, права проверяем сразу.
+      expect(body).toMatch(/ensure(Tg|Vk)Buyer\(/);
+      expect(body).toContain("noOrderKeyCheck(");
+      expect(body).toContain("verifyGamePassKeyBridgeFirst(");
       expect(body).toContain("NO_ORDER_PARK_REASON");
       expect(body).toContain("quietKeyBuyerText(");
       expect(body).toContain("keyNoOrderAdminText(");
@@ -37,6 +80,16 @@ describe("ключ без заказа", () => {
       expect(src).not.toContain("нет заказа, который ждёт геймпасс");
       expect(src).not.toMatch(/Удалите, пожалуйста, своё сообщение с ключом/);
     }
+  });
+
+  test("вход из поста: TG ?start=key шлёт альбом, ВК «ключ» — тоже", () => {
+    const tg = readFileSync(join(__dirname, "../../tg/handlers.ts"), "utf8");
+    const tgStart = tg.slice(tg.indexOf("rawPayload.toLowerCase() === KEY_START"), tg.indexOf("rawPayload.toLowerCase() === KEY_START") + 600);
+    expect(tgStart).toContain("replyWithMediaGroup(KEY_ALBUM");
+    expect(tgStart).toContain("keyStartScreen()");
+    const vk = readFileSync(join(__dirname, "../../vk/handlers.ts"), "utf8");
+    const vkStart = vk.slice(vk.indexOf("isKeyWord(text)"), vk.indexOf("isKeyWord(text)") + 300);
+    expect(vkStart).toContain("sendVkKeyAlbum(");
   });
 
   test("ВК: «менеджер на связи» переживает рестарт (пауза из БД)", () => {

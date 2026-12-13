@@ -3,14 +3,19 @@
  * Только fetch — годится и боту, и Web (приглашение в Telegram, 18.11.2026).
  * null — ВК не принял: вызывающий шлёт сообщение без картинки.
  */
-export async function vkUploadMessagePhoto(vkUserId: string | number, photo: Uint8Array, token = process.env.VK_TOKEN ?? ""): Promise<string | null> {
+export async function vkUploadMessagePhoto(
+  vkUserId: string | number,
+  photo: Uint8Array,
+  token = process.env.VK_TOKEN ?? "",
+  file: { type: string; name: string } = { type: "image/png", name: "card.png" },
+): Promise<string | null> {
   const v = "5.131";
   try {
     const srv = await (await fetch(`https://api.vk.com/method/photos.getMessagesUploadServer?peer_id=${vkUserId}&access_token=${token}&v=${v}`)).json() as { response?: { upload_url?: string } };
     const uploadUrl = srv?.response?.upload_url;
     if (!uploadUrl) return null;
     const fd = new FormData();
-    fd.append("photo", new Blob([new Uint8Array(photo)], { type: "image/png" }), "card.png");
+    fd.append("photo", new Blob([new Uint8Array(photo)], { type: file.type }), file.name);
     const up = await (await fetch(uploadUrl, { method: "POST", body: fd })).json() as { server?: number; photo?: string; hash?: string };
     if (!up?.photo) return null;
     const saved = await (await fetch("https://api.vk.com/method/photos.saveMessagesPhoto", {

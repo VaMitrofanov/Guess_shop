@@ -203,8 +203,28 @@ export function keyStepsShort(platform: "mobile" | "pc" = "mobile"): string[] {
   ];
 }
 
-/** Шаги ключа с картинками на сайте — без заказа и ника (пост 13.12.2026). */
+/** Шаги ключа с картинками на сайте (пост 13.12.2026). Сайт сначала спросит ник. */
 export const KEY_GUIDE_URL = "https://robloxbank.ru/guide?source=direct&stage=key";
+
+/**
+ * Альбом «как выпустить ключ» прямо в чате (13.12.2026, пост: «подробная
+ * инструкция с картинками — внутри бота»). Десять кадров телефона по порядку
+ * шагов `keyStepsShort`: ☰ → Create → api → Create API Key → game-passes →
+ * write → строка universe (кадр с пометкой «ЭТА») → Save → галочка → Copy.
+ * Те же файлы, что в инструкции на сайте (`KeyCreate.tsx`). Альбом Telegram — до 10.
+ */
+export const KEY_ALBUM: readonly string[] = [
+  "wb-key-m-app-home",
+  "wb-key-m-app-menu",
+  "wb-key-m-app-search",
+  "wb-key-m-createkey",
+  "wb-key-m-system",
+  "wb-key-m-ops",
+  "wb-key-m-app-universe-right",
+  "wb-key-m-app-save",
+  "wb-key-m-warning",
+  "wb-key-m-copy",
+].map((name) => `https://robloxbank.ru/guide/${name}.jpg`);
 
 /**
  * Шаги ключа без заказа: `?start=key` в TG и слово «ключ» в ВК (13.12.2026,

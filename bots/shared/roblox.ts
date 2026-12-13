@@ -1991,7 +1991,7 @@ async function createGamePassOnce(
  * Именно так проверка отвечает на вопрос «ключ рабочий?» целиком: разрешение на
  * запись без пробы на запись — это обещание, которое вскроется на заказе.
  */
-interface VerifyGamePassKeyResult {
+export interface VerifyGamePassKeyResult {
   ok: boolean;
   /** Опыт, на котором проверяли (он же — первый годный кандидат). */
   universeId?: string;
@@ -2013,6 +2013,32 @@ interface VerifyGamePassKeyResult {
 
 /** Заведомо несуществующий id: пространство asset ID Roblox до него не доросло. */
 const ABSENT_GAMEPASS_ID = 999_999_999_999;
+
+/**
+ * Проверить ключ без создания пасса: сначала мост (ВК живёт в РФ, где Roblox
+ * напрямую отвечает через раз), потом напрямую — как `keyOwnerName`.
+ * Ключ без заказа (13.12.2026): права называем сразу, а не на заказе.
+ */
+export async function verifyGamePassKeyBridgeFirst(
+  params: { apiKey: string; username?: string },
+): Promise<VerifyGamePassKeyResult> {
+  const bridgeUrl = process.env.VALIDATOR_SOURCE_URL?.trim();
+  if (bridgeUrl) {
+    try {
+      const key = process.env.VALIDATOR_KEY?.trim();
+      const res = await fetch(`${bridgeUrl.replace(/\/+$/, "")}/verify-gamepass-key`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json", ...(key ? { "x-validator-key": key } : {}) },
+        body: JSON.stringify(params),
+        // Клиент ждёт ответа в чате: обычно 1–3 с, дольше — идём напрямую.
+        signal: AbortSignal.timeout(40_000),
+      });
+      const body = (await res.json().catch(() => null)) as VerifyGamePassKeyResult | null;
+      if (body && typeof body.ok === "boolean" && body.error !== "server_error") return body;
+    } catch { /* мост молчит — напрямую */ }
+  }
+  return verifyGamePassKeyDirect(params);
+}
 
 export async function verifyGamePassKeyDirect(
   params: Pick<CreateGamePassParams, "apiKey" | "universeId" | "placeId" | "username">,
