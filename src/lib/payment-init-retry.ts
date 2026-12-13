@@ -2,6 +2,7 @@ import { PaymentAttemptStatus, Prisma } from "@prisma/client";
 import { BONUS_REASONS, applyBonusDeltaTx, webOrderBonusRetryKey } from "@/lib/bonus-ledger";
 import { createStatusToken, hashStatusToken } from "@/lib/canonical-web-order";
 import { prisma } from "@/lib/prisma";
+import { moveOrder, type OrderMoveDb } from "../../bots/shared/order-status";
 
 export const MAX_PAYMENT_INIT_ATTEMPTS = 3;
 export const CREATED_ATTEMPT_STALE_MS = 2 * 60_000;
@@ -60,6 +61,7 @@ export async function createPaymentRetry(input: {
       select: {
         id: true,
         userId: true,
+        status: true,
         publicOrderId: true,
         paymentAmountKopecks: true,
         bonusAppliedRobux: true,
@@ -142,10 +144,15 @@ export async function createPaymentRetry(input: {
         idempotencyKey: `tbank:init:${input.idempotencyKey}`,
       },
     });
-    await tx.wbOrder.update({
-      where: { id: order.id },
+    // Статус — через ядро (13.12.2026): журнал и проверка перехода, запись без условия.
+    await moveOrder(tx as unknown as OrderMoveDb, {
+      orderId: order.id,
+      from: order.status,
+      to: "AWAITING_PAYMENT",
+      actor: "client:payment-retry",
+      reason: `повтор оплаты, попытка ${attemptNumber}`,
+      cas: false,
       data: {
-        status: "AWAITING_PAYMENT",
         receiptEmail: input.receiptEmail,
         statusTokenHash: hashStatusToken(rawStatusToken),
         benefitsRevertedAt: null,

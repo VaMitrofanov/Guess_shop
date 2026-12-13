@@ -6,6 +6,7 @@ import { BUYOUT_ERROR_REGIONAL_PRICE, checkGamepassPrice, expectedGamepassPrice 
 import { notifyRetailBuyoutAdmins } from "@/lib/buyout-admin-notify";
 import { assertOrderBuyable } from "@/lib/order-hold";
 import { lockManualBuy } from "@/lib/rbxruby-buyout";
+import { moveOrder, type OrderMoveDb } from "../../../../../../bots/shared/order-status";
 
 const ROBLOX_UA = { "User-Agent": "Roblox/WinInet", Accept: "application/json" };
 
@@ -265,7 +266,7 @@ export async function POST(req: NextRequest) {
           status: { in: ["AWAITING_GAMEPASS", "PENDING", "IN_PROGRESS", "ERROR", "AWAITING_PAYMENT", "PAYMENT_PENDING"] },
           gamepassId: gpIdRaw,
         },
-        select: { id: true, wbCode: true, amount: true },
+        select: { id: true, wbCode: true, amount: true, status: true },
       });
       /* ❄️ Пасс привязан к замороженному или спорному заказу (возврат на WB,
          отмена, возврат платежа) — покупать его «мимо очереди» нельзя тем
@@ -299,9 +300,15 @@ export async function POST(req: NextRequest) {
             { status: 409 },
           );
         if (buyerInfo.hasUnsafeBuyerPrice) {
-          await prisma.wbOrder.update({
-            where: { id: linked.id },
-            data: { status: "ERROR", buyoutErrorCode: BUYOUT_ERROR_REGIONAL_PRICE },
+          // Через ядро (13.12.2026): журнал и проверка перехода, запись без условия.
+          await moveOrder(prisma as unknown as OrderMoveDb, {
+            orderId: linked.id,
+            from: linked.status,
+            to: "ERROR",
+            actor: "worker:price-guard",
+            reason: "региональная цена у покупателя — выкуп запрещён",
+            cas: false,
+            data: { buyoutErrorCode: BUYOUT_ERROR_REGIONAL_PRICE },
           });
           return NextResponse.json(
             { error: `Рег. цена ${buyerInfo.price}/${buyerInfo.basePriceInRobux} R$ — покупка запрещена; запускай выкуп из очереди для автозамены`, failureCode: BUYOUT_ERROR_REGIONAL_PRICE },

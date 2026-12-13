@@ -27,6 +27,7 @@ import {
   isLivePaymentAttempt,
   PaymentRetryError,
 } from "@/lib/payment-init-retry";
+import { moveOrder, type OrderMoveDb } from "../../../../../bots/shared/order-status";
 
 export const dynamic = "force-dynamic";
 
@@ -165,17 +166,26 @@ async function initializePayment(input: {
     },
   });
   try {
-    await prisma.$transaction([
-      prisma.wbOrder.update({ where: { id: input.orderId }, data: { status: "PAYMENT_PENDING" } }),
-      prisma.orderEvent.create({
+    await prisma.$transaction(async (tx) => {
+      // Через ядро (13.12.2026): журнал и проверка перехода, запись без условия.
+      // Сюда приходят новый заказ и повтор оплаты — оба в AWAITING_PAYMENT.
+      await moveOrder(tx as unknown as OrderMoveDb, {
+        orderId: input.orderId,
+        from: "AWAITING_PAYMENT",
+        to: "PAYMENT_PENDING",
+        actor: "client:site",
+        reason: "ссылка на оплату T-Bank выдана",
+        cas: false,
+      });
+      await tx.orderEvent.create({
         data: {
           orderId: input.orderId,
           type: "PAYMENT_INITIATED",
           idempotencyKey: `payment-initiated:${input.attemptId}`,
           payload: { paymentAttemptId: input.attemptId, provider: "TBANK", providerOrderId: input.providerOrderId },
         },
-      }),
-    ]);
+      });
+    });
   } catch (auditError) {
     console.error("[orders/create] payment durable, secondary audit update failed", {
       orderId: input.publicOrderId,

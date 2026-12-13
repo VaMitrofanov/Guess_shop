@@ -79,7 +79,10 @@ export const ORDER_TRANSITIONS: Record<WbOrderStatus, readonly WbOrderStatus[]> 
   IN_PROGRESS: ["PENDING", "AWAITING_GAMEPASS", "COMPLETED", "REJECTED", "ERROR"],
   ERROR: ["PENDING", "IN_PROGRESS", "AWAITING_GAMEPASS", "COMPLETED", "REJECTED"],
   // После отказа покупатель присылает новый пасс — заказ снова ждёт или встаёт в очередь.
-  REJECTED: ["AWAITING_GAMEPASS", "PENDING"],
+  // Оплата сайта (13.12.2026, перевод на moveOrder): банк отказал → покупатель
+  // повторяет оплату (AWAITING_PAYMENT); деньги пришли после автоотмены, а льготы
+  // уже вернулись — заказ на ручную сверку (ERROR).
+  REJECTED: ["AWAITING_GAMEPASS", "PENDING", "AWAITING_PAYMENT", "ERROR"],
   // Выкуп окончателен; назад — только «Не дошло — выкупить снова» (rebuy).
   COMPLETED: ["PENDING"],
 };

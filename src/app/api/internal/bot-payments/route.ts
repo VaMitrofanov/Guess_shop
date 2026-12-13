@@ -15,6 +15,7 @@ import { prisma } from "@/lib/prisma";
 import { initCanonicalTinkoffPayment } from "@/lib/tinkoff";
 import { revertWebOrderBenefits } from "@/lib/web-order-benefits";
 import { createPaymentRetry } from "@/lib/payment-init-retry";
+import { moveOrder, type OrderMoveDb } from "../../../../../bots/shared/order-status";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -65,9 +66,13 @@ async function initializeAcquiring(input: {
       data: { status: "INITIATED", initiatedAt: new Date() },
     });
     if (attempt.count !== 1) return false;
-    const order = await tx.wbOrder.updateMany({
-      where: { id: input.orderId, status: "AWAITING_PAYMENT" },
-      data: { status: "PAYMENT_PENDING" },
+    // Через ядро (13.12.2026): то же условие на статус, плюс журнал перехода.
+    const order = await moveOrder(tx as unknown as OrderMoveDb, {
+      orderId: input.orderId,
+      from: "AWAITING_PAYMENT",
+      to: "PAYMENT_PENDING",
+      actor: "client:bot-payment",
+      reason: "ссылка на оплату T-Bank из бота",
     });
     if (order.count !== 1) throw new BotPaymentError("ALREADY_PROCESSED", "Платёж уже подготавливается");
     return true;

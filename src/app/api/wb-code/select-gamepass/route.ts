@@ -10,6 +10,7 @@ import { auditGamepassSubmitted, ORDER_AUDIT_TYPE, type OrderAuditClient } from 
 import { countPreviousOrders } from "../../../../../bots/shared/order-loyalty";
 import { REVOKED_CODE_REFUSAL, isRevokedCode } from "@/lib/wb-code-revocation";
 import { vkDialogLink } from "../../../../../bots/shared/vk-links";
+import { moveOrder, type OrderMoveDb } from "../../../../../bots/shared/order-status";
 
 const NICK_RE = /^[A-Za-z0-9_]{3,20}$/;
 
@@ -171,11 +172,16 @@ export async function POST(request: Request) {
       // Atomic promote: the status guard means a concurrent double-tap (or the
       // bot promoting first) can only win once — the loser matches 0 rows and is
       // treated as alreadyOrdered, so the admin card fires exactly once.
-      const promoted = await tx.wbOrder.updateMany({
-        where: { id: order.id, status: { in: ["AWAITING_GAMEPASS", "REJECTED"] } },
+      // Через ядро (13.12.2026): то же условие на статус (`fromAny`), плюс журнал.
+      const promoted = await moveOrder(tx as unknown as OrderMoveDb, {
+        orderId: order.id,
+        from: order.status,
+        fromAny: ["AWAITING_GAMEPASS", "REJECTED"],
+        to: "PENDING",
+        actor: "client:site",
+        reason: "пасс выбран на сайте",
         data: {
           gamepassUrl,
-          status: "PENDING",
           pendingAt: new Date(),
           rejectionReason: null,
           adminId: null,
@@ -190,7 +196,7 @@ export async function POST(request: Request) {
             : {}),
         },
       });
-      if (promoted.count === 0) {
+      if (!promoted.moved) {
         return { order, alreadyOrdered: true };
       }
       await tx.wbCode.update({

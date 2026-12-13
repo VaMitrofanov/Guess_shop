@@ -11,16 +11,12 @@ import { join, relative } from "path";
  * пишется рядом). Число по файлу только падает; новый файл с прямой записью —
  * красный тест.
  */
+// 13.12.2026: оплата сайта (T-Bank ×2, повтор оплаты, выбор пасса на сайте,
+// цена-стоп TWA, создание заказа, оплата из бота) переведена на moveOrder.
 const BASELINE: Record<string, number> = {
   "bots/shared/order-benefits.ts": 2,
   "bots/tg/handlers.ts": 1,
   "bots/vk/handlers.ts": 1,
-  "src/app/api/webhooks/tinkoff/route.ts": 2,
-  "src/lib/payment-init-retry.ts": 1,
-  "src/app/api/wb-code/select-gamepass/route.ts": 1,
-  "src/app/api/twa/roblox-account/purchase/route.ts": 1,
-  "src/app/api/orders/create/route.ts": 1,
-  "src/app/api/internal/bot-payments/route.ts": 1,
 };
 
 const root = join(__dirname, "../../..");

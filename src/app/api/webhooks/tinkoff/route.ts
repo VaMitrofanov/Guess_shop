@@ -15,6 +15,7 @@ import {
 } from "@/lib/web-order-benefits";
 import { CREATED_ATTEMPT_STALE_MS } from "@/lib/payment-init-retry";
 import { CODE_PROVIDER_ORDER_PREFIX, handleCodePaymentNotification } from "@/lib/codes/webhook";
+import { moveOrder, type OrderMoveDb } from "../../../../../bots/shared/order-status";
 
 export const dynamic = "force-dynamic";
 
@@ -139,26 +140,35 @@ export async function POST(req: NextRequest) {
         if (!currentOrder) throw new Error("payment order disappeared");
         const reservation = await reserveLatePaymentBenefitsTx(tx, currentOrder, attempt.id);
         needsBenefitReconciliation = !reservation.reserved;
-        await tx.wbOrder.update({
-          where: { id: attempt.order.id },
-          data: currentOrder.status === "COMPLETED"
-            ? { paidAt: new Date() }
-            : reservation.reserved
+        const paidAt = new Date();
+        if (currentOrder.status === "COMPLETED") {
+          await tx.wbOrder.update({ where: { id: attempt.order.id }, data: { paidAt } });
+        } else {
+          // Статус — через ядро (13.12.2026): журнал ORDER_STATUS_CHANGED и проверка
+          // перехода. Запись, как и раньше, без условия на статус (`cas: false`).
+          const moved = await moveOrder(tx as unknown as OrderMoveDb, {
+            orderId: attempt.order.id,
+            from: currentOrder.status,
+            to: reservation.reserved ? "PENDING" : "ERROR",
+            actor: "payment:tbank",
+            reason: reservation.reserved ? "оплата подтверждена" : "оплата после автоотмены — льготы на ручную сверку",
+            cas: false,
+            data: reservation.reserved
               ? {
-                  status: "PENDING",
-                  paidAt: new Date(),
-                  pendingAt: new Date(),
+                  paidAt,
+                  pendingAt: paidAt,
                   rejectionReason: null,
                   ...(currentOrder.benefitsRevertedAt
                     ? { benefitsRevertedAt: null, benefitsRevision: reservation.revision }
                     : {}),
                 }
               : {
-                  status: "ERROR",
-                  paidAt: new Date(),
+                  paidAt,
                   rejectionReason: "Оплата подтверждена после автоотмены; льготы требуют ручной сверки",
                 },
-        });
+          });
+          if (!moved.moved) throw new Error("payment order disappeared");
+        }
       } else if (paymentClosesUnfulfilledOrder(nextStatus, attempt.order.status)) {
         // A late callback from an older provider attempt must not reject an
         // order that already has a newer live attempt. Provider OrderId is
@@ -175,10 +185,14 @@ export async function POST(req: NextRequest) {
           select: { id: true },
         });
         if (!anotherLiveAttempt) {
-          await tx.wbOrder.update({
-            where: { id: attempt.order.id },
+          await moveOrder(tx as unknown as OrderMoveDb, {
+            orderId: attempt.order.id,
+            from: attempt.order.status,
+            to: "REJECTED",
+            actor: "payment:tbank",
+            reason: nextStatus === "REFUNDED" ? "платёж возвращён" : "банк отклонил или отменил платёж",
+            cas: false,
             data: {
-              status: "REJECTED",
               rejectionReason: nextStatus === "REFUNDED"
                 ? "Платёж полностью возвращён"
                 : "Платёж отклонён или отменён банком",
