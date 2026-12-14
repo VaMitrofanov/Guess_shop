@@ -176,24 +176,10 @@ import { recordOrderCardRoot, orderThreadRoots, replyToRoot } from "../shared/or
 import { formatAdminNotice, orderRef } from "../shared/notify-format";
 import { TG_HELP_START } from "../shared/bot-links";
 import { wbGateUrl } from "../shared/wb-gate-link";
-import {
-  allowConflictAlert,
-  buildXlinkPayload,
-  confirmXlink,
-  linkClaimantToCodeOwner,
-  parseXlinkPayload,
-  resolveCodeClaim,
-  type CodeOwner,
-  type ConflictReason,
-} from "../shared/cross-platform-claim";
-import {
-  xlinkAdminNotice,
-  xlinkConflictText,
-  xlinkLinkedText,
-  xlinkOwnerAskText,
-  xlinkOwnerConfirmedText,
-  xlinkWaitingText,
-} from "../shared/cross-platform-notify";
+import { confirmXlink, parseXlinkPayload } from "../shared/cross-platform-claim";
+import { xlinkLinkedText, xlinkOwnerConfirmedText } from "../shared/cross-platform-notify";
+import { settleForeignCodeClaim as settleCodeClaim } from "../shared/flows/code-claim";
+import type { FlowScreen } from "../shared/flows/screen";
 import { SUPPORT_METRIC_EVENT, isRobuxSupportContext, recordSupportMetric } from "../shared/support-metric";
 import { CODES_CB, CODES_MENU_BTN } from "../shared/codes-shop";
 import {
@@ -3533,6 +3519,21 @@ async function showQuest(
   else await ctx.reply(screen.text, extra);
 }
 
+/**
+ * Экран общего сценария (`bots/shared/flows/*`): HTML и кнопки; «напишите нам» —
+ * кнопкой `sup:<повод>`, показ с `hurdle` — сигнал админам «человек упёрся».
+ */
+async function showFlow(ctx: Context, screen: FlowScreen): Promise<void> {
+  const rows = (screen.rows ?? []).map((row) =>
+    row.map((b) => (b.url ? Markup.button.url(b.label, b.url) : Markup.button.callback(b.label, b.id))));
+  if (screen.support) rows.push([supportBtn(screen.support.label, screen.support.reason, screen.support.hurdle ? ctx : undefined)]);
+  await ctx.reply(screen.text, {
+    parse_mode: "HTML",
+    link_preview_options: { is_disabled: true },
+    ...(rows.length ? Markup.inlineKeyboard(rows) : {}),
+  });
+}
+
 /** Пассы аккаунта в том виде, в каком их читает разбор плана. */
 function ownedFromSearch(all: { gamepassId: number | string; name: string; robux: number; image?: string }[]): OwnedPass[] {
   return all.map((g) => ({
@@ -5202,39 +5203,6 @@ function tgClaimantLabel(ctx: any, tgId: string): string {
   return name || `tg:${tgId}`;
 }
 
-/** Спросить владельца кода там, где он есть: у себя в TG или в VK. */
-async function askCodeOwner(
-  owner: CodeOwner,
-  code: string,
-  claimantUserId: string,
-  claimantLabel: string,
-): Promise<void> {
-  const text = xlinkOwnerAskText(code, escapeHtml(claimantLabel), "TG");
-  const payload = buildXlinkPayload(code, claimantUserId);
-  if (owner.tgId) {
-    await tgSend(owner.tgId, text, {
-      parse_mode: "HTML",
-      reply_markup: { inline_keyboard: [[{ text: "✅ Да, это я", callback_data: payload }]] },
-    });
-    return;
-  }
-  if (owner.vkId) {
-    await vkSend(owner.vkId, stripHtml(text), {
-      keyboard: JSON.stringify({
-        inline: true,
-        buttons: [[{ action: { type: "text", label: "✅ Да, это я", payload: JSON.stringify({ command: payload }) }, color: "positive" }]],
-      }),
-    });
-  }
-}
-
-/**
- * Код предъявлен в Telegram, а числится за другим профилем.
- *
- * `"proceed"` — дальше обычным путём: код свободен, код уже этого человека либо
- * площадки только что связаны. `"handled"` — человеку ответили и ждать больше
- * нечего (спросили владельца или это настоящий второй аккаунт).
- */
 /**
  * Код, на котором человек упёрся в «активирован другим» (20.11.2026). Кнопка
  * «Оспорить»/«Это мой заказ» несёт только этап, а не код, — и обращение
@@ -5255,92 +5223,27 @@ function claimedCodeFor(ctx: any): { wbCode: string; denomination?: number } | n
   return hit && Date.now() - hit.at <= CLAIMED_HINT_TTL_MS ? hit : null;
 }
 
+/**
+ * Код предъявлен в Telegram, а числится за другим профилем. Сценарий — общий
+ * с ВК (`flows/code-claim.ts`): `"proceed"` — дальше обычным путём,
+ * `"handled"` — человеку ответили.
+ */
 async function settleForeignCodeClaim(
-  ctx: any,
+  ctx: Context,
   tgId: string,
   code: string,
   denomination: number | null,
 ): Promise<"proceed" | "handled"> {
-  const claimant = await db.user.findUnique({
-    where: { tgId },
-    select: { id: true, name: true },
-  });
-  const verdict = await resolveCodeClaim(db as any, {
-    code,
-    claimantUserId: claimant?.id ?? null,
-    provider: "TG",
-  });
-  if (verdict.kind === "free" || verdict.kind === "mine") return "proceed";
-  rememberClaimedCode(ctx, code, denomination);
-
-  const claimantLabel = tgClaimantLabel(ctx, tgId);
-  const notifyAdmins = (kind: "linked" | "asked" | "conflict", reason?: ConflictReason) =>
-    // Красный по одному коду — не чаще раза в час: тупик человек жмёт повторно.
-    // 15.11.2026: «перешёл на вторую площадку» и «просят открыть» админам не шлём —
-    // делать нечего, решает владелец кода. Остался только второй аккаунт.
-    (kind !== "conflict" || !allowConflictAlert(code)) ? Promise.resolve([]) : adminTargets(kind === "conflict" ? "action" : "feed", { loud: kind === "conflict" }).then((targets) => Promise.allSettled(targets.map((t) => tgSend(t.chatId, xlinkAdminNotice({
-      kind, code, denomination, ownerLabel: escapeHtml(verdict.ownerLabel),
-      claimantLabel: escapeHtml(claimantLabel), platform: "TG", reason,
-    }), t.extra)))).catch(() => undefined);
-
-  if (verdict.kind === "conflict") {
-    // 🔗 Второй аккаунт на той же площадке (17.11.2026): склеить профили нельзя,
-    // но подключить этот аккаунт к заказу — можно, если человек подтвердит.
-    // Красный алерт админам больше не нужен: владелец сам получит уведомление
-    // с кнопкой «Убрать».
-    if (await offerInBot(ctx, code).catch((error) => {
-      console.warn("[TG] контакты заказа:", error?.message ?? error);
-      return false;
-    })) return "handled";
-    await ctx.reply(xlinkConflictText(), {
-      parse_mode: "HTML",
-      ...withSupportKb("💬 Оспорить — написать нам", "code_claimed", ctx),
-    });
-    void notifyAdmins("conflict", verdict.reason);
-    return "handled";
-  }
-
-  if (verdict.kind === "ask_owner") {
-    // Владельцу нужно на что нажимать, поэтому предъявитель должен
-    // существовать в базе до вопроса — иначе подтверждать будет некого.
-    const claimantUser = claimant ?? await db.user.create({
-      data: {
-        tgId,
-        name: [ctx.from?.first_name, ctx.from?.last_name].filter(Boolean).join(" ") || null,
-        username: ctx.from?.username ?? null,
-      },
-    });
-    await askCodeOwner(verdict.owner, code, claimantUser.id, claimantLabel).catch((error) =>
-      console.warn("[TG] xlink: владельцу не ушло:", error?.message ?? error));
-    await ctx.reply(xlinkWaitingText(), { parse_mode: "HTML", ...withSupportKb("💬 Это мой заказ", "code_claimed", ctx) });
-    void notifyAdmins("asked");
-    return "handled";
-  }
-
-  // link_now: спросить некого — владельцу физически нельзя написать.
-  try {
-    await linkClaimantToCodeOwner(db as any, {
-      ownerUserId: verdict.owner.id,
-      provider: "TG",
-      subject: tgId,
-      name: [ctx.from?.first_name, ctx.from?.last_name].filter(Boolean).join(" ") || null,
-      method: "gate-code-bearer",
-    });
-  } catch (error) {
-    console.error("[TG] xlink: слияние не прошло:", (error as Error)?.message ?? error);
-    await ctx.reply(xlinkConflictText(), {
-      parse_mode: "HTML",
-      ...withSupportKb("💬 Оспорить — написать нам", "code_claimed", ctx),
-    });
-    void notifyAdmins("conflict", "claimant_has_own_orders");
-    return "handled";
-  }
-  if (ctx.from?.username) {
-    await db.user.updateMany({ where: { tgId }, data: { username: ctx.from.username } }).catch(() => {});
-  }
-  await ctx.reply(xlinkLinkedText(code, verdict.owner.vkId ? "VK" : null), { parse_mode: "HTML" });
-  void notifyAdmins("linked");
-  return "proceed";
+  return settleCodeClaim(db, {
+    platform: "TG",
+    subject: tgId,
+    name: [ctx.from?.first_name, ctx.from?.last_name].filter(Boolean).join(" ") || null,
+    username: ctx.from?.username ?? null,
+    label: tgClaimantLabel(ctx, tgId),
+    show: (screen) => showFlow(ctx, screen),
+    offerContacts: (claimed) => offerInBot(ctx, claimed),
+    rememberClaimedCode: (claimed, denom) => rememberClaimedCode(ctx, claimed, denom),
+  }, { code, denomination });
 }
 
 /** Admin search logic by ID or WB Code */

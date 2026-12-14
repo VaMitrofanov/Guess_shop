@@ -48,7 +48,6 @@ import {
   type PlanPart,
 } from "../shared/gamepass-plan";
 import {
-  QUEST,
   guideUrlFor,
   isKeyWord,
   keyStartScreen,
@@ -61,7 +60,6 @@ import {
   questStoredKeyWorkingText,
   questNoAccountScreen,
   questResultScreen,
-  type QuestButton,
   type QuestScreen,
   type AccountFacts,
 } from "../shared/gamepass-quest";
@@ -179,24 +177,10 @@ import { dbsRef, noteDbsBuyerSignedIn } from "../shared/wb-dbs-thread";
 import { recordOrderCardRoot, orderThreadRoots, replyToRoot } from "../shared/order-thread";
 import { formatAdminNotice, orderRef } from "../shared/notify-format";
 import { wbGateUrl } from "../shared/wb-gate-link";
-import {
-  allowConflictAlert,
-  buildXlinkPayload,
-  confirmXlink,
-  linkClaimantToCodeOwner,
-  parseXlinkPayload,
-  resolveCodeClaim,
-  type CodeOwner,
-  type ConflictReason,
-} from "../shared/cross-platform-claim";
-import {
-  xlinkAdminNotice,
-  xlinkConflictText,
-  xlinkLinkedText,
-  xlinkOwnerAskText,
-  xlinkOwnerConfirmedText,
-  xlinkWaitingText,
-} from "../shared/cross-platform-notify";
+import { confirmXlink, parseXlinkPayload } from "../shared/cross-platform-claim";
+import { xlinkLinkedText, xlinkOwnerConfirmedText } from "../shared/cross-platform-notify";
+import { settleForeignCodeClaim as settleCodeClaim } from "../shared/flows/code-claim";
+import { vkPayloadFor, vkScreenText, type FlowButton, type FlowScreen } from "../shared/flows/screen";
 import { SUPPORT_METRIC_EVENT, isRobuxSupportContext, recordSupportMetric } from "../shared/support-metric";
 import {
   BUYER_HINT_REQUEST_TEXT, extractBuyerHints, findOrderByBuyerHints, matchedByLabel,
@@ -2592,37 +2576,10 @@ async function handleHelpRef(ctx: MessageContext, vkUserId: number): Promise<voi
 // Б1: код гейта открывает заказ на любой площадке
 // ─────────────────────────────────────────────────────────────────────────────
 
-/** Спросить владельца кода там, где он есть: в TG или здесь же, в VK. */
-async function askCodeOwnerFromVk(
-  owner: CodeOwner,
-  code: string,
-  claimantUserId: string,
-  claimantLabel: string,
-): Promise<void> {
-  const text = xlinkOwnerAskText(code, escapeHtml(claimantLabel), "VK");
-  const payload = buildXlinkPayload(code, claimantUserId);
-  if (owner.tgId) {
-    await tgSend(owner.tgId, text, {
-      parse_mode: "HTML",
-      reply_markup: { inline_keyboard: [[{ text: "✅ Да, это я", callback_data: payload }]] },
-    });
-    return;
-  }
-  if (owner.vkId) {
-    await vkSend(owner.vkId, stripHtml(text), {
-      keyboard: JSON.stringify({
-        inline: true,
-        buttons: [[{ action: { type: "text", label: "✅ Да, это я", payload: JSON.stringify({ command: payload }) }, color: "positive" }]],
-      }),
-    });
-  }
-}
-
 /**
- * Код предъявлен во ВКонтакте, а числится за другим профилем.
- *
- * Зеркало `settleForeignCodeClaim` из TG-бота: правила одни (`resolveCodeClaim`),
- * различаются только способ ответить человеку и клавиатура.
+ * Код предъявлен во ВКонтакте, а числится за другим профилем. Сценарий — общий
+ * с TG (`flows/code-claim.ts`): `"proceed"` — дальше обычным путём,
+ * `"handled"` — человеку ответили.
  */
 async function settleForeignCodeClaimVk(
   ctx: MessageContext,
@@ -2632,61 +2589,14 @@ async function settleForeignCodeClaimVk(
   claimantName: string,
 ): Promise<"proceed" | "handled"> {
   const vkId = String(vkUserId);
-  const claimant = await db.user.findUnique({ where: { vkId }, select: { id: true, name: true } });
-  const verdict = await resolveCodeClaim(db as any, {
-    code,
-    claimantUserId: claimant?.id ?? null,
-    provider: "VK",
-  });
-  if (verdict.kind === "free" || verdict.kind === "mine") return "proceed";
-
-  const claimantLabel = claimantName || `vk:${vkId}`;
-  const notifyAdmins = (kind: "linked" | "asked" | "conflict", reason?: ConflictReason) =>
-    // Красный по одному коду — не чаще раза в час: тупик человек жмёт повторно.
-    // 15.11.2026: «перешёл на вторую площадку» и «просят открыть» админам не шлём —
-    // делать нечего, решает владелец кода. Остался только второй аккаунт.
-    (kind !== "conflict" || !allowConflictAlert(code)) ? Promise.resolve([]) : adminTargets(kind === "conflict" ? "action" : "feed", { loud: kind === "conflict" }).then((targets) => Promise.allSettled(targets.map((t) => tgSend(t.chatId, xlinkAdminNotice({
-      kind, code, denomination, ownerLabel: escapeHtml(verdict.ownerLabel),
-      claimantLabel: escapeHtml(claimantLabel), platform: "VK", reason,
-    }), t.extra)))).catch(() => undefined);
-
-  if (verdict.kind === "conflict") {
-    // 🔗 Второй аккаунт на этой площадке (17.11.2026) — предложить подключить его к заказу.
-    if (await offerInBotVk(ctx, vkUserId, code).catch((error) => {
-      console.warn("[VK] контакты заказа:", (error as Error)?.message ?? error);
-      return false;
-    })) return "handled";
-    await ctx.reply(stripHtml(xlinkConflictText()) + "\nhttps://t.me/RobloxBank_PA");
-    void notifyAdmins("conflict", verdict.reason);
-    return "handled";
-  }
-
-  if (verdict.kind === "ask_owner") {
-    const claimantUser = claimant ?? await db.user.create({ data: { vkId, name: claimantName || null } });
-    await askCodeOwnerFromVk(verdict.owner, code, claimantUser.id, claimantLabel).catch((error) =>
-      console.warn("[VK] xlink: владельцу не ушло:", error?.message ?? error));
-    await ctx.reply(stripHtml(xlinkWaitingText()));
-    void notifyAdmins("asked");
-    return "handled";
-  }
-
-  try {
-    await linkClaimantToCodeOwner(db as any, {
-      ownerUserId: verdict.owner.id,
-      provider: "VK",
-      subject: vkId,
-      name: claimantName || null,
-      method: "gate-code-bearer",
-    });
-  } catch (error) {
-    console.error("[VK] xlink: слияние не прошло:", (error as Error)?.message ?? error);
-    await ctx.reply(stripHtml(xlinkConflictText()) + "\nhttps://t.me/RobloxBank_PA");
-    void notifyAdmins("conflict", "claimant_has_own_orders");
-    return "handled";
-  }
-  await ctx.reply(stripHtml(xlinkLinkedText(code, verdict.owner.tgId ? "TG" : null)));
-  void notifyAdmins("linked");
-  return "proceed";
+  return settleCodeClaim(db, {
+    platform: "VK",
+    subject: vkId,
+    name: claimantName || null,
+    label: claimantName || `vk:${vkId}`,
+    show: (screen) => showVkFlow(ctx, screen, "VK/code-claim"),
+    offerContacts: (claimed) => offerInBotVk(ctx, vkUserId, claimed),
+  }, { code, denomination });
 }
 
 /**
@@ -3809,29 +3719,36 @@ function questVkKeyboard(screen: QuestScreen, tag: string): string {
   return enforceVkInlineKbLimits(kb.inline(), tag);
 }
 
-function buildQuestVkButton(kb: ReturnType<typeof Keyboard.builder>, button: QuestButton): void {
-  if (button.id === "url" && button.url) {
+/** Кнопка экрана сценария: ссылка или payload-команда (`vkPayloadFor` — общий словарь с TG). */
+function buildQuestVkButton(kb: ReturnType<typeof Keyboard.builder>, button: FlowButton): void {
+  if (button.url) {
     kb.urlButton({ label: vkButtonLabel(button.label), url: button.url });
     return;
   }
-  // Payload-команды VK исторически называются иначе, чем callback'и TG
-  // (`find_gp_start` против `find_gp`), поэтому общий id переводится здесь.
-  const command = ({
-    [QUEST.confirm]: "quest_ok",
-    [QUEST.fork]: "quest_fork",
-    [QUEST.key]: "quest_key",
-    [QUEST.keyStored]: "quest_key_saved",
-    [QUEST.keyRetry]: "quest_key_retry",
-    [QUEST.keyOwner]: "quest_key_owner",
-    [QUEST.nick]: "find_gp_start",
-    [QUEST.recheck]: "find_gp_recheck",
-    [QUEST.passid]: "send_gp_link",
-  } as Record<string, string>)[button.id] ?? button.id;
   kb.textButton({
     label: vkButtonLabel(button.label),
-    payload: { command },
+    payload: vkPayloadFor(button.id),
     color: button.tone === "positive" ? "positive" : button.tone === "secondary" ? "secondary" : "primary",
   });
+}
+
+/**
+ * Экран общего сценария (`bots/shared/flows/*`): текст без HTML, кнопки —
+ * payload, «напишите нам» — строкой (кнопки поддержки в ВК нет).
+ */
+async function showVkFlow(ctx: MessageContext, screen: FlowScreen, tag: string): Promise<void> {
+  const message = vkScreenText(screen);
+  const rows = screen.rows ?? [];
+  if (rows.length === 0) {
+    await ctx.reply(message);
+    return;
+  }
+  const kb = Keyboard.builder();
+  rows.forEach((row, rowIndex) => {
+    if (rowIndex > 0) kb.row();
+    for (const button of row) buildQuestVkButton(kb, button);
+  });
+  await ctx.reply({ message, keyboard: enforceVkInlineKbLimits(kb.inline(), tag) });
 }
 
 /** Показать экран квеста (VK: тот же текст без HTML). */
