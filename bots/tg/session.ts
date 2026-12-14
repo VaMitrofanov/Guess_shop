@@ -4,11 +4,15 @@
  * Survives within a single process lifetime. On restart the user simply
  * re-sends /start CODE to re-enter the flow. For HA/multi-replica deployments
  * replace this with a Redis-backed store.
+ *
+ * Шаги квеста (ключ, просьба по ключу, ник, показанный план) с 14.12.2026
+ * пишутся ещё и в базу (`durable-map.ts`) и переживают выкат — `restoreSteps`.
  */
 
 import { createHeldApiKeyStore, createKeyOwnerSwitchStore } from "../shared/held-api-key";
 import type { DurableDb } from "../shared/durable-map";
 import { createKeyAskStore, createMissCounter, durableKeyAsks, durableKeySteps } from "../shared/key-wait";
+import { durableNickSteps, durableQuestPlans, type StoredQuestPlan } from "../shared/quest-steps";
 import type { DirectRequote } from "../shared/direct-requote";
 import type { OwnedPass, PlanPart } from "../shared/gamepass-plan";
 import type { GamesVisibility } from "../shared/roblox-owned-games";
@@ -131,8 +135,11 @@ export const linkFailCounts = new Map<number, LinkFailState>();
  * User clicked "🔎 Найти по моему нику Roblox" on the provisional welcome and
  * is now expected to type their Roblox username. Carries the order context
  * so we know which `wbCode` / `denomination` to validate the price against.
+ *
+ * С 14.12.2026 шаг переживает выкат: копия в базе (`quest-steps.ts`), на
+ * старте `restoreSteps` поднимает её обратно.
  */
-export const pendingRobloxNick = new Map<number, LinkState>();
+export const pendingRobloxNick = durableNickSteps("tg");
 
 // ── Квест «ник → что нашли → как сделаем» (общий с сайтом) ───────────────────
 
@@ -143,19 +150,13 @@ export const pendingRobloxNick = new Map<number, LinkState>();
  * всему набору (заказ на 2000 закрывается парой пассов), а ветка ключа
  * пересчитывает план по тому, что мы только что создали. Без сохранённого
  * плана «Подтвердить» пришлось бы гонять поиск по нику заново.
+ *
+ * С 14.12.2026 план переживает выкат (`quest-steps.ts`): «Подтвердить» на
+ * карточке, присланной до выката, больше не отвечает «Проверка устарела».
  */
-export interface QuestPlanState {
-  wbCode: string;
-  denomination: number;
-  nick: string;
-  plan: import("../shared/gamepass-plan").CheckPlan;
-  /** Всё, что нашли на аккаунте, — по нему план пересчитывается после ключа. */
-  owned: import("../shared/gamepass-plan").OwnedPass[];
-  /** Видны ли игры по нику — от этого зависят права ключа (`key-scopes.ts`). */
-  gamesVisibility?: import("../shared/roblox-owned-games").GamesVisibility | null;
-}
+export type QuestPlanState = StoredQuestPlan;
 
-export const questPlans = new Map<number, QuestPlanState>();
+export const questPlans = durableQuestPlans("tg");
 
 /**
  * Покупатель в ветке «сделаем за тебя»: следующее текстовое сообщение — это
@@ -164,7 +165,7 @@ export const questPlans = new Map<number, QuestPlanState>();
  * бот удаляет сразу после чтения.
  *
  * С 14.12.2026 шаг переживает выкат: копия в базе (`durable-map.ts`), на
- * старте `restoreKeySteps` поднимает её обратно. `soft` — ключ попросили прямо
+ * старте `restoreSteps` поднимает её обратно. `soft` — ключ попросили прямо
  * в карточке «Проверили аккаунт» (13.12.2026): вопрос своими словами идёт
  * обычным маршрутом, без «это не похоже на ключ».
  */
@@ -191,12 +192,17 @@ const keyAskMap = durableKeyAsks("tg");
 export const keyAsks = createKeyAskStore(undefined, undefined, keyAskMap);
 
 /**
- * Шаг ключа и последняя просьба — из базы после выката (Волна 2, 14.12.2026).
- * Не вышло — работаем на памяти, как раньше.
+ * Шаги квеста — из базы после выката (Волна 2, 14.12.2026): ключ и последняя
+ * просьба по ключу, ник, показанный план. Не вышло — работаем на памяти.
  */
-export async function restoreKeySteps(db: DurableDb): Promise<{ steps: number; asks: number }> {
-  const [steps, asks] = await Promise.all([pendingApiKey.hydrate(db), keyAskMap.hydrate(db)]);
-  return { steps, asks };
+export async function restoreSteps(db: DurableDb): Promise<{ steps: number; asks: number; nicks: number; plans: number }> {
+  const [steps, asks, nicks, plans] = await Promise.all([
+    pendingApiKey.hydrate(db),
+    keyAskMap.hydrate(db),
+    pendingRobloxNick.hydrate(db),
+    questPlans.hydrate(db),
+  ]);
+  return { steps, asks, nicks, plans };
 }
 
 /** Промахи подряд на шаге ключа: второй — менеджер (`KEY_WAIT_MAX_MISSES`). */

@@ -20,7 +20,7 @@
 |---|---|---|
 | Чат WB (DBS) | `bots/shared/wb-delivery-sync.ts` (синк, код доставки, ссылка), `wb-chat-gamepass.ts`, `wb-chat-key.ts`, `wb-gate-link.ts` (тексты и ссылка `/wb/<код>`) | A D |
 | Инструкция `/guide` | `src/app/guide/` — `GuideClient.tsx` (фазы intro → gate → instruction), `GamepassCheck.tsx`, `KeyCreate.tsx`, `PlaceSteps.tsx`, `WBInstructionV2.tsx`; вход `/wb/[...slug]` → `/guide?source=wb&skip=1&code=…` | A C E |
-| Telegram-бот | `bots/tg/handlers.ts` (~8,5 тыс. строк), `bots/tg/session.ts` — шаги клиента в памяти (15 таблиц + счёт промахов); шаг ключа и просьба по ключу — с копией в базе (`key-wait.ts` → `durable-map.ts`, переживают выкат) | A D E |
+| Telegram-бот | `bots/tg/handlers.ts` (~8,5 тыс. строк), `bots/tg/session.ts` — шаги клиента в памяти (13 таблиц + счёт промахов); шаги квеста с копией в базе, переживают выкат: ключ и просьба по ключу (`key-wait.ts`), ник и показанный план (`quest-steps.ts`) → `durable-map.ts` | A D E |
 | ВК-бот | `bots/vk/handlers.ts` (~6,2 тыс.), своя память шагов (шаг ключа и просьба — с копией в базе, как в TG); лимиты клавиатуры 40 символов / 10 кнопок / 6 рядов | A D E |
 | Поддержка PA и ИИ | `bots/tg/pa-*.ts`, `bots/shared/pa-ai-support.ts`, `support-workflow.ts` — пересказывают путь словами; клиент GramJS аккаунта PA — только с `gramjs-entity-cache.ts` (кэш сущностей без утечки, OOM раз в ~38 ч до 13.12) | A E |
 | Витрина, касса, ЛК | `src/app/checkout`, `src/app/dashboard`, прямые заказы, коды | D E |
@@ -38,7 +38,7 @@
 | Выкуп | `src/lib/rbxruby-buyout.ts`, `buyout-*.ts`, `src/lib/browser-purchase.ts` |
 | Клиент | `bots/shared/order-contacts.ts`, `account-merge.ts`, `buyer-contact.ts`, `src/lib/capture-nick.ts` |
 | Деньги | `src/lib/wb-api.ts`, `src/lib/tinkoff.ts`, `bots/shared/payment-outbox.ts` |
-| Коды Roblox | `src/lib/codes/*`, модель `CodeOrder` — изолированы, связей мало |
+| Коды Roblox | `src/lib/codes/*`, модель `CodeOrder` — изолированы, связей мало; правило «проверка кода — 24 часа» (оферта, п. 6.5) — одна константа и строка в `bots/shared/codes-claim-policy.ts`: её показывают кабинет, оплата, подарок, письмо, чат бота и ИИ поддержки |
 | Чистые модули без базы (образец) | `src/lib/buyer-journey.ts`, `bots/shared/gamepass-quest.ts`, `buyer-step.ts`, `active-order.ts`, `admin-order-card.ts`, `buyer-reminders.ts` (расписание напоминаний — его читают крон TG и «Следующий шаг») |
 
 ### 3. Рабочие места — админы

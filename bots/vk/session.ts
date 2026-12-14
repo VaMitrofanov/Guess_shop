@@ -11,13 +11,15 @@
  *
  * Storage: in-memory Map (VK numeric user ID → state).
  * On process restart the bot re-derives state from the DB (see handlers.ts).
- * AWAITING_API_KEY и последняя просьба по ключу с 14.12.2026 — ещё и копией
- * в базе (`durable-map.ts`): шаг ключа переживает выкат.
+ * С 14.12.2026 шаги квеста — ещё и копией в базе (`durable-map.ts`) и
+ * переживают выкат: AWAITING_API_KEY и последняя просьба по ключу,
+ * AWAITING_ROBLOX_NICK и показанный план (`quest-steps.ts`).
  */
 
 import { createHeldApiKeyStore, createKeyOwnerSwitchStore } from "../shared/held-api-key";
 import type { DurableDb } from "../shared/durable-map";
 import { createKeyAskStore, durableKeyAsks, durableKeySteps } from "../shared/key-wait";
+import { durableNickSteps, durableQuestPlans, type StoredQuestPlan } from "../shared/quest-steps";
 import type { OwnedPass, PlanPart } from "../shared/gamepass-plan";
 import type { GamesVisibility } from "../shared/roblox-owned-games";
 
@@ -80,8 +82,11 @@ export const keyOwnerSwitch = createKeyOwnerSwitchStore();
 const keyAskMap = durableKeyAsks("vk");
 export const keyAsks = createKeyAskStore(undefined, undefined, keyAskMap);
 
-/** Копия шага ключа в базе: остальные шаги ВК по-прежнему только в памяти. */
+/** Копии шагов ключа и ника в базе: остальные шаги ВК по-прежнему только в памяти. */
 const keySteps = durableKeySteps("vk");
+const nickSteps = durableNickSteps("vk");
+/** Показанный план (квест «ник → план»): `quest-plan:vk:<id>`. */
+const questStore = durableQuestPlans("vk");
 
 export function getState(vkUserId: number): VKState | undefined {
   return store.get(vkUserId);
@@ -94,45 +99,57 @@ export function setState(vkUserId: number, state: VKState): void {
   } else {
     keySteps.delete(vkUserId);
   }
+  if (state.type === "AWAITING_ROBLOX_NICK") {
+    nickSteps.set(vkUserId, { wbCode: state.wbCode, denomination: state.denomination });
+  } else {
+    nickSteps.delete(vkUserId);
+  }
 }
 
 export function clearState(vkUserId: number): void {
   store.delete(vkUserId);
   keySteps.delete(vkUserId);
+  nickSteps.delete(vkUserId);
 }
 
 /**
- * Шаг ключа и последняя просьба — из базы после выката (Волна 2, 14.12.2026).
- * Шаг, который человек успел сменить за секунды старта, не перетираем.
+ * Шаги квеста — из базы после выката (Волна 2, 14.12.2026): ключ и последняя
+ * просьба по ключу, ник, показанный план. Шаг, который человек успел сменить
+ * за секунды старта, не перетираем; ключ важнее ника.
  */
-export async function restoreKeySteps(db: DurableDb): Promise<{ steps: number; asks: number }> {
-  const [, asks] = await Promise.all([keySteps.hydrate(db), keyAskMap.hydrate(db)]);
+export async function restoreSteps(db: DurableDb): Promise<{ steps: number; asks: number; nicks: number; plans: number }> {
+  const [, asks, , plans] = await Promise.all([
+    keySteps.hydrate(db),
+    keyAskMap.hydrate(db),
+    nickSteps.hydrate(db),
+    questStore.hydrate(db),
+  ]);
   let steps = 0;
   for (const [id, step] of keySteps) {
     if (store.has(id)) continue;
     store.set(id, { type: "AWAITING_API_KEY", wbCode: step.wbCode, denomination: step.denomination, nick: step.nick });
     steps += 1;
   }
-  return { steps, asks };
+  let nicks = 0;
+  for (const [id, step] of nickSteps) {
+    if (store.has(id)) {
+      // Шаг уже другой (ключ поднят выше) — копия ника лишняя.
+      if (store.get(id)?.type !== "AWAITING_ROBLOX_NICK") nickSteps.delete(id);
+      continue;
+    }
+    store.set(id, { type: "AWAITING_ROBLOX_NICK", wbCode: step.wbCode, denomination: step.denomination });
+    nicks += 1;
+  }
+  return { steps, asks, nicks, plans };
 }
 
 /**
  * Разбор аккаунта, показанный покупателю последним (квест «что нашли → как
  * сделаем»). Держим ЦЕЛИКОМ: подтверждение оформляет заказ по всему набору
  * (заказ на 2000 закрывается парой пассов), а ветка ключа пересчитывает план
- * по тому, что мы только что создали.
+ * по тому, что мы только что создали. С 14.12.2026 — с копией в базе.
  */
-export interface VkQuestPlan {
-  wbCode: string;
-  denomination: number;
-  nick: string;
-  plan: import("../shared/gamepass-plan").CheckPlan;
-  owned: import("../shared/gamepass-plan").OwnedPass[];
-  /** Видны ли игры по нику — от этого зависят права ключа (`key-scopes.ts`). */
-  gamesVisibility?: import("../shared/roblox-owned-games").GamesVisibility | null;
-}
-
-const questStore = new Map<number, VkQuestPlan>();
+export type VkQuestPlan = StoredQuestPlan;
 
 export function getQuestPlan(vkUserId: number): VkQuestPlan | undefined {
   return questStore.get(vkUserId);

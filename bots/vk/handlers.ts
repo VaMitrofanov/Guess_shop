@@ -4516,7 +4516,7 @@ async function handleVkApiKeyInput(
     if (noteKeyMiss(vkUserId) >= MAX_KEY_MISSES) {
       resetKeyMisses(vkUserId);
       clearState(vkUserId);
-      await ctx.reply("Похоже, с ключом не выходит — не мучайся, сейчас подключу живого человека 🤝");
+      await ctx.reply("Похоже, с ключом не выходит — не мучайтесь, сейчас подключу живого человека 🤝");
       // Бот только что обещал живого человека — алерт уходит сразу, и в нём
       // последние слова клиента: описание у нас уже есть.
       await triggerSupport(ctx, vkUserId, "key-stuck", { problemText: raw });
@@ -5329,7 +5329,7 @@ async function handleVkDirectApiKey(ctx: MessageContext, vkUserId: number, raw: 
     if (noteKeyMiss(vkUserId) >= MAX_KEY_MISSES) {
       resetKeyMisses(vkUserId);
       clearState(vkUserId);
-      await ctx.reply("Похоже, с ключом не выходит — не мучайся, сейчас подключу живого человека 🤝");
+      await ctx.reply("Похоже, с ключом не выходит — не мучайтесь, сейчас подключу живого человека 🤝");
       // Бот только что обещал живого человека — алерт уходит сразу, и в нём
       // последние слова клиента: описание у нас уже есть.
       await triggerSupport(ctx, vkUserId, "key-stuck-direct", { problemText: raw });

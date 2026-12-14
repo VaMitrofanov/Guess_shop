@@ -38,7 +38,7 @@ import { syncOrderPins } from "../shared/order-pin";
 import { recordKeyOutcome, setKeyOutcomeSink } from "../shared/key-outcomes";
 import { watchKeyRefusals } from "../shared/key-refusal-notice";
 import { prismaCreatedUniverseStore, setCreatedUniverseStore } from "../shared/roblox";
-import { restoreKeySteps } from "./session";
+import { restoreSteps } from "./session";
 
 // 🔑 Учёт исходов ключа Roblox (15.11.2026): движок общий с сайтом, запись — здесь.
 setKeyOutcomeSink((entry) => {
@@ -49,10 +49,11 @@ setKeyOutcomeSink((entry) => {
 // Игра, созданная ключом, — в базе: если мост недоступен, ВК создаёт игру сам.
 setCreatedUniverseStore(prismaCreatedUniverseStore(db as never));
 
-// Шаг ключа и последняя просьба по ключу переживают выкат (Волна 2, 14.12.2026).
-void restoreKeySteps(db as never).then(
-  (r) => console.log(`[VK] шаг ключа из базы: ${r.steps}, просьб: ${r.asks}`),
-  (err: Error) => console.warn("[VK] шаг ключа из базы не поднят — работаем на памяти:", err?.message ?? err),
+// Шаги квеста переживают выкат (Волна 2, 14.12.2026): ключ и просьба по ключу,
+// ник и показанный план.
+void restoreSteps(db as never).then(
+  (r) => console.log(`[VK] шаги из базы: ключ ${r.steps}, просьб ${r.asks}, ник ${r.nicks}, план ${r.plans}`),
+  (err: Error) => console.warn("[VK] шаги из базы не подняты — работаем на памяти:", err?.message ?? err),
 );
 
 console.log("🚀 DEPLOY_VERSION: 4.0 - LOYALTY_HARD_SYNC");

@@ -16,6 +16,7 @@
         "bots/shared/gamepass-",
         "bots/shared/key-",
         "bots/shared/durable-map",
+        "bots/shared/quest-steps",
         "bots/shared/no-place",
         "bots/shared/wb-chat-",
         "bots/shared/wb-gate-link",
