@@ -590,7 +590,9 @@ export default function GuideSteps({
             <div className="wbi-mini-i"><div className="k">Цена</div><div className="v"><b>Item for sale</b> ✓, цена <b>{second.price}</b>, <b>Save Changes</b>.</div></div>
           </div>
           <PriceCard target={second} badge="ПАСС Б · 2 ИЗ 2" tone="b" />
-          <div className="wbi-warn">⚠️ Ставь <b>{second.price}</b>, а не {first.price}. Если у обоих пассов будет одна цена, выкупить получится только половину заказа.</div>
+          {second.price !== first.price
+            ? <div className="wbi-warn">⚠️ Ставь <b>{second.price}</b>, а не {first.price}. Если у обоих пассов будет одна цена, выкупить получится только половину заказа.</div>
+            : <div className="wbi-warn">⚠️ Это второй, отдельный пасс — с той же ценой <b>{second.price}</b>. Один пасс на двоих не подойдёт: выкупить получится только половину заказа.</div>}
           <div className="wbi-thumbrow">
             <figure className="wbi-figure">
               <span className="wbi-anno">

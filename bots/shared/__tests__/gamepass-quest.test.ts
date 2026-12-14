@@ -62,7 +62,7 @@ describe("экран результата", () => {
 
     expect(plan.kind).toBe("empty");
     expect(screen.text).toContain("Проверили аккаунт Nick");
-    expect(screen.text.replace(/\u00a0/g, " ")).toContain("Нужен геймпасс за 1 429 R$");
+    expect(screen.text.replace(/\u00a0/g, " ")).toContain("Нужен геймпасс на 1 000 R$");
     expect(screen.text).toContain("Геймпассов в продаже нет");
     // Ключ — одна дверь: шаги прямо здесь, кнопки «сделайте за меня» нет.
     expect(screen.text).toContain("Пришлите ключ из приложения Roblox");
@@ -77,14 +77,16 @@ describe("экран результата", () => {
     expectFitsVk(screen);
   });
 
-  test("достраиваем по ключу: свой пасс отмечен, создаём один пасс на всю сумму", () => {
-    // 1500 закрывается пассом на 2143; по ключу создаём эталон на 2000 — 2858.
+  test("достраиваем по ключу: свой пасс отмечен, создаём стандартный набор на всю сумму", () => {
+    // 1500 закрывается пассом на 2143; по ключу создаём набор на 2000 — 1500 + 500, состав не расписываем.
     const plan = planFromOwned(2000, [pass("1", 2143)]);
     const screen = questResultScreen({ amount: 2000, nick: "Nick", plan, keyEnabled: true, wbCode: "ABC1234", owned: [pass("1", 2143)] });
 
     expect(plan.kind).toBe("build");
     expect(screen.text.replace(/\u00a0/g, " ")).toContain("(2 143 R$) — на весь заказ не хватит");
-    expect(screen.text.replace(/\u00a0/g, " ")).toContain("Нужен геймпасс за 2 858 R$");
+    expect(screen.text.replace(/\u00a0/g, " ")).toContain("Нужны геймпассы на 2 000 R$");
+    expect(screen.text).toContain("Сделаем их сами");
+    expect(screen.text).not.toContain("2 858");
     expectFitsVk(screen);
   });
 
@@ -133,8 +135,10 @@ describe("экран результата", () => {
     expect(targetsToCreate(plan).map((t) => t.amount)).toEqual([700]);
   });
 
-  test("без пассов — один пасс на всю сумму, любой номинал", () => {
-    expect(targetsToCreate(planFromOwned(2000, [])).map((t) => t.price)).toEqual([2858]);
+  test("без пассов: до 1500 — один пасс, 2000 — пара 2143 + 715 (часть ≤ 1500)", () => {
+    expect(targetsToCreate(planFromOwned(1000, [])).map((t) => t.price)).toEqual([1429]);
+    expect(targetsToCreate(planFromOwned(2000, [])).map((t) => t.price)).toEqual([2143, 715]);
+    // Больше двух пассов руками не просим — один пасс.
     expect(targetsToCreate(planFromOwned(5000, [])).map((t) => t.price)).toEqual([7143]);
   });
 
@@ -208,9 +212,10 @@ describe("ветка ключа", () => {
     expect(screen.text).toContain("legacy");
   });
 
-  test("обещает то, что метод действительно делает: цену и «в продаже»", () => {
-    expect(screen.text).toContain("1429");
+  test("обещает то, что метод действительно делает: сумму и «в продаже», без состава набора", () => {
+    expect(screen.text.replace(/\u00a0/g, " ")).toContain("1 000 R$");
     expect(screen.text).toContain("в продажу");
+    expect(screen.text).not.toContain("1429");
   });
 
   test("говорит, что пароль Roblox не нужен, и не просит удалять сообщение с ключом", () => {
@@ -267,16 +272,17 @@ describe("plainText", () => {
 });
 
 describe("что создаём по ключу", () => {
-  test("мелочь в план не идёт, по ключу — один пасс на всю сумму", () => {
+  test("мелочь в план не идёт, по ключу — стандартные пассы (1500 + 500)", () => {
     // Живой случай 07.09.2026 (TST2000): пасс на 20 R$ (14 на руки) засчитывался
     // и выходила пара «2838 + 20» — отдельный выкуп ради 14 робуксов. Часть
     // набора — от 100 R$ (MIN_AUTO_PART_ROBUX).
     const junk = planFromOwned(2000, [pass("junk", 20, "Мелочь")]);
-    expect(targetsToCreate(junk).map((t) => t.price)).toEqual([2858]);
+    expect(targetsToCreate(junk).map((t) => t.price)).toEqual([2143, 715]);
 
-    // Потолка донора нет с 11.12.2026 — ключом создаём один пасс.
-    expect(createTargetsFor(2000).map((t) => t.price)).toEqual([2858]);
-    expect(createTargetsFor(2000).map((t) => t.amount)).toEqual([2000]);
+    // Владелец 14.12.2026: по ключу — пассы 200/300/500/1000/1500 на руки.
+    expect(createTargetsFor(2000).map((t) => t.price)).toEqual([2143, 715]);
+    expect(createTargetsFor(2000).map((t) => t.amount)).toEqual([1500, 500]);
+    expect(createTargetsFor(800).map((t) => t.amount)).toEqual([500, 300]);
   });
 
   test("созданный набор вытесняет мелочь из плана заказа", () => {
@@ -287,8 +293,8 @@ describe("что создаём по ключу", () => {
     const plan = planFromOwned(2000, owned);
     expect(plan.kind).toBe("ready");
     const parts = plan.kind === "empty" ? [] : plan.parts;
-    // Минимум частей выигрывает: один созданный пасс, мелочь не берётся вовсе.
-    expect(parts.map((p) => p.amount)).toEqual([2000]);
+    // Созданный набор собирается целиком, мелочь не берётся вовсе.
+    expect(parts.map((p) => p.amount)).toEqual([1500, 500]);
     expect(parts.some((p) => p.gamepassId === "junk")).toBe(false);
   });
 

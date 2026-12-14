@@ -31,13 +31,13 @@ import { aiLogRecord, recallTurns } from "../shared/support-ai-log";
 import { screenshotFact } from "../shared/support-ai-facts";
 import { recordOperatorExample } from "../shared/support-ai-learn";
 import {
-  CATEGORY_RU, HANDOFF_TEXT, guardDecision, plain, refundGoesToWb, workerDecides, type PaAiDecision,
+  CATEGORY_RU, HANDOFF_TEXT, IGNORE_RETRY_HINT, guardDecision, ignoreNeedsSecondLook, plain, refundGoesToWb, workerDecides, type PaAiDecision,
 } from "../shared/pa-ai-support";
 import { loadSupportCustomer } from "../shared/support-ai-context";
 import { twaOrderRows } from "./twa-order-link";
 import { resetSupportModeCache, type SupportAiMode, type SupportChannelKey } from "../shared/support-ai";
 import { decideSupportDirect, supportAiCallsToday } from "./support-ai-direct";
-import { paChatTranscript, reactPaMessage } from "./pa-desk-worker";
+import { paChatTranscript, paSendAsAccount, reactPaMessage } from "./pa-desk-worker";
 import { CREDENTIALS_MASK, OPERATOR_MARK, looksLikeCredentials } from "../shared/pa-desk";
 
 export type PaAiMode = "on" | "dry" | "off";
@@ -221,6 +221,49 @@ async function loadPhoto(bot: Telegraf, fileId: string) {
  * (ответил, передал или сознательно промолчал); `false` — пусть работает
  * старый шаблон.
  */
+/**
+ * Ответ, ушедший запасным путём — от самого аккаунта (`paSendAsAccount`).
+ * Telegram пришлёт его эхом как «сообщение владельца», и без этой отметки
+ * обработчик Business принял бы его за живого оператора: ИИ замолчал бы на 10
+ * минут, а ответ ИИ ушёл бы в обучение как ответ человека.
+ */
+const accountEcho = new Map<number, { text: string; at: number }>();
+
+/** Эхо нашего же ответа от аккаунта? Да — забыть и вернуть true (один раз). */
+export function takeAccountEcho(chatId: number, text: string | null | undefined): boolean {
+  const hit = accountEcho.get(chatId);
+  if (!hit || Date.now() - hit.at > 120_000 || hit.text.trim() !== (text ?? "").trim()) return false;
+  accountEcho.delete(chatId);
+  return true;
+}
+
+type DeliverResult = { ok: true; via: "bot" | "account" } | { ok: false; error: string };
+
+/**
+ * 📤 Доставка ответа клиенту (14.12.2026, AYCJDZJ): Business-подключение бота,
+ * не вышло — от имени самого аккаунта. Раньше ошибка отправки оставалась
+ * строкой в логе контейнера, а клиентка видела в чате один закреп.
+ */
+async function deliverReply(api: (method: string, payload: Record<string, unknown>) => Promise<unknown>, m: PaIncoming, text: string): Promise<DeliverResult> {
+  let botError: string;
+  try {
+    await api("sendMessage", { business_connection_id: m.connId, chat_id: m.chatId, text });
+    return { ok: true, via: "bot" };
+  } catch (error) {
+    botError = error instanceof Error ? error.message : String(error);
+    console.warn(`[pa-ai] ответ через бота не ушёл (чат ${m.chatId}): ${botError}`);
+  }
+  accountEcho.set(m.chatId, { text, at: Date.now() });
+  try {
+    if (await paSendAsAccount(String(m.chatId), text)) return { ok: true, via: "account" };
+    accountEcho.delete(m.chatId);
+    return { ok: false, error: `бот: ${botError}; аккаунт выключен или чат не найден` };
+  } catch (error) {
+    accountEcho.delete(m.chatId);
+    return { ok: false, error: `бот: ${botError}; аккаунт: ${error instanceof Error ? error.message : error}` };
+  }
+}
+
 export async function handleWithAi(bot: Telegraf, m: PaIncoming): Promise<boolean> {
   const mode = await paAiMode();
   if (mode === "off") return false;
@@ -306,12 +349,23 @@ export async function handleWithAi(bot: Telegraf, m: PaIncoming): Promise<boolea
     console.warn(`[pa-ai] модель не дала решения для чата ${m.chatId} — карточка человеку`);
     return false;
   }
+  // 🤐 Промолчать можно на «спасибо», а не на вопрос (14.12.2026, FRLKX4Z):
+  // ignore на сообщение по делу — переспросить модель; снова ignore — человеку.
+  let decision: PaAiDecision = raw;
+  if (!handed && raw.action === "ignore" && ignoreNeedsSecondLook(text)) {
+    const again = await decide(m.chatId, `${context}\n\n${IGNORE_RETRY_HINT}`, image);
+    decision = again && again !== "out_of_money" && again.action !== "ignore"
+      ? again
+      : { ...raw, action: "escalate", category: raw.category === "other" ? "complaint" : raw.category, reply: "", draft: "",
+          summary: `ИИ не стал отвечать на сообщение по делу — ответьте сами. ${raw.summary || ""}`.trim() };
+    console.log(`[pa-ai] ignore на сообщение по делу (чат ${m.chatId}) → ${decision.action}`);
+  }
   const guardOpts = {
     greeted: (history.get(m.chatId) ?? []).some((t) => t.role === "assistant"),
     refundViaWb: refundGoesToWb(orders, codeOrders),
     known: `${context}\n${(history.get(m.chatId) ?? []).map((t) => t.text).join("\n")}`,
   };
-  const guarded = guardDecision(raw, text, "tg_pa", guardOpts);
+  const guarded = guardDecision(decision, text, "tg_pa", guardOpts);
   // 🔐 Прислал данные для входа — дальше нужен человек (войти, создать плейс и пасс):
   // всегда передача с карточкой, даже если модель хотела ответить сама (30.11.2026).
   const creds = text === CREDENTIALS_MASK;
@@ -321,12 +375,16 @@ export async function handleWithAi(bot: Telegraf, m: PaIncoming): Promise<boolea
   // 🤖 Воркер отвечает сам вместо передачи (`workerDecides`); пока чат у человека — нет.
   const d = handed || creds ? credsDecision : workerDecides(guarded, text, "tg_pa", guardOpts);
   if (creds) d.summary = `🔐 Прислал данные для входа (в самом чате @RobloxBank_PA, сюда не копируем) — войти, создать плейс и пасс. ${d.summary || ""}`.trim();
-  void aiLogRecord(db, {
+  const logDecision = (patch: { action?: PaAiDecision["action"]; summary?: string } = {}) => void aiLogRecord(db, {
     // Пока чат у человека, ответ модели — лишь черновик: в статистике это передача, не «сам».
-    channel: "tg_pa", action: handed && d.action === "reply" ? "escalate" : d.action, mode: mode as "on" | "dry", category: d.category,
+    channel: "tg_pa", action: patch.action ?? (handed && d.action === "reply" ? "escalate" : d.action), mode: mode as "on" | "dry", category: d.category,
     peerKey: `tg:${m.chatId}`, orderCode: orders[0]?.wbCode ?? null,
-    question: text, answer: d.action === "reply" ? plain(d.reply) : d.draft || null, summary: d.summary || null, tone: raw.tone ?? null,
+    question: text, answer: d.action === "reply" ? plain(d.reply) : d.draft || null, summary: patch.summary ?? (d.summary || null), tone: raw.tone ?? null,
   });
+  // Живой ответ пишем в журнал ПОСЛЕ доставки (14.12.2026, AYCJDZJ): раньше журнал
+  // говорил «ответил сам», а клиентка видела в чате только закреп.
+  const liveReply = !handed && d.action === "reply" && mode === "on";
+  if (!liveReply) logDecision();
   const order = orders[0];
   const orderLine = order ? `📦 ${order.wbCode} · ${order.amount} R$ · ${order.status}${order.heldAt ? ` · ${heldLabel(order.heldReason ?? null, 60)}` : ""}` : codeOrders.length ? "🎟 покупка кода Robux на сайте (заказов WB нет)" : "📦 заказов в базе нет";
   const who = `👤 <b>${escapeHtml(m.fromName)}</b>${m.username ? ` @${escapeHtml(m.username)}` : ""}`;
@@ -360,7 +418,26 @@ export async function handleWithAi(bot: Telegraf, m: PaIncoming): Promise<boolea
       await card(bot, `🧪 <b>Тест: бот ответил бы сам</b> · ${CATEGORY_RU[d.category]}\n${who}\n${orderLine}\n\n${quote}\n\n🤖 ${escapeHtml(d.reply)}`, undefined, "test");
       return true;
     }
-    await api("sendMessage", { business_connection_id: m.connId, chat_id: m.chatId, text: d.reply });
+    const sent = await deliverReply(api, m, d.reply);
+    if (!sent.ok) {
+      // Ни бот, ни аккаунт не смогли — человеку, с готовым ответом в карточке.
+      logDecision({ action: "escalate", summary: `Ответ ИИ не ушёл (${sent.error.slice(0, 120)}). ${d.summary || ""}`.trim() });
+      const id = newDraftId();
+      putDraft(id, { connId: m.connId, chatId: m.chatId, text: d.reply });
+      handedOff.set(m.chatId, { at: Date.now(), draftId: id });
+      await card(bot, [
+        `🆘 <b>Ответ ИИ не ушёл клиенту — ответьте сами</b> · ${CATEGORY_RU[d.category]}`,
+        who,
+        orderLine,
+        "",
+        quote,
+        "",
+        `⚠️ ${escapeHtml(sent.error.slice(0, 300))}`,
+        `\n🤖 <b>Ответ:</b>\n${escapeHtml(d.reply)}`,
+      ].join("\n"), draftButtons(id, true));
+      return true;
+    }
+    logDecision(sent.via === "account" ? { summary: `${d.summary || ""} (ушло от аккаунта: бот не смог)`.trim() } : {});
     await api("readBusinessMessage", { business_connection_id: m.connId, chat_id: m.chatId, message_id: m.messageId }).catch(() => undefined);
     rememberTurn(m.chatId, "assistant", d.reply);
     // Журнал «ответил сам» (26.11.2026) с 30.11.2026 в беседу не пишется: ответ
@@ -392,8 +469,9 @@ export async function handleWithAi(bot: Telegraf, m: PaIncoming): Promise<boolea
     // Bot API через бизнес-подключение отвечал «message to react not found».
     await reactPaMessage(String(m.chatId), m.messageId, "👀")
       .catch((e: unknown) => console.warn("[pa-ai] 👀 не встала:", e instanceof Error ? e.message : e));
-    await api("sendMessage", { business_connection_id: m.connId, chat_id: m.chatId, text: HANDOFF_TEXT });
-    rememberTurn(m.chatId, "assistant", HANDOFF_TEXT);
+    // Не ушло ни так, ни так — карточка у админов уже есть, клиенту ответит человек.
+    const told = await deliverReply(api, m, HANDOFF_TEXT);
+    if (told.ok) rememberTurn(m.chatId, "assistant", HANDOFF_TEXT);
     // ⏱ Человек молчит 20 минут — воркер отправляет свой ответ сам (владелец 29.11: «да»).
     if (draftText) scheduleSilentFallback(bot, id, m.chatId);
   }

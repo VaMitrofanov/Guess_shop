@@ -9,7 +9,9 @@
  */
 
 export {
+  KEY_PASS_SIZES,
   MAX_AUTO_PARTS,
+  MAX_PASS_NET,
   MIN_AUTO_PART_ROBUX,
   MIN_SPLIT_PART_ROBUX,
   coveredRobux,
@@ -17,7 +19,10 @@ export {
   expectedGamepassPrice,
   idealTargetsFor,
   isAllowedPartAmount,
+  keyPassSplit,
   netFromPrice,
+  passPricesFor,
+  passPricesText,
   planFromOwned,
   targetsToCreate,
 } from "../../bots/shared/gamepass-plan";

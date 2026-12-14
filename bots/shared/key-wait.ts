@@ -20,6 +20,7 @@
    Один модуль на TG и ВК: тексты и решения здесь, боты только рисуют.
    ───────────────────────────────────────────────────────────────────────── */
 
+import { DurableMap, parseUserIdKey } from "./durable-map";
 import { GAME_LINK_HOWTO } from "./gamepass-create-messages";
 
 /** О чём бот попросил последним отказом по ключу. */
@@ -102,13 +103,23 @@ const DAY_MS = 24 * 3_600_000;
 
 export interface KeyAskMemo { ask: KeyAsk; title: string; saved: boolean; at: number }
 
+const KEY_ASKS = new Set<KeyAsk>(["universe", "gamepass", "game_link", "key"]);
+
+/** Просьба из базы: чужое или битое — null (`DurableMap` такую строку удалит). */
+export function parseKeyAskMemo(raw: unknown): KeyAskMemo | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const m = raw as Partial<KeyAskMemo>;
+  if (typeof m.ask !== "string" || !KEY_ASKS.has(m.ask as KeyAsk)) return null;
+  if (typeof m.title !== "string" || typeof m.at !== "number" || !Number.isFinite(m.at)) return null;
+  return { ask: m.ask as KeyAsk, title: m.title.slice(0, 300), saved: m.saved === true, at: m.at };
+}
+
 /**
- * Последняя просьба по ключу на человека. Память процесса и сутки: после
- * рестарта бот просто вернётся к «пришлите ключ», а ключ уже отложен в базе
- * (`parked-key.ts`).
+ * Последняя просьба по ключу на человека, сутки. С 14.12.2026 переживает
+ * выкат: бот передаёт карту с базой (`durableKeyAsks`), и после рестарта
+ * повтор — про то же самое, а не общее «пришлите ключ».
  */
-export function createKeyAskStore(ttlMs = DAY_MS, now: Clock = Date.now) {
-  const asks = new Map<string, KeyAskMemo>();
+export function createKeyAskStore(ttlMs = DAY_MS, now: Clock = Date.now, asks: Map<string, KeyAskMemo> = new Map()) {
   return {
     remember(userId: string | number, verdict: { title: string; placeHelp?: string | null; fixScope?: string | null; needsGameLink?: boolean | null; saved?: boolean | null }): void {
       asks.set(String(userId), { ask: keyAskOf(verdict), title: verdict.title, saved: Boolean(verdict.saved), at: now() });
@@ -126,6 +137,47 @@ export function createKeyAskStore(ttlMs = DAY_MS, now: Clock = Date.now) {
       asks.delete(String(userId));
     },
   };
+}
+
+/** Карта просьб с копией в базе: `key-ask:<канал>:<id>`. */
+export function durableKeyAsks(channel: "tg" | "vk", ttlMs = DAY_MS): DurableMap<string, KeyAskMemo> {
+  return new DurableMap<string, KeyAskMemo>({
+    prefix: `key-ask:${channel}`,
+    ttlMs,
+    parseKey: (raw) => (parseUserIdKey(raw) === null ? null : raw),
+    parseValue: parseKeyAskMemo,
+  });
+}
+
+/** Шаг «ждём ключ» по заказу WB: код, номинал, ник (сам ключ сюда не попадает). */
+export interface KeyStepState {
+  wbCode: string;
+  denomination: number;
+  nick: string;
+  /** Ключ попросили прямо в карточке проверки: вопрос своими словами — обычным маршрутом. */
+  soft?: boolean;
+}
+
+/** Шаг ключа живёт двое суток: переживает выкат, но не преследует человека неделю. */
+export const KEY_STEP_TTL_MS = 2 * DAY_MS;
+
+export function parseKeyStep(raw: unknown): KeyStepState | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const s = raw as Partial<KeyStepState>;
+  if (typeof s.wbCode !== "string" || !/^[A-Z0-9-]{4,32}$/i.test(s.wbCode)) return null;
+  if (typeof s.denomination !== "number" || !Number.isInteger(s.denomination) || s.denomination <= 0) return null;
+  if (typeof s.nick !== "string" || !s.nick.trim() || s.nick.length > 64) return null;
+  return { wbCode: s.wbCode, denomination: s.denomination, nick: s.nick, ...(s.soft === true ? { soft: true } : {}) };
+}
+
+/** Карта «человек на шаге ключа» с копией в базе: `key-step:<канал>:<id>`. */
+export function durableKeySteps(channel: "tg" | "vk"): DurableMap<number, KeyStepState> {
+  return new DurableMap<number, KeyStepState>({
+    prefix: `key-step:${channel}`,
+    ttlMs: KEY_STEP_TTL_MS,
+    parseKey: parseUserIdKey,
+    parseValue: parseKeyStep,
+  });
 }
 
 /** Сколько промахов подряд терпим на шаге ключа, прежде чем звать менеджера. */

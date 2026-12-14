@@ -98,8 +98,8 @@ export default function GamepassCheck({
   const isSite = mode === "SITE";
   const planOptions = useMemo(
     // Сайт больше не «один пасс на заказ»: с 13.09.2026 оформление умеет набор,
-    // и логика разбивки у сайта та же, что у коридора ВБ — иначе заказ на 2000
-    // требовал бы пасс за 2858 R$, который не может выкупить ни один донор.
+    // и логика разбивки у сайта та же, что у коридора ВБ (2000 → 1500 + 500:
+    // часть не крупнее 1500 на руки, `MAX_PASS_NET`).
     () => ({}),
     [],
   );
@@ -375,9 +375,10 @@ export default function GamepassCheck({
   /**
    * «Создать сейчас» привязанным ключом — одно нажатие вместо похода в Roblox.
    *
-   * Набор берём ЭТАЛОННЫЙ (`createTargetsFor`), а не «чего не хватает»: руками
-   * тут никто ничего не делает, и подстраиваться под мелочь на аккаунте значит
-   * получать пассы, неудобные для выкупа. То же правило у ботов и у ветки ключа.
+   * Набор — стандартные пассы под номинал (`createTargetsFor`: 800 → 500 + 300),
+   * а не «чего не хватает»: руками тут никто ничего не делает, и подстраиваться
+   * под мелочь на аккаунте значит получать пассы, неудобные для выкупа. То же
+   * правило у ботов и у ветки ключа.
    */
   const runStoredKey = useCallback(async () => {
     if ((!code && !isSite) || storedBusy) return;
@@ -546,7 +547,7 @@ export default function GamepassCheck({
                 <div className="wbi-crumb">
                   <i>✓</i>
                   <span>
-                    Нужен {toCreate.length > 1 ? "два геймпасса" : <>геймпасс за <b>{toCreate[0].price} R$</b></>}
+                    {toCreate.length > 1 ? <>Нужны геймпассы за <b>{toCreate.map((t) => t.price).join(" и ")} R$</b></> : <>Нужен геймпасс за <b>{toCreate[0].price} R$</b></>}
                   </span>
                   <button type="button" onClick={() => setStage("fork")}>другой способ</button>
                 </div>
@@ -685,10 +686,10 @@ export default function GamepassCheck({
             <section ref={stepsRef}>
               <div className="wbi-forkhead">
                 <div className="k">ВЫБЕРИ, КАК СДЕЛАЕМ</div>
-                <h3>{toCreate.length > 1 ? "Нужно два геймпасса" : "Как сделаем геймпасс?"}</h3>
+                <h3>{toCreate.length > 1 ? `Нужно ${toCreate.length} геймпасса` : "Как сделаем геймпасс?"}</h3>
                 <p>
                   {toCreate.length > 1
-                    ? <>Нужны два: на <b>{toCreate[0].price}</b> и <b>{toCreate[1].price} R$</b>. Способ один на оба — выбирай любой, результат одинаковый.</>
+                    ? <>Нужны геймпассы на <b>{toCreate.map((t) => t.price).join(" и ")} R$</b>. Способ один на все — выбирай любой, результат одинаковый.</>
                     : <>Нужен один геймпасс за <b>{toCreate[0].price} R$</b>. {keyAutoEnabled && storedKey ? "Быстрее всего — первым способом: ключ у нас уже есть." : `Сделать его можно ${keyAutoEnabled ? "тремя способами" : "двумя способами"} — результат одинаковый, но первый быстрее всех.`}</>}
                 </p>
               </div>
@@ -861,8 +862,8 @@ export default function GamepassCheck({
             <>
               <div className="wbi-sechead" ref={stepsRef}>
                 <b>{reference
-                  ? (stepTargets.length > 1 ? "Как создаются два пасса" : "Как создаётся геймпасс")
-                  : (toCreate.length > 1 ? "Создаём два геймпасса" : "Создаём геймпасс")}</b>
+                  ? (stepTargets.length > 1 ? "Как создаются геймпассы" : "Как создаётся геймпасс")
+                  : (toCreate.length > 1 ? "Создаём геймпассы" : "Создаём геймпасс")}</b>
               </div>
               {reference && (
                 <div className="wbi-ok" style={{ margin: "0 0 18px" }}>

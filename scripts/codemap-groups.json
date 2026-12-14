@@ -15,6 +15,7 @@
         "bots/vk/session.ts",
         "bots/shared/gamepass-",
         "bots/shared/key-",
+        "bots/shared/durable-map",
         "bots/shared/no-place",
         "bots/shared/wb-chat-",
         "bots/shared/wb-gate-link",

@@ -2,7 +2,7 @@
  * ИИ-поддержка @RobloxBank_PA (12.11.2026): страховка поверх модели и контекст.
  */
 import {
-  workerDecides, CHANNEL_NOTES, customerContext, guardDecision, PA_AI_SYSTEM, type PaAiDecision } from "../pa-ai-support";
+  workerDecides, CHANNEL_NOTES, customerContext, guardDecision, PA_AI_SYSTEM, ignoreNeedsSecondLook, type PaAiDecision } from "../pa-ai-support";
 
 const reply = (over: Partial<PaAiDecision> = {}): PaAiDecision => ({
   action: "reply", category: "order_status", reply: "Ваш заказ в очереди на выкуп.", summary: "", draft: "", ...over,
@@ -34,11 +34,13 @@ describe("guardDecision", () => {
     expect(guardDecision(reply({ reply: "Есть коды на robloxbank.ru" }), "долго", "wb_chat").action).toBe("escalate");
   });
 
-  it("база знаний: коды, один пасс на любую сумму, запрет догадок о Roblox", () => {
+  it("база знаний: коды, часть не больше 1500, запрет догадок о Roblox", () => {
     expect(PA_AI_SYSTEM).toContain("roblox.com/redeem");
-    // Потолок «1500 на пасс» снят 11.12.2026 — ИИ не должен его называть.
-    expect(PA_AI_SYSTEM).toContain("Один пасс закрывает заказ любой суммы");
-    expect(PA_AI_SYSTEM).not.toMatch(/Один пасс — не больше 1500/);
+    // Потолок «1500 на пасс» вернули 14.12.2026 (владелец): 2000 = 1500 + 500.
+    expect(PA_AI_SYSTEM).toContain("Один пасс — не больше 1500 R$ на руки");
+    expect(PA_AI_SYSTEM).not.toContain("Один пасс закрывает заказ любой суммы");
+    // По ключу — стандартные пассы, состав клиенту не расписываем.
+    expect(PA_AI_SYSTEM).toContain("200, 300, 500, 1000 и 1500");
     expect(PA_AI_SYSTEM).toContain("Строить догадки о Roblox");
   });
 
@@ -99,5 +101,26 @@ describe("customerContext", () => {
     expect(workerDecides(esc({ guarded: true }) as never, "где робуксы").action).toBe("escalate");
     expect(workerDecides(esc({ draft: "Вернём деньги завтра" }) as never, "где робуксы").action).toBe("escalate");
     expect(workerDecides(esc({ draft: "" }) as never, "где робуксы").action).toBe("escalate");
+  });
+});
+
+describe("молчать можно только на «спасибо» (14.12.2026, FRLKX4Z)", () => {
+  it.each([
+    "Робуксов все ещё нету.",
+    "Здравствуйте. Не получается по вашим шагам сделать все. Заморочено. Можете помочь?",
+    "Где мои робуксы",
+    "А долго ещё?",
+    "нет",
+    "[прислал скриншот]",
+    "[прислал файл без текста]",
+    "Я всё сделала как вы написали, теперь что дальше нужно нажимать",
+  ])("по делу — переспросить: %s", (t) => expect(ignoreNeedsSecondLook(t)).toBe(true));
+
+  it.each(["Спасибо", "Ок", "ок 👍", "Спасибо, жду!", "Хорошо, спасибо", "Здравствуйте", "Добрый день!", "👍", "Заработай 1000$ в день, подпишись на канал"])(
+    "можно молчать: %s", (t) => expect(ignoreNeedsSecondLook(t)).toBe(false));
+
+  it("в промпте: дело не ignore, автоответ — не ответ человека", () => {
+    expect(PA_AI_SYSTEM).toContain("НИКОГДА не ignore");
+    expect(PA_AI_SYSTEM).toContain("[автоответ]");
   });
 });

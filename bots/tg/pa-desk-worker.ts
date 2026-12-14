@@ -29,13 +29,13 @@ import type { Dialog } from "telegram/tl/custom/dialog";
 import { db } from "../shared/db";
 import { setAdminDm } from "../shared/admin-route";
 import { openFlags } from "../shared/order-flags";
-import { DESK_FOLDERS, DIRECT_FOLDER, isBuyIntent, answeredByReaction, badReviewMark, deskDecision, heartTarget, isThanksLike, nextContactName, transcriptTurns, type ChatTurn, type DeskFolder, type DeskOrder } from "../shared/pa-desk";
+import { DESK_FOLDERS, DIRECT_FOLDER, isBuyIntent, answeredByReaction, badReviewMark, deskDecision, heartTarget, isDeskNoise, isThanksLike, nextContactName, transcriptTurns, type ChatTurn, type DeskFolder, type DeskOrder } from "../shared/pa-desk";
 import { BAD_REVIEW_STARS_SQL } from "../shared/vk-dialog-labels";
 import { CODE_PIN_STATUS, pinText, pinWorthCreating, type PinOrder } from "../shared/pa-pin";
 import { chatTurns, formatResponseStats, summarizeTurns, type ChatMsg, type ResponseStats } from "./pa-response-stats";
 import { CODE_VIAS } from "../shared/order-contacts";
 import { ocrImageBufferText } from "../shared/pending-ocr";
-import { RATING_CAP, asksSomething, isClosure, isHandoffText, loadAskedMap, ratingDue, recordRatingAsked } from "../shared/pa-rating";
+import { RATING_BEFORE_S, RATING_CAP, asksSomething, isClosure, isHandoffText, loadAskedMap, ratingDue, recordRatingAsked } from "../shared/pa-rating";
 import { aiWeeklyReport } from "../shared/support-ai-log";
 
 /** Кто отправляет вопрос об оценке — регистрирует обработчик Business (у него подключение). */
@@ -55,7 +55,10 @@ async function askRatings(tg: TelegramClient, dialogs: Dialog[], mode: Mode): Pr
   const sent: string[] = [];
   for (const d of [...dialogs].sort((a, b) => (b.date ?? 0) - (a.date ?? 0))) {
     if (sent.length >= RATING_CAP) break;
-    const last = d.message;
+    if (!d.message || nowS - (d.date ?? 0) > RATING_BEFORE_S) continue;
+    // Закреп, «закрепил», автоответ Telegram — не ответ поддержки (14.12.2026, AYCJDZJ:
+    // оценку спросили через час после закрепа, хотя клиентке никто не ответил).
+    const last = await realTail(tg, d);
     if (!last) continue;
     const tgId = String((d.entity as Api.User).id);
     const lastText = last.message ?? "";
@@ -64,7 +67,7 @@ async function askRatings(tg: TelegramClient, dialogs: Dialog[], mode: Mode): Pr
     if (!last.out && !isClosure(lastText)) continue;
     const msgs = await tg.getMessages(d.entity as Api.User, { limit: 15 }).catch(() => []);
     const incoming = msgs.find((m) => !m.out);
-    const prev = !last.out ? msgs.find((m) => m.out) : null;
+    const prev = !last.out ? msgs.find((m) => m.out && !isDeskNoise(deskView(m)!)) : null;
     // Последнее решение ИИ в чате — передача человеку? Тогда вопрос ещё не решён.
     const lastAi = await db.aiSupportLog.findFirst({
       where: { channel: "tg_pa", peerKey: `tg:${tgId}` }, orderBy: { createdAt: "desc" }, select: { action: true },
@@ -301,13 +304,21 @@ async function sweepOnce(mode: Mode): Promise<PaDeskResult> {
     result.folders[key] = want.length;
     if (await syncFolder(tg, list, { id: DESK_FOLDERS[key].id, title: titleOf(key), color: FOLDER_COLOR[key] }, want, mode)) result.foldersUpdated++;
   }
-  const waiting = dialogs.filter((d) => {
-    const age = now - (d.date ?? 0);
-    return d.message && !d.message.out && age >= WAIT_MIN * 60 && age < WAIT_MAX_H * 3600
-      // Наша реакция на последнее сообщение клиента — тоже ответ.
-      && !answeredByReaction(d.message.reactions as never)
-      && !hearted.has(String((d.entity as Api.User).id));
-  }).slice(0, FOLDER_CAP);
+  // Ответом считается только то, что написал человек или ИИ: закреп, «закрепил»,
+  // автоответ «нет на месте» и вопрос об оценке клиента из папки не убирают (14.12.2026).
+  const waiting: Dialog[] = [];
+  for (const d of dialogs) {
+    if (waiting.length >= FOLDER_CAP) break;
+    if (!d.message || now - (d.date ?? 0) >= WAIT_MAX_H * 3600) continue;
+    const tail = await realTail(tg, d);
+    if (!tail || tail.out) continue;
+    const age = now - (tail.date ?? 0);
+    if (age < WAIT_MIN * 60 || age >= WAIT_MAX_H * 3600) continue;
+    // Наша реакция на последнее сообщение клиента — тоже ответ.
+    if (answeredByReaction(tail.reactions as never)) continue;
+    if (hearted.has(String((d.entity as Api.User).id))) continue;
+    waiting.push(d);
+  }
   result.waiting = waiting.length;
   if (await syncFolder(tg, list, WAIT_FOLDER, waiting, mode)) result.foldersUpdated++;
 
@@ -395,17 +406,84 @@ async function autoHearts(tg: TelegramClient, dialogs: Dialog[], mode: Mode): Pr
 export async function reactPaMessage(tgId: string, messageId: number, emoji: string): Promise<boolean> {
   if (paDeskMode() !== "on") return false;
   const tg = await getClient();
-  let peer = await tg.getInputEntity(Number(tgId)).catch(() => null);
-  if (!peer) {
-    // Сущности ещё нет в кэше сессии (новый клиент) — она есть в свежих диалогах.
-    const d = (await tg.getDialogs({ limit: 50 })).find((x: Dialog) =>
-      x.isUser && x.entity instanceof Api.User && String(x.entity.id) === tgId);
-    peer = d?.inputEntity ?? null;
-  }
+  const peer = await paPeer(tg, tgId);
   if (!peer) return false;
   await tg.invoke(new Api.messages.SendReaction({ peer, msgId: messageId, reaction: [new Api.ReactionEmoji({ emoticon: emoji })] }));
   return true;
 }
+
+/** Флаги шума для `isDeskNoise`: автоответ Telegram (`offline`) и служебное «закрепил». */
+function deskFlags(m: unknown): { auto: boolean; service: boolean } {
+  return {
+    auto: Boolean((m as { offline?: boolean }).offline),
+    service: m instanceof Api.MessageService,
+  };
+}
+
+/** Последнее сообщение диалога в виде, понятном `isDeskNoise`. */
+function deskView(m: Api.Message | Api.MessageService | undefined | null) {
+  if (!m) return null;
+  return { out: Boolean(m.out), text: (m as Api.Message).message ?? null, ...deskFlags(m) };
+}
+
+const tailCache = new WeakMap<Dialog, Promise<Api.Message | null>>();
+
+/**
+ * Последнее НАСТОЯЩЕЕ сообщение чата (14.12.2026): если последним стоит закреп,
+ * «закрепил сообщение», автоответ Telegram или вопрос об оценке — смотрим
+ * историю глубже. Для «⏰ Без ответа» и тихой оценки: ответом считается только
+ * то, что написал человек или ИИ.
+ */
+function realTail(tg: TelegramClient, d: Dialog): Promise<Api.Message | null> {
+  // Диалоги приходят заново каждый проход — кэш по объекту живёт ровно один проход:
+  // папка и оценка смотрят один и тот же хвост одним походом в историю.
+  const hit = tailCache.get(d);
+  if (hit) return hit;
+  const run = (async () => {
+    const last = d.message as Api.Message | Api.MessageService | undefined;
+    const view = deskView(last);
+    if (!view) return null;
+    if (!isDeskNoise(view)) return last as Api.Message;
+    const msgs = await tg.getMessages(d.entity as Api.User, { limit: 12 }).catch(() => []);
+    return (msgs.find((m) => !isDeskNoise(deskView(m)!)) as Api.Message | undefined) ?? null;
+  })();
+  tailCache.set(d, run);
+  return run;
+}
+
+/** Собеседник аккаунта по tgId: из кэша сессии, а нового клиента — из свежих диалогов. */
+async function paPeer(tg: TelegramClient, tgId: string): Promise<Api.TypeInputPeer | null> {
+  const cached = await tg.getInputEntity(Number(tgId)).catch(() => null);
+  if (cached) return cached;
+  const d = (await tg.getDialogs({ limit: 50 })).find((x: Dialog) =>
+    x.isUser && x.entity instanceof Api.User && String(x.entity.id) === tgId);
+  return d?.inputEntity ?? null;
+}
+
+/**
+ * 📤 Запасной путь ответа клиенту — от имени самого аккаунта (14.12.2026,
+ * AYCJDZJ). Ответ ИИ уходит через Business-подключение бота; если Telegram его
+ * не принял, раньше ошибка оставалась строкой в логе, а журнал ИИ уже записал
+ * «ответил сам» — клиентка так и сидела с одним закрепом. Аккаунт пишет в свои
+ * чаты всегда, поэтому второй попыткой шлём его подключением. `false` — аккаунт
+ * выключен или чат не нашёлся.
+ */
+export async function paSendAsAccount(tgId: string, text: string): Promise<boolean> {
+  if (paDeskMode() !== "on") return false;
+  const tg = await getClient();
+  const peer = await paPeer(tg, tgId);
+  if (!peer) return false;
+  const sent = await tg.sendMessage(peer, { message: text, linkPreview: false });
+  // В переписке для ИИ это ответ бота, а не «[менеджер]»: иначе «менеджер на связи»
+  // глушил бы бота на шаге ключа (`key-quiet.ts`). Память процесса — после рестарта
+  // такие ответы снова видны как ответ человека, это безопасная сторона.
+  if (sent?.id) {
+    sentByBotViaAccount.add(sent.id);
+    if (sentByBotViaAccount.size > 500) sentByBotViaAccount.delete(sentByBotViaAccount.values().next().value as number);
+  }
+  return true;
+}
+const sentByBotViaAccount = new Set<number>();
 
 /**
  * 🧠 Последние сообщения чата для ИИ-воркера (30.11.2026, HWCNGCD): и клиент, и
@@ -415,19 +493,15 @@ export async function reactPaMessage(tgId: string, messageId: number, emoji: str
 export async function paChatTranscript(tgId: string, limit = 24): Promise<ChatTurn[] | null> {
   if (paDeskMode() === "off") return null;
   const tg = await getClient();
-  let peer = await tg.getInputEntity(Number(tgId)).catch(() => null);
-  if (!peer) {
-    const d = (await tg.getDialogs({ limit: 50 })).find((x: Dialog) =>
-      x.isUser && x.entity instanceof Api.User && String(x.entity.id) === tgId);
-    peer = d?.inputEntity ?? null;
-  }
+  const peer = await paPeer(tg, tgId);
   if (!peer) return null;
   const msgs = await tg.getMessages(peer, { limit });
   return transcriptTurns(msgs.map((m) => ({
     out: Boolean(m.out),
     text: m.message ?? null,
     // Сообщение от бота через Business-подключение помечено его id (слой 177+).
-    viaBot: Boolean((m as unknown as { viaBusinessBotId?: unknown }).viaBusinessBotId),
+    viaBot: Boolean((m as unknown as { viaBusinessBotId?: unknown }).viaBusinessBotId) || sentByBotViaAccount.has(m.id),
+    ...deskFlags(m),
     media: Boolean(m.media) && !(m.media instanceof Api.MessageMediaWebPage),
     date: m.date ?? 0,
   })));
@@ -796,6 +870,9 @@ export async function runPaResponseStats(): Promise<ResponseStats | null> {
       const msgs = await tg.getMessages(d.entity as Api.User, { limit: 60, offsetDate: Math.floor(day.to + 6 * 3600) });
       const chat: ChatMsg[] = msgs
         .filter((m) => m.date >= day.from - 6 * 3600)
+        // Закреп и автоответ «нет на месте» — не ответ: иначе обращение без ответа
+        // попадало в «ответил человек за 0 мин» (14.12.2026).
+        .filter((m) => !isDeskNoise(deskView(m)!))
         .map((m) => ({ date: m.date, out: Boolean(m.out), viaBot: Boolean((m as unknown as { viaBusinessBotId?: unknown }).viaBusinessBotId) }));
       turns.push(...chatTurns(chat, day.from, day.to));
     } catch (error) {

@@ -104,8 +104,8 @@ export default function WBInstructionV2({
   // WB is fixed by the activated card. SITE/BOT can edit the desired amount at
   // the calculation step, therefore their expected gamepass price follows `nom`.
   const expectedPrice = calcPrice(mode === "WB" ? nomDefault : nom);
-  /** Что предлагаем создать — один пасс на всю сумму, любой номинал
-   *  (11.12.2026; до этого выше 1500 шли части по донору). */
+  /** Что предлагаем создать руками — до 1500 один пасс, больше — части не
+   *  крупнее 1500 на руки (2000 → 1500 + 500; владелец 14.12.2026). */
   const createTargets = idealTargetsFor(mode === "WB" ? nomDefault : nom)
     .map((amount) => ({ price: calcPrice(amount), amount }));
   /** Шаги «найди пасс» и «зачем бот» идут ПОСЛЕ инструкции и продолжают её

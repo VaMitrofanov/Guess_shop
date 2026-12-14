@@ -78,7 +78,7 @@ import { resolveWbOrderSource } from "../../../../../bots/shared/wb-order-source
 import { gamepassAutocreateEnabled } from "@/lib/gamepass-autocreate-flag";
 import { verifyGamePassKeyViaBridge } from "@/lib/roblox-gamepass-create";
 import { createPassesWithKey } from "@/lib/gamepass-key-create";
-import { createTargetsFor } from "@/lib/gamepass-plan";
+import { createTargetsFor, passPricesText } from "@/lib/gamepass-plan";
 import { rememberRobloxApiKey } from "@/lib/roblox-api-key-store";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { notifyAdminsKeyCreated, passNeedsHands } from "@/lib/gamepass-key-admin-notify";
@@ -2793,7 +2793,8 @@ export async function POST(req: NextRequest) {
     const confirmed = verdict.account?.name ?? verdict.username ?? nick;
     // Набор — ЭТАЛОННЫЙ под номинал (как в боте и в кабинете), а не «чего не
     // хватает на аккаунте»: лишний пасс никому не мешает, а неудобный для
-    // выкупа — мешает. У сайтового заказа пасс всегда один.
+    // выкупа — мешает. По ключу — стандартные пассы 200/300/500/1000/1500
+    // (14.12.2026): 800 → 500 + 300, 2000 → 1500 + 500.
     const targets = createTargetsFor(order.amount);
 
     if (body.dryRun === true) {
@@ -3358,14 +3359,15 @@ export async function POST(req: NextRequest) {
     /* 12.12.2026 (заказ на 1000): после снятия в заказе оставался пасс ПЕРВОЙ части —
        на 300 из 1000. Заказ так и стоял «К выкупу», а сторож цены кричал
        «429 ≠ 1429». Ничего не куплено и пасс заказа — только часть суммы →
-       заказ снова ждёт один пасс на всю сумму. После частичного выкупа не
+       заказ снова ждёт пасс(ы) на всю сумму. После частичного выкупа не
        трогаем: там сверка руками (строка в заметке). */
     const headPart = splitParts.find((p) => order.gamepassUrl && order.gamepassUrl.includes(p.gamepassId)) ?? splitParts[0];
     const backToWaiting = purchased.length === 0
       && ["PENDING", "REJECTED", "ERROR"].includes(order.status)
       && Boolean(headPart) && headPart.amount < order.amount;
-    const needPrice = expectedGamepassPrice(order.amount);
-    const waitLine = backToWaiting ? `\n[ЖДЁМ-ПАСС ${stamp}] нужен один пасс на ${needPrice} R$` : "";
+    // Что просить: до 1500 один пасс, больше — части не крупнее 1500 (14.12.2026).
+    const needPrice = passPricesText(order.amount);
+    const waitLine = backToWaiting ? `\n[ЖДЁМ-ПАСС ${stamp}] нужно: ${needPrice}` : "";
 
     const clearNote = ((order.adminNote ? order.adminNote + "\n" : "") + line + waitLine).slice(0, 2000);
     const waitMove = backToWaiting
@@ -3388,7 +3390,7 @@ export async function POST(req: NextRequest) {
       ok: true,
       hadPurchased: purchased.length,
       message: backToWaiting
-        ? `Разбиение снято. Пасс заказа был только на часть суммы — заказ снова ждёт один пасс на ${needPrice} R$.`
+        ? `Разбиение снято. Пасс заказа был только на часть суммы — заказ снова ждёт геймпасс: ${needPrice}.`
         : null,
     });
   }

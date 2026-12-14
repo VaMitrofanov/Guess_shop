@@ -42,7 +42,7 @@ const SCAN_STEP_MS = 750;
 interface CreatedPass { gamePassId: number; priceInRobux: number; name?: string }
 
 export interface KeyCreateProps {
-  /** Что нужно создать: одна цена — один пасс, две — пара под номинал 2000. */
+  /** Что создаём по ключу: стандартные пассы под номинал (`createTargetsFor`: 800 → 500 + 300). */
   targets: CreateTarget[];
   /** Ник аккаунта — по нему мост находит опыт, на котором создавать пасс. */
   nick: string;
@@ -598,7 +598,9 @@ export default function KeyCreate({ targets, nick, code, initialPlatform = "mobi
       <div className="wbi-keyfield">
         <label htmlFor="rb-apikey">Вставь ключ сюда</label>
         <p className="wbi-keyhint">
-          Создадим {prices.length > 1 ? "два пасса" : "пасс"} на <b>{prices.join(" и ")} R$</b> и сразу
+          {/* Состав набора не расписываем (владелец 14.12.2026): по ключу 800 R$ —
+              это пассы на 500 и 300, человеку важна только сумма. */}
+          Создадим {prices.length > 1 ? "геймпассы" : "геймпасс"} на <b>{targets.reduce((sum, t) => sum + t.amount, 0).toLocaleString("ru-RU")} R$</b> сами и сразу
           поставим {prices.length > 1 ? "их" : "его"} в продажу. Ключ хранится у нас
           зашифрованным — чтобы поправить геймпасс без тебя и сделать всё сразу в следующий раз.
           Доступа к аккаунту он не даёт.

@@ -43,7 +43,7 @@ describe("ключ из чата WB", () => {
     const r = await handleWbChatKey(db, { eventId: "e1", marketplaceOrderId: "m1", wbCode: "TM6MZJ3", rawText: KEY }, { sendWb, apply, channel: async () => null, orderCard: jest.fn().mockResolvedValue(undefined), alertAdmins: jest.fn().mockResolvedValue(undefined) });
     expect(r).toBe("applied");
     expect(apply.mock.calls[0][1]).toMatchObject({ key: KEY, nick: "Acmvpo" });
-    expect(sendWb.mock.calls[0][1]).toContain("1429 R$ на аккаунте Acmvpo");
+    expect(sendWb.mock.calls[0][1]).toContain("геймпасс создали сами на аккаунте Acmvpo");
     expect(sendWb.mock.calls[0][1]).not.toContain(KEY);
   });
 

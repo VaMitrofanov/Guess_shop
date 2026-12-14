@@ -179,13 +179,25 @@ export function accountCheckLines(opts: {
   return lines;
 }
 
-/** Что создаём по ключу — одной строкой. */
+/** «геймпасс» / «геймпассы» — по числу частей. */
+const passWord = (count: number): string => (count > 1 ? "геймпассы" : "геймпасс");
+
+/**
+ * Что создаём по ключу — одной строкой. Состав набора клиенту не расписываем
+ * (владелец 14.12.2026: «не надо уведомлять каждый шаг — приняли, создали,
+ * выкупили»): пассы по ключу делаем сами, человеку важна только сумма.
+ */
 function needLine(targets: CreateTarget[]): string {
-  if (targets.length === 1) {
-    return `👉 <b>Нужен геймпасс за ${nf(targets[0].price)} R$</b> — с него придёт ${nf(targets[0].amount)} R$`;
-  }
   const sum = targets.reduce((acc, t) => acc + t.amount, 0);
-  return `👉 <b>Нужны два геймпасса: ${targets.map((t) => nf(t.price)).join(" и ")} R$</b> — с них придёт ${nf(sum)} R$`;
+  return targets.length > 1
+    ? `👉 <b>Нужны геймпассы на ${nf(sum)} R$</b>`
+    : `👉 <b>Нужен геймпасс на ${nf(sum)} R$</b>`;
+}
+
+/** Что создать руками — цены всех частей: «2 143 и 715 R$». */
+function pricesList(targets: readonly CreateTarget[]): string {
+  const prices = targets.map((t) => nf(t.price));
+  return prices.length > 1 ? `${prices.slice(0, -1).join(", ")} и ${prices[prices.length - 1]}` : prices[0] ?? "0";
 }
 
 /**
@@ -298,11 +310,13 @@ export function questResultScreen(opts: {
   }
 
   if (keyEnabled) {
-    // По ключу создаём эталонный набор под номинал (`createTargetsFor`), а не
+    // По ключу создаём стандартный набор под номинал (`createTargetsFor`), а не
     // «чего не хватает»: свой мелкий пасс клиента в заказ не идёт.
-    lines.push(needLine(createTargetsFor(amount)), "");
+    const keyTargets = createTargetsFor(amount);
+    const many = keyTargets.length > 1;
+    lines.push(needLine(keyTargets), "");
     if (storedKey) {
-      lines.push("✨ Ключ от этого аккаунта уже у нас — создаём геймпасс сами, это минута. Делать ничего не нужно.");
+      lines.push(`✨ Ключ от этого аккаунта уже у нас — создаём ${many ? "геймпассы" : "геймпасс"} сами, это минута. Делать ничего не нужно.`);
       return {
         text: lines.join("\n"),
         rows: [[{ id: QUEST.nick, label: "✏️ Это не мой аккаунт", tone: "secondary" }]],
@@ -310,7 +324,7 @@ export function questResultScreen(opts: {
       };
     }
     lines.push(
-      "<b>Сделаем его сами.</b> Пришлите ключ из приложения Roblox — минута, пароль не нужен:",
+      `<b>Сделаем ${many ? "их" : "его"} сами.</b> Пришлите ключ из приложения Roblox — минута, пароль не нужен:`,
       ...keyStepsShort(),
       "",
       "🔒 Ключ умеет только создать игру и геймпасс — к аккаунту и паролю доступа не даёт.",
@@ -340,7 +354,7 @@ export function questResultScreen(opts: {
     lines.push("", "⚠️ ЧТО НУЖНО СДЕЛАТЬ");
     lines.push(create.length === 1
       ? `Выставить ${parts.length > 0 ? "ещё один геймпасс" : "один геймпасс"} ценой <b>${nf(create[0].price)} R$</b> — с него придёт ${nf(create[0].amount)} R$.`
-      : `Нужны два геймпасса: <b>${nf(create[0].price)} R$</b> и <b>${nf(create[1].price)} R$</b> — вместе ровно <b>${nf(amount)} R$</b>.`);
+      : `Нужны геймпассы: <b>${pricesList(create)} R$</b> — вместе ровно <b>${nf(amount)} R$</b>.`);
   }
   lines.push("", "Способа два — выберите любой, результат одинаковый.");
   return {
@@ -374,11 +388,16 @@ export function gateCheckSummary(opts: {
     lines.push("✅ Подходящий геймпасс уже есть — после подписки останется подтвердить заказ");
     return lines;
   }
-  const targets = keyEnabled ? createTargetsFor(amount) : targetsToCreate(plan);
+  if (keyEnabled) {
+    // По ключу делаем сами — без состава набора (владелец 14.12.2026).
+    lines.push(`👉 Геймпасс на ${nf(amount)} R$ — сделаем за вас`);
+    return lines;
+  }
+  const targets = targetsToCreate(plan);
   const what = targets.length > 1
-    ? `Нужны два геймпасса: ${targets.map((t) => nf(t.price)).join(" и ")} R$`
+    ? `Нужны геймпассы: ${pricesList(targets)} R$`
     : `Нужен геймпасс за ${nf(targets[0]?.price ?? 0)} R$`;
-  lines.push(`👉 ${what} — ${keyEnabled ? (targets.length > 1 ? "сделаем их за вас" : "сделаем его за вас") : "после подписки покажу, как его сделать"}`);
+  lines.push(`👉 ${what} — после подписки покажу, как ${targets.length > 1 ? "их" : "его"} сделать`);
   return lines;
 }
 
@@ -429,9 +448,9 @@ export function questForkScreen(opts: {
   const lines = [
     "Выберите, КАК СДЕЛАЕМ",
     "",
-    `<b>${many ? "Нужно два геймпасса" : "Как сделаем геймпасс?"}</b>`,
+    `<b>${many ? `Нужно ${targets.length} геймпасса` : "Как сделаем геймпасс?"}</b>`,
     many
-      ? `Нужны два: на <b>${targets[0].price}</b> и <b>${targets[1].price} R$</b>. Способ один на оба — результат одинаковый.`
+      ? `Нужны геймпассы на <b>${pricesList(targets)} R$</b>. Способ один на все — результат одинаковый.`
       : `Нужен один геймпасс за <b>${targets[0]?.price ?? 0} R$</b>. Сделать его можно ${keyEnabled ? "тремя способами" : "двумя способами"} — результат одинаковый.`,
     "",
   ];
@@ -510,8 +529,7 @@ export function questKeyScreen(opts: {
   gamesVisibility?: GamesVisibility | null;
 }): QuestScreen {
   const { targets, wbCode, nick, withPhotos = false, platform = "mobile", backTo } = opts;
-  const prices = targets.map((t) => t.price);
-  const many = prices.length > 1;
+  const total = targets.reduce((acc, t) => acc + t.amount, 0);
 
   const text = [
     "🔑 СДЕЛАЕМ ЗА ВАС",
@@ -536,7 +554,7 @@ export function questKeyScreen(opts: {
     "   ✅ <b>Проверьте себя:</b> два блока — <b>game-passes</b> с плашкой write и <b>universe</b> с плашкой write. Пустая рамка = права нет. Если рядом есть и read — не страшно",
     "5. <b>Save &amp; Generate Key</b> → галочка <b>I understand the security risks</b> → <b>Copy Key To Clipboard</b>",
     "",
-    `Пришлите ключ следующим сообщением — создадим ${many ? `два пасса на <b>${prices.join(" и ")} R$</b>` : `пасс на <b>${prices[0] ?? 0} R$</b>`} и сразу поставим в продажу.`,
+    `Пришлите ключ следующим сообщением — создадим ${passWord(targets.length)} на <b>${nf(total)} R$</b> сами и сразу поставим в продажу.`,
     "",
     // Владелец 12.12.2026: ключ не секрет — без «удалите сообщение». Одна строка
     // для родителя: что ключ умеет и чего не умеет.
@@ -561,16 +579,16 @@ export function questKeyScreen(opts: {
  * с тремя способами — одна строка: ничего делать не нужно.
  */
 export function questStoredKeyWorkingText(prices: number[], nick: string): string {
-  const what = prices.length > 1 ? `два геймпасса — на ${prices.join(" и ")} R$` : `геймпасс на ${prices[0]} R$`;
   const safeNick = nick.replace(/[<>&]/g, "");
-  return `✨ Ключ от аккаунта <b>${safeNick}</b> уже у нас — создаём ${what} сами. Делать ничего не нужно: напишем, когда заказ будет принят.`;
+  return `✨ Ключ от аккаунта <b>${safeNick}</b> уже у нас — создаём ${passWord(prices.length)} сами. Делать ничего не нужно: напишем, когда заказ будет принят.`;
 }
 
-/** Ключ принят, пассы создаются. */
+/**
+ * Ключ принят, пассы создаются. Без цен и числа пассов (владелец 14.12.2026:
+ * «приняли, создали, выкупили» — каждый пасс клиенту не расписываем).
+ */
 export function questKeyWorkingText(prices: number[]): string {
-  return prices.length > 1
-    ? `🔑 Ключ принят. Создаём два геймпасса — на ${prices.join(" и ")} R$…`
-    : `🔑 Ключ принят. Создаём геймпасс на ${prices[0]} R$…`;
+  return `🔑 Ключ принят. Создаём ${passWord(prices.length)}…`;
 }
 
 /** Кадр «нужна строка ровно universe» — пометки нарисованы на самой картинке. */

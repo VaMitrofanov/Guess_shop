@@ -18,7 +18,7 @@ export const TEST_CODES: { code: string; denomination: number }[] = [
   { code: "TEST700", denomination: 700  }, // → pass 1000 (exact)
   { code: "TEST800", denomination: 800  }, // → pass 1143
   { code: "TST1000", denomination: 1000 }, // → pass 1429
-  { code: "TST2000", denomination: 2000 }, // → pass 2858
+  { code: "TST2000", denomination: 2000 }, // → пассы 2143 + 715 (часть ≤ 1500 на руки)
   { code: "TST3000", denomination: 3000 }, // → pass 4286
   { code: "TST5000", denomination: 5000 }, // → pass 7143
 ];

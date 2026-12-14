@@ -220,9 +220,10 @@ describe("вердикты покупателю", () => {
     expect(keyCreateVerdict("nick_not_found").retry).toBe(true);
   });
 
-  test("успех называет цены созданных пассов", () => {
-    expect(keyCreateSuccessText([143])).toContain("143");
-    expect(keyCreateSuccessText([1000, 1000])).toContain("два пасса");
+  test("успех — без цен и числа пассов, с аккаунтом (владелец 14.12.2026)", () => {
+    expect(keyCreateSuccessText([143])).toBe("Геймпасс создан и уже стоит в продаже.");
+    expect(keyCreateSuccessText([715, 429], "Nick")).toBe("Геймпассы созданы на аккаунте Nick и уже стоят в продаже.");
+    expect(keyCreateSuccessText([715, 429], "Nick")).not.toMatch(/715|429/);
   });
 });
 
@@ -321,7 +322,7 @@ describe("номинал 2000 по ключу", () => {
 
   // Набор, а не один пасс: так бывает, когда аккаунт уже держит часть суммы.
   test("набор из двух цен → на мост уходят ровно 2143 и 715", async () => {
-    expect(targetsToCreate(planFromOwned(2000, [])).map((t) => t.price)).toEqual([2858]);
+    expect(targetsToCreate(planFromOwned(2000, [])).map((t) => t.price)).toEqual([2143, 715]);
     const prices = [2143, 715];
 
     mockCreate

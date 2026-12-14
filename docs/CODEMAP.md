@@ -20,8 +20,8 @@
 |---|---|---|
 | Чат WB (DBS) | `bots/shared/wb-delivery-sync.ts` (синк, код доставки, ссылка), `wb-chat-gamepass.ts`, `wb-chat-key.ts`, `wb-gate-link.ts` (тексты и ссылка `/wb/<код>`) | A D |
 | Инструкция `/guide` | `src/app/guide/` — `GuideClient.tsx` (фазы intro → gate → instruction), `GamepassCheck.tsx`, `KeyCreate.tsx`, `PlaceSteps.tsx`, `WBInstructionV2.tsx`; вход `/wb/[...slug]` → `/guide?source=wb&skip=1&code=…` | A C E |
-| Telegram-бот | `bots/tg/handlers.ts` (~8,5 тыс. строк), `bots/tg/session.ts` — шаги клиента в памяти (16 таблиц + просьба по ключу и счёт промахов, `key-wait.ts`) | A D E |
-| ВК-бот | `bots/vk/handlers.ts` (~6,2 тыс.), своя память шагов; лимиты клавиатуры 40 символов / 10 кнопок / 6 рядов | A D E |
+| Telegram-бот | `bots/tg/handlers.ts` (~8,5 тыс. строк), `bots/tg/session.ts` — шаги клиента в памяти (15 таблиц + счёт промахов); шаг ключа и просьба по ключу — с копией в базе (`key-wait.ts` → `durable-map.ts`, переживают выкат) | A D E |
+| ВК-бот | `bots/vk/handlers.ts` (~6,2 тыс.), своя память шагов (шаг ключа и просьба — с копией в базе, как в TG); лимиты клавиатуры 40 символов / 10 кнопок / 6 рядов | A D E |
 | Поддержка PA и ИИ | `bots/tg/pa-*.ts`, `bots/shared/pa-ai-support.ts`, `support-workflow.ts` — пересказывают путь словами; клиент GramJS аккаунта PA — только с `gramjs-entity-cache.ts` (кэш сущностей без утечки, OOM раз в ~38 ч до 13.12) | A E |
 | Витрина, касса, ЛК | `src/app/checkout`, `src/app/dashboard`, прямые заказы, коды | D E |
 
@@ -34,7 +34,7 @@
 | Блок | Главные файлы |
 |---|---|
 | Заказ: «живой», статус, заморозка, пометки | `bots/shared/order-status.ts` (группы статусов, переходы, `moveOrder()`), `active-order.ts` (живой заказ), `order-hold.ts`, `buyout-gate.ts`, `order-*.ts` |
-| Геймпасс и ключ | `bots/shared/gamepass-plan.ts` (план и разбивка), `gamepass-acceptance.ts` (правило приёма), `gamepass-quest.ts` (экраны квеста в ботах), `key-album.ts` (альбом «как выпустить ключ» — файлы в образе ботов), `key-no-order.ts` (ключ без заказа: права сразу), `gamepass-autocreate.ts`, `key-scopes.ts` (права ключа), `roblox-api-key-store.ts` (ключ: `state`, `scopes`), `key-outcomes.ts` (исходы строками), `no-place.ts`, `gp-autopickup.ts` |
+| Геймпасс и ключ | `bots/shared/gamepass-plan.ts` (план и разбивка; часть ≤ 1500, по ключу — стандартные 200/300/500/1000/1500), `gamepass-acceptance.ts` (правило приёма), `gamepass-quest.ts` (экраны квеста в ботах), `key-album.ts` (альбом «как выпустить ключ» — файлы в образе ботов), `key-no-order.ts` (ключ без заказа: права сразу), `gamepass-autocreate.ts`, `key-scopes.ts` (права ключа), `roblox-api-key-store.ts` (ключ: `state`, `scopes`), `key-outcomes.ts` (исходы строками), `no-place.ts`, `gp-autopickup.ts` |
 | Выкуп | `src/lib/rbxruby-buyout.ts`, `buyout-*.ts`, `src/lib/browser-purchase.ts` |
 | Клиент | `bots/shared/order-contacts.ts`, `account-merge.ts`, `buyer-contact.ts`, `src/lib/capture-nick.ts` |
 | Деньги | `src/lib/wb-api.ts`, `src/lib/tinkoff.ts`, `bots/shared/payment-outbox.ts` |
@@ -101,7 +101,10 @@
 
 - Пасс принимаем, если он **в продаже и цена совпадает**; закрытая игра роли не играет —
   `gamepass-acceptance.ts`, одна проверка на все входы.
-- Цена пасса = номинал ÷ 0,7 (вверх). Разбивка — не больше двух частей по 500+ (`gamepass-plan.ts`).
+- Цена пасса = номинал ÷ 0,7 (вверх). Часть — не больше 1500 на руки; руками просим до двух пассов,
+  по ключу — стандартные 200/300/500/1000/1500, минимум штук; готовый пасс на всю сумму принимаем (`gamepass-plan.ts`).
+- Шаг клиента, который должен пережить выкат, — `DurableMap` (`durable-map.ts`, строка `WbSyncCursor` на
+  человека): обычный `Map` в памяти забывается при каждом деплое.
 - Ключ — ровно две строки прав: `game-pass:write` и `universe:write` (`key-scopes.ts`).
 - Брошенная оплата старше 2 ч — не живой заказ (`active-order.ts`).
 - После отказа (REJECTED) покупатель может сменить пасс; после выкупа — нет (`CHANGEABLE_ORDER_STATUSES`).

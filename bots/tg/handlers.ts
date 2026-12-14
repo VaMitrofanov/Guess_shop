@@ -4273,7 +4273,7 @@ async function handleApiKeyInput(bot: Telegraf, ctx: any, raw: string): Promise<
 
   // Годный ключ упёрся не в себя — сохраняем, воркер применит сам (`parked-key.ts`).
   const parked = outcome.created.length === 0
-    ? await parkRobloxKey(db, { key, nick: pending.nick, error: outcome.error, tgId: ctx.from.id, wbCode: pending.wbCode })
+    ? await parkRobloxKey(db, { key, nick: pending.nick, error: outcome.error, tgId: ctx.from.id, wbCode: pending.wbCode, scopes: outcome.keyScopes })
     : false;
   // Отложенный ключ при сбое Roblox — «ключ принят», без «попробуйте ещё раз» (11.12.2026).
   let verdict = parked ? keyParkedVerdict(outcome.error) : keyCreateVerdict(outcome.error);
@@ -4448,7 +4448,7 @@ async function handleDirectApiKeyInput(bot: Telegraf, ctx: any, raw: string): Pr
     return;
   }
 
-  const parked = await parkRobloxKey(db, { key, nick: pending.nick, error: outcome.error, tgId: ctx.from.id });
+  const parked = await parkRobloxKey(db, { key, nick: pending.nick, error: outcome.error, tgId: ctx.from.id, scopes: outcome.keyScopes });
   const verdict = parked ? keyParkedVerdict(outcome.error, { autoRetry: false }) : keyCreateVerdict(outcome.error);
   if (verdict.needsGameLink) heldGameKeys.hold(ctx.from.id, key);
   else heldGameKeys.drop(ctx.from.id);

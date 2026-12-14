@@ -27,6 +27,7 @@ import { Telegraf } from "telegraf";
 import { startBridgeServer } from "../shared/bridge";
 import { db } from "../shared/db";
 import { prismaCreatedUniverseStore, setCreatedUniverseStore } from "../shared/roblox";
+import { restoreKeySteps } from "./session";
 
 console.log("🚀 DEPLOY_VERSION: 4.0 - LOYALTY_HARD_SYNC");
 
@@ -95,6 +96,12 @@ registerChatMember(bot); // must be after other handlers; fires when user joins 
 // Игра, созданная ключом, — в базе (12.12.2026): мост создаёт игры здесь, и
 // перезапуск между «создали игру» и «создали пасс» не должен давать вторую.
 setCreatedUniverseStore(prismaCreatedUniverseStore(db as never));
+
+// Шаг ключа и последняя просьба по ключу переживают выкат (Волна 2, 14.12.2026).
+void restoreKeySteps(db as never).then(
+  (r) => console.log(`[TG] шаг ключа из базы: ${r.steps}, просьб: ${r.asks}`),
+  (err: Error) => console.warn("[TG] шаг ключа из базы не поднят — работаем на памяти:", err?.message ?? err),
+);
 
 // ── Bridge server ────────────────────────────────────────────────────────────
 // Always start when VALIDATOR_KEY is set — works as provider (Singapore) or as

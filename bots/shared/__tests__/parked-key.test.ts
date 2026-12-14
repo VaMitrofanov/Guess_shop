@@ -53,14 +53,17 @@ describe("отложенный ключ (8L3JCD5)", () => {
     expect(orderTakesParkedKey({ status: "PENDING" })).toBe(false);
   });
 
-  it("игра появилась — пасс привязан, заморозка не снята, покупателю текст про проверку", async () => {
-    create.mockResolvedValue({ created: [{ gamePassId: 111, priceInRobux: 1715 }] });
+  it("игра появилась — пассы привязаны, заморозка не снята, покупателю текст про проверку", async () => {
+    // 1200 по ключу — стандартные пассы 1000 + 200 (владелец 14.12.2026).
+    create.mockResolvedValue({ created: [{ gamePassId: 111, priceInRobux: 1429 }, { gamePassId: 112, priceInRobux: 286 }] });
     const db = fakeDb(order);
     const d = deps();
     const r = await runParkedKeySweep(db, d);
     expect(r.applied).toBe(1);
+    expect(create.mock.calls[0][0].targets).toEqual([1429, 286]);
     const upd = db.wbOrder.update.mock.calls[0][0];
     expect(upd.data.gamepassUrl).toContain("111");
+    expect(db.wbOrderGamepass.createMany).toHaveBeenCalled();
     expect(upd.data).not.toHaveProperty("heldAt");
     expect(d.sendBuyer.mock.calls[0][1]).toContain("проверяем вручную");
     expect(d.orderCard).toHaveBeenCalled();

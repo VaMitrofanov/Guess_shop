@@ -18,7 +18,7 @@ import type { Telegraf } from "telegraf";
 import { db } from "../shared/db";
 import { isRepeatEtaQuestion } from "../shared/robux-eta";
 import { isOrderStatusQuestion, paBotRedirectReply, paOrderReply } from "../shared/pa-business-reply";
-import { handleWithAi, handledDuringHandoff, operatorReplied, paAiMode, registerPaAiAdmin, rememberOperatorTurn, rememberTurn } from "./pa-ai";
+import { handleWithAi, handledDuringHandoff, operatorReplied, paAiMode, registerPaAiAdmin, rememberOperatorTurn, rememberTurn, takeAccountEcho } from "./pa-ai";
 import { registerPaGroup } from "./pa-group";
 import { registerReleaseNotes } from "./release-notes";
 import { registerWatchList } from "./watch-list";
@@ -31,6 +31,7 @@ import { registerNoticeStatsReport } from "./notice-stats-report";
 import { OPERATOR_LINK_RE, offerFromSupport, operatorLinkCommand, registerOrderContactActions } from "./order-contacts-tg";
 import { attachPassFromSupport } from "./pa-gamepass";
 import { setPaRatingSender } from "./pa-desk-worker";
+import { isDeskNoise } from "../shared/pa-desk";
 import { RATING_KEYBOARD, RATING_TEXT, ratingThanks, recordRatingVote } from "../shared/pa-rating";
 import { CODE_VIAS } from "../shared/order-contacts";
 
@@ -88,6 +89,10 @@ interface BusinessMessage {
   video?: unknown;
   voice?: unknown;
   sender_business_bot?: { id: number };
+  /** Автоответ Telegram Business («нет на месте», приветствие) — его шлёт не человек. */
+  is_from_offline?: boolean;
+  /** Служебное «закрепил сообщение» — без текста. */
+  pinned_message?: unknown;
 }
 
 export function paBusinessReplyEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -198,9 +203,14 @@ export function registerPaBusiness(bot: Telegraf): void {
           }).catch((e) => console.warn("[order-contacts] /привязать:", e instanceof Error ? e.message : e));
           return;
         }
-        // 📌 Закреп заказа ставит воркер от имени аккаунта — это не живой ответ оператора.
-        const isOrderPin = /^📌 Ваш(и)? заказ/.test(msg.text ?? "");
-        if (!msg.sender_business_bot && !isOrderPin) {
+        // 📌 Закреп заказа, «закрепил сообщение» и автоответ Telegram «нет на месте» —
+        // не живой ответ оператора (14.12.2026, AYCJDZJ): раньше автоответ включал
+        // «менеджер на связи» — ИИ молчал 10 минут, а пара «вопрос → автоответ»
+        // уходила в обучение как ответ оператора.
+        const noise = isDeskNoise({ out: true, text: msg.text ?? null, auto: msg.is_from_offline, service: Boolean(msg.pinned_message) })
+          // Ответ ИИ, ушедший запасным путём от аккаунта (`deliverReply`), — тоже не оператор.
+          || takeAccountEcho(msg.chat.id, msg.text);
+        if (!msg.sender_business_bot && !noise) {
           operatorAt.set(msg.chat.id, Date.now());
           operatorReplied(msg.chat.id, (msg.text ?? msg.caption ?? "").trim());
           rememberOperatorTurn(msg.chat.id, (msg.text ?? msg.caption ?? "").trim());

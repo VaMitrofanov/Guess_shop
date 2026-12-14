@@ -4,10 +4,11 @@
    Одно место, где живут два решения, которые раньше принимались вразнобой —
    инструкцией на сайте, ботом и админом руками:
 
-   1. **Сколько пассов просить создать под номинал.** Один на всю сумму
-      (11.12.2026). До этого заказ больше 1500 R$ дробился (2000 → 2143 + 715):
-      наши аккаунты-доноры держали по 1500 «чистых». Выкуп давно идёт через
-      площадку, и пасс на 2858 R$ она берёт целиком.
+   1. **Сколько пассов просить создать под номинал.** До 1500 R$ — один пасс,
+      больше — части не крупнее 1500 «чистых» (2000 → 1500 + 500, пассы за
+      2143 и 715). 11.12.2026 потолок снимали («один пасс на любую сумму»),
+      14.12.2026 владелец вернул: выкуп идёт с наших аккаунтов, и пасс до 1500
+      на руки берёт любой из них, а пасс на 2858 — только крупный.
 
    2. **Что делать с тем, что у покупателя уже выставлено.** Раньше страница
       спрашивала «создайте пасс ровно за N» и не смотрела на аккаунт вовсе. При
@@ -46,22 +47,41 @@ export const MIN_SPLIT_PART_ROBUX = 10;
 export const expectedGamepassPrice = (amount: number): number => Math.ceil(amount / 0.7);
 
 /**
- * Самая мелкая часть, которую автоматика берёт из уже выставленных пассов.
+ * Потолок ОДНОЙ части, которую мы просим или создаём сами, — робуксы на руки
+ * (решение владельца 14.12.2026, `docs/decisions/2026-12-14-split-1500.md`):
+ * «на любом аккаунте создаёшь 200, 300, 500, 1000 — и 1500 получается, это
+ * чистыми». Пасс до 1500 на руки (2143 R$) выкупает любой наш аккаунт, пасс на
+ * 2858 — только крупный, и заказы на 2000 с одним пассом в декабре выкупали
+ * руками. Кратности 500 больше нет: часть — любая от `MIN_AUTO_PART_ROBUX`.
  *
- * Потолка у части больше нет (11.12.2026): выкуп идёт через площадку (сайт /
- * RBXRUBY), и она берёт пасс на 2858 R$ целиком — Z6XQ2LL выкуплен одним пассом
- * за час. Раньше части были не больше 1500 и кратны 500: это держали наши
- * аккаунты-доноры (1500 «чистых» на аккаунт, огрызки после выкупа). Мельче
- * 100 R$ (самый мелкий номинал ВБ) пасс в набор не берём — это тестовые и
- * случайные пассы, ради которых не стоит делать отдельный выкуп.
+ * Уже присланный клиентом один пасс на всю сумму по-прежнему принимаем
+ * (`isAllowedPartAmount`): отказ в готовом пассе — потерянный заказ.
+ */
+export const MAX_PASS_NET = 1500;
+
+/**
+ * Самая мелкая часть. Мельче 100 R$ (самый мелкий номинал ВБ) пасс в набор не
+ * берём — это тестовые и случайные пассы, ради которых не стоит делать
+ * отдельный выкуп; и сами такую часть не создаём.
  */
 export const MIN_AUTO_PART_ROBUX = 100;
 
 /**
- * Годится ли пасс с таким номиналом частью заказа.
+ * Размеры пассов, которые мы создаём САМИ по ключу клиента — робуксы на руки
+ * (владелец 14.12.2026): «надо создавать именно 200, 300, 500, 1000 робуксов
+ * и 1500 (если ключ клиента у нас)». Такие пассы выкупает любой наш аккаунт;
+ * заказ раскладывается на них «умной сортировкой» — `keyPassSplit`.
+ */
+export const KEY_PASS_SIZES = [1500, 1000, 500, 300, 200] as const;
+const KEY_SIZE_SET = new Set<number>(KEY_PASS_SIZES);
+
+/**
+ * Годится ли пасс, ПРИСЛАННЫЙ покупателем, частью заказа.
  *
  * Весь заказ одним пассом — всегда. Часть набора — любая от `MIN_AUTO_PART_ROBUX`
- * до номинала заказа: какие пассы у покупателя уже есть, такими и собираем.
+ * до номинала заказа: что человек уже собрал, то и берём. Потолок 1500 —
+ * правило того, что мы ПРОСИМ и создаём (`idealTargetsFor`, `planFromOwned`),
+ * а не повод вернуть готовый набор.
  */
 export function isAllowedPartAmount(amount: number, orderAmount: number): boolean {
   if (!Number.isInteger(amount) || amount <= 0 || amount > orderAmount) return false;
@@ -80,13 +100,14 @@ export const MAX_AUTO_PARTS = 4;
 /**
  * Набор, который мы ПРЕДЛАГАЕМ сами из уже выставленных пассов (12.12.2026).
  *
- * 11.12 владелец снял потолок 1500 и просил «приоритет разбивке», когда у
- * покупателя есть крупные пассы: «2 гп по 1к или 1.5к и 500». А планировщик
- * брал до 4 частей от 100 R$ — и заказ на 1000 (12.12) собрал из четырёх
- * мелких пассов, один из них дважды. Это четыре выкупа вместо одного.
+ * Владелец просил «приоритет разбивке», когда у покупателя есть крупные пассы:
+ * «2 гп по 1к или 1.5к и 500». А планировщик брал до 4 частей от 100 R$ — и
+ * заказ на 1000 (12.12) собрал из четырёх мелких пассов, один из них дважды.
+ * Это четыре выкупа вместо одного.
  *
- * Теперь автоматика (сайт, боты, автоподхват) собирает не больше ДВУХ частей,
- * каждая — от 500 R$; иначе просим один пасс на всю сумму. То, что покупатель
+ * Теперь автоматика (сайт, боты, автоподхват) собирает не больше ДВУХ частей
+ * (или сколько частей в эталонном наборе, если их больше — 3200 = 1500 + 1500
+ * + 200), каждая — от 500 R$ и не больше `MAX_PASS_NET`. То, что покупатель
  * прислал сам, проверяет прежнее правило (`MAX_AUTO_PARTS`,
  * `isAllowedPartAmount`): отказывать в уже собранном наборе — терять заказ.
  */
@@ -105,13 +126,89 @@ export interface PlanOptions {
 }
 
 /**
- * Пассы, которые мы просим создать под этот номинал (в робуксах НА РУКИ):
- * всегда ОДИН на всю сумму — покупателю один пасс проще двух, а выкупает его
- * площадка целиком. Набор собираем только из того, что уже выставлено
- * (`planFromOwned`).
+ * Пассы, которые мы просим создать под этот номинал (в робуксах НА РУКИ).
+ *
+ * До `MAX_PASS_NET` — один пасс. Больше — куски по 1500 и остаток последней
+ * частью: 2000 → 1500 + 500, 2600 → 1500 + 1100. Остаток мельче
+ * `MIN_AUTO_PART_ROBUX` добираем из предыдущей части (1550 → 1450 + 100), чтобы
+ * не выпускать пасс на десяток робуксов.
+ *
+ * Руками покупатель создаёт не больше ДВУХ пассов — инструкция на сайте и в
+ * ботах ведёт ровно пару (`guide-steps.tsx`). Заказ больше 3000 R$ (бывает
+ * только на сайте) остаётся ОДНИМ пассом: обрезанный набор хуже — он не
+ * закрывает заказ вовсе. По ключу такие суммы делим сами (`keyPassSplit`).
  */
+export const MANUAL_MAX_PARTS = 2;
 export function idealTargetsFor(amount: number): number[] {
-  return [amount];
+  if (!Number.isInteger(amount) || amount <= MAX_PASS_NET) return [amount];
+  // Стандартная пара, если она есть (1700 → 1500 + 200, 2500 → 1500 + 1000):
+  // руками и по ключу просим одно и то же.
+  const standard = keyPassSplit(amount);
+  if (standard && standard.length <= MANUAL_MAX_PARTS) return standard;
+  if (Math.ceil(amount / MAX_PASS_NET) > MANUAL_MAX_PARTS) return [amount];
+  const chunks: number[] = [];
+  let rest = amount;
+  while (rest > MAX_PASS_NET) {
+    chunks.push(MAX_PASS_NET);
+    rest -= MAX_PASS_NET;
+  }
+  if (rest > 0 && rest < MIN_AUTO_PART_ROBUX) {
+    chunks[chunks.length - 1] -= MIN_AUTO_PART_ROBUX - rest;
+    rest = MIN_AUTO_PART_ROBUX;
+  }
+  if (rest > 0) chunks.push(rest);
+  return chunks;
+}
+
+/** Набор лучше: меньше частей, а при равном числе — крупные первыми. */
+function betterSplit(a: readonly number[], b: readonly number[]): boolean {
+  if (a.length !== b.length) return a.length < b.length;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] > b[i];
+  return false;
+}
+
+/**
+ * «Умная сортировка» заказа на стандартные пассы `KEY_PASS_SIZES` — для
+ * создания по ключу (владелец 14.12.2026: «при заказе 800 бот по ключу создаёт
+ * 500 и 300»). Минимум частей, при равном числе — крупные первыми:
+ * 800 → 500 + 300, 1200 → 1000 + 200, 2000 → 1500 + 500 (а не 1000 + 1000),
+ * 2600 → 1500 + 500 + 300 + 300.
+ *
+ * `null` — сумма на стандартные пассы не раскладывается (250, 590: все размеры
+ * кратны 100, а 100 из них не собрать) или нужно больше `MAX_AUTO_PARTS`
+ * частей. Тогда создаём эталонный набор `idealTargetsFor`.
+ */
+export function keyPassSplit(amount: number): number[] | null {
+  if (!Number.isInteger(amount) || amount <= 0 || amount > MAX_AUTO_PARTS * MAX_PASS_NET) return null;
+  let found: number[] | null = null;
+  const picked: number[] = [];
+  // Перебор по невозрастанию размеров: частей ≤ 4, размеров 5 — сотни вариантов.
+  const walk = (rest: number, from: number): void => {
+    if (rest === 0) {
+      if (!found || betterSplit(picked, found)) found = [...picked];
+      return;
+    }
+    if (picked.length === MAX_AUTO_PARTS) return;
+    for (let i = from; i < KEY_PASS_SIZES.length; i++) {
+      const size = KEY_PASS_SIZES[i];
+      if (size > rest) continue;
+      picked.push(size);
+      walk(rest - size, i);
+      picked.pop();
+    }
+  };
+  walk(amount, 0);
+  return found;
+}
+
+/** Цены пассов под номинал по эталонному набору: 2000 → [2143, 715]. */
+export function passPricesFor(amount: number): number[] {
+  return idealTargetsFor(amount).map(expectedGamepassPrice);
+}
+
+/** «2 143 + 715 R$» — цены пассов под номинал одной строкой для текстов клиенту. */
+export function passPricesText(amount: number): string {
+  return `${passPricesFor(amount).map((price) => price.toLocaleString("ru-RU")).join(" + ")} R$`;
 }
 
 export interface OwnedPass {
@@ -154,8 +251,16 @@ export type CheckPlan =
 
 const target = (amount: number): CreateTarget => ({ amount, price: expectedGamepassPrice(amount) });
 
-/** Пассы, которые вообще можно взять в заказ: продаются, свободны, не дороже номинала. */
+/**
+ * Пассы, которые вообще можно взять в заказ: продаются, свободны, не дороже
+ * номинала. Часть набора — от `minPart` до `MAX_PASS_NET` или стандартного
+ * размера (`KEY_PASS_SIZES`: такие создаём сами по ключу — 300 из набора
+ * 500 + 300 обязана засчитаться); пасс ровно на всю сумму берём любой (он уже
+ * есть — просить другой незачем).
+ */
 function usableCandidates(owned: readonly OwnedPass[], orderAmount: number, minPart: number): OwnedPass[] {
+  // Что просим создать, то и засчитываем — иначе цикл «создай ещё раз» (1600 → 1500 + 100).
+  const asked = new Set(idealTargetsFor(orderAmount));
   return owned.filter((pass) => {
     if (pass.isForSale === false) return false;
     if (pass.busyWith) return false;
@@ -163,7 +268,8 @@ function usableCandidates(owned: readonly OwnedPass[], orderAmount: number, minP
     // часть набора: покупателю нужно поправить цену, а не досоздавать 300.
     if (Math.abs(pass.price - orderAmount) <= 2 && netFromPrice(pass.price) !== orderAmount) return false;
     const amount = netFromPrice(pass.price);
-    return isAllowedPartAmount(amount, orderAmount) && (amount === orderAmount || amount >= minPart);
+    if (!isAllowedPartAmount(amount, orderAmount)) return false;
+    return amount === orderAmount || KEY_SIZE_SET.has(amount) || asked.has(amount) || (amount >= minPart && amount <= MAX_PASS_NET);
   });
 }
 
@@ -254,9 +360,12 @@ export function planFromOwned(
   owned: readonly OwnedPass[],
   options: PlanOptions = {},
 ): CheckPlan {
-  const maxParts = options.maxParts ?? AUTO_PLAN_MAX_PARTS;
+  const ideal = idealTargetsFor(orderAmount);
+  // Частей — сколько в эталонном наборе или в наборе по ключу, если их больше
+  // двух: набор, созданный нами (2600 = 1500 + 500 + 300 + 300), обязан собраться.
+  const maxParts = options.maxParts ?? Math.max(AUTO_PLAN_MAX_PARTS, ideal.length, keyPassSplit(orderAmount)?.length ?? 0);
   const minPart = options.minPart ?? AUTO_PLAN_MIN_PART;
-  const empty: CheckPlan = { kind: "empty", create: idealTargetsFor(orderAmount).map(target) };
+  const empty: CheckPlan = { kind: "empty", create: ideal.map(target) };
   if (!Number.isInteger(orderAmount) || orderAmount < MIN_SPLIT_PART_ROBUX) return empty;
 
   const candidates = usableCandidates(owned, orderAmount, minPart);
@@ -277,9 +386,9 @@ export function planFromOwned(
   // это уже не «достроить», а сделать заново.
   let bestRest = 0;
   let bestParts = Infinity;
-  // Недостающая часть — любая годная (`isAllowedPartAmount`): потолка и
-  // кратности больше нет, поэтому перебираем все остатки подряд.
-  for (let rest = orderAmount - minPart; rest >= minPart; rest--) {
+  // Недостающая часть — одна, не крупнее `MAX_PASS_NET` (кратности нет):
+  // перебираем остатки подряд. Не влезает в одну часть — создаём набор заново.
+  for (let rest = Math.min(orderAmount - minPart, MAX_PASS_NET); rest >= minPart; rest--) {
     const covered = table.best[orderAmount - rest];
     if (!Number.isFinite(covered) || covered > maxParts - 1) continue;
     // При равном числе частей берём БОЛЬШИЙ остаток: покупателю в любом случае
@@ -298,14 +407,17 @@ export function planFromOwned(
 }
 
 /**
- * Пассы, которые создаём САМИ по ключу покупателя: один на всю сумму.
+ * Пассы, которые создаём САМИ по ключу покупателя: стандартные размеры
+ * `KEY_PASS_SIZES` «умной сортировкой» (`keyPassSplit`: 800 → 500 + 300,
+ * 2000 → 1500 + 500); сумма, которая на них не раскладывается, — эталонный
+ * набор `idealTargetsFor`.
  *
  * Что уже лежит на аккаунте, здесь не важно — руками покупатель ничего не
- * делает, а лишний пасс никому не мешает. До 11.12.2026 по ключу создавался
- * донорский набор (2000 → 2143 + 715).
+ * делает, а лишний пасс никому не мешает. 11–14.12.2026 по ключу создавался
+ * один пасс на всю сумму (2858 за 2000) — такой берёт не каждый наш аккаунт.
  */
 export function createTargetsFor(amount: number): CreateTarget[] {
-  return idealTargetsFor(amount).map(target);
+  return (keyPassSplit(amount) ?? idealTargetsFor(amount)).map(target);
 }
 
 /** Робуксы, которые уже закрыты выставленными пассами. */

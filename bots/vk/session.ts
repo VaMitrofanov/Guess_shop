@@ -11,10 +11,13 @@
  *
  * Storage: in-memory Map (VK numeric user ID → state).
  * On process restart the bot re-derives state from the DB (see handlers.ts).
+ * AWAITING_API_KEY и последняя просьба по ключу с 14.12.2026 — ещё и копией
+ * в базе (`durable-map.ts`): шаг ключа переживает выкат.
  */
 
 import { createHeldApiKeyStore, createKeyOwnerSwitchStore } from "../shared/held-api-key";
-import { createKeyAskStore } from "../shared/key-wait";
+import type { DurableDb } from "../shared/durable-map";
+import { createKeyAskStore, durableKeyAsks, durableKeySteps } from "../shared/key-wait";
 import type { OwnedPass, PlanPart } from "../shared/gamepass-plan";
 import type { GamesVisibility } from "../shared/roblox-owned-games";
 
@@ -74,7 +77,11 @@ export const keyOwnerSwitch = createKeyOwnerSwitchStore();
  * О чём бот просил последним отказом по ключу (13.12.2026, `key-wait.ts`):
  * повтор на «не то» — про то же самое, а не всегда «жду ссылку на игру».
  */
-export const keyAsks = createKeyAskStore();
+const keyAskMap = durableKeyAsks("vk");
+export const keyAsks = createKeyAskStore(undefined, undefined, keyAskMap);
+
+/** Копия шага ключа в базе: остальные шаги ВК по-прежнему только в памяти. */
+const keySteps = durableKeySteps("vk");
 
 export function getState(vkUserId: number): VKState | undefined {
   return store.get(vkUserId);
@@ -82,10 +89,31 @@ export function getState(vkUserId: number): VKState | undefined {
 
 export function setState(vkUserId: number, state: VKState): void {
   store.set(vkUserId, state);
+  if (state.type === "AWAITING_API_KEY") {
+    keySteps.set(vkUserId, { wbCode: state.wbCode, denomination: state.denomination, nick: state.nick });
+  } else {
+    keySteps.delete(vkUserId);
+  }
 }
 
 export function clearState(vkUserId: number): void {
   store.delete(vkUserId);
+  keySteps.delete(vkUserId);
+}
+
+/**
+ * Шаг ключа и последняя просьба — из базы после выката (Волна 2, 14.12.2026).
+ * Шаг, который человек успел сменить за секунды старта, не перетираем.
+ */
+export async function restoreKeySteps(db: DurableDb): Promise<{ steps: number; asks: number }> {
+  const [, asks] = await Promise.all([keySteps.hydrate(db), keyAskMap.hydrate(db)]);
+  let steps = 0;
+  for (const [id, step] of keySteps) {
+    if (store.has(id)) continue;
+    store.set(id, { type: "AWAITING_API_KEY", wbCode: step.wbCode, denomination: step.denomination, nick: step.nick });
+    steps += 1;
+  }
+  return { steps, asks };
 }
 
 /**

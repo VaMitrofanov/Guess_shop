@@ -104,8 +104,9 @@ export function normalizeParts(
     if (only && (String(only.gamepassId) !== gamepassId || Number(only.amount) !== orderAmount)) {
       return { ok: false, code: "BAD_SPLIT", message: "Единственная часть должна закрывать весь заказ выбранным геймпассом" };
     }
-    // Один пасс закрывает заказ любого номинала (11.12.2026): потолок 1500
-    // держали наши доноры, площадка пасс на 2858 R$ берёт целиком.
+    // Готовый пасс на всю сумму принимаем любой (14.12.2026): потолок 1500 —
+    // правило того, что мы ПРОСИМ и создаём (`MAX_PASS_NET`), а отказ в уже
+    // созданном пассе — потерянный заказ.
     return { ok: true, parts: [{ gamepassId, amount: orderAmount }] };
   }
   if (rawParts.length > MAX_AUTO_PARTS) {

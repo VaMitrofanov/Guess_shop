@@ -1,7 +1,9 @@
 /**
  * Разметка чатов поддержки @RobloxBank_PA (12.11.2026).
  */
-import { answeredByReaction, badReviewMark, deskDecision, heartTarget, isThanksLike, type HeartMsg, isDeskLabel, nextContactName, type DeskOrder, looksLikeCredentials, transcriptTurns, CREDENTIALS_MASK, type ChatMsg } from "../pa-desk";
+import { answeredByReaction, badReviewMark, deskDecision, heartTarget, isThanksLike, type HeartMsg, isDeskLabel, nextContactName, type DeskOrder, looksLikeCredentials, transcriptTurns, CREDENTIALS_MASK, type ChatMsg, isDeskNoise, lastRealMessage, AUTO_MARK } from "../pa-desk";
+import { pinText } from "../pa-pin";
+import { RATING_TEXT } from "../pa-rating";
 
 const o = (over: Partial<DeskOrder> = {}): DeskOrder => ({
   wbCode: "ZT8BW8D", amount: 500, status: "COMPLETED", createdAt: new Date("2026-11-10T10:00:00Z"),
@@ -189,5 +191,45 @@ describe("переписка для ИИ (HWCNGCD, 30.11.2026)", () => {
     expect(looksLikeCredentials("IKEA8043 1875981605", "Пришлите ссылку на геймпасс")).toBe(false);
     const turns = transcriptTurns([m({ text: "IKEA8043 qwerty123", date: 2 }), m({ out: true, text: ask, date: 1 })]);
     expect(turns[1].text).toBe(CREDENTIALS_MASK);
+  });
+});
+
+describe("шум автоматики ≠ ответ поддержки (14.12.2026, AYCJDZJ)", () => {
+  const m = (over: Partial<ChatMsg>): ChatMsg => ({ out: false, text: "", viaBot: false, media: false, date: 1_765_650_000, ...over });
+  const pin = pinText([{ wbCode: "AYCJDZJ", amount: 1000, status: "AWAITING_GAMEPASS", createdAt: new Date("2026-12-11T20:59:00Z"), completedAt: null, heldAt: null, robloxUsername: "Ariannach11" }], Date.parse("2026-12-13T19:32:00Z"));
+
+  it("закреп, «закрепил», автоответ Telegram и вопрос об оценке — шум", () => {
+    expect(pin).toMatch(/^📌 Ваш заказ/);
+    expect(isDeskNoise({ out: true, text: pin })).toBe(true);
+    expect(isDeskNoise({ out: true, text: null, service: true })).toBe(true);
+    expect(isDeskNoise({ out: true, text: "Здравствуйте! Уже смотрим ваш вопрос и заказ — ответим здесь, в этом чате.", auto: true })).toBe(true);
+    expect(isDeskNoise({ out: true, text: RATING_TEXT })).toBe(true);
+  });
+
+  it("живой ответ и любое сообщение клиента — не шум", () => {
+    expect(isDeskNoise({ out: true, text: "Да, поможем. Ключ у нас уже сохранён…" })).toBe(false);
+    expect(isDeskNoise({ out: false, text: pin })).toBe(false);
+    expect(isDeskNoise({ out: false, text: "Можете помочь?", auto: true })).toBe(false);
+  });
+
+  it("последнее настоящее сообщение — вопрос клиентки под закрепом и автоответом", () => {
+    const chat = [
+      m({ out: true, text: null, service: true, date: 5 }),
+      m({ out: true, text: pin, date: 4 }),
+      m({ out: true, text: "Уже смотрим ваш вопрос", auto: true, date: 3 }),
+      m({ text: "Не получается по вашим шагам сделать все. Можете помочь?", date: 2 }),
+      m({ out: true, viaBot: true, text: "Пришлите ключ", date: 1 }),
+    ];
+    expect(lastRealMessage(chat)?.text).toBe("Не получается по вашим шагам сделать все. Можете помочь?");
+    expect(lastRealMessage([m({ out: true, text: pin })])).toBeNull();
+  });
+
+  it("автоответ в переписке для ИИ — «[автоответ]», не «[менеджер]»", () => {
+    const turns = transcriptTurns([
+      m({ out: true, text: pin, date: 3 }),
+      m({ out: true, text: "Уже смотрим ваш вопрос и заказ", auto: true, date: 2 }),
+      m({ text: "Можете помочь?", date: 1 }),
+    ]);
+    expect(turns.map((t) => t.text)).toEqual(["Можете помочь?", `${AUTO_MARK} Уже смотрим ваш вопрос и заказ`]);
   });
 });

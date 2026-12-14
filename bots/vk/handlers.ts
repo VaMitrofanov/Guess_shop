@@ -4584,7 +4584,7 @@ async function handleVkApiKeyInput(
 
   // Годный ключ упёрся не в себя — сохраняем, воркер применит сам (`parked-key.ts`).
   const parked = outcome.created.length === 0
-    ? await parkRobloxKey(db, { key, nick: pending.nick, error: outcome.error, vkId: vkUserId, wbCode: pending.wbCode })
+    ? await parkRobloxKey(db, { key, nick: pending.nick, error: outcome.error, vkId: vkUserId, wbCode: pending.wbCode, scopes: outcome.keyScopes })
     : false;
   // Отложенный ключ при сбое Roblox — «ключ принят», без «попробуйте ещё раз» (11.12.2026).
   let verdict = parked ? keyParkedVerdict(outcome.error) : keyCreateVerdict(outcome.error);
@@ -5345,7 +5345,7 @@ async function handleVkDirectApiKey(ctx: MessageContext, vkUserId: number, raw: 
   const outcome = await createPassesByKey({ apiKey: key, nick: st.robloxUsername, targets: st.targets, game });
 
   if (outcome.created.length === 0) {
-    const parked = await parkRobloxKey(db, { key, nick: st.robloxUsername, error: outcome.error, vkId: vkUserId });
+    const parked = await parkRobloxKey(db, { key, nick: st.robloxUsername, error: outcome.error, vkId: vkUserId, scopes: outcome.keyScopes });
     const verdict = parked ? keyParkedVerdict(outcome.error, { autoRetry: false }) : keyCreateVerdict(outcome.error);
     if (verdict.needsGameLink) heldGameKeys.hold(vkUserId, key);
     else heldGameKeys.drop(vkUserId);

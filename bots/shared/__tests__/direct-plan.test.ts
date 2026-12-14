@@ -26,8 +26,8 @@ describe("разбор аккаунта в прямом заказе", () => {
     expect(parts?.map((p) => p.amount)).toEqual([1500, 500]);
   });
 
-  test("ключ создаёт один пасс на сумму, как квест ВБ", () => {
-    expect(directKeyTargets(2000).map((t) => t.price)).toEqual([2858]);
+  test("ключ создаёт стандартные пассы, как квест ВБ (2000 → 1500 + 500)", () => {
+    expect(directKeyTargets(2000).map((t) => t.price)).toEqual([2143, 715]);
     expect(directKeyTargets(500).map((t) => t.price)).toEqual([715]);
   });
 

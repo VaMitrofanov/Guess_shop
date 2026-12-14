@@ -251,11 +251,51 @@ export interface ChatMsg {
   media: boolean;
   /** Unix-секунды. */
   date: number;
+  /**
+   * Автоответ Telegram Business — «нет на месте» или приветствие (флаг
+   * `offline` у сообщения). Его шлёт сам Telegram, а не человек (14.12.2026,
+   * AYCJDZJ): «Уже смотрим ваш вопрос» в 02:28 по Вьетнаму считался ответом
+   * менеджера — ИИ решил, что заказом занимаются, а чат пропал из «Без ответа».
+   */
+  auto?: boolean;
+  /** Служебное сообщение Telegram («закрепил сообщение») — у него нет текста. */
+  service?: boolean;
 }
 
 export interface ChatTurn { role: "user" | "assistant"; text: string; at: number }
 
 export const OPERATOR_MARK = "[менеджер]";
+/** Автоответ Telegram Business в переписке для модели: это не человек. */
+export const AUTO_MARK = "[автоответ]";
+
+/** Начало закрепа заказа (`pa-pin.ts`) и вопроса об оценке (`pa-rating.ts`). */
+const PIN_HEAD_RE = /^📌 Ваш(и)? заказ/;
+const RATING_HEAD = "Как вам ответ поддержки?";
+
+/**
+ * Не ответ поддержки, а шум автоматики: закреп заказа, служебное «закрепил
+ * сообщение», автоответ Telegram «нет на месте»/приветствие, вопрос об оценке.
+ *
+ * Правило одно на всех, кто решает «ответили ли мы человеку»: папка
+ * «⏰ Без ответа», тихая оценка, переписка для ИИ и «менеджер на связи» в боте.
+ * До 14.12.2026 каждое такое сообщение считалось нашим ответом (AYCJDZJ: после
+ * закрепа чат исчез из «Без ответа», а через час клиентке пришло «Как вам ответ
+ * поддержки?», хотя ей так никто и не помог).
+ */
+export function isDeskNoise(m: Pick<ChatMsg, "out" | "text" | "auto" | "service">): boolean {
+  if (!m.out) return false;
+  if (m.auto || m.service) return true;
+  const text = (m.text ?? "").trim();
+  return PIN_HEAD_RE.test(text) || text.startsWith(RATING_HEAD);
+}
+
+/**
+ * Последнее НАСТОЯЩЕЕ сообщение чата: сообщения от свежего к старому (как
+ * отдаёт getMessages), шум автоматики пропускаем. `null` — в окне только шум.
+ */
+export function lastRealMessage<T extends Pick<ChatMsg, "out" | "text" | "auto" | "service">>(newestFirst: readonly T[]): T | null {
+  return newestFirst.find((m) => !isDeskNoise(m)) ?? null;
+}
 export const CREDENTIALS_MASK = "[прислал данные для входа — скрыто]";
 
 const ASKS_LOGIN_RE = /логин|парол|данные для входа|войти в (ваш )?аккаунт|вход в аккаунт/i;
@@ -281,8 +321,13 @@ export function transcriptTurns(newestFirst: ChatMsg[]): ChatTurn[] {
   for (const m of [...newestFirst].reverse()) {
     const raw = (m.text ?? "").trim() || (m.media ? "[фото/файл]" : "");
     if (!raw) continue;
-    // Закреп «📌 Ваш заказ» ставит автоматика — для модели это шум.
-    if (m.out && /^📌 Ваш(и)? заказ/.test(raw)) continue;
+    if (m.out && m.auto) {
+      // Автоответ Telegram: клиент его видел, но писал его не человек (14.12.2026).
+      out.push({ role: "assistant", text: `${AUTO_MARK} ${raw}`, at: m.date * 1000 });
+      continue;
+    }
+    // Закреп «📌 Ваш заказ» и вопрос об оценке ставит автоматика — для модели это шум.
+    if (isDeskNoise(m)) continue;
     if (m.out) {
       lastOut = raw;
       out.push({ role: "assistant", text: m.viaBot ? raw : `${OPERATOR_MARK} ${raw}`, at: m.date * 1000 });

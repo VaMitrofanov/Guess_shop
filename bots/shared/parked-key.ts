@@ -77,6 +77,12 @@ export async function parkRobloxKey(
     vkId?: string | number | null;
     userId?: string | null;
     wbCode?: string | null;
+    /**
+     * Права ключа по introspect (`keyScopes` исхода). Без них у отложенного ключа
+     * в базе пустой список, и «чего не хватает» видно только ручной проверкой
+     * (14.12.2026, AYCJDZJ: ключ ждал universe → write, а в базе — `{}`).
+     */
+    scopes?: string[] | null;
   },
 ): Promise<boolean> {
   try {
@@ -104,6 +110,7 @@ export async function parkRobloxKey(
       orderId: order?.id ?? null,
       result: `${PARKED_PREFIX}${input.error}`,
       createdPasses: 0,
+      ...(Array.isArray(input.scopes) ? { scopes: input.scopes } : {}),
     });
     if (saved === "skipped") return false;
     // Новый ключ главнее прошлых (12.12.2026): прежние отложенные ключи того же
@@ -283,10 +290,10 @@ export async function runParkedKeySweep(db: Db, deps: ParkedSweepDeps): Promise<
     const heldReason = isOrderHeld(order) ? (order.heldReason ?? "заморожен") : null;
     if (complete) {
       const user = row.user ?? { tgId: null, vkId: null };
-      const prices = created.map((c) => `${c.priceInRobux} R$`).join(" + ");
+      // Без цен и числа пассов (владелец 14.12.2026: «приняли, создали, выкупили»).
       const text = heldReason
         ? heldOrderBuyerText(heldReason, order.wbCode)
-        : `🔑 Игра появилась — геймпасс создали сами по вашему ключу: ${prices} на аккаунте ${row.robloxUsername}.\n\n` +
+        : `🔑 Игра появилась — ${created.length > 1 ? "геймпассы создали" : "геймпасс создали"} сами по вашему ключу на аккаунте ${row.robloxUsername}.\n\n` +
           `👍 От вас больше ничего не нужно: заказ в очереди на выкуп, как только выкупим — напишем сюда.\n\nКод ВБ: ${order.wbCode}`;
       await deps.sendBuyer(user, text, order.wbCode).catch(() => {});
       await deps.orderCard?.({ ...order, gamepassUrl: headUrl, robloxUsername: order.robloxUsername ?? row.robloxUsername }, { heldReason, parts: created.length }).catch(() => {});

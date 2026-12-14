@@ -39,7 +39,7 @@ import {
   robuxForGamepassPrice,
 } from "@/lib/gamepass-search-view";
 import { parseGamepassRef } from "@/lib/gamepass-id";
-import { MAX_AUTO_PARTS, planFromOwned } from "@/lib/gamepass-plan";
+import { MAX_AUTO_PARTS, MAX_PASS_NET, passPricesText, planFromOwned } from "@/lib/gamepass-plan";
 import styles from "./checkout.module.css";
 
 const MIN_ROBUX = 100;
@@ -89,8 +89,14 @@ type CustomerRobloxProfileLike = KnownRobloxAccount;
 
 const normalizeAmount = (value: string) => Math.min(MAX_ROBUX, Math.max(MIN_ROBUX, Number.parseInt(value, 10) || 1000));
 const grossPassPrice = (amount: number) => Math.ceil(amount / 0.7);
-/** Цена пасса под сумму — один пасс на любой номинал (потолка 1500 нет с 11.12.2026). */
-const passPriceText = (amount: number) => `${grossPassPrice(amount).toLocaleString("ru-RU")} R$`;
+/**
+ * Цены пассов под сумму: до 1500 — один пасс, больше — части не крупнее 1500
+ * на руки («2 143 + 715 R$», решение владельца 14.12.2026). Готовый пасс на всю
+ * сумму страница по-прежнему принимает — его подбирает `expectedPassPrice`.
+ */
+const passPriceText = (amount: number) => passPricesText(amount);
+/** Сумма делится на несколько пассов — подписи во множественном числе. */
+const isSplitAmount = (amount: number) => amount > MAX_PASS_NET;
 
 /** Часть заказа на стороне страницы: пасс, его номинал и что показать человеку. */
 type CheckoutPlanPart = { gamepassId: string; amount: number; name?: string; price?: number };
@@ -121,9 +127,9 @@ function CheckoutContent() {
   /**
    * Набор пассов, посчитанный инструкцией: `parts=ID:НОМИНАЛ,ID:НОМИНАЛ`.
    *
-   * Так на сайт приезжает та же разбивка, что коридор ВБ давно шлёт в
-   * `select-gamepass`: заказ на 2000 закрывается парой 1500 + 500, потому что
-   * один пасс на 2858 R$ не может выкупить ни один донор (у них 1500 «чистых»).
+   * Так на сайт приезжает та же разбивка, что коридор ВБ шлёт в
+   * `select-gamepass`: заказ на 2000 закрывается парой 1500 + 500 — пасс до
+   * 1500 на руки выкупает любой наш аккаунт (`MAX_PASS_NET`).
    */
   const rememberedParts = parsePartsParam(searchParams.get("parts"));
   /** `bonus=0` — покупатель отказался от бонуса (в инструкции или раньше здесь). */
@@ -817,7 +823,7 @@ function CheckoutContent() {
       <Checkbox checked={useBonus} onChange={(event) => toggleBonus(event.target.checked)} />
       <span>
         Добавить бонус <b>+{availableBonus.toLocaleString("ru-RU")} R$</b> бесплатно — придёт{" "}
-        {(robux + availableBonus).toLocaleString("ru-RU")} R$, пасс нужен за{" "}
+        {(robux + availableBonus).toLocaleString("ru-RU")} R$, {isSplitAmount(robux + availableBonus) ? "пассы нужны за" : "пасс нужен за"}{" "}
         {passPriceText(robux + availableBonus)}
         {" "}(без бонуса — {passPriceText(robux)}).
       </span>
@@ -1081,7 +1087,9 @@ function CheckoutContent() {
                     ? `${planSummary} R$ — каждую часть выкупаем отдельно`
                     : effectivePass
                       ? `${effectivePass.name} · ${Number(effectivePass.price).toLocaleString("ru-RU")} R$`
-                      : `Нужен геймпасс за ${expectedPassPrice.toLocaleString("ru-RU")} R$ — создай его по инструкции или вставь Pass ID ниже.`}
+                      : isSplitAmount(orderTotal)
+                        ? `Нужны геймпассы по ${passPriceText(orderTotal)} — создай их по инструкции или вставь Pass ID ниже.`
+                        : `Нужен геймпасс за ${expectedPassPrice.toLocaleString("ru-RU")} R$ — создай его по инструкции или вставь Pass ID ниже.`}
                 </small>
               </span>
               {!searching && !passReady && <Link href={guideHref(username)}>Инструкция</Link>}
@@ -1116,7 +1124,7 @@ function CheckoutContent() {
               <div><span>Получишь</span><strong>{orderTotal.toLocaleString("ru-RU")} R$</strong></div>
               {appliedBonus > 0 && <div><span>Из них бонус</span><strong>+{appliedBonus.toLocaleString("ru-RU")} R$</strong></div>}
               <div><span>Аккаунт</span><strong>@{username}</strong></div>
-              <div><span>Цена геймпасса</span><strong>{passPriceText(orderTotal)}</strong></div>
+              <div><span>{isSplitAmount(orderTotal) ? "Цены геймпассов" : "Цена геймпасса"}</span><strong>{passPriceText(orderTotal)}</strong></div>
               <div><span>Твой курс</span><strong>{formatCustomerRate(customerRate)} ₽/R$</strong></div>
               {!!quote?.discountKopecks && <div><span>Скидка</span><strong>−{(quote.discountKopecks / 100).toLocaleString("ru-RU")} ₽</strong></div>}
             </div>
@@ -1212,7 +1220,7 @@ function CheckoutContent() {
             <div className={styles.summaryRows}>
               {appliedBonus > 0 && <div><span>Из них бонус</span><strong>+{appliedBonus.toLocaleString("ru-RU")} R$</strong></div>}
               <div><span>Стоимость</span><strong>{priceLoading ? "…" : `${price.toLocaleString("ru-RU")} ₽`}</strong></div>
-              <div><span>Цена геймпасса</span><strong>{passPriceText(orderTotal)}</strong></div>
+              <div><span>{isSplitAmount(orderTotal) ? "Цены геймпассов" : "Цена геймпасса"}</span><strong>{passPriceText(orderTotal)}</strong></div>
               <div><span>Аккаунт</span><strong>{username || "Не выбран"}</strong></div>
               <div>
                 <span>{planIsSet ? "Геймпассы" : "Геймпасс"}</span>

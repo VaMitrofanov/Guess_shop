@@ -17,7 +17,7 @@ import { escapeHtml, tgDeliveryOutcome, tgSend, vkCanReceive, vkSend } from "./n
 import { notifyBuyerViaWbChat } from "./wb-chat-notify";
 import { gamepassAutocreateEnabled } from "./gamepass-autocreate-flag";
 import { looksLikeApiKey } from "./gamepass-autocreate";
-import { passPriceFor } from "./wb-question-templates";
+import { passPricesFor } from "./gamepass-plan";
 import { isOrderHeld } from "./held-order-notice";
 import { KEY_ORDER_SELECT, applyKeyToOrder, isKeyFault, orderTakesParkedKey, parkRobloxKey } from "./parked-key";
 
@@ -166,8 +166,9 @@ export const wbKeyTexts = {
     `${WB_KEY_MARK}Ключ получили. Чтобы создать геймпасс на нужный аккаунт, пришлите сюда ваш ник Roblox (латиницей), а потом ключ ещё раз.`,
   alreadyHasPass: () =>
     `${WB_KEY_MARK}Ключ получили, но геймпасс для заказа у нас уже есть — ничего делать не нужно.`,
+  // Без цен и числа пассов (владелец 14.12.2026: «приняли, создали, выкупили»).
   applied: (prices: number[], nick: string) =>
-    `${WB_KEY_MARK}Ключ сработал — геймпасс создали сами: ${prices.map((p) => `${p} R$`).join(" + ")} на аккаунте ${nick}.\n\nОт вас больше ничего не нужно: заказ в очереди на выкуп, как выкупим — напишем сюда.`,
+    `${WB_KEY_MARK}Ключ сработал — ${prices.length > 1 ? "геймпассы создали" : "геймпасс создали"} сами на аккаунте ${nick}.\n\nОт вас больше ничего не нужно: заказ в очереди на выкуп, как выкупим — напишем сюда.`,
   held: (nick: string) =>
     `${WB_KEY_MARK}Ключ сработал — геймпасс на аккаунте ${nick} создали и сохранили, заново делать ничего не нужно. Заказ сейчас на ручной проверке у менеджера; как проверим и выкупим — напишем сюда.`,
   partial: () =>
@@ -183,8 +184,8 @@ export const wbKeyTexts = {
     `${WB_KEY_MARK}В ключе выбрана похожая строка — universe.commerce-product или legacy-universes, а игру на аккаунте ${nick} создаёт ровно universe → write.\n\nприложение Roblox → ☰ слева вверху → Create → лупа → api → API Extensions (или create.roblox.com) → в списке API Keys ваш ключ → в поле Select API System выберите строку ровно universe → отметьте universe:write → сохраните кнопкой внизу. Потом пришлите ключ сюда ещё раз (сделали новый — пришлите новый), и мы сразу создадим геймпасс.`,
   retryLater: () =>
     `${WB_KEY_MARK}Ключ получили, но Roblox прямо сейчас не дал создать геймпасс. Повторим сами в течение часа и напишем сюда.`,
-  badKey: (price: number) =>
-    `${WB_KEY_MARK}Roblox не узнал этот ключ. Чаще всего его скопировали не целиком: скопируйте ещё раз кнопкой Copy Key To Clipboard и пришлите сюда одним сообщением. Если ключ удаляли или делали заново — пришлите тот, что сейчас стоит в списке API Keys. Или создайте геймпасс ценой ${price} R$ и пришлите его ID.`,
+  badKey: (prices: number[]) =>
+    `${WB_KEY_MARK}Roblox не узнал этот ключ. Чаще всего его скопировали не целиком: скопируйте ещё раз кнопкой Copy Key To Clipboard и пришлите сюда одним сообщением. Если ключ удаляли или делали заново — пришлите тот, что сейчас стоит в списке API Keys. ${prices.length > 1 ? `Или создайте геймпассы ценой ${prices.join(" и ")} R$ и пришлите их ID.` : `Или создайте геймпасс ценой ${prices[0] ?? 0} R$ и пришлите его ID.`}`,
   keyDisabled: () =>
     `${WB_KEY_MARK}Roblox говорит, что этот ключ выключен или у него закончился срок. Включите его в списке API Keys или сделайте новый и пришлите сюда.`,
   badScope: () =>
@@ -200,12 +201,12 @@ export const wbKeyTexts = {
 };
 
 /** Ответ в чат WB по коду отказа. `parked` — ключ сохранён и применится сам. */
-export function wbKeyFailText(error: string | undefined, nick: string, price: number, parked: boolean): string {
+export function wbKeyFailText(error: string | undefined, nick: string, prices: number[], parked: boolean): string {
   switch (error) {
     case "no_universe": return wbKeyTexts.noGame(nick);
     case "games_hidden": return wbKeyTexts.gamesHidden(nick);
     case "scope_wrong_universe": return wbKeyTexts.wrongUniverse(nick);
-    case "bad_key": return wbKeyTexts.badKey(price);
+    case "bad_key": return wbKeyTexts.badKey(prices);
     case "key_disabled": return wbKeyTexts.keyDisabled();
     case "bad_scope": return wbKeyTexts.badScope();
     case "bad_scope_write": return wbKeyTexts.badScopeWrite();
@@ -328,7 +329,8 @@ export async function handleWbChatKey(
 
   const error = applied.error;
   const parked = await (deps.park ?? parkRobloxKey)(db, { key: usedKey, nick, error, userId: order.userId, wbCode: order.wbCode });
-  const text = wbKeyFailText(error, nick, passPriceFor(order.amount), parked);
+  // Цены — для ручного пути: до 1500 один пасс, больше — части (`passPricesFor`).
+  const text = wbKeyFailText(error, nick, passPricesFor(order.amount), parked);
   if (!parked && !isKeyFault(error) && error !== "nick_not_found") {
     await alert(`🔑 <b>Ключ из чата WB не сработал</b> — ${esc(order.wbCode)}\nНик <code>${esc(nick)}</code>, отказ <code>${esc(String(error ?? "?"))}</code>. Покупателю ответили «передали коллеге».`).catch(() => {});
   }

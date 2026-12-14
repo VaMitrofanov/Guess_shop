@@ -7,7 +7,8 @@
  */
 
 import { createHeldApiKeyStore, createKeyOwnerSwitchStore } from "../shared/held-api-key";
-import { createKeyAskStore, createMissCounter } from "../shared/key-wait";
+import type { DurableDb } from "../shared/durable-map";
+import { createKeyAskStore, createMissCounter, durableKeyAsks, durableKeySteps } from "../shared/key-wait";
 import type { DirectRequote } from "../shared/direct-requote";
 import type { OwnedPass, PlanPart } from "../shared/gamepass-plan";
 import type { GamesVisibility } from "../shared/roblox-owned-games";
@@ -161,18 +162,13 @@ export const questPlans = new Map<number, QuestPlanState>();
  * Open Cloud ключ, а не ник и не ссылка. Стейт отдельный, потому что ключ
  * приходит обычным текстом и его нельзя спутать с чем-то ещё: сообщение с ним
  * бот удаляет сразу после чтения.
+ *
+ * С 14.12.2026 шаг переживает выкат: копия в базе (`durable-map.ts`), на
+ * старте `restoreKeySteps` поднимает её обратно. `soft` — ключ попросили прямо
+ * в карточке «Проверили аккаунт» (13.12.2026): вопрос своими словами идёт
+ * обычным маршрутом, без «это не похоже на ключ».
  */
-export const pendingApiKey = new Map<number, {
-  wbCode: string;
-  denomination: number;
-  nick: string;
-  /**
-   * Ключ попросили прямо в карточке «Проверили аккаунт» (13.12.2026): ключ,
-   * ссылку и ник берём, а вопрос своими словами идёт обычным маршрутом —
-   * без «это не похоже на ключ».
-   */
-  soft?: boolean;
-}>();
+export const pendingApiKey = durableKeySteps("tg");
 
 /**
  * То же, но для ПРЯМОГО заказа: у него ещё нет ни кода, ни заказа в базе —
@@ -191,7 +187,17 @@ export const keyOwnerSwitch = createKeyOwnerSwitchStore();
  * О чём бот просил последним отказом по ключу (13.12.2026, `key-wait.ts`):
  * повтор на «не то» — про то же самое, а не всегда «жду ссылку на игру».
  */
-export const keyAsks = createKeyAskStore();
+const keyAskMap = durableKeyAsks("tg");
+export const keyAsks = createKeyAskStore(undefined, undefined, keyAskMap);
+
+/**
+ * Шаг ключа и последняя просьба — из базы после выката (Волна 2, 14.12.2026).
+ * Не вышло — работаем на памяти, как раньше.
+ */
+export async function restoreKeySteps(db: DurableDb): Promise<{ steps: number; asks: number }> {
+  const [steps, asks] = await Promise.all([pendingApiKey.hydrate(db), keyAskMap.hydrate(db)]);
+  return { steps, asks };
+}
 
 /** Промахи подряд на шаге ключа: второй — менеджер (`KEY_WAIT_MAX_MISSES`). */
 export const keyWaitMisses = createMissCounter();

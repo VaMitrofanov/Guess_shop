@@ -182,7 +182,8 @@ async function applyToLiveOrder(opts: {
   });
   if (!order) return null;
 
-  // У сайтового заказа геймпасс всегда один: разбивку там некуда положить.
+  // Стандартный набор по ключу (14.12.2026): 800 → 500 + 300, 2000 → 1500 + 500.
+  // Заказ соберёт его сам на шаге проверки (`planFromOwned` → части заказа).
   const targets = createTargetsFor(order.amount).map((t) => t.price);
   if (targets.length === 0) return null;
 

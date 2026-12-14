@@ -461,9 +461,8 @@ export async function notifyGamepassCreatedForBuyer(
   opts: { nick: string; prices: number[] },
 ): Promise<"tg" | "vk" | null> {
   await copyToWatchers({ wbCode }, { kind: "pass_accepted" });
-  const passLine = opts.prices.length > 1
-    ? `Создали геймпассы: ${opts.prices.map((price) => `${price} R$`).join(" + ")}`
-    : `Создали геймпасс на ${opts.prices[0] ?? 0} R$`;
+  // Без цен и числа пассов (владелец 14.12.2026: «приняли, создали, выкупили»).
+  const passLine = opts.prices.length > 1 ? "Создали геймпассы" : "Создали геймпасс";
   const tgMsg =
     `🔑 <b>Сделали за вас — геймпасс готов</b>\n\n` +
     `${passLine} на аккаунте <b>${opts.nick}</b> — по ключу, который вы нам прислал.\n\n` +

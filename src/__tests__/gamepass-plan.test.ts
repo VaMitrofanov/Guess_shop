@@ -1,9 +1,12 @@
 import {
   MAX_AUTO_PARTS,
   coveredRobux,
+  createTargetsFor,
   isAllowedPartAmount,
   idealTargetsFor,
+  keyPassSplit,
   netFromPrice,
+  passPricesText,
   planFromOwned,
   targetsToCreate,
   type OwnedPass,
@@ -17,10 +20,36 @@ const pass = (id: string, price: number, extra: Partial<OwnedPass> = {}): OwnedP
   ...extra,
 });
 
-describe("набор без донорского потолка (11.12.2026)", () => {
-  it("эталон — один пасс на всю сумму, любой номинал", () => {
-    for (const amount of [300, 500, 800, 1000, 1200, 1500, 2000, 3200, 5000, 10000]) {
-      expect(idealTargetsFor(amount)).toEqual([amount]);
+describe("часть не крупнее 1500 на руки (владелец 14.12.2026)", () => {
+  it("руками: до 1500 — один пасс, больше — пара не крупнее 1500", () => {
+    for (const amount of [300, 500, 800, 1000, 1200, 1500]) expect(idealTargetsFor(amount)).toEqual([amount]);
+    expect(idealTargetsFor(1700)).toEqual([1500, 200]);
+    expect(idealTargetsFor(2000)).toEqual([1500, 500]);
+    expect(idealTargetsFor(2500)).toEqual([1500, 1000]);
+    expect(idealTargetsFor(2600)).toEqual([1500, 1100]);
+    expect(idealTargetsFor(3000)).toEqual([1500, 1500]);
+    // Больше двух пассов руками не просим (инструкция ведёт пару) — тогда один пасс.
+    expect(idealTargetsFor(3200)).toEqual([3200]);
+    expect(idealTargetsFor(10000)).toEqual([10000]);
+    expect(passPricesText(2000)).toBe(`${(2143).toLocaleString("ru-RU")} + 715 R$`);
+  });
+
+  it("по ключу — стандартные пассы 200/300/500/1000/1500, минимум частей, крупные первыми", () => {
+    expect(keyPassSplit(800)).toEqual([500, 300]);
+    expect(keyPassSplit(1200)).toEqual([1000, 200]);
+    expect(keyPassSplit(2000)).toEqual([1500, 500]);
+    expect(keyPassSplit(700)).toEqual([500, 200]);
+    expect(keyPassSplit(2600)).toEqual([1500, 500, 300, 300]);
+    expect(keyPassSplit(500)).toEqual([500]);
+    expect(keyPassSplit(250)).toBeNull();   // на стандартные не раскладывается
+    expect(keyPassSplit(6100)).toBeNull();  // больше четырёх частей
+    expect(createTargetsFor(800).map((t) => t.price)).toEqual([715, 429]);
+    expect(createTargetsFor(250).map((t) => t.price)).toEqual([358]);
+    for (const amount of [200, 300, 500, 700, 800, 1000, 1200, 1500, 2000, 2600]) {
+      const created = createTargetsFor(amount).map((t, i) => pass(String(i + 1), t.price));
+      const plan = planFromOwned(amount, created);
+      expect(plan.kind).toBe("ready");
+      expect(coveredRobux(plan)).toBe(amount);
     }
   });
 
@@ -34,7 +63,7 @@ describe("набор без донорского потолка (11.12.2026)", (
     }
   });
 
-  it("часть — от 100 R$ до суммы заказа, без шага 500 и потолка 1500", () => {
+  it("присланное клиентом — от 100 R$ до суммы заказа (готовый набор не возвращаем)", () => {
     expect(isAllowedPartAmount(700, 1700)).toBe(true);
     expect(isAllowedPartAmount(700, 2000)).toBe(true);
     expect(isAllowedPartAmount(800, 2000)).toBe(true);
@@ -114,11 +143,18 @@ describe("planFromOwned", () => {
     expect(plan.create).toEqual({ amount: 500, price: expectedGamepassPrice(500) });
   });
 
-  it("пустой аккаунт получает один пасс на всю сумму", () => {
+  it("пустой аккаунт: на 2000 просим пару 2143 + 715", () => {
     const plan = planFromOwned(2000, []);
     expect(plan.kind).toBe("empty");
-    expect(targetsToCreate(plan).map((t) => t.price)).toEqual([2858]);
+    expect(targetsToCreate(plan).map((t) => t.price)).toEqual([2143, 715]);
     expect(coveredRobux(plan)).toBe(0);
+  });
+
+  it("готовый пасс на всю сумму (2858 за 2000) принимаем, часть крупнее 1500 — нет", () => {
+    expect(planFromOwned(2000, [pass("1", 2858)]).kind).toBe("ready");
+    // Пасс на 1800 частью 2000 не берём: просим пару заново.
+    const plan = planFromOwned(2000, [pass("1", expectedGamepassPrice(1800))]);
+    expect(plan.kind).toBe("empty");
   });
 
   it("снятые с продажи и занятые чужим заказом пассы не считаются", () => {
@@ -143,11 +179,11 @@ describe("planFromOwned", () => {
     }
   });
 
-  it("на сайте набор всегда один пасс: оформление несёт один gamepassId", () => {
+  it("с потолком в одну часть набор из выставленных не собирается", () => {
     const site = { maxParts: 1 } as const;
     expect(planFromOwned(2000, [], site)).toEqual({
       kind: "empty",
-      create: [{ amount: 2000, price: expectedGamepassPrice(2000) }],
+      create: [{ amount: 1500, price: expectedGamepassPrice(1500) }, { amount: 500, price: expectedGamepassPrice(500) }],
     });
     // Пасс на 715 закрывает 1000 только двумя выкупами. Один заказ сайта несёт
     // один пасс, поэтому засчитать его нечем — просим создать ровный.

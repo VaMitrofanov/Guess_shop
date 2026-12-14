@@ -122,7 +122,7 @@ export async function createPassesWithKey(opts: {
   // 🔑 Годный ключ упёрся не в себя (нет игры, сбой) — откладываем: воркер
   // применит его сам, как только станет можно (`bots/shared/parked-key.ts`).
   const parked = created.length === 0
-    ? await parkRobloxKey(prisma, { key: opts.key, nick: opts.nick, error: failure, userId: opts.userId ?? null, wbCode: opts.code || null })
+    ? await parkRobloxKey(prisma, { key: opts.key, nick: opts.nick, error: failure, userId: opts.userId ?? null, wbCode: opts.code || null, scopes: keyScopes })
     : false;
 
   // 🔑 Учёт исходов ключа (15.11.2026): видно, почему ключ не сработал.
