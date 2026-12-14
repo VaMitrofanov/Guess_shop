@@ -13,10 +13,11 @@ import { join, relative } from "path";
  */
 // 13.12.2026: оплата сайта (T-Bank ×2, повтор оплаты, выбор пасса на сайте,
 // цена-стоп TWA, создание заказа, оплата из бота) переведена на moveOrder.
+// 14.12.2026 (волна 2): приём пасса TG и ВК — одна транзакция в
+// `flows/gamepass-submit.ts` (журнал `recordOrderMove` рядом): 2 → 1.
 const BASELINE: Record<string, number> = {
   "bots/shared/order-benefits.ts": 2,
-  "bots/tg/handlers.ts": 1,
-  "bots/vk/handlers.ts": 1,
+  "bots/shared/flows/gamepass-submit.ts": 1,
 };
 
 const root = join(__dirname, "../../..");

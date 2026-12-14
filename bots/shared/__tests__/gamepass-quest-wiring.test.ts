@@ -57,15 +57,19 @@ describe.each([
     expect(source).toContain("keyCreateVerdict(");
   });
 
+  // Приём пасса — общий сценарий (`flows/gamepass-submit.ts`, волна 2, 14.12.2026).
+  const SUBMIT = read("bots/shared/flows/gamepass-submit.ts");
+
   test("набор частей ложится в WbOrderGamepass и сумма сверяется", () => {
-    expect(source).toContain("wbOrderGamepass.createMany");
-    expect(source).toContain("badSplit");
+    expect(source).toContain('from "../shared/flows/gamepass-submit"');
+    expect(SUBMIT).toContain("wbOrderGamepass.createMany");
+    expect(SUBMIT).toContain("badSplit");
   });
 
   test("замена пасса на одиночный стирает прежний набор частей", () => {
     // Иначе карточка менеджера покажет разбивку от ПРЕЖНЕГО пасса, и он купит
     // не то. Тот же пасс сюда не доходит — он возвращается выше как duplicate.
-    expect(source).toContain("} else if (existingOrder) {");
+    expect(SUBMIT).toContain("} else if (existingOrder) {");
   });
 
   test("по ключу создаётся эталонный набор, а не «чего не хватает»", () => {
@@ -85,7 +89,7 @@ describe.each([
   });
 
   test("цена основного пасса на разбитом заказе — цена ЕГО части", () => {
-    expect(source).toContain("parts ? parts[0].price");
+    expect(SUBMIT).toContain("parts ? parts[0].price");
   });
 });
 

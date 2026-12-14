@@ -13,7 +13,7 @@ import type { MessageContext } from "vk-io";
 import { handleContactPayloadVk, offerInBotVk } from "./order-contacts-vk";
 import { orderPinText, recordOrderPin } from "../shared/order-pin";
 import { db, getCustomerStatus, getGreeting, getIdleGreeting } from "../shared/db";
-import { sendAdminOrderCard, sendAdminReviewCard, sendAdminPaymentCard, notifySupportShown, ADMIN_IDS, DIRECT_PACKS, directPrice, customRate, BONUS_MIN_PACK, CUSTOM_MIN, CUSTOM_MAX, ROBLOX_NICK_RE } from "../shared/admin";
+import { sendAdminOrderCard, sendAdminReviewCard, sendAdminPaymentCard, notifySupportShown, DIRECT_PACKS, directPrice, customRate, BONUS_MIN_PACK, CUSTOM_MIN, CUSTOM_MAX, ROBLOX_NICK_RE } from "../shared/admin";
 import { vkGetName, vkSend, vkSendPhoto, stripHtml, tgSend, tgMessageId, escapeHtml } from "../shared/notify";
 import { getState, setState, clearState, getQuestPlan, setQuestPlan, clearQuestPlan, heldGameKeys, keyOwnerSwitch, keyAsks } from "./session";
 import { STEP_SCREENSHOT_TEXT, keyStepForAi, keyWaitOffersStoredRetry, keyWaitRepromptText, textStepForAi, type TextStep } from "../shared/key-wait";
@@ -39,8 +39,6 @@ import { ownedFromSearch, searchGamepassesByNick, type GamepassSearchOutcome } f
 import { parseExperienceRef, type GamesVisibility } from "../shared/roblox-owned-games";
 import {
   createTargetsFor,
-  isAllowedPartAmount,
-  netFromPrice,
   planFromOwned,
   targetsToCreate,
   type CheckPlan,
@@ -72,7 +70,7 @@ import {
 } from "../shared/gamepass-autocreate";
 import { keyCreateSuccessText, keyCreateVerdict, keyOtherAccountVerdict, keyParkedVerdict, keyStoredVerdict } from "../shared/gamepass-create-messages";
 import { MANAGER_WINDOW_MS, quietKeyAdminText, quietKeyBuyerText } from "../shared/key-quiet";
-import { planOrderMove, recordOrderMove, type OrderMoveDb } from "../shared/order-status";
+import { planOrderMove } from "../shared/order-status";
 import { adminTargets, adminTargetsForNotice, chronicleInChat, replyToRootFor } from "../shared/admin-route";
 import { parseGamepassRef, parseGamepassUrl } from "../shared/gamepass-id";
 import { enforceVkInlineKbLimits, vkButtonLabel } from "../shared/vk-kb";
@@ -80,8 +78,6 @@ import { tryVkCodesShop } from "./codes-shop";
 import { CODES_CB, CODES_MENU_BTN } from "../shared/codes-shop";
 import { noteProbableNick } from "../shared/nick";
 import { scopeHelp } from "../shared/no-place";
-import { clearGamepassFails, reportGamepassFail, type GamepassFailReason } from "../shared/gamepass-stuck-notice";
-import { heldOrderBuyerText, isOrderHeld } from "../shared/held-order-notice";
 import { parkRobloxKey } from "../shared/parked-key";
 import { KEY_ALBUM_FRAMES, keyAlbumBuffers } from "../shared/key-album";
 import { createChangeNickWindow, nickChangeAllowedFor, nickChangeTooLateText } from "../shared/change-nick-window";
@@ -91,7 +87,7 @@ import { classifyBuyerInput, errText, recordBuyerDeadEnd, type BuyerStepClient }
 /** Узкие представления `db` для шага геймпасса — без `any`. */
 const stepDb = db as unknown as BuyerStepClient;
 import { REVOKED_CODE_REFUSAL, isRevokedCode } from "../shared/wb-code-revocation";
-import { auditGamepassSubmitted, ORDER_AUDIT_TYPE, type OrderAuditClient } from "../shared/order-audit";
+import { ORDER_AUDIT_TYPE } from "../shared/order-audit";
 import { countPreviousOrders } from "../shared/order-loyalty";
 import { corridorHoldText, createCorridorOverride, findUnfinishedCorridorOrder, type CorridorGuardClient } from "../shared/corridor-guard";
 import { VK_HELP_REF } from "../shared/bot-links";
@@ -128,7 +124,6 @@ const vkPendingPhotoKind = new Map<number, { url: string; at: number }>();
 import { requoteForPass } from "../shared/direct-requote";
 import { priceMismatchText } from "../shared/direct-gamepass-copy";
 import { expectedGamepassPrice } from "../shared/gamepass-plan";
-import { passChecklist, priceMismatchMessage } from "../shared/gamepass-acceptance";
 import { buildBuyerMenuText } from "../shared/buyer-menu";
 import {
   cancelIntake,
@@ -179,7 +174,8 @@ import { sendPlaceHelp } from "../shared/flows/place-help";
 import { handleStrayKey, type StrayKeyChannel } from "../shared/flows/stray-key";
 import { showQuestPlan as showQuestPlanFlow, type QuestPlanInput } from "../shared/flows/quest-plan";
 import { offerPreselectedPass } from "../shared/flows/preselected-pass";
-import { vkPayloadFor, vkScreenText, type FlowButton, type FlowScreen } from "../shared/flows/screen";
+import { BUYOUT_ETA_NOTE as BUYOUT_ETA_NOTE_HTML, submitGamepass, type AcceptedInfo } from "../shared/flows/gamepass-submit";
+import { flowPlainText, vkPayloadFor, vkScreenText, type FlowButton, type FlowScreen } from "../shared/flows/screen";
 import { SUPPORT_METRIC_EVENT, isRobuxSupportContext, recordSupportMetric } from "../shared/support-metric";
 import {
   BUYER_HINT_REQUEST_TEXT, extractBuyerHints, findOrderByBuyerHints, matchedByLabel,
@@ -2941,416 +2937,35 @@ async function handleGamepassLink(
     return;
   }
 
-  // ── Roblox API validation ─────────────────────────────────────────────
-  // Warn the user — validation can take 10–30 s via bridge/retries.
-  const checkingMsg: any = await ctx.reply("⏳ Проверяем геймпасс…");
-  // Edit-in-place (пункт F): первый ответ ветки редактируется в «⏳ Проверяем…».
-  const showResult = buildVkEditInPlace(ctx, vkUserId, checkingMsg);
-  // Заказ может закрываться НЕСКОЛЬКИМИ пассами (2000 = 1500 + 500, либо размен
-  // по тому, что уже выставлено). Тогда цена основного пасса сверяется с
-  // номиналом ЕГО части: прайс-гард заказа к разбитому заказу неприменим по
-  // построению — так же считает и сайт (`/api/wb-code/select-gamepass`).
-  const parts = opts.parts && opts.parts.length > 1 ? opts.parts : null;
-  const expectedPrice = parts ? parts[0].price : Math.ceil(denomination / 0.7);
-  const gamepassInfo  = await getGamepassDetails(passId);
+  // Проверка, транзакция и ответ — общий с TG сценарий (`flows/gamepass-submit.ts`).
+  await submitGamepass(db, {
+    platform: "VK",
+    via: "vk-bot",
+    id: vkUserId,
+    checking: async () => {
+      // Проверка идёт 10–30 с: «⏳ Проверяем…», первый ответ правит этот пузырь (пункт F).
+      const checkingMsg: unknown = await ctx.reply("⏳ Проверяем геймпасс…");
+      const edit = buildVkEditInPlace(ctx, vkUserId, checkingMsg);
+      return (screen) => edit(vkFlowPayload(screen, "VK/gamepass"));
+    },
+    searchOwner: (owner) => handleRobloxNickInput(ctx, vkUserId, owner, wbCode, denomination),
+    buyerHtml: async () => vkDialogLink(vkUserId, escapeHtml(await vkGetName(vkUserId))),
+    clearStep: () => clearState(vkUserId),
+    afterAccepted: (info) => afterVkGamepassAccepted(ctx, vkUserId, wbCode, denomination, info, opts.viaManualLink === true),
+  }, { wbCode, denomination, passId, parts: opts.parts });
+}
 
-  if (!gamepassInfo) {
-    // Roblox returned HTTP responses but no usable data → gamepass doesn't exist
-    await showResult(
-      "❌ Геймпасс не найден на Roblox.\n\n" +
-      "Убедитесь, что:\n" +
-      "• Геймпасс опубликован (не в черновиках)\n" +
-      "• Ссылка ведёт именно на Game Pass, а не на саму игру\n" +
-      "• Вы скопировали ссылку прямо из браузера Roblox\n\n" +
-      "Если геймпасс точно существует — напишите сюда, ответим здесь. Или в Telegram: https://t.me/RobloxBank_PA"
-    );
-    return;
-  }
-
-  // Пасс дешевле заказа, но годится частью (1000 из 2000) — разбираем аккаунт
-  // владельца: набор из уже выставленных пассов считается там (11.12.2026;
-  // до этого здесь был донорский потолок 1500 на один пасс).
-  const linkNet = netFromPrice(Number(gamepassInfo.price));
-  // Цена = сумме заказа — забытые 30 %: это подсказка про цену ниже, а не набор.
-  const forgotFee = Math.abs(Number(gamepassInfo.price) - denomination) <= 2;
-  if (!parts && !forgotFee && gamepassInfo.isActive && Math.abs(Number(gamepassInfo.price) - expectedPrice) > 2 && linkNet < denomination && isAllowedPartAmount(linkNet, denomination)) {
-    const owner = (gamepassInfo.creatorName ?? "").trim();
-    if (ROBLOX_NICK_RE.test(owner)) {
-      await showResult(`🔎 Геймпасс за ${gamepassInfo.price} R$ закрывает ${linkNet} из ${denomination} R$. Смотрю, что ещё выставлено на аккаунте ${owner}…`);
-      await handleRobloxNickInput(ctx, vkUserId, owner, wbCode, denomination);
-    } else {
-      await showResult({
-        message: `🔎 Геймпасс за ${gamepassInfo.price} R$ закрывает ${linkNet} из ${denomination} R$. Пришлите свой ник Roblox — посмотрю, что ещё выставлено, и скажу, чего не хватает.`,
-        keyboard: Keyboard.builder()
-          .textButton({ label: "🔎 Ввести ник Roblox", payload: { command: "find_gp_start" }, color: "primary" })
-          .row()
-          .urlButton({ label: "📖 ИНСТРУКЦИЯ", url: `https://robloxbank.ru/guide?source=wb&skip=1&code=${wbCode}` })
-          .inline(),
-      });
-    }
-    return;
-  }
-
-  let validatedCreator: string | null = null;
-  let validatedPrice: number | null = null;
-  if (!gamepassInfo.validationSkipped) {
-    // 17.11.2026: ошибка пасса — в ленту заказа, на третьей попытке —
-    // «застрял на геймпассе» админам (`gamepass-stuck-notice.ts`).
-    const stuckKey = `vk:${vkUserId}:${wbCode}`;
-    const reportFail = (reason: GamepassFailReason, detail: string) => {
-      void reportGamepassFail(db as unknown as BuyerStepClient, {
-        via: "vk-bot",
-        userKey: stuckKey,
-        wbCode,
-        denomination,
-        buyerHtml: async () => vkDialogLink(vkUserId, escapeHtml(await vkGetName(vkUserId))),
-        fail: { reason, detail, passId },
-      });
-    };
-    // Normal validation — only runs when Roblox API was reachable
-
-    // Early nick capture: Roblox already told us the creator — note it (в заметку
-    // заказа) even if validation fails below (wrong price / not for sale), so
-    // the manager sees the probable nick immediately.
-    if (gamepassInfo.creatorName) {
-      void noteProbableNick({ nick: gamepassInfo.creatorName, source: "gp-validation", wbCode });
-    }
-
-    if (!gamepassInfo.isActive) {
-      // Закрытая игра — не помеха выкупу (11.12.2026). Сюда попадаем, когда
-      // Roblox НЕ подтвердил продажу: пасс удалён, снят с продажи или сбой.
-      if (gamepassInfo.isNotInCatalog || gamepassInfo.isGamePrivate) {
-        reportFail(gamepassInfo.isNotInCatalog ? "pass_not_in_catalog" : "pass_private", gamepassInfo.isNotInCatalog ? "нет в каталоге" : "Roblox не подтвердил продажу (игра закрыта)");
-        await showResult({
-          message:
-            `❌ Roblox не подтверждает, что геймпасс продаётся.\n\n` +
-            `Откройте страницу геймпасса и проверьте: включено Item for sale, цена ${expectedPrice} R$, геймпасс не удалён. ` +
-            `Если всё так — пришлите ссылку ещё раз через пару минут.\n\n` +
-            `Закрытая игра — не помеха, открывать её не нужно.`,
-          keyboard: Keyboard.builder()
-            .urlButton({ label: "📖 ИНСТРУКЦИЯ", url: `https://robloxbank.ru/guide?source=wb&skip=1&code=${wbCode}` })
-            .inline(),
-        });
-      } else {
-        reportFail("pass_not_for_sale", "не в продаже");
-        await showResult({
-          message:
-            passChecklist({ forSale: false, price: gamepassInfo.price, expected: expectedPrice, owner: gamepassInfo.creatorName, html: false }) + `\n\n` +
-            `⚠️ Геймпасс №${passId} не выставлен на продажу.\n\n` +
-            `Убедитесь, что он активен и доступен для покупки, затем пришлите ссылку снова.\n\n` +
-            `📖 Как правильно создать и активировать — в инструкции:`,
-          keyboard: Keyboard.builder()
-            .urlButton({ label: "📖 ИНСТРУКЦИЯ", url: `https://robloxbank.ru/guide?source=wb&skip=1&code=${wbCode}` })
-            .inline(),
-        });
-      }
-      return;
-    }
-
-    if (Math.abs(gamepassInfo.price - expectedPrice) > 2) {
-      // До 18.10.2026 VK не спрашивал product-info вовсе и валил несовпадение
-      // на Managed pricing всегда. Теперь ветка выбирается по факту, а слова —
-      // общие с TG (`priceMismatchMessage`).
-      const prodInfo = await getGamepassProductInfo(passId).catch(() => null);
-      reportFail("pass_price", prodInfo?.isManagedPricing
-        ? `Managed pricing ${prodInfo.priceInRobux} вместо ${expectedPrice}`
-        : `цена ${gamepassInfo.price} вместо ${expectedPrice}`);
-      await showResult({
-        message:
-          passChecklist({ forSale: true, price: gamepassInfo.price, expected: expectedPrice, managed: prodInfo ? Boolean(prodInfo.isManagedPricing) : null, owner: gamepassInfo.creatorName, html: false }) + `\n\n` +
-          stripHtml(
-            priceMismatchMessage({
-              expected: expectedPrice,
-              actual: gamepassInfo.price,
-              managed: prodInfo?.isManagedPricing ?? false,
-              basePrice: prodInfo?.userBasePriceInRobux ?? null,
-              part: Boolean(parts),
-            }),
-          ) + `\n\n📖 Подробная инструкция:`,
-        keyboard: Keyboard.builder()
-          .urlButton({ label: "📖 ИНСТРУКЦИЯ", url: `https://robloxbank.ru/guide?source=wb&skip=1&code=${wbCode}` })
-          .inline(),
-      });
-      return;
-    }
-
-    // Store validated info for the merged confirmation message below
-    validatedCreator = gamepassInfo.creatorName ?? null;
-    validatedPrice = gamepassInfo.price;
-    clearGamepassFails(stuckKey);
-  } else {
-    // Network-down fallback — Roblox API unreachable
-    console.warn(
-      `[VK] Roblox API unreachable — accepting passId=${passId} without validation. ` +
-      `Admin must verify price manually.`
-    );
-    await showResult(
-      `⚠️ Не удалось автоматически проверить геймпасс — серверы Roblox временно недоступны.\n\n` +
-      `Убедитесь, что цена геймпасса установлена ровно ${Math.ceil(denomination / 0.7)} R$. ` +
-      `Мы проверим вручную — просто ждите уведомления.`
-    );
-    // Alert admins
-    const alertText =
-      `⚠️ РУЧНАЯ ПРОВЕРКА (VK)\n` +
-      `Roblox API недоступен — геймпасс принят без проверки цены.\n` +
-      `Pass ID: ${passId} · Ожидаемая цена: ${Math.ceil(denomination / 0.7)} R$`;
-    const { tgSend } = await import("../shared/notify");
-    const chatIds = [
-      ...ADMIN_IDS,
-      ...((process.env.TG_CHAT_ID ?? "").split(",").map((s: string) => s.trim()).filter((s: string) => s && !ADMIN_IDS.includes(s))),
-    ];
-    await Promise.allSettled(chatIds.map((id: string) => tgSend(id, alertText)));
-  }
-  // ── End Roblox validation ─────────────────────────────────────────────
-
-  // Набор: выше проверен только головной пасс. Остальные части — тем же общим
-  // правилом, что у гейта ВБ на сайте: в продаже, цена = номиналу части,
-  // и все пассы одного владельца (робуксы уходят владельцу КАЖДОГО пасса).
-  if (parts) {
-    const setCheck = await acceptDirectSelection({
-      totalAmount: denomination,
-      gamepassId: passId,
-      parts,
-      nick: validatedCreator ?? "",
-    });
-    if (!setCheck.ok) {
-      await showResult({
-        message: `⚠️ ${setCheck.message}`,
-        keyboard: Keyboard.builder()
-          .urlButton({ label: "📖 ИНСТРУКЦИЯ", url: `https://robloxbank.ru/guide?source=wb&skip=1&code=${wbCode}` })
-          .inline(),
-      });
-      return;
-    }
-  }
-
-  const cleanLink = `https://www.roblox.com/game-pass/${passId}`;
-
-  const user = await db.user.findUnique({ where: { vkId: String(vkUserId) } });
-  if (!user) {
-    await showResult("Ошибка сессии. Напишите нам: https://t.me/RobloxBank_PA — разберёмся вместе.");
-    clearState(vkUserId);
-    return;
-  }
-
-  // Count completed/pending/rejected orders only — exclude the current order
-  // entirely (by wbCode): if it was already promoted to PENDING (e.g. by the
-  // site one-tap a minute earlier), the old status-only filter counted the
-  // order itself → false «ПОВТОРНЫЙ КЛИЕНТ» badge.
-  const previousOrderCount = await countPreviousOrders(db as any, { userId: user.id, excludeWbCode: wbCode });
-
-  // ── Atomic claim + order creation ──────────────────────────────────────
-  // Roblox validation passed above — now commit in a single transaction:
-  //  1. Claim the code (userId:null covers both fresh and web-pre-activated codes)
-  //  2. Create the order
-  // Bonus balance is preserved — only spent on direct bot orders.
-  // If any step fails the whole transaction rolls back — code stays unclaimed.
-  let order: any;
-  let duplicateSubmission = false;
-  let replacedGamepassUrl: string | null = null;
-  try {
-    const txResult = await db.$transaction(async (tx: any) => {
-      const claimed = await tx.wbCode.updateMany({
-        where: {
-          code: { equals: wbCode, mode: "insensitive" },
-          OR: [
-            { status: "RESERVED" }, // site reservation — parity with the TG claim
-            { userId: null },
-            { status: "CLAIMED", isUsed: false, userId: user.id }, // provisional from handleRefActivation
-          ],
-        },
-        data: { userId: user.id, isUsed: true, status: "CLAIMED", usedAt: new Date() },
-      });
-      console.log(
-        `[VK] $transaction: wbCode.updateMany count=${claimed.count} for code=${wbCode}`
-      );
-      if (claimed.count === 0) {
-        // Check whether the code already belongs to this user (retry after a crash/resubmit)
-        const existingCode = await tx.wbCode.findFirst({
-          where: { code: { equals: wbCode, mode: "insensitive" } },
-        });
-        if (!existingCode || existingCode.userId !== user.id) {
-          throw Object.assign(new Error("Code already claimed"), { isClaimed: true });
-        }
-        // Code already assigned to this user — allow retry (skip re-update, proceed to order)
-      }
-
-      // Check if an order already exists for this WB code.
-      // Since wbCode is @unique, we can only have one record per code.
-      const existingOrder = await tx.wbOrder.findUnique({
-        where: { wbCode: wbCode }
-      });
-
-      let newOrder;
-      let replacedUrl: string | null = null;
-      if (existingOrder) {
-        // AWAITING_GAMEPASS / REJECTED → first gamepass; PENDING / IN_PROGRESS →
-        // the user re-picked their nick ("передумал") before it was bought. Both
-        // (re)bind the gamepass and (re)set PENDING so the manager re-checks.
-        // COMPLETED is the only terminal block here.
-        if (existingOrder.status === "COMPLETED") {
-          throw Object.assign(new Error("Order already exists"), { code: "P2002" });
-        }
-        const isProcessing = existingOrder.status === "PENDING" || existingOrder.status === "IN_PROGRESS";
-        if (isProcessing && existingOrder.gamepassUrl === cleanLink) {
-          // Same gamepass re-submitted while the order is already queued —
-          // idempotent no-op: no re-PENDING, no duplicate admin card (bug
-          // «двойные карточки» J2XVS0: site one-tap + bot submit of same pass).
-          return { order: existingOrder, duplicate: true, replacedUrl: null };
-        }
-        // A DIFFERENT pass on a queued order = замена — card gets a 🔁 marker.
-        if (isProcessing) replacedUrl = existingOrder.gamepassUrl;
-        // Promote / re-point to PENDING with the (new) gamepass link
-        newOrder = await tx.wbOrder.update({
-          where: { id: existingOrder.id },
-          data: {
-            gamepassUrl: cleanLink,
-            status: "PENDING",
-            pendingAt: new Date(),
-            rejectionReason: null,
-            adminId: null,
-            ...(validatedCreator ? { robloxUsername: validatedCreator } : {}),
-          },
-        });
-      } else {
-        // Fresh order
-        newOrder = await tx.wbOrder.create({
-          data: {
-            amount:      denomination,
-            gamepassUrl: cleanLink,
-            status:      "PENDING",
-            pendingAt:   new Date(),
-            platform:    "VK",
-            userId:      user.id,
-            wbCode,
-            orderSource: await resolveWbOrderSource(tx, wbCode),
-            ...(validatedCreator ? { robloxUsername: validatedCreator } : {}),
-          },
-        });
-      }
-
-      // Bonus balance is preserved — only spent on direct bot orders, not WB-code orders.
-
-      // Разбивка: набор перезаписывается целиком, чтобы повторное оформление
-      // того же кода не оставило хвост от прошлой попытки. Сумму частей
-      // проверяем ещё раз — разошедшаяся сумма это не та сумма робуксов, за
-      // которую человек заплатил.
-      if (parts) {
-        const sum = parts.reduce((acc, part) => acc + part.amount, 0);
-        if (sum !== denomination) {
-          throw Object.assign(new Error(`Разбивка не сходится: ${sum} ≠ ${denomination}`), { badSplit: true });
-        }
-        await tx.wbOrderGamepass.deleteMany({ where: { orderId: newOrder.id } });
-        await tx.wbOrderGamepass.createMany({
-          data: parts.map((part, index) => ({
-            orderId: newOrder.id,
-            gamepassId: part.gamepassId,
-            gamepassUrl: `https://www.roblox.com/game-pass/${part.gamepassId}`,
-            amount: part.amount,
-            position: index,
-          })),
-        });
-      } else if (existingOrder) {
-        // Пасс заменили на ОДИН (эта ветка — только когда пасс другой: тот же
-        // вернулся выше как duplicate). Прежний набор относился к прежнему
-        // пассу — оставить его значит показать менеджеру чужую разбивку.
-        await tx.wbOrderGamepass.deleteMany({ where: { orderId: newOrder.id } });
-      }
-
-      return { order: newOrder, duplicate: false, replacedUrl, prevStatus: existingOrder?.status ?? null };
-    });
-    order = txResult.order;
-    duplicateSubmission = txResult.duplicate;
-    replacedGamepassUrl = txResult.replacedUrl;
-    // Журнал перехода (13.12.2026): «Ждёт пасс»/«Отклонён» → «К выкупу» по пассу клиента.
-    if ("prevStatus" in txResult && txResult.prevStatus) {
-      await recordOrderMove(db as unknown as OrderMoveDb, {
-        orderId: txResult.order.id, from: txResult.prevStatus, to: "PENDING", actor: "client:vk",
-        reason: txResult.replacedUrl ? "клиент заменил геймпасс" : "клиент прислал геймпасс",
-      });
-    }
-  } catch (err: any) {
-    if (err.isClaimed) {
-      clearState(vkUserId);
-      await showResult("⚠️ Этот код уже был активирован другим пользователем. Обратись в поддержку.\nhttps://t.me/RobloxBank_PA");
-      return;
-    }
-    if (err.badSplit) {
-      console.error("[VK] Разбивка не сошлась:", err.message);
-      await showResult("⚠️ Не сошлась разбивка заказа — проверим руками, чтобы вы получили ровно свою сумму. Напишите сюда, ответим здесь.");
-      return;
-    }
-    if (err.code === "P2002") {
-      clearState(vkUserId);
-      await showResult("⚠️ Заказ по этому коду уже создан и сейчас обрабатывается. Напишите «статус» чтобы проверить.\n\nНужна помощь? Напишите прямо сюда — ответим здесь 👇 Если удобнее в Telegram: https://t.me/RobloxBank_PA");
-      return;
-    }
-    console.error("[VK] Order/transaction error:", err);
-    await showResult("❌ Ошибка при создании заказа. Попробуйте позже или напишите нам: https://t.me/RobloxBank_PA");
-    return;
-  }
-
-  clearState(vkUserId);
-
-  if (duplicateSubmission) {
-    // Same pass on an already-queued order — confirm to the user, but do NOT
-    // re-send the admin card (root cause of «двойные карточки»).
-    await showResult({
-      message: "✅ Этот геймпасс уже принят — заказ в обработке, выкупим, как только дойдёт очередь (сейчас у Roblox задержки — до нескольких суток).\n\nСтатус — по кнопке ниже 👇",
-      keyboard: Keyboard.builder()
-        .textButton({ label: "📊 Мой заказ", payload: { command: "status" }, color: "positive" })
-        .inline(),
-    });
-    return;
-  }
-
-  if (validatedCreator) {
-    try { await db.user.update({ where: { vkId: String(vkUserId) }, data: { robloxUsername: validatedCreator } }); } catch {}
-  }
-
-  // Аудит присланного геймпасса — зеркало TG, см. `bots/shared/order-audit.ts`.
-  void auditGamepassSubmitted(db as unknown as OrderAuditClient, {
-    gamepassId: String(passId),
-    via: "link",
-    wbCode,
-    creatorName: validatedCreator,
-    price: validatedPrice,
-  });
-
-  // Заказ заморожен (плохой отзыв, ручная заморозка): пасс принят, но обещать
-  // «выкупим, просто ждите» нельзя — выкуп ждёт проверки.
-  const heldNow = isOrderHeld(order) ? (order.heldReason ?? "заморожен") : null;
-  if (heldNow) {
-    await showResult({
-      message: heldOrderBuyerText(heldNow, wbCode),
-      keyboard: Keyboard.builder()
-        .textButton({ label: "📊 Мой заказ", payload: { command: "status" }, color: "secondary" })
-        .inline(),
-    });
-  }
-  const creatorLine = validatedCreator ? `\n👤 Создатель: ${validatedCreator}` : "";
-  const priceLine = validatedPrice != null ? `\n💰 Цена: ${validatedPrice} R$` : "";
-  if (!heldNow) await showResult({
-    message:
-      `🎉 Ваш геймпасс принят!` +
-      creatorLine +
-      priceLine +
-      `\n\n📋 Что будет дальше:\n` +
-      `1. Выкупим ваш геймпасс\n` +
-      `2. Пришлём уведомление сюда ✅\n` +
-      `3. Робуксы попадут в Pending у Roblox — с этого момента с нашей стороны всё, на баланс их переводит сам Roblox\n\n` +
-      `⚠️ Обязательно проверьте, что Managed pricing отключён (Sales → переключатель OFF). Если он включён — Roblox изменит цену и мы не сможем выкупить геймпасс, пока вы не исправите. Подробности — шаг 7 инструкции.\n\n` +
-      `Ничего делать не нужно — просто ждите сообщение 👌` +
-      BUYOUT_ETA_NOTE +
-      `\n\nКод ВБ: ${wbCode} · Статус и бонусы — в меню 👇`,
-    keyboard: Keyboard.builder()
-      .textButton({ label: "📊 Мой заказ", payload: { command: "status" }, color: "positive" })
-      .row()
-      .textButton({ label: "👤 Открыть моё меню", payload: { command: "menu" }, color: "secondary" })
-      .inline(),
-  });
-
-  // Soft subscription prompt — order is already saved, never blocks
+/** После приёма пасса: подписки (сообщество, канал TG) и карточка админам. */
+async function afterVkGamepassAccepted(
+  ctx: MessageContext,
+  vkUserId: number,
+  wbCode: string,
+  denomination: number,
+  info: AcceptedInfo,
+  viaManualLink: boolean,
+): Promise<void> {
+  const { order, user } = info;
+  // Мягко про сообщество — заказ уже сохранён, ничего не блокирует.
   const groupId = process.env.VK_GROUP_ID;
   if (groupId) {
     try {
@@ -3380,47 +2995,44 @@ async function handleGamepassLink(
     }).catch(() => undefined);
   }
 
-  // Fetch real name for admin card (non-blocking — fallback is "VK #id")
+  // Имя для карточки (не блокирует — запасной вариант «VK #id»).
   const vkName = user.name ?? await vkGetName(vkUserId);
-
+  // Прежние заказы — без текущего (по коду): иначе заказ, уже поднятый сайтом
+  // минуту назад, считал бы сам себя → ложный «ПОВТОРНЫЙ КЛИЕНТ».
+  const previousOrderCount = await countPreviousOrders(db as unknown as Parameters<typeof countPreviousOrders>[0], { userId: user.id, excludeWbCode: wbCode });
   // Пасс создан нашим ботом по ключу покупателя? Спрашиваем события заказа.
   const autoCreatedCount = await db.orderEvent.count({
     where: { orderId: order.id, type: ORDER_AUDIT_TYPE.GAMEPASS_AUTOCREATED },
   }).catch(() => 0);
-
-  // Marker: did the customer pick this pass on the website? selectedGamepassId
-  // is only ever written by /api/wb-code/select-gamepass. Non-fatal extra read.
+  // Пасс выбран на сайте? selectedGamepassId пишет только /api/wb-code/select-gamepass.
   let viaWebOneTap = false;
   try {
     const codeRow = await db.wbCode.findFirst({
       where: { code: { equals: wbCode, mode: "insensitive" } },
       select: { selectedGamepassId: true },
     });
-    viaWebOneTap = !!codeRow?.selectedGamepassId && cleanLink.includes(String(codeRow.selectedGamepassId));
+    viaWebOneTap = !!codeRow?.selectedGamepassId && info.cleanLink.includes(String(codeRow.selectedGamepassId));
   } catch { /* non-fatal — marker just won't show */ }
 
-  // Notify Telegram admins
   await sendAdminOrderCard({
     id:                  order.id,
     amount:              denomination,
-    gamepassUrl:         cleanLink,
+    gamepassUrl:         info.cleanLink,
     platform:            "VK",
     wbCode,
     userDisplay:         vkUserDisplay(vkName, vkUserId),
     createdAt:           order.createdAt,
-    // Bonus balance is never spent on WB-code orders — passing user.balance
-    // here used to falsely render «🎁 Использован бонус» on the admin card.
+    // Бонус на заказы по коду WB не тратится — «🎁 Использован бонус» не рисуем.
     previousOrderCount,
-    creatorName:         validatedCreator ?? undefined,
-    isAgeRestricted:     gamepassInfo.isAgeRestricted ?? false,
+    creatorName:         info.creator ?? undefined,
+    isAgeRestricted:     info.isAgeRestricted,
     viaWebOneTap,
-    viaManualLink:       opts.viaManualLink === true,
-    replacedGamepassUrl: replacedGamepassUrl ?? undefined,
-    heldReason:          heldNow,
-    // Признак «пасс создан по ключу» берём из СОБЫТИЙ заказа, а не со слов
-    // клиента: маркер 🔑 говорит, что цену и «в продаже» выставили мы.
+    viaManualLink,
+    replacedGamepassUrl: info.replacedUrl ?? undefined,
+    heldReason:          info.held,
+    // Признак «пасс создан по ключу» — из СОБЫТИЙ заказа, а не со слов клиента.
     viaKey:              autoCreatedCount > 0,
-    splitParts:          parts ? parts.map((part) => ({ gamepassId: part.gamepassId, amount: part.amount })) : undefined,
+    splitParts:          info.parts ? info.parts.map((part) => ({ gamepassId: part.gamepassId, amount: part.amount })) : undefined,
   });
 }
 
@@ -3697,18 +3309,20 @@ function buildQuestVkButton(kb: ReturnType<typeof Keyboard.builder>, button: Flo
  * payload, «напишите нам» — строкой (кнопки поддержки в ВК нет).
  */
 async function showVkFlow(ctx: MessageContext, screen: FlowScreen, tag: string): Promise<void> {
+  await ctx.reply(vkFlowPayload(screen, tag));
+}
+
+/** Экран сценария для ВК: текст без HTML, payload-кнопки (без кнопок — без клавиатуры). */
+function vkFlowPayload(screen: FlowScreen, tag: string): { message: string; keyboard?: ReturnType<typeof enforceVkInlineKbLimits> } {
   const message = vkScreenText(screen);
   const rows = screen.rows ?? [];
-  if (rows.length === 0) {
-    await ctx.reply(message);
-    return;
-  }
+  if (rows.length === 0) return { message };
   const kb = Keyboard.builder();
   rows.forEach((row, rowIndex) => {
     if (rowIndex > 0) kb.row();
     for (const button of row) buildQuestVkButton(kb, button);
   });
-  await ctx.reply({ message, keyboard: enforceVkInlineKbLimits(kb.inline(), tag) });
+  return { message, keyboard: enforceVkInlineKbLimits(kb.inline(), tag) };
 }
 
 /** Показать экран квеста (VK: тот же текст без HTML). */
@@ -5576,7 +5190,8 @@ async function replyOrderPicker(ctx: MessageContext, orders: any[]): Promise<voi
 
 // Ф7 (2026-07-12): нейтральная нота вместо прежнего алармистского баннера
 // «Roblox ввёл ограничения… 1–3 дня». Зеркало — bots/tg/handlers.ts.
-const BUYOUT_ETA_NOTE = `\n\n⏱ Сейчас у Roblox задержки, поэтому выкуп может занять до нескольких суток — часто получается быстрее. Заказ в очереди и никуда не пропадёт: уведомим сразу, как выкупим.`;
+/** Сноска про сроки выкупа — общая с TG, без HTML. */
+const BUYOUT_ETA_NOTE = flowPlainText(BUYOUT_ETA_NOTE_HTML);
 
 /**
  * Plain-text VK mirror of the TG `pendingStage` — gives a PENDING order a sense

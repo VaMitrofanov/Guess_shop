@@ -58,17 +58,22 @@ describe("оба бота зовут общий текст", () => {
   const ROOT = join(__dirname, "..", "..", "..");
   const read = (rel: string): string => readFileSync(join(ROOT, rel), "utf8");
 
-  it.each(["bots/tg/handlers.ts", "bots/vk/handlers.ts"])("%s использует priceMismatchMessage", (file) => {
-    expect(read(file)).toContain("priceMismatchMessage(");
+  // С 14.12.2026 приём пасса — общий сценарий (`flows/gamepass-submit.ts`, волна 2).
+  it("общий сценарий приёма пасса использует priceMismatchMessage", () => {
+    expect(read("bots/shared/flows/gamepass-submit.ts")).toContain("priceMismatchMessage(");
+  });
+
+  it.each(["bots/tg/handlers.ts", "bots/vk/handlers.ts"])("%s принимает пасс общим сценарием", (file) => {
+    expect(read(file)).toContain('from "../shared/flows/gamepass-submit"');
   });
 
   it.each(["bots/tg/handlers.ts", "bots/vk/handlers.ts"])("%s не называет Managed pricing самой частой причиной", (file) => {
     expect(read(file)).not.toContain("Чаще всего причина — включённый");
   });
 
-  it("VK спрашивает product-info перед тем, как винить Managed pricing", () => {
-    const vk = read("bots/vk/handlers.ts");
-    const call = vk.indexOf("priceMismatchMessage(");
-    expect(vk.slice(Math.max(0, call - 600), call)).toContain("getGamepassProductInfo(passId)");
+  it("product-info спрашиваем перед тем, как винить Managed pricing (оба бота)", () => {
+    const flow = read("bots/shared/flows/gamepass-submit.ts");
+    const call = flow.indexOf("priceMismatchMessage(");
+    expect(flow.slice(Math.max(0, call - 900), call)).toContain("getGamepassProductInfo(passId)");
   });
 });

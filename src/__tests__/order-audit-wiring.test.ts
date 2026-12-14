@@ -23,10 +23,12 @@ describe("подключение следа покупателя", () => {
   });
 
   it("присланный геймпасс пишется в обоих ботах вместе с владельцем от Roblox", () => {
+    // С 14.12.2026 приём пасса — один сценарий на оба бота (волна 2).
+    const flow = read("bots/shared/flows/gamepass-submit.ts");
+    expect(flow).toContain("auditGamepassSubmitted(");
+    expect(flow).toContain("creatorName: creator");
     for (const file of ["bots/tg/handlers.ts", "bots/vk/handlers.ts"]) {
-      const src = read(file);
-      expect(src).toContain("auditGamepassSubmitted(");
-      expect(src).toContain("creatorName: validatedCreator");
+      expect(read(file)).toContain("await submitGamepass(db, {");
     }
   });
 
