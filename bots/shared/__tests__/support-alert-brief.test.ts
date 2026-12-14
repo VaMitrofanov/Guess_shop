@@ -114,9 +114,15 @@ describe("справка по заказу внутри алерта подде�
   });
 
   it("на «ждёт ссылку» говорит, что бот уже отмолчал все напоминания", async () => {
-    orderFindUnique.mockResolvedValue(order({ remindersSent: 3 }));
+    orderFindUnique.mockResolvedValue(order({ remindersSent: 4 }));
     await call();
     expect(sentText()).toContain("бот замолчал");
+  });
+
+  it("после третьего бот ещё не замолчал — четвёртое на седьмые сутки (с 12.09)", async () => {
+    orderFindUnique.mockResolvedValue(order({ remindersSent: 3 }));
+    await call();
+    expect(sentText()).toContain("напоминаний 3 из 4");
   });
 
   it("выкупленный заказ не выглядит как зависший", async () => {

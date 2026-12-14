@@ -13,10 +13,11 @@ describe("строка «Дальше»", () => {
   test("заморозка бьёт всё", () => {
     expect(nextStepFor({ ...base, heldAt: new Date().toISOString() })?.tone).toBe("ice");
   });
-  test("ждёт ссылку: до трёх напоминаний ждём, после — дожимать", () => {
+  test("ждёт ссылку: до трёх напоминаний ждём, после — дожимать (всего их 4 с 12.09)", () => {
     const awaiting = { ...base, status: "AWAITING_GAMEPASS", gamepassUrl: null };
-    expect(nextStepFor({ ...awaiting, remindersSent: 1 })?.text).toContain("1 из 3");
+    expect(nextStepFor({ ...awaiting, remindersSent: 1 })?.text).toContain("1 из 4");
     expect(nextStepFor({ ...awaiting, remindersSent: 3 })?.text).toMatch(/^дожать вручную/);
+    expect(nextStepFor({ ...awaiting, remindersSent: 3 })?.text).toContain("3 из 4");
   });
   test("цена не сходится — одна строка с двумя цифрами", () => {
     const next = nextStepFor(base, { priceMismatch: true, livePrice: 1000, expected: 1143, isForSale: true });

@@ -131,8 +131,8 @@ describe("строка-флаг: порядок веток = порядок ср
     expect(orderFlag(partial, null, 0, { splitProgress: true })?.text).toContain("куплено 1 из 2");
   });
 
-  it("молчание бота после трёх напоминаний названо словами", () => {
-    expect(orderFlag(order({ status: "AWAITING_GAMEPASS", gamepassUrl: null }), null, 3)?.text).toContain("три напоминания");
+  it("после трёх напоминаний зовём дожать руками и считаем честно: их 4 (с 12.09)", () => {
+    expect(orderFlag(order({ status: "AWAITING_GAMEPASS", gamepassUrl: null }), null, 3)?.text).toBe("бот отправил 3 из 4 напоминаний — дожимать вручную");
   });
 });
 

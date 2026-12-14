@@ -24,6 +24,7 @@ import { notifyBuyerViaWbChat, wbChatGamepassNudgeMessage } from "../shared/wb-c
 import { vkDialogLink } from "../shared/vk-links";
 import { adminTargets } from "../shared/admin-route";
 import { isBuyerQuietHourMsk } from "../shared/quiet-hours";
+import { AWAITING_CRON_EVERY_H, AWAITING_MAX_AGE_DAYS, AWAITING_SCHEDULE, dueReminderFilters } from "../shared/buyer-reminders";
 
 // Одно место правды о бонусе — review-eligibility.ts (Ф3, 2026-07-12).
 const BONUS_AMOUNT = REVIEW_BONUS_AMOUNT;
@@ -219,14 +220,8 @@ async function checkWbCodeStock(): Promise<void> {
    минуту — это не рассылка, это инцидент.
    ───────────────────────────────────────────────────────────────────────── */
 
-const AWAITING_SCHEDULE: Array<{ sent: number; hoursThreshold: number }> = [
-  { sent: 0, hoursThreshold: 3 },
-  { sent: 1, hoursThreshold: 24 },
-  { sent: 2, hoursThreshold: 72 },
-  { sent: 3, hoursThreshold: 7 * 24 },
-];
-
-const AWAITING_MAX_AGE_DAYS = 30;
+// Расписание (3 ч, 24 ч, 72 ч, 7 сут) и предел 30 дней — `bots/shared/buyer-reminders.ts`:
+// по ним же карточка заказа показывает «бот сам напомнит через …» (14.12.2026).
 const AWAITING_BATCH = 10;
 
 function buildReminderMsg(level: number, guideUrl: string): string {
@@ -337,11 +332,16 @@ async function processAwaitingReminders(bot: Telegraf): Promise<void> {
       // ❄️ Замороженный заказ мы решили НЕ выполнять: «создай геймпасс» ему —
       // обещание того, чего не будет. Тот же предикат, что у всех очередей.
       ...NOT_HELD,
+      // Только те, кому пора (14.12.2026): раньше пачку из 10 старейших целиком
+      // занимали ждущие седьмых суток и недоставляемые, свежие не получали ничего.
+      AND: [{ OR: dueReminderFilters(now) }],
     },
     include: {
       user: { select: { tgId: true, vkId: true } },
     },
-    orderBy: { createdAt: "asc" },
+    // Свежие — первыми: первое напоминание через 3 ч важнее всего, а старый
+    // недоставляемый (уровень откатывается) не держит пачку каждый проход.
+    orderBy: { createdAt: "desc" },
     take: AWAITING_BATCH,
   });
 
@@ -706,7 +706,7 @@ export function startReviewReminderCron(bot: Telegraf): void {
     processAwaitingReminders(bot).catch(err =>
       console.error("[AwaitingReminder] error:", err)
     );
-  }, 2 * 60 * 60 * 1000); // every 2 hours
+  }, AWAITING_CRON_EVERY_H * 60 * 60 * 1000); // every 2 hours — расписание и карточка считают от этого
 
   // 🧹 Убрать напоминания «создай пасс» у заказов, которые ушли дальше — раз в 15 минут.
   setInterval(() => {

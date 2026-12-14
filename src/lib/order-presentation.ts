@@ -13,6 +13,12 @@
    ───────────────────────────────────────────────────────────────────────── */
 
 import { expectedGamepassPrice } from "@/lib/purchase-guard";
+import { AWAITING_SCHEDULE } from "../../bots/shared/buyer-reminders";
+
+/** Напоминаний в расписании — 4 с 12.09.2026 (`bots/shared/buyer-reminders.ts`);
+ * дожимать руками зовём после третьего, как и раньше. */
+const REMINDERS_TOTAL = AWAITING_SCHEDULE.length;
+const REMINDERS_PUSH_AT = REMINDERS_TOTAL - 1;
 
 /** `pink` — 🔁 перевыкуп: оранжевый уже значит «Авито», розовым не помечено ничего. */
 export type Tone = "green" | "yellow" | "orange" | "red" | "blue" | "ice" | "accent" | "muted" | "pink" | "purple";
@@ -376,8 +382,8 @@ export function orderFlag(
     return { text: "❌ клиент отклонил найденный ник", tone: "red" };
   if (order.vkUnreachable === true && order.user?.vkId)
     return { text: "🚫 бот не может написать в VK — только с личного", tone: "red" };
-  if (order.status === "AWAITING_GAMEPASS" && reminders >= 3)
-    return { text: "бот отмолчал все три напоминания — дожимать вручную", tone: "muted" };
+  if (order.status === "AWAITING_GAMEPASS" && reminders >= REMINDERS_PUSH_AT)
+    return { text: `бот отправил ${reminders} из ${REMINDERS_TOTAL} напоминаний — дожимать вручную`, tone: "muted" };
   const split = order.splitGamepasses ?? [];
   if (options.splitProgress && split.length > 0 && split.some(p => !p.purchasedAt))
     return {
@@ -491,10 +497,10 @@ export function nextStepFor(
       return { text: "написать покупателю с личного — бот в VK до него не достаёт", tone: "red" };
     if (order.gpWatchDeclinedAt && !order.robloxUsername)
       return { text: "уточнить ник — покупатель отклонил найденный", tone: "orange" };
-    if (reminders >= 3)
-      return { text: "дожать вручную: ключ или пасс по нику — бот отправил все 3 напоминания и замолчал", tone: "orange" };
+    if (reminders >= REMINDERS_PUSH_AT)
+      return { text: `дожать вручную: ключ или пасс по нику — бот отправил ${reminders} из ${REMINDERS_TOTAL} напоминаний`, tone: "orange" };
     return {
-      text: reminders > 0 ? `ждём пасс от покупателя · напоминаний ${reminders} из 3` : "ждём пасс от покупателя",
+      text: reminders > 0 ? `ждём пасс от покупателя · напоминаний ${reminders} из ${REMINDERS_TOTAL}` : "ждём пасс от покупателя",
       tone: "muted",
     };
   }

@@ -65,6 +65,7 @@ export function generateDirectCode(): string {
 export { SUPPORT_CONTEXT_LABELS } from "./support-context-labels";
 import { SUPPORT_CONTEXT_LABELS } from "./support-context-labels";
 import { loadSnapshotNoticeLine } from "./buyer-snapshot";
+import { AWAITING_SCHEDULE } from "./buyer-reminders";
 
 export interface SupportAlertPayload {
   platform:     "TG" | "VK";
@@ -182,7 +183,8 @@ function blockerLine(order: any): string | null {
         ? `ник ${order.robloxUsername ? "" : "под вопросом "}<code>${escapeHtml(String(nick))}</code>`
         : "ник не назван");
       const sent = Number(order.remindersSent ?? 0);
-      parts.push(sent >= 3 ? `напоминаний ${sent} — бот замолчал` : `напоминаний ${sent} из 3`);
+      // Напоминаний 4 с 12.09.2026 — счёт из общего расписания (`buyer-reminders.ts`).
+      parts.push(sent >= AWAITING_SCHEDULE.length ? `напоминаний ${sent} — бот замолчал` : `напоминаний ${sent} из ${AWAITING_SCHEDULE.length}`);
       break;
     }
     case "PENDING":

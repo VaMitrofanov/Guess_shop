@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { BUYOUT_LANE_SQL, BUYOUT_QUEUE_SQL, STALE_LINK_DAYS } from "@/lib/order-queue";
+import { AWAITING_SCHEDULE } from "../../bots/shared/buyer-reminders";
 
 /* Главная и вкладка «К выкупу» показывают одну очередь.
 
@@ -46,9 +47,14 @@ describe("главная считает очередь тем же предик�
   });
 
   it("висяк наступает позже последнего напоминания бота", () => {
-    // Бот шлёт три напоминания и замолкает на 72 часах (bots/tg/crons.ts).
+    // Расписание напоминаний — одно на крон и карточку (bots/shared/buyer-reminders.ts,
+    // 14.12.2026): 3 ч, сутки, 72 ч и седьмые сутки. Висяк — после последнего.
+    const last = Math.max(...AWAITING_SCHEDULE.map((s) => s.hoursThreshold));
+    expect(last).toBe(7 * 24);
+    expect(STALE_LINK_DAYS * 24).toBeGreaterThan(last);
+    // Крон берёт расписание оттуда же, своей копии не держит.
     const crons = read("bots/tg/crons.ts");
-    expect(crons).toContain("hoursThreshold: 72");
-    expect(STALE_LINK_DAYS * 24).toBeGreaterThan(72);
+    expect(crons).toContain('from "../shared/buyer-reminders"');
+    expect(crons).not.toMatch(/hoursThreshold:\s*\d/);
   });
 });
