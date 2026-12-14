@@ -27,7 +27,7 @@ import { Telegraf } from "telegraf";
 import { startBridgeServer } from "../shared/bridge";
 import { db } from "../shared/db";
 import { prismaCreatedUniverseStore, setCreatedUniverseStore } from "../shared/roblox";
-import { restoreSteps } from "./session";
+import { restoreSteps, saveSteps, syncSteps } from "./session";
 
 console.log("🚀 DEPLOY_VERSION: 4.0 - LOYALTY_HARD_SYNC");
 
@@ -100,9 +100,11 @@ setCreatedUniverseStore(prismaCreatedUniverseStore(db as never));
 // Шаги квеста переживают выкат (Волна 2, 14.12.2026): ключ и просьба по ключу,
 // ник и показанный план.
 void restoreSteps(db as never).then(
-  (r) => console.log(`[TG] шаги из базы: ключ ${r.steps}, просьб ${r.asks}, ник ${r.nicks}, план ${r.plans}`),
+  (r) => console.log(`[TG] шаги из базы: ключ ${r.steps}, просьб ${r.asks}, ник ${r.nicks}, план ${r.plans}, меню ${r.menu}`),
   (err: Error) => console.warn("[TG] шаги из базы не подняты — работаем на памяти:", err?.message ?? err),
 );
+// Мастер прямого заказа правит шаг «на месте» — дописываем такие правки в базу.
+setInterval(() => { syncSteps(); }, 5_000).unref();
 
 // ── Bridge server ────────────────────────────────────────────────────────────
 // Always start when VALIDATOR_KEY is set — works as provider (Singapore) or as
@@ -155,5 +157,6 @@ if (disablePolling) {
   }
 }
 
-process.once("SIGINT",  () => { console.log("[TG] Stopping…"); bot.stop("SIGINT");  });
-process.once("SIGTERM", () => { console.log("[TG] Stopping…"); bot.stop("SIGTERM"); });
+// Перед остановкой — шаги клиентов в базу (не дольше 3 с), потом стоп.
+process.once("SIGINT",  () => { console.log("[TG] Stopping…"); void saveSteps().finally(() => bot.stop("SIGINT"));  });
+process.once("SIGTERM", () => { console.log("[TG] Stopping…"); void saveSteps().finally(() => bot.stop("SIGTERM")); });

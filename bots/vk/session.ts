@@ -13,13 +13,15 @@
  * On process restart the bot re-derives state from the DB (see handlers.ts).
  * С 14.12.2026 шаги квеста — ещё и копией в базе (`durable-map.ts`) и
  * переживают выкат: AWAITING_API_KEY и последняя просьба по ключу,
- * AWAITING_ROBLOX_NICK и показанный план (`quest-steps.ts`).
+ * AWAITING_ROBLOX_NICK и показанный план (`quest-steps.ts`), шаги меню —
+ * прямой заказ и «Сменить ник» (`menu-steps.ts`, `menu-step:vk:<id>`).
  */
 
 import { createHeldApiKeyStore, createKeyOwnerSwitchStore } from "../shared/held-api-key";
-import type { DurableDb } from "../shared/durable-map";
+import { saveDurable, type DurableDb } from "../shared/durable-map";
 import { createKeyAskStore, durableKeyAsks, durableKeySteps } from "../shared/key-wait";
 import { durableNickSteps, durableQuestPlans, type StoredQuestPlan } from "../shared/quest-steps";
+import { durableVkMenuSteps, isVkMenuStepType, type VkMenuStepType } from "../shared/menu-steps";
 import type { OwnedPass, PlanPart } from "../shared/gamepass-plan";
 import type { GamesVisibility } from "../shared/roblox-owned-games";
 
@@ -82,11 +84,14 @@ export const keyOwnerSwitch = createKeyOwnerSwitchStore();
 const keyAskMap = durableKeyAsks("vk");
 export const keyAsks = createKeyAskStore(undefined, undefined, keyAskMap);
 
-/** Копии шагов ключа и ника в базе: остальные шаги ВК по-прежнему только в памяти. */
+/** Копии шагов ключа, ника и меню в базе; ссылка и отзыв — только в памяти (их поднимает база заказов). */
 const keySteps = durableKeySteps("vk");
 const nickSteps = durableNickSteps("vk");
 /** Показанный план (квест «ник → план»): `quest-plan:vk:<id>`. */
 const questStore = durableQuestPlans("vk");
+/** Шаг меню — прямой заказ или «Сменить ник» — целиком: `menu-step:vk:<id>`. */
+type VkMenuState = Extract<VKState, { type: VkMenuStepType }>;
+const menuSteps = durableVkMenuSteps<VkMenuState>();
 
 export function getState(vkUserId: number): VKState | undefined {
   return store.get(vkUserId);
@@ -104,25 +109,34 @@ export function setState(vkUserId: number, state: VKState): void {
   } else {
     nickSteps.delete(vkUserId);
   }
+  if (isVkMenuStepType(state.type)) {
+    menuSteps.set(vkUserId, state as VkMenuState);
+  } else {
+    menuSteps.delete(vkUserId);
+  }
 }
 
 export function clearState(vkUserId: number): void {
   store.delete(vkUserId);
   keySteps.delete(vkUserId);
   nickSteps.delete(vkUserId);
+  menuSteps.delete(vkUserId);
 }
 
 /**
- * Шаги квеста — из базы после выката (Волна 2, 14.12.2026): ключ и последняя
- * просьба по ключу, ник, показанный план. Шаг, который человек успел сменить
- * за секунды старта, не перетираем; ключ важнее ника.
+ * Шаги — из базы после выката (Волна 2, 14.12.2026): ключ и последняя просьба
+ * по ключу, ник, показанный план, шаг меню. Шаг, который человек успел сменить
+ * за секунды старта, не перетираем; ключ важнее ника, ник важнее меню.
  */
-export async function restoreSteps(db: DurableDb): Promise<{ steps: number; asks: number; nicks: number; plans: number }> {
+export async function restoreSteps(
+  db: DurableDb,
+): Promise<{ steps: number; asks: number; nicks: number; plans: number; menu: number }> {
   const [, asks, , plans] = await Promise.all([
     keySteps.hydrate(db),
     keyAskMap.hydrate(db),
     nickSteps.hydrate(db),
     questStore.hydrate(db),
+    menuSteps.hydrate(db),
   ]);
   let steps = 0;
   for (const [id, step] of keySteps) {
@@ -140,7 +154,22 @@ export async function restoreSteps(db: DurableDb): Promise<{ steps: number; asks
     store.set(id, { type: "AWAITING_ROBLOX_NICK", wbCode: step.wbCode, denomination: step.denomination });
     nicks += 1;
   }
-  return { steps, asks, nicks, plans };
+  let menu = 0;
+  for (const [id, step] of menuSteps) {
+    if (store.has(id)) {
+      // Шаг уже другой (ключ или ник подняты выше) — копия меню лишняя.
+      if (store.get(id)?.type !== step.type) menuSteps.delete(id);
+      continue;
+    }
+    store.set(id, step);
+    menu += 1;
+  }
+  return { steps, asks, nicks, plans, menu };
+}
+
+/** Перед остановкой бота: дождаться записи шагов в базу (не дольше 3 с). */
+export function saveSteps(): Promise<void> {
+  return saveDurable([keySteps, keyAskMap, nickSteps, questStore, menuSteps]);
 }
 
 /**

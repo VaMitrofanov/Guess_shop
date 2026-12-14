@@ -20,7 +20,7 @@
 |---|---|---|
 | Чат WB (DBS) | `bots/shared/wb-delivery-sync.ts` (синк, код доставки, ссылка), `wb-chat-gamepass.ts`, `wb-chat-key.ts`, `wb-gate-link.ts` (тексты и ссылка `/wb/<код>`) | A D |
 | Инструкция `/guide` | `src/app/guide/` — `GuideClient.tsx` (фазы intro → gate → instruction), `GamepassCheck.tsx`, `KeyCreate.tsx`, `PlaceSteps.tsx`, `WBInstructionV2.tsx`; вход `/wb/[...slug]` → `/guide?source=wb&skip=1&code=…` | A C E |
-| Telegram-бот | `bots/tg/handlers.ts` (~8,5 тыс. строк), `bots/tg/session.ts` — шаги клиента в памяти (13 таблиц + счёт промахов); шаги квеста с копией в базе, переживают выкат: ключ и просьба по ключу (`key-wait.ts`), ник и показанный план (`quest-steps.ts`) → `durable-map.ts` | A D E |
+| Telegram-бот | `bots/tg/handlers.ts` (~8,5 тыс. строк), `bots/tg/session.ts` — шаги клиента; с копией в базе, переживают выкат: ключ и просьба по ключу (`key-wait.ts`), ник и показанный план (`quest-steps.ts`), шаги меню — мастер прямого заказа, ключ в нём, почта для чека, «Сменить ник» (`menu-steps.ts`) → `durable-map.ts`, форма строки — `step-shapes.ts`; в памяти — ссылка, отзыв, скрин оплаты (их поднимает база заказов) и шаги админов | A D E |
 | ВК-бот | `bots/vk/handlers.ts` (~6,2 тыс.), своя память шагов (шаг ключа и просьба — с копией в базе, как в TG); лимиты клавиатуры 40 символов / 10 кнопок / 6 рядов | A D E |
 | Поддержка PA и ИИ | `bots/tg/pa-*.ts`, `bots/shared/pa-ai-support.ts`, `support-workflow.ts` — пересказывают путь словами; клиент GramJS аккаунта PA — только с `gramjs-entity-cache.ts` (кэш сущностей без утечки, OOM раз в ~38 ч до 13.12) | A E |
 | Витрина, касса, ЛК | `src/app/checkout`, `src/app/dashboard`, прямые заказы, коды | D E |
@@ -104,7 +104,8 @@
 - Цена пасса = номинал ÷ 0,7 (вверх). Часть — не больше 1500 на руки; руками просим до двух пассов,
   по ключу — стандартные 200/300/500/1000/1500, минимум штук; готовый пасс на всю сумму принимаем (`gamepass-plan.ts`).
 - Шаг клиента, который должен пережить выкат, — `DurableMap` (`durable-map.ts`, строка `WbSyncCursor` на
-  человека): обычный `Map` в памяти забывается при каждом деплое.
+  человека): обычный `Map` в памяти забывается при каждом деплое. Шаг, который роутер правит «на месте»
+  (`flow.step = …`), попадает в базу через `sync()` — боты зовут его раз в 5 с и перед остановкой.
 - Ключ — ровно две строки прав: `game-pass:write` и `universe:write` (`key-scopes.ts`).
 - Брошенная оплата старше 2 ч — не живой заказ (`active-order.ts`).
 - После отказа (REJECTED) покупатель может сменить пасс; после выкупа — нет (`CHANGEABLE_ORDER_STATUSES`).

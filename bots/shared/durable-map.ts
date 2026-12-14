@@ -14,6 +14,10 @@
    Запись в базу — фоном и по очереди на одного человека (set → delete не
    переставятся). База недоступна — бот работает на памяти, как до 14.12.
    Ключ Roblox сюда не попадает: только код заказа, номинал, ник и просьба.
+
+   Шаг, который роутер правит «на месте» (`flow.step = "summary"` — мастер
+   прямого заказа), `set` не видит: такие правки подбирает `sync()` — бот
+   зовёт его раз в несколько секунд и перед остановкой (`saveDurable`).
    ───────────────────────────────────────────────────────────────────────── */
 
 export type DurableDb = {
@@ -57,6 +61,8 @@ export class DurableMap<K extends string | number, V> extends Map<K, V> {
   private db: DurableDb | null = null;
   private readonly queue = new Map<string, Promise<void>>();
   private readonly opts: DurableMapOptions<K, V>;
+  /** Что лежит в базе по каждому человеку (JSON) — `sync()` пишет только изменённое. */
+  private readonly written = new Map<K, string>();
 
   constructor(opts: DurableMapOptions<K, V>) {
     super();
@@ -90,15 +96,48 @@ export class DurableMap<K extends string | number, V> extends Map<K, V> {
   override set(key: K, value: V): this {
     super.set(key, value);
     // До `attach` (конструктор Map, тесты без базы) пишем только в память.
-    if (this.db) {
-      const stream = this.stream(key);
-      const metadata = { v: value, at: this.now() } as never;
-      this.enqueue(stream, (db) => db.wbSyncCursor.upsert({ where: { stream }, create: { stream, metadata }, update: { metadata } }));
-    }
+    if (this.db) this.persist(key, value);
     return this;
   }
 
+  /** Записать значение в базу снимком: правка после записи в эту строку не попадёт. */
+  private persist(key: K, value: V, known?: string): void {
+    let json: string;
+    try {
+      json = known ?? JSON.stringify(value) ?? "null";
+    } catch (error) {
+      console.warn(`[durable-map] ${this.opts.prefix}: значение не сериализуется —`, error instanceof Error ? error.message : error);
+      return;
+    }
+    this.written.set(key, json);
+    const stream = this.stream(key);
+    const metadata = { v: JSON.parse(json) as unknown, at: this.now() } as never;
+    this.enqueue(stream, (db) => db.wbSyncCursor.upsert({ where: { stream }, create: { stream, metadata }, update: { metadata } }));
+  }
+
+  /**
+   * Дописать в базу правки «на месте»: значение изменилось после `set` — пишем
+   * заново. Возвращает, сколько записей ушло. Без базы — ничего.
+   */
+  sync(): number {
+    if (!this.db) return 0;
+    let changed = 0;
+    for (const [key, value] of super.entries()) {
+      let json: string;
+      try {
+        json = JSON.stringify(value) ?? "null";
+      } catch {
+        continue;
+      }
+      if (this.written.get(key) === json) continue;
+      this.persist(key, value, json);
+      changed += 1;
+    }
+    return changed;
+  }
+
   override delete(key: K): boolean {
+    this.written.delete(key);
     const had = super.delete(key);
     // Нет в памяти — нет и в базе: после подъёма память — главная копия.
     if (had && this.db) {
@@ -144,6 +183,7 @@ export class DurableMap<K extends string | number, V> extends Map<K, V> {
     for (const { key, value } of fresh) {
       if (super.has(key)) continue;
       super.set(key, value);
+      this.written.set(key, JSON.stringify(value) ?? "null");
       loaded += 1;
     }
     if (stale.length) {
@@ -158,6 +198,33 @@ export class DurableMap<K extends string | number, V> extends Map<K, V> {
   async flush(): Promise<void> {
     await Promise.all([...this.queue.values()]);
   }
+}
+
+/** Карта шага с копией в базе — для общих `syncDurable` / `saveDurable`. */
+export interface DurableSyncable {
+  sync(): number;
+  flush(): Promise<void>;
+}
+
+/** Подобрать правки «на месте» во всех картах (`sync`). Сколько записей ушло. */
+export function syncDurable(maps: ReadonlyArray<DurableSyncable>): number {
+  let changed = 0;
+  for (const map of maps) changed += map.sync();
+  return changed;
+}
+
+/**
+ * Перед остановкой бота: дописать правки и дождаться записи — но не дольше
+ * `timeoutMs`, чтобы выкат не ждал базу.
+ */
+export async function saveDurable(maps: ReadonlyArray<DurableSyncable>, timeoutMs = 3_000): Promise<void> {
+  syncDurable(maps);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([
+    Promise.all(maps.map((map) => map.flush())),
+    new Promise<void>((resolve) => { timer = setTimeout(resolve, timeoutMs); }),
+  ]);
+  if (timer) clearTimeout(timer);
 }
 
 /** Числовой id человека из хвоста потока (TG и ВК). */

@@ -807,9 +807,11 @@ Wildberries** (`bots/shared/wb-chat-notify.ts`). Это тот самый кан
   **ВК-бота** (он на RF); ТГ-бот на SG не ломался, и расхождение двух ботов — сигнал искать
   сеть, а не код. После перевода на мост оба отвечают за ~1 с —
   см. [corridor-and-site.md](corridor-and-site.md#roblox-недоступен-с-российского-хоста--весь-поиск-идёт-через-мост-28082026).
-- Сессии — **in-memory** (`session.ts`): `pendingLink`, `pendingRobloxNick`,
-  `pendingDirectFlow`, `pendingNickEdit`, `pendingReview`, `pendingPaymentScreenshot` и т.д.
-  После рестарта восстанавливаются из БД (см. ниже).
+- Сессии — в памяти (`session.ts`), с 14.12.2026 шаги квеста и меню — с копией в базе
+  (`DurableMap`, строки `WbSyncCursor`), переживают выкат: ключ и просьба по ключу, ник, план,
+  мастер прямого заказа, ключ в нём, почта для чека, «Сменить ник» (`key-wait.ts`,
+  `quest-steps.ts`, `menu-steps.ts`). Только в памяти — ссылка, отзыв, скриншот оплаты (их
+  бот поднимает по заказам в БД, см. ниже) и шаги админов.
 
 ## TG-бот — `bots/tg/handlers.ts`
 

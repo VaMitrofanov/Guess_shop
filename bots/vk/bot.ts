@@ -38,7 +38,7 @@ import { syncOrderPins } from "../shared/order-pin";
 import { recordKeyOutcome, setKeyOutcomeSink } from "../shared/key-outcomes";
 import { watchKeyRefusals } from "../shared/key-refusal-notice";
 import { prismaCreatedUniverseStore, setCreatedUniverseStore } from "../shared/roblox";
-import { restoreSteps } from "./session";
+import { restoreSteps, saveSteps } from "./session";
 
 // 🔑 Учёт исходов ключа Roblox (15.11.2026): движок общий с сайтом, запись — здесь.
 setKeyOutcomeSink((entry) => {
@@ -49,10 +49,10 @@ setKeyOutcomeSink((entry) => {
 // Игра, созданная ключом, — в базе: если мост недоступен, ВК создаёт игру сам.
 setCreatedUniverseStore(prismaCreatedUniverseStore(db as never));
 
-// Шаги квеста переживают выкат (Волна 2, 14.12.2026): ключ и просьба по ключу,
-// ник и показанный план.
+// Шаги переживают выкат (Волна 2, 14.12.2026): ключ и просьба по ключу,
+// ник и показанный план, шаг меню (прямой заказ, «Сменить ник»).
 void restoreSteps(db as never).then(
-  (r) => console.log(`[VK] шаги из базы: ключ ${r.steps}, просьб ${r.asks}, ник ${r.nicks}, план ${r.plans}`),
+  (r) => console.log(`[VK] шаги из базы: ключ ${r.steps}, просьб ${r.asks}, ник ${r.nicks}, план ${r.plans}, меню ${r.menu}`),
   (err: Error) => console.warn("[VK] шаги из базы не подняты — работаем на памяти:", err?.message ?? err),
 );
 
@@ -210,5 +210,6 @@ vk.updates
     process.exit(1);
   });
 
-process.once("SIGINT",  () => { console.log("[VK] Stopping…"); vk.updates.stop(); });
-process.once("SIGTERM", () => { console.log("[VK] Stopping…"); vk.updates.stop(); });
+// Перед остановкой — шаги клиентов в базу (не дольше 3 с), потом стоп.
+process.once("SIGINT",  () => { console.log("[VK] Stopping…"); void saveSteps().finally(() => vk.updates.stop()); });
+process.once("SIGTERM", () => { console.log("[VK] Stopping…"); void saveSteps().finally(() => vk.updates.stop()); });

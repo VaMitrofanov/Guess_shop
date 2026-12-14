@@ -17,6 +17,8 @@
         "bots/shared/key-",
         "bots/shared/durable-map",
         "bots/shared/quest-steps",
+        "bots/shared/menu-steps",
+        "bots/shared/step-shapes",
         "bots/shared/no-place",
         "bots/shared/wb-chat-",
         "bots/shared/wb-gate-link",

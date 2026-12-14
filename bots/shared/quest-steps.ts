@@ -17,15 +17,12 @@
 import { DurableMap, parseUserIdKey } from "./durable-map";
 import type { CheckPlan, OwnedPass } from "./gamepass-plan";
 import type { GamesVisibility } from "./roblox-owned-games";
+import { MAX_PARTS, isAmount, isNick, isObj, isOwnedList, isPartList, isTarget, isWbCode, parseVisibility } from "./step-shapes";
 
 const DAY_MS = 24 * 3_600_000;
 
 /** Шаг ника и план живут двое суток — как шаг ключа (`KEY_STEP_TTL_MS`). */
 export const QUEST_STEP_TTL_MS = 2 * DAY_MS;
-
-/** Сколько пассов аккаунта держим в плане: больше — чужое или битое. */
-const MAX_OWNED = 1_000;
-const MAX_PARTS = 20;
 
 /** «Ждём ник Roblox» по заказу WB. */
 export interface NickStepState {
@@ -47,35 +44,10 @@ export interface StoredQuestPlan {
   gamesVisibility?: GamesVisibility | null;
 }
 
-type Obj = Record<string, unknown>;
-
-const isObj = (raw: unknown): raw is Obj => Boolean(raw) && typeof raw === "object" && !Array.isArray(raw);
-const isWbCode = (raw: unknown): raw is string => typeof raw === "string" && /^[A-Z0-9-]{4,32}$/i.test(raw);
-const isAmount = (raw: unknown): raw is number => typeof raw === "number" && Number.isInteger(raw) && raw > 0;
-const isPrice = (raw: unknown): raw is number => typeof raw === "number" && Number.isFinite(raw) && raw >= 0;
-const isPassId = (raw: unknown): raw is string => typeof raw === "string" && /^\d{1,20}$/.test(raw);
-const isNick = (raw: unknown): raw is string => typeof raw === "string" && raw.trim().length > 0 && raw.length <= 64;
-
-const VISIBILITY = new Set<GamesVisibility>(["ok", "hidden", "none", "error"]);
-
-function isPart(raw: unknown): boolean {
-  return isObj(raw) && isPassId(raw.gamepassId) && isPrice(raw.price) && isAmount(raw.amount);
-}
-
-function isTarget(raw: unknown): boolean {
-  return isObj(raw) && isAmount(raw.price) && isAmount(raw.amount);
-}
-
-/** Пасс аккаунта: id обязателен, цена — число или пусто (Roblox не всегда её отдаёт). */
-function isOwned(raw: unknown): boolean {
-  return isObj(raw) && isPassId(raw.gamepassId) && (raw.price === null || raw.price === undefined || isPrice(raw.price));
-}
-
 /** План из базы: только знакомые виды и части с id, ценой и номиналом. */
 function parsePlan(raw: unknown): CheckPlan | null {
   if (!isObj(raw)) return null;
-  const parts = Array.isArray(raw.parts) ? raw.parts : null;
-  const partsOk = (min: number) => parts !== null && parts.length >= min && parts.length <= MAX_PARTS && parts.every(isPart);
+  const partsOk = (min: number) => isPartList(raw.parts, min);
   switch (raw.kind) {
     case "ready":
     case "assembled":
@@ -106,17 +78,16 @@ export function parseQuestPlan(raw: unknown): StoredQuestPlan | null {
   if (!isObj(raw) || !isWbCode(raw.wbCode) || !isAmount(raw.denomination) || !isNick(raw.nick)) return null;
   const plan = parsePlan(raw.plan);
   if (!plan) return null;
-  if (!Array.isArray(raw.owned) || raw.owned.length > MAX_OWNED || !raw.owned.every(isOwned)) return null;
-  const visibility = raw.gamesVisibility;
+  if (!isOwnedList(raw.owned)) return null;
+  const visibility = parseVisibility(raw.gamesVisibility);
   return {
     wbCode: raw.wbCode,
     denomination: raw.denomination,
     nick: raw.nick,
     plan,
     owned: raw.owned as OwnedPass[],
-    ...(typeof visibility === "string" && VISIBILITY.has(visibility as GamesVisibility)
-      ? { gamesVisibility: visibility as GamesVisibility }
-      : visibility === null ? { gamesVisibility: null } : {}),
+    // Незнакомое слово видимости — как и раньше, просто без поля.
+    ...(visibility.ok && visibility.value !== undefined ? { gamesVisibility: visibility.value } : {}),
   };
 }
 

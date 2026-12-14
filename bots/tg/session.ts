@@ -5,17 +5,22 @@
  * re-sends /start CODE to re-enter the flow. For HA/multi-replica deployments
  * replace this with a Redis-backed store.
  *
- * Шаги квеста (ключ, просьба по ключу, ник, показанный план) с 14.12.2026
- * пишутся ещё и в базу (`durable-map.ts`) и переживают выкат — `restoreSteps`.
+ * Шаги квеста (ключ, просьба по ключу, ник, показанный план) и шаги меню
+ * (мастер прямого заказа, ключ в нём, почта для чека, «Сменить ник») с 14.12.2026
+ * пишутся ещё и в базу (`durable-map.ts`) и переживают выкат — `restoreSteps`;
+ * правки «на месте» дописывает `syncSteps`, перед остановкой — `saveSteps`.
  */
 
 import { createHeldApiKeyStore, createKeyOwnerSwitchStore } from "../shared/held-api-key";
-import type { DurableDb } from "../shared/durable-map";
+import { saveDurable, syncDurable, type DurableDb } from "../shared/durable-map";
 import { createKeyAskStore, createMissCounter, durableKeyAsks, durableKeySteps } from "../shared/key-wait";
 import { durableNickSteps, durableQuestPlans, type StoredQuestPlan } from "../shared/quest-steps";
-import type { DirectRequote } from "../shared/direct-requote";
-import type { OwnedPass, PlanPart } from "../shared/gamepass-plan";
-import type { GamesVisibility } from "../shared/roblox-owned-games";
+import {
+  durableDirectFlows,
+  durableDirectKeys,
+  durableNickEdits,
+  durableReceiptEmails,
+} from "../shared/menu-steps";
 
 export interface LinkState {
   wbCode:      string;
@@ -49,40 +54,18 @@ export const pendingPhotoKind = new Map<number, { fileId: string; orderId: strin
 
 // ── Direct order session states ───────────────────────────────────────────────
 
-export type DirectFlowStep = "amount" | "bonus" | "nick" | "nick_input" | "gamepass" | "summary";
+export type { DirectFlowState, DirectFlowStep } from "../shared/menu-steps";
 
-export interface DirectFlowState {
-  step: DirectFlowStep;
-  /** Ф4 (О1): флоу 5 шагов с экраном «🎁 Бонус» (bonus>0) или 4 шага без него.
-   *  Фиксируется при выборе пака и не меняется, даже если юзер выбрал «Без бонуса». */
-  hasBonusStep?: boolean;
-  amount?: number;
-  bonus?: number;
-  totalAmount?: number;
-  passPrice?: number;
-  rublePrice?: number;
-  rubleDiscount?: number;
-  robloxUsername?: string;
-  gamepassId?: string;
-  gamepassUrl?: string;
-  gamepassName?: string;
-  /** Actual price of the picked gamepass (may differ from expected passPrice). */
-  gamepassRobux?: number;
-  /** Пересчёт заказа под цену выбранного пасса — предложен, ещё не применён. */
-  requote?: DirectRequote;
-  /**
-   * Набор из НЕСКОЛЬКИХ пассов, которым закрывается заказ (как коридор ВБ:
-   * 1500 + 500 под 2000). Пусто — одиночный пасс из `gamepassId`.
-   */
-  parts?: PlanPart[];
-  /** Пассы найденного аккаунта — чтобы ключ/ссылка достраивали план, а не начинали заново. */
-  owned?: OwnedPass[];
-  /** Видны ли игры аккаунта: пустой результат при «hidden» — «не видим», а не «нет». */
-  gamesVisibility?: GamesVisibility | null;
-}
-export const pendingDirectFlow = new Map<number, DirectFlowState>();
+/**
+ * Мастер прямого заказа «сумма → бонус → ник → пасс → итог». Роутер правит шаг
+ * «на месте» (`flow.step = "summary"`) — в базу такие правки дописывает
+ * `syncSteps` (раз в 5 с и перед остановкой). С 14.12.2026 переживает выкат:
+ * кнопки итога, присланного до выката, больше не отвечают «Начните заново».
+ */
+export const pendingDirectFlow = durableDirectFlows();
 
-export const pendingNickEdit = new Map<number, true>();
+/** «Сменить ник» из меню: следующий текст — новый ник (с 14.12.2026 — с копией в базе). */
+export const pendingNickEdit = durableNickEdits();
 
 /**
  * Admin is typing payment details for a direct order.
@@ -96,11 +79,11 @@ export const pendingPaymentDetails = new Map<number, string>();
  */
 export const pendingPaymentScreenshot = new Map<number, string>();
 
-/** Customer is entering the fiscal-receipt email after choosing a bot payment route. */
-export const pendingDirectPaymentEmail = new Map<number, {
-  intentId: string;
-  method: "SITE" | "BOT_ACQUIRING" | "MANUAL_TRANSFER";
-}>();
+/**
+ * Customer is entering the fiscal-receipt email after choosing a bot payment route.
+ * С 14.12.2026 — с копией в базе: почта, присланная после выката, создаёт оплату.
+ */
+export const pendingDirectPaymentEmail = durableReceiptEmails();
 /**
  * Admins currently writing a rejection reason for an order.
  * Key: Admin Telegram ID → WbOrder.id
@@ -175,8 +158,9 @@ export const pendingApiKey = durableKeySteps("tg");
  * То же, но для ПРЯМОГО заказа: у него ещё нет ни кода, ни заказа в базе —
  * только цена пасса, который надо создать, и ник. Отдельный стейт, потому что
  * возврат после создания идёт не в квест WB, а в итог прямого заказа.
+ * С 14.12.2026 — с копией в базе (`menu-steps.ts`).
  */
-export const pendingDirectKey = new Map<number, { nick: string; targets: number[] }>();
+export const pendingDirectKey = durableDirectKeys();
 
 /** Ключ, ждущий ссылку на игру (игры по нику не видны). Только память, 15 минут. */
 export const heldGameKeys = createHeldApiKeyStore();
@@ -191,18 +175,46 @@ export const keyOwnerSwitch = createKeyOwnerSwitchStore();
 const keyAskMap = durableKeyAsks("tg");
 export const keyAsks = createKeyAskStore(undefined, undefined, keyAskMap);
 
+/** Все карты шага с копией в базе — для подъёма, `syncSteps` и `saveSteps`. */
+const durableSteps = [
+  pendingApiKey,
+  keyAskMap,
+  pendingRobloxNick,
+  questPlans,
+  pendingDirectFlow,
+  pendingDirectKey,
+  pendingDirectPaymentEmail,
+  pendingNickEdit,
+] as const;
+
 /**
- * Шаги квеста — из базы после выката (Волна 2, 14.12.2026): ключ и последняя
- * просьба по ключу, ник, показанный план. Не вышло — работаем на памяти.
+ * Шаги — из базы после выката (Волна 2, 14.12.2026): ключ и последняя просьба
+ * по ключу, ник, показанный план, шаги меню. Не вышло — работаем на памяти.
  */
-export async function restoreSteps(db: DurableDb): Promise<{ steps: number; asks: number; nicks: number; plans: number }> {
-  const [steps, asks, nicks, plans] = await Promise.all([
+export async function restoreSteps(
+  db: DurableDb,
+): Promise<{ steps: number; asks: number; nicks: number; plans: number; menu: number }> {
+  const [steps, asks, nicks, plans, flows, directKeys, emails, nickEdits] = await Promise.all([
     pendingApiKey.hydrate(db),
     keyAskMap.hydrate(db),
     pendingRobloxNick.hydrate(db),
     questPlans.hydrate(db),
+    pendingDirectFlow.hydrate(db),
+    pendingDirectKey.hydrate(db),
+    pendingDirectPaymentEmail.hydrate(db),
+    pendingNickEdit.hydrate(db),
   ]);
-  return { steps, asks, nicks, plans };
+  return { steps, asks, nicks, plans, menu: flows + directKeys + emails + nickEdits };
+}
+
+/** Дописать в базу правки шага «на месте» (мастер прямого заказа). Бот зовёт раз в 5 с. */
+export function syncSteps(): number {
+  return syncDurable(durableSteps);
+}
+
+/** Перед остановкой бота: дописать и дождаться записи шагов (не дольше 3 с). */
+export function saveSteps(): Promise<void> {
+  return saveDurable(durableSteps);
 }
 
 /** Промахи подряд на шаге ключа: второй — менеджер (`KEY_WAIT_MAX_MISSES`). */
