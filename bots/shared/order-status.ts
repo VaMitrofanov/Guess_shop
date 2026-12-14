@@ -15,13 +15,15 @@
 
    `readyAt` ставит триггер базы — здесь его не трогаем.
 
-   Проверка перехода пока МЯГКАЯ: неожиданный переход пишется в лог и в журнал
-   (`unexpected: true`), но не блокируется — иначе первый же забытый законный
-   путь остановил бы выкуп. `strict: true` отказывает. Включать строгость по
-   умолчанию — после недели чистого лога (`docs/roadmap.md`).
+   Проверка перехода МЯГКАЯ до 21.12.2026: неожиданный переход пишется в лог и
+   в журнал (`unexpected: true`), но не блокируется — иначе первый же забытый
+   законный путь остановил бы выкуп. С 21.12 строгость включается сама после
+   недели чистого лога (решение владельца, `order-status-strict.ts`): отказ
+   пишется в журнал и уходит админам. `strict` у вызова — явный выбор.
    ───────────────────────────────────────────────────────────────────────── */
 
 import type { Prisma, WbOrderStatus } from "@prisma/client";
+import { noteStrictRefusal, ORDER_STATUS_REFUSED_EVENT, strictModeActive, type StrictDb } from "./order-status-strict";
 
 export const ORDER_STATUS_EVENT = "ORDER_STATUS_CHANGED";
 
@@ -192,11 +194,16 @@ export async function moveOrder(
 ): Promise<{ moved: boolean; unexpected: boolean; count: number }> {
   const plan = planOrderMove(input);
   if (plan.unexpected) {
+    // Строгость — только для неожиданного перехода: журнал читаем не на каждый ход.
+    const strict = input.strict ?? await strictModeActive(db as unknown as StrictDb, input.now ?? new Date()).catch(() => false);
     console.warn(
       `[order-status] неожиданный переход ${input.from ?? "?"} → ${input.to} (${input.actor}) у ${input.orderId}` +
-      (input.strict ? " — отказано" : ""),
+      (strict ? " — отказано" : ""),
     );
-    if (input.strict) return { moved: false, unexpected: true, count: 0 };
+    if (strict) {
+      await recordRefusal(db, input);
+      return { moved: false, unexpected: true, count: 0 };
+    }
   }
   const statusWhere = input.cas === false
     ? {}
@@ -234,5 +241,33 @@ export async function recordOrderMove(
     await db.orderEvent.create(plan.event);
   } catch (err) {
     console.warn("[order-status] журнал не записан:", err instanceof Error ? err.message : err);
+  }
+}
+
+/**
+ * Отказ строгого режима — в журнал заказа (`ORDER_STATUS_REFUSED`): его видит
+ * лента заказа, крон TG шлёт админам, а неделя «чистого лога» начинается
+ * заново. Один и тот же отказ в течение часа — одна запись.
+ */
+async function recordRefusal(db: OrderMoveDb, input: OrderMoveInput): Promise<void> {
+  const now = input.now ?? new Date();
+  noteStrictRefusal(now);
+  try {
+    await db.orderEvent.create({
+      data: {
+        orderId: input.orderId,
+        type: ORDER_STATUS_REFUSED_EVENT,
+        idempotencyKey: `refused:${input.orderId}:${input.from ?? "—"}>${input.to}:${Math.floor(now.getTime() / 3_600_000)}`,
+        payload: {
+          from: input.from ?? null,
+          to: input.to,
+          actor: input.actor,
+          ...(input.reason ? { reason: input.reason } : {}),
+          at: now.toISOString(),
+        },
+      },
+    });
+  } catch (err) {
+    console.warn("[order-status] отказ не записан:", err instanceof Error ? err.message : err);
   }
 }

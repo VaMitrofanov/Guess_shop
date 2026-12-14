@@ -23,6 +23,7 @@ import { healPassByKey, passBrokenText, type HealOutcome } from "../shared/pass-
 import { notifyBuyerViaWbChat, wbChatGamepassNudgeMessage } from "../shared/wb-chat-notify";
 import { vkDialogLink } from "../shared/vk-links";
 import { adminTargets } from "../shared/admin-route";
+import { sweepRefusedMoves, type RefusedAlertDb } from "../shared/order-status-refused";
 import { isBuyerQuietHourMsk } from "../shared/quiet-hours";
 import { AWAITING_CRON_EVERY_H, AWAITING_MAX_AGE_DAYS, AWAITING_SCHEDULE, dueReminderFilters } from "../shared/buyer-reminders";
 
@@ -813,6 +814,21 @@ export function startReviewReminderCron(bot: Telegraf): void {
   setTimeout(runIntakeSweep, 45_000);
   setInterval(runIntakeSweep, 2 * 60 * 1000); // каждые 2 минуты
 
+  /* 🚫 Строгий режим статусов (с 21.12.2026, `order-status-strict.ts`): отказ
+     пишет любой процесс в журнал заказа, админам шлёт этот крон — в «Сделать». */
+  const runRefusedSweep = () =>
+    sweepRefusedMoves(db as unknown as RefusedAlertDb, async (html) => {
+      const targets = await adminTargets("action", { loud: true });
+      await Promise.allSettled(targets.map((t) => tgSend(t.chatId, html, t.extra)));
+    })
+      .then((sent) => {
+        if (sent > 0) console.log(`[OrderStrict] отказов отправлено: ${sent}`);
+      })
+      .catch((err) => console.error("[OrderStrict] error:", err));
+
+  setTimeout(runRefusedSweep, 75_000);
+  setInterval(runRefusedSweep, 2 * 60 * 1000); // каждые 2 минуты
+
   // Auto-buyout (+1) + GP-watcher (+3) — both kill-switched OFF by default.
   startAutoWorkers(bot);
   startPaymentOutboxWorker(bot);
@@ -826,5 +842,6 @@ export function startReviewReminderCron(bot: Telegraf): void {
   console.log("[Retention] Cron started ✅");
   console.log("[OrderHold] Cron started ✅");
   console.log("[SupportIntake] Cron started ✅");
+  console.log("[OrderStrict] Cron started ✅");
   console.log(`[WbDbsSync] Worker ${wbDbsStarted ? "started ✅" : "disabled"}`);
 }
