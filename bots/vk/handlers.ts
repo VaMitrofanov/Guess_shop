@@ -33,9 +33,9 @@ import {
   type SupportPauseDb,
 } from "./support-pause";
 import { Keyboard } from "vk-io";
-import { getGamepassDetails, getGamepassProductInfo, keyOwnerName, verifyGamePassKeyBridgeFirst } from "../shared/roblox";
+import { getGamepassDetails, getGamepassProductInfo, keyOwnerName } from "../shared/roblox";
 import { vkUploadMessagePhotos } from "../shared/vk-photo";
-import { searchGamepassesByNick, type GamepassSearchOutcome } from "../shared/gamepass-search";
+import { ownedFromSearch, searchGamepassesByNick, type GamepassSearchOutcome } from "../shared/gamepass-search";
 import { parseExperienceRef, type GamesVisibility } from "../shared/roblox-owned-games";
 import {
   createTargetsFor,
@@ -82,19 +82,16 @@ import { tryVkCodesShop } from "./codes-shop";
 import { CODES_CB, CODES_MENU_BTN } from "../shared/codes-shop";
 import { noteProbableNick } from "../shared/nick";
 import { scopeHelp } from "../shared/no-place";
-import { placeHelpAdminText, recordPlaceHelp, shouldNotifyPlaceHelp, type PlaceHelpClient } from "../shared/no-place-notice";
 import { clearGamepassFails, reportGamepassFail, type GamepassFailReason } from "../shared/gamepass-stuck-notice";
 import { heldOrderBuyerText, isOrderHeld } from "../shared/held-order-notice";
 import { parkRobloxKey } from "../shared/parked-key";
-import { checkKeyWithoutOrder, keyNoOrderAdminText, keyNoOrderBuyerText, NO_ORDER_PARK_REASON } from "../shared/key-no-order";
 import { KEY_ALBUM_FRAMES, keyAlbumBuffers } from "../shared/key-album";
 import { createChangeNickWindow, nickChangeAllowedFor, nickChangeTooLateText } from "../shared/change-nick-window";
 import { reviewClaimViaWeb } from "../shared/codes-bot-api";
-import { classifyBuyerInput, errText, recordBuyerDeadEnd, STRAY_KEY_STATUSES, type BuyerStepClient, type StrayKeyDb } from "../shared/buyer-step";
+import { classifyBuyerInput, errText, recordBuyerDeadEnd, type BuyerStepClient } from "../shared/buyer-step";
 
 /** Узкие представления `db` для шага геймпасса — без `any`. */
 const stepDb = db as unknown as BuyerStepClient;
-const strayKeyDb = db as unknown as StrayKeyDb;
 import { REVOKED_CODE_REFUSAL, isRevokedCode } from "../shared/wb-code-revocation";
 import { auditGamepassSubmitted, ORDER_AUDIT_TYPE, type OrderAuditClient } from "../shared/order-audit";
 import { countPreviousOrders } from "../shared/order-loyalty";
@@ -180,6 +177,8 @@ import { wbGateUrl } from "../shared/wb-gate-link";
 import { confirmXlink, parseXlinkPayload } from "../shared/cross-platform-claim";
 import { xlinkLinkedText, xlinkOwnerConfirmedText } from "../shared/cross-platform-notify";
 import { settleForeignCodeClaim as settleCodeClaim } from "../shared/flows/code-claim";
+import { sendPlaceHelp } from "../shared/flows/place-help";
+import { handleStrayKey, type StrayKeyChannel } from "../shared/flows/stray-key";
 import { vkPayloadFor, vkScreenText, type FlowButton, type FlowScreen } from "../shared/flows/screen";
 import { SUPPORT_METRIC_EVENT, isRobuxSupportContext, recordSupportMetric } from "../shared/support-metric";
 import {
@@ -3766,17 +3765,6 @@ async function showVkQuest(
   else await ctx.reply(payload);
 }
 
-/** Пассы аккаунта в том виде, в каком их читает разбор плана. */
-function vkOwnedFromSearch(all: { gamepassId: number | string; name: string; robux: number; image?: string }[]): OwnedPass[] {
-  return all.map((g) => ({
-    gamepassId: String(g.gamepassId),
-    name: g.name,
-    price: g.robux,
-    image: g.image ?? null,
-    // Поиск отдаёт только продающиеся пассы (мост фильтрует `isForSale !== false`).
-    isForSale: true,
-  }));
-}
 
 /**
  * Разбор аккаунта → экран результата. Одна точка на все входы (ввод ника,
@@ -3959,7 +3947,7 @@ async function handleRobloxNickInput(
   // `ceil(номинал/0.7)`. Сайт с 06.09.2026 смотрит, что уже выставлено, и
   // просит создать только недостающее; здесь тот же модуль (`gamepass-plan`),
   // поэтому на один и тот же аккаунт бот и сайт отвечают одинаково.
-  const owned = outcome.status === "no_gamepasses" ? [] : vkOwnedFromSearch(outcome.all);
+  const owned = outcome.status === "no_gamepasses" ? [] : ownedFromSearch(outcome.all);
   await showVkQuestPlan(
     ctx,
     vkUserId,
@@ -4162,29 +4150,22 @@ async function handleQuestKey(ctx: MessageContext, vkUserId: number): Promise<vo
 }
 
 /**
- * Ключ годный, а игры нет (или не видна) — почти всегда новый аккаунт без
- * плейса (20.10.2026). Экран отказа это уже сказал; здесь кадры Studio фото,
- * шаги текстом и карточка админам. Зеркало `sendPlaceHelpTg`.
+ * Ключ годный, а игры нет (или не видна): запись в ленту, карточка админам и
+ * ожидание того же ключа. Сценарий общий с TG (`flows/place-help.ts`).
  */
 async function sendPlaceHelpVk(
-  ctx: MessageContext,
+  _ctx: MessageContext,
   vkUserId: number,
   verdict: string,
   info: { wbCode: string | null; denomination: number | null; nick: string | null },
 ): Promise<void> {
-  const shown = { via: "vk-bot" as const, verdict, ...info, buyer: `vk.com/id${vkUserId}` };
-  void recordPlaceHelp(db as unknown as PlaceHelpClient, shown);
-  if (chronicleInChat() && shouldNotifyPlaceHelp(`vk:${vkUserId}`)) {
-    const card = placeHelpAdminText(shown);
-    void adminTargets("action", { loud: true }).then((targets) =>
-      Promise.allSettled(targets.map((t) => tgSend(t.chatId, card, t.extra))));
-  }
-  // Шаги (право ключу, Studio запасным) — уже на экране отказа
-  // (`questKeyFailScreen`, 11.12.2026): одно сообщение вместо пяти (три кадра,
-  // экран, шаги). Здесь — запись, карточка админам и ожидание того же ключа.
-  if (info.wbCode && info.nick && info.denomination && getState(vkUserId)?.type !== "AWAITING_API_KEY") {
-    setState(vkUserId, { type: "AWAITING_API_KEY", wbCode: info.wbCode, denomination: info.denomination, nick: info.nick });
-  }
+  await sendPlaceHelp(db, {
+    via: "vk-bot",
+    userKey: `vk:${vkUserId}`,
+    buyer: `vk.com/id${vkUserId}`,
+    awaitingKey: () => getState(vkUserId)?.type === "AWAITING_API_KEY",
+    awaitKey: (pending) => setState(vkUserId, { type: "AWAITING_API_KEY", ...pending }),
+  }, verdict, info);
 }
 
 /**
@@ -4213,96 +4194,35 @@ async function routeVkOffKeyInput(
   return false;
 }
 
-/**
- * Ключ пришёл вне шага ключа: ищем заказ клиента, ник — из заказа или из
- * самого ключа. Заказа нет — ключ откладываем на клиента (`key-no-order.ts`).
- */
-async function handleVkStrayApiKey(ctx: MessageContext, vkUserId: number, raw: string): Promise<void> {
-  if (!gamepassAutocreateEnabled()) {
-    await ctx.reply("Ключ получили, но этот способ сейчас выключен — создайте геймпасс по инструкции (кнопка «Статус»).");
-    return;
-  }
-  const user = await strayKeyDb.user.findUnique({ where: { vkId: String(vkUserId) }, select: { id: true, robloxUsername: true } });
-  const orders = user
-    ? await strayKeyDb.wbOrder.findMany({
-        // Замороженный заказ тоже ждёт пасс: заморозка запрещает выкуп, а не
-        // приём пасса (`held-order-notice.ts`, 8L3JCD5).
-        where: { userId: user.id, status: { in: STRAY_KEY_STATUSES } },
-        orderBy: { createdAt: "desc" },
-      })
-    : [];
-  const st = getState(vkUserId) as { wbCode?: string } | undefined;
-  const order = orders.find((o) => o.wbCode === st?.wbCode) ?? (orders.length === 1 ? orders[0] : null);
-  if (!order) {
-    if (orders.length > 1) {
-      await ctx.reply("🔑 Ключ получили. У вас несколько заказов — выберите, для какого он, и пришлите ключ ещё раз.");
-      await replyOrderPicker(ctx, orders);
-      return;
-    }
-    await handleVkKeyWithoutOrder(ctx, vkUserId, raw);
-    return;
-  }
-
-  /* 12.12.2026 (владелец): ника нет — не гоняем «сначала ник, потом ключ ещё
-     раз». Владелец зашит в самом ключе: пасс создаётся на его аккаунте. */
-  const nick = (order.robloxUsername ?? order.probableNick ?? user?.robloxUsername ?? "").trim()
-    || ((await keyOwnerName(raw).catch(() => null)) ?? "");
-  if (!nick) {
-    void recordBuyerDeadEnd(stepDb, { orderId: order.id, via: "vk-bot", reason: "key_no_nick" });
-    setState(vkUserId, { type: "AWAITING_ROBLOX_NICK", wbCode: order.wbCode, denomination: order.amount });
-    await ctx.reply("🔑 Ключ получили. Чтобы создать пасс на нужный аккаунт, сначала пришлите свой ник в Roblox — а потом ключ ещё раз.");
-    return;
-  }
-
-  let owned: OwnedPass[] = [];
-  try {
-    const outcome = await searchGamepassesByNick(nick, Math.ceil(order.amount / 0.7));
-    if (outcome.status === "user_not_found") {
-      setState(vkUserId, { type: "AWAITING_ROBLOX_NICK", wbCode: order.wbCode, denomination: order.amount });
-      await ctx.reply(`Аккаунта ${nick} нет на Roblox. Пришлите свой ник ещё раз — потом ключ.`);
-      return;
-    }
-    owned = outcome.status === "no_gamepasses" ? [] : vkOwnedFromSearch(outcome.all);
-  } catch (err: unknown) {
-    console.error("[VK/stray-key] поиск по нику упал:", errText(err));
-    await ctx.reply("⚠️ Roblox сейчас не отвечает. Пришлите ключ ещё раз через минуту.");
-    return;
-  }
-
-  const plan = planFromOwned(order.amount, owned);
-  setQuestPlan(vkUserId, { wbCode: order.wbCode, denomination: order.amount, nick, plan, owned });
-  if (targetsToCreate(plan).length === 0) {
-    await showVkQuestPlan(ctx, vkUserId, { wbCode: order.wbCode, denomination: order.amount, nick, owned });
-    return;
-  }
-  const pending = { wbCode: order.wbCode, denomination: order.amount, nick };
-  setState(vkUserId, { type: "AWAITING_API_KEY", ...pending });
-  await handleVkApiKeyInput(ctx, vkUserId, raw, pending);
+/** Канал ВК для сценария «ключ вне шага» (`flows/stray-key.ts`). */
+function vkStrayKeyChannel(ctx: MessageContext, vkUserId: number): StrayKeyChannel {
+  return {
+    platform: "VK",
+    via: "vk-bot",
+    id: vkUserId,
+    buyer: `vk.com/id${vkUserId}`,
+    orderButton: "Статус",
+    show: (screen) => showVkFlow(ctx, screen, "VK/stray-key"),
+    pinnedWbCode: () => (getState(vkUserId) as { wbCode?: string } | undefined)?.wbCode,
+    showOrderPicker: (orders) => replyOrderPicker(ctx, orders),
+    awaitNick: (state) => setState(vkUserId, { type: "AWAITING_ROBLOX_NICK", ...state }),
+    rememberPlan: (plan) => setQuestPlan(vkUserId, plan),
+    showPlan: async (input) => { await showVkQuestPlan(ctx, vkUserId, input); },
+    acceptKey: async (raw, pending) => {
+      setState(vkUserId, { type: "AWAITING_API_KEY", ...pending });
+      await handleVkApiKeyInput(ctx, vkUserId, raw, pending);
+    },
+    ensureBuyer: () => ensureVkBuyer(vkUserId),
+    managerOnLine: () => vkManagerOnLine(vkUserId),
+  };
 }
 
-/** Ключ есть, заказа нет: сохранить на клиента, ответить по ситуации. */
-async function handleVkKeyWithoutOrder(ctx: MessageContext, vkUserId: number, raw: string): Promise<void> {
-  const key = raw.trim();
-  const nick = await keyOwnerName(key).catch(() => null);
-  // Клиент из поста мог ещё ничего не покупать: строки в базе нет, и ключ было
-  // не к кому сохранить (13.12.2026). Заводим, как при активации кода.
-  if (nick) await ensureVkBuyer(vkUserId);
-  const saved = nick
-    ? await parkRobloxKey(db, { key, nick, error: NO_ORDER_PARK_REASON, vkId: vkUserId })
-    : false;
-  if (await vkManagerOnLine(vkUserId)) {
-    await ctx.reply(quietKeyBuyerText("vk"));
-    const card = keyNoOrderAdminText({ via: "vk-bot", buyer: `vk.com/id${vkUserId}`, nick, key, saved });
-    void adminTargets("action", { loud: true }).then((targets) =>
-      Promise.allSettled(targets.map((t) => tgSend(t.chatId, card, t.extra))));
-    console.log(`[VK/stray-key] без заказа при менеджере: сохранён=${saved} (vkUserId=${vkUserId})`);
-    return;
-  }
-  // Права — сразу, а не на заказе: не хватает строки — клиент узнает сейчас.
-  // Ника нет — проверяем всё равно: битый ключ получит понятный ответ, а не круг.
-  const check = await checkKeyWithoutOrder(key, nick, verifyGamePassKeyBridgeFirst);
-  console.log(`[VK/stray-key] без заказа: сохранён=${saved}, права=${check.kind}${"code" in check ? `:${check.code}` : ""} (vkUserId=${vkUserId})`);
-  await ctx.reply(keyNoOrderBuyerText({ nick, saved, check }));
+/**
+ * Ключ пришёл вне шага ключа: заказ и ник — из базы, дальше обычный приём
+ * ключа; заказа нет — ключ откладываем на клиента. Сценарий общий с TG.
+ */
+async function handleVkStrayApiKey(ctx: MessageContext, vkUserId: number, raw: string): Promise<void> {
+  await handleStrayKey(db, vkStrayKeyChannel(ctx, vkUserId), raw);
 }
 
 /** Завести покупателя по ВК, если его ещё нет (как ленивая регистрация по коду). */
@@ -4366,7 +4286,7 @@ async function handleVkKeyOwnerSwitch(ctx: MessageContext, vkUserId: number): Pr
     passesFound: search.status === "ok" ? search.all.length : 0,
     gamesVisibility: search.games?.visibility,
   });
-  const owned = search.status === "no_gamepasses" ? [] : vkOwnedFromSearch(search.all);
+  const owned = search.status === "no_gamepasses" ? [] : ownedFromSearch(search.all);
   const plan = planFromOwned(pending.denomination, owned);
   setQuestPlan(vkUserId, { wbCode: pending.wbCode, denomination: pending.denomination, nick: sw.owner, plan, owned, gamesVisibility: search.games?.visibility ?? null });
   // На аккаунте владельца ключа пассы уже есть — создавать нечего, сразу итог.
@@ -5104,7 +5024,7 @@ async function handleVkDirectNickResolved(ctx: MessageContext, vkUserId: number,
   // До 24.09.2026 здесь искался ОДИН пасс на всю сумму: пак 2000 требовал пасс
   // за 2858, который не выкупит ни один донор, а выставленные пассы покупателя
   // не засчитывались. Теперь — тот же модуль, что квест ВБ (`gamepass-plan`).
-  const owned = result.status === "no_gamepasses" ? [] : vkOwnedFromSearch(result.all);
+  const owned = result.status === "no_gamepasses" ? [] : ownedFromSearch(result.all);
   await showVkDirectPlan(ctx, vkUserId, flowData, nick, owned, result.games?.visibility ?? null, showResult);
 }
 

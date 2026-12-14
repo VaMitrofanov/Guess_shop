@@ -195,13 +195,19 @@ describe("проводка в ботах", () => {
 describe("ключ без ника в заказе", () => {
   const fs = jest.requireActual<typeof import("fs")>("fs");
   const p = jest.requireActual<typeof import("path")>("path");
+  // С 14.12.2026 сценарий один на оба бота — `flows/stray-key.ts` (волна 2).
+  test("flows/stray-key.ts: ник из ключа до вопроса «пришлите ник»", () => {
+    const src = fs.readFileSync(p.join(__dirname, "..", "flows", "stray-key.ts"), "utf8");
+    const at = src.indexOf('reason: "key_no_nick"');
+    expect(at).toBeGreaterThan(0);
+    const before = src.slice(Math.max(0, at - 700), at);
+    expect(before).toContain("keyOwnerName(raw)");
+  });
   for (const rel of ["tg/handlers.ts", "vk/handlers.ts"]) {
-    test(`${rel}: ник из ключа до вопроса «пришлите ник»`, () => {
+    test(`${rel}: ключ вне шага — через общий сценарий`, () => {
       const src = fs.readFileSync(p.join(__dirname, "..", "..", rel), "utf8");
-      const at = src.indexOf('reason: "key_no_nick"');
-      expect(at).toBeGreaterThan(0);
-      const before = src.slice(Math.max(0, at - 700), at);
-      expect(before).toContain("keyOwnerName(raw)");
+      expect(src).toContain("handleStrayKey(db, ");
+      expect(src).not.toContain('reason: "key_no_nick"');
     });
   }
 });

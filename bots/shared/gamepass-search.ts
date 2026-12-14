@@ -26,6 +26,7 @@ import {
   type GamepassSearchResult,
 } from "./roblox";
 import type { GamesVisibility } from "./roblox-owned-games";
+import type { OwnedPass } from "./gamepass-plan";
 
 interface AnnotatedGamepass extends GamepassSearchResult {
   /** `Math.abs(robux − expectedPrice) ≤ PRICE_MATCH_TOLERANCE`. */
@@ -84,4 +85,21 @@ export async function searchGamepassesByNick(
   const nonMatches = annotated.filter(g => !g.isPriceMatch);
 
   return { status: "ok", nick, expectedPrice, userId, all: annotated, matches, nonMatches, games, account: accountFacts };
+}
+
+/**
+ * Пассы аккаунта в том виде, в каком их читает разбор плана (`gamepass-plan.ts`).
+ * Поиск отдаёт только продающиеся пассы (мост фильтрует `isForSale !== false`).
+ * Одна функция на оба бота (волна 2, 14.12.2026: были две одинаковые копии).
+ */
+export function ownedFromSearch(
+  all: { gamepassId: number | string; name: string; robux: number; image?: string | null }[],
+): OwnedPass[] {
+  return all.map((g) => ({
+    gamepassId: String(g.gamepassId),
+    name: g.name,
+    price: g.robux,
+    image: g.image ?? null,
+    isForSale: true,
+  }));
 }

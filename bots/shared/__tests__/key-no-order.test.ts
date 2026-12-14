@@ -62,10 +62,11 @@ describe("ключ без заказа", () => {
     expect(calls[1]).toEqual({ apiKey: "k", username: "kid" });
     // Мост и Roblox молчат — «проверим на заказе», без ошибки клиенту.
     expect(await checkKeyWithoutOrder("k", null, async () => { throw new Error("timeout"); })).toEqual({ kind: "unknown" });
-    // Оба бота зовут одну проверку из ядра.
+    // Оба бота зовут одну проверку из ядра — через общий сценарий (волна 2, 14.12.2026).
+    expect(readFileSync(join(__dirname, "../flows/stray-key.ts"), "utf8")).toContain("checkKeyWithoutOrder(key, nick, verifyGamePassKeyBridgeFirst)");
     for (const bot of ["tg", "vk"]) {
       const src = readFileSync(join(__dirname, `../../${bot}/handlers.ts`), "utf8");
-      expect(src).toContain("checkKeyWithoutOrder(key, nick, verifyGamePassKeyBridgeFirst)");
+      expect(src).toContain('from "../shared/flows/stray-key"');
     }
   });
 
@@ -89,17 +90,20 @@ describe("ключ без заказа", () => {
   });
 
   test("оба бота: при менеджере — тихо и карточка, без менеджера — просьба кода", () => {
-    for (const [file, fn] of [["../../tg/handlers.ts", "handleKeyWithoutOrder"], ["../../vk/handlers.ts", "handleVkKeyWithoutOrder"]] as const) {
+    // Сценарий один (`flows/stray-key.ts`, волна 2): боты дают только канал.
+    const flow = readFileSync(join(__dirname, "../flows/stray-key.ts"), "utf8");
+    const body = flow.slice(flow.indexOf("export async function keyWithoutOrder"), flow.indexOf("export async function keyWithoutOrder") + 3000);
+    expect(body).toContain("parkRobloxKey(");
+    // Новичка из поста заводим в базе до ключа, права проверяем сразу.
+    expect(body).toContain("ch.ensureBuyer()");
+    expect(body).toContain("checkKeyWithoutOrder(key, nick, verifyGamePassKeyBridgeFirst)");
+    expect(body).toContain("NO_ORDER_PARK_REASON");
+    expect(body).toContain("quietKeyBuyerText(");
+    expect(body).toContain("keyNoOrderAdminText(");
+    expect(body).toContain("keyNoOrderBuyerText(");
+    for (const [file, ensure] of [["../../tg/handlers.ts", "ensureTgBuyer(ctx)"], ["../../vk/handlers.ts", "ensureVkBuyer(vkUserId)"]] as const) {
       const src = readFileSync(join(__dirname, file), "utf8");
-      const body = src.slice(src.indexOf(`async function ${fn}`), src.indexOf(`async function ${fn}`) + 3000);
-      expect(body).toContain("parkRobloxKey(");
-      // Новичка из поста заводим в базе до ключа, права проверяем сразу.
-      expect(body).toMatch(/ensure(Tg|Vk)Buyer\(/);
-      expect(body).toContain("checkKeyWithoutOrder(key, nick, verifyGamePassKeyBridgeFirst)");
-      expect(body).toContain("NO_ORDER_PARK_REASON");
-      expect(body).toContain("quietKeyBuyerText(");
-      expect(body).toContain("keyNoOrderAdminText(");
-      expect(body).toContain("keyNoOrderBuyerText(");
+      expect(src).toContain(`ensureBuyer: () => ${ensure}`);
       expect(src).not.toContain("нет заказа, который ждёт геймпасс");
       expect(src).not.toMatch(/Удалите, пожалуйста, своё сообщение с ключом/);
     }

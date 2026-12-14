@@ -44,6 +44,8 @@ export interface FlowScreen {
   /** Ряды кнопок: внешний массив — ряды, внутренний — кнопки в ряду. */
   rows?: FlowButton[][];
   support?: FlowSupport;
+  /** Под ответом — меню бота (TG: reply-клавиатура, если нет inline-кнопок; ВК — без изменений). */
+  menu?: boolean;
 }
 
 /** Кнопки сценария — те же callback'и, что TG понимает с давних пор. */
