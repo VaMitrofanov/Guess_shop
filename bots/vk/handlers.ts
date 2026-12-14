@@ -59,9 +59,7 @@ import {
   questKeyWorkingText,
   questStoredKeyWorkingText,
   questNoAccountScreen,
-  questResultScreen,
   type QuestScreen,
-  type AccountFacts,
 } from "../shared/gamepass-quest";
 import { gamepassAutocreateEnabled } from "../shared/gamepass-autocreate-flag";
 import { gateCheckLines, SUB_GATE_WHY, subGateOrderText } from "../shared/sub-gate";
@@ -179,6 +177,7 @@ import { xlinkLinkedText, xlinkOwnerConfirmedText } from "../shared/cross-platfo
 import { settleForeignCodeClaim as settleCodeClaim } from "../shared/flows/code-claim";
 import { sendPlaceHelp } from "../shared/flows/place-help";
 import { handleStrayKey, type StrayKeyChannel } from "../shared/flows/stray-key";
+import { showQuestPlan as showQuestPlanFlow, type QuestPlanInput } from "../shared/flows/quest-plan";
 import { vkPayloadFor, vkScreenText, type FlowButton, type FlowScreen } from "../shared/flows/screen";
 import { SUPPORT_METRIC_EVENT, isRobuxSupportContext, recordSupportMetric } from "../shared/support-metric";
 import {
@@ -1715,7 +1714,8 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
   }
 
   // ── (B) State machine dispatch ────────────────────────────────────────────
-  const state = getState(vkUserId);
+  // `let`: мягкий шаг ключа уступает шагу ссылки на том же сообщении.
+  let state = getState(vkUserId);
 
   // Edge case: VK sends "Начать" without a parsed ref — user opened chat manually
   // or tapped the Start button without a ?ref= param.
@@ -2192,12 +2192,18 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
     // Ждали ключ, а пришла ссылка на пасс или ник — отвечаем на присланное
     // (20.10.2026, тот же фикс, что в TG).
     if (await routeVkOffKeyInput(ctx, vkUserId, state, text)) return;
-    await handleVkApiKeyInput(ctx, vkUserId, text, {
-      wbCode: state.wbCode,
-      denomination: state.denomination,
-      nick: state.nick,
-    });
-    return;
+    if (!state.soft || classifyBuyerInput(text).kind === "api_key") {
+      await handleVkApiKeyInput(ctx, vkUserId, text, {
+        wbCode: state.wbCode,
+        denomination: state.denomination,
+        nick: state.nick,
+      });
+      return;
+    }
+    // Ключ попросили прямо в карточке проверки (13.12.2026, как в TG): вопрос
+    // своими словами — не «это не похоже на ключ», а шаг ссылки, как до карточки.
+    setState(vkUserId, { type: "AWAITING_LINK", wbCode: state.wbCode, denomination: state.denomination });
+    state = getState(vkUserId);
   }
 
   // Ключ ВНЕ шага ключа (пропустил кнопку, бот перезапустился, поддержка
@@ -3767,62 +3773,23 @@ async function showVkQuest(
 
 
 /**
- * Разбор аккаунта → экран результата. Одна точка на все входы (ввод ника,
- * перепроверка, возврат из ветки ключа) — и та же, что в TG: разбор считает
- * общий `gamepass-plan`, поэтому бот и сайт отвечают про аккаунт одинаково.
+ * Разбор аккаунта → экран результата. Сценарий общий с TG
+ * (`flows/quest-plan.ts`); здесь — показ и шаг ВК.
  */
 async function showVkQuestPlan(
   ctx: MessageContext,
   vkUserId: number,
-  opts: {
-    wbCode: string;
-    denomination: number;
-    nick: string;
-    owned: OwnedPass[];
-    /** Видны ли игры аккаунта — чтобы пустой результат не звучал как «игры нет». */
-    gamesVisibility?: GamesVisibility | null;
-    /** Год аккаунта для карточки «Проверили аккаунт» (аватар ВК не показывает). */
-    account?: AccountFacts | null;
-    /** Карточка после ввода ника (13.12.2026): сохранённым ключом создаём сами. */
-    fromNick?: boolean;
-  },
+  opts: QuestPlanInput,
   edit?: (payload: { message: string; keyboard?: unknown }) => Promise<void>,
 ): Promise<CheckPlan> {
-  const plan = planFromOwned(opts.denomination, opts.owned);
-  // Ключ уже привязан — первая кнопка результата создаёт пасс сразу (13.11.2026).
-  const keyUserId = gamepassAutocreateEnabled() && targetsToCreate(plan).length > 0 ? await vkDbUserId(vkUserId).catch(() => null) : null;
-  const storedKey = keyUserId ? await hasStoredKeyFor(db as any, keyUserId, opts.nick).catch(() => false) : false;
-  setQuestPlan(vkUserId, {
-    wbCode: opts.wbCode,
-    denomination: opts.denomination,
-    nick: opts.nick,
-    plan,
-    owned: opts.owned,
-    gamesVisibility: opts.gamesVisibility ?? null,
-  });
-  // Ключ от этого аккаунта уже у нас — без экрана выбора: делаем сами и пишем
-  // по готовности (владелец, 13.12.2026: «каждый шаг путает клиентов»).
-  if (opts.fromNick && storedKey && gamepassAutocreateEnabled() && targetsToCreate(plan).length > 0) {
-    await handleQuestStoredKey(ctx, vkUserId, { edit });
-    return plan;
-  }
-  await showVkQuest(
-    ctx,
-    questResultScreen({
-      amount: opts.denomination,
-      nick: opts.nick,
-      plan,
-      keyEnabled: gamepassAutocreateEnabled(),
-      wbCode: opts.wbCode,
-      gamesVisibility: opts.gamesVisibility,
-      storedKey,
-      owned: opts.owned,
-      account: opts.account,
-    }),
-    "VK/quest-result",
-    edit,
-  );
-  return plan;
+  return showQuestPlanFlow(vkKeyStore, {
+    dbUserId: () => vkDbUserId(vkUserId),
+    rememberPlan: (plan) => setQuestPlan(vkUserId, plan),
+    runStoredKey: () => handleQuestStoredKey(ctx, vkUserId, { edit }),
+    show: (screen) => showVkQuest(ctx, screen, "VK/quest-result", edit),
+    // Ключ попросили в карточке (как в TG): вопрос своими словами вернёт шаг ссылки.
+    awaitKeySoft: (pending) => setState(vkUserId, { type: "AWAITING_API_KEY", ...pending, soft: true }),
+  }, opts);
 }
 
 /**

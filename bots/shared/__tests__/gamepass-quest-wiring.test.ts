@@ -40,7 +40,9 @@ describe.each([
 
   test("тексты и кнопки берутся из общего gamepass-quest", () => {
     expect(source).toContain('from "../shared/gamepass-quest"');
-    expect(source).toContain("questResultScreen(");
+    // Экран результата собирает общий сценарий плана (волна 2, 14.12.2026).
+    expect(source).toContain('from "../shared/flows/quest-plan"');
+    expect(read("bots/shared/flows/quest-plan.ts")).toContain("questResultScreen(");
     expect(source).toContain("questForkScreen(");
     expect(source).toContain("questKeyScreen(");
   });

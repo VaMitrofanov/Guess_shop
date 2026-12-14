@@ -63,7 +63,7 @@ export type VKState =
   // Ветка «сделаем за тебя»: следующий текст — Open Cloud ключ покупателя, а не
   // ник и не ссылка. Отдельный стейт, потому что ключ — длинная строка, и в
   // разборе ника он получил бы «ник не похож на ник Roblox».
-  | { type: "AWAITING_API_KEY";        wbCode: string; denomination: number; nick: string }
+  | { type: "AWAITING_API_KEY";        wbCode: string; denomination: number; nick: string; soft?: boolean }
   /* То же для ПРЯМОГО заказа: кода WB у него нет, зато есть весь флоу — после
      создания пасса человек возвращается к подтверждению заказа, а не в квест. */
   | { type: "AWAITING_DIRECT_API_KEY"; robloxUsername: string; targets: number[] } & DirectFlowData
@@ -100,7 +100,7 @@ export function getState(vkUserId: number): VKState | undefined {
 export function setState(vkUserId: number, state: VKState): void {
   store.set(vkUserId, state);
   if (state.type === "AWAITING_API_KEY") {
-    keySteps.set(vkUserId, { wbCode: state.wbCode, denomination: state.denomination, nick: state.nick });
+    keySteps.set(vkUserId, { wbCode: state.wbCode, denomination: state.denomination, nick: state.nick, ...(state.soft ? { soft: true } : {}) });
   } else {
     keySteps.delete(vkUserId);
   }
@@ -141,7 +141,7 @@ export async function restoreSteps(
   let steps = 0;
   for (const [id, step] of keySteps) {
     if (store.has(id)) continue;
-    store.set(id, { type: "AWAITING_API_KEY", wbCode: step.wbCode, denomination: step.denomination, nick: step.nick });
+    store.set(id, { type: "AWAITING_API_KEY", wbCode: step.wbCode, denomination: step.denomination, nick: step.nick, ...(step.soft ? { soft: true } : {}) });
     steps += 1;
   }
   let nicks = 0;

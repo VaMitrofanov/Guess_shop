@@ -63,8 +63,6 @@ import {
   questKeyWorkingText,
   questStoredKeyWorkingText,
   questNoAccountScreen,
-  questResultScreen,
-  type AccountFacts,
   type QuestScreen,
 } from "../shared/gamepass-quest";
 import { gamepassAutocreateEnabled } from "../shared/gamepass-autocreate-flag";
@@ -178,6 +176,7 @@ import { xlinkLinkedText, xlinkOwnerConfirmedText } from "../shared/cross-platfo
 import { settleForeignCodeClaim as settleCodeClaim } from "../shared/flows/code-claim";
 import { sendPlaceHelp } from "../shared/flows/place-help";
 import { handleStrayKey, type StrayKeyChannel } from "../shared/flows/stray-key";
+import { showQuestPlan as showQuestPlanFlow, type QuestPlanInput } from "../shared/flows/quest-plan";
 import type { FlowScreen } from "../shared/flows/screen";
 import { SUPPORT_METRIC_EVENT, isRobuxSupportContext, recordSupportMetric } from "../shared/support-metric";
 import { CODES_CB, CODES_MENU_BTN } from "../shared/codes-shop";
@@ -3535,23 +3534,12 @@ async function showFlow(ctx: Context, screen: FlowScreen): Promise<void> {
 
 
 /**
- * Разбор аккаунта → экран результата.
- *
- * Одна точка на все входы (ввод ника, перепроверка, возврат из ветки ключа):
- * разойдясь, они показывали бы разное про один и тот же аккаунт. План кладётся
- * в сессию целиком — «Подтвердить» оформляет ВЕСЬ набор, а не один пасс.
+ * Разбор аккаунта → экран результата. Сценарий общий с ВК
+ * (`flows/quest-plan.ts`); здесь — показ и шаги TG.
  */
 async function showQuestPlan(
-  ctx: any,
-  opts: {
-    wbCode: string;
-    denomination: number;
-    nick: string;
-    owned: OwnedPass[];
-    /** Видны ли игры аккаунта — чтобы пустой результат не звучал как «игры нет». */
-    gamesVisibility?: GamesVisibility | null;
-    /** Год и аватар аккаунта для карточки «Проверили аккаунт». */
-    account?: AccountFacts | null;
+  ctx: TgFlowCtx,
+  opts: Omit<QuestPlanInput, "fromNick"> & {
     /**
      * Карточка после ввода ника (13.12.2026): ключ ждём сразу, без кнопки, а
      * сохранённым ключом создаём сами. Остальные входы показывают только итог.
@@ -3560,44 +3548,15 @@ async function showQuestPlan(
   },
   edit?: (text: string, extra: Record<string, unknown>) => Promise<void>,
 ): Promise<CheckPlan> {
-  const plan = planFromOwned(opts.denomination, opts.owned);
-  // Ключ уже привязан — первая кнопка результата создаёт пасс сразу (13.11.2026).
-  const keyUserId = gamepassAutocreateEnabled() && targetsToCreate(plan).length > 0 ? await dbUserIdFor(ctx).catch(() => null) : null;
-  const storedKey = keyUserId ? await hasStoredKeyFor(db as any, keyUserId, opts.nick).catch(() => false) : false;
-  questPlans.set(ctx.from.id, {
-    wbCode: opts.wbCode,
-    denomination: opts.denomination,
-    nick: opts.nick,
-    plan,
-    owned: opts.owned,
-    gamesVisibility: opts.gamesVisibility ?? null,
-  });
-  // Ключ от этого аккаунта уже у нас — без экрана выбора: делаем сами и пишем
-  // по готовности (владелец, 13.12.2026: «каждый шаг путает клиентов»).
-  if (opts.fromNick && storedKey && gamepassAutocreateEnabled() && targetsToCreate(plan).length > 0) {
-    await runStoredKeyCreate(opts.fromNick.bot, ctx, { edit });
-    return plan;
-  }
-  await showQuest(
-    ctx,
-    questResultScreen({
-      amount: opts.denomination,
-      nick: opts.nick,
-      plan,
-      keyEnabled: gamepassAutocreateEnabled(),
-      wbCode: opts.wbCode,
-      gamesVisibility: opts.gamesVisibility,
-      storedKey,
-      owned: opts.owned,
-      account: opts.account,
-    }),
-    edit,
-  );
-  if (opts.fromNick && gamepassAutocreateEnabled() && targetsToCreate(plan).length > 0) {
-    // Ключ попросили в самой карточке — следующее сообщение с ключом в работу.
-    pendingApiKey.set(ctx.from.id, { wbCode: opts.wbCode, denomination: opts.denomination, nick: opts.nick, soft: true });
-  }
-  return plan;
+  const tgIdNum = ctx.from.id;
+  const bot = opts.fromNick?.bot;
+  return showQuestPlanFlow(keyStore, {
+    dbUserId: () => dbUserIdFor(ctx),
+    rememberPlan: (plan) => questPlans.set(tgIdNum, plan),
+    runStoredKey: async () => { if (bot) await runStoredKeyCreate(bot, ctx, { edit }); },
+    show: (screen) => showQuest(ctx, screen, edit),
+    awaitKeySoft: (pending) => pendingApiKey.set(tgIdNum, { ...pending, soft: true }),
+  }, { ...opts, fromNick: Boolean(bot) });
 }
 
 /**
