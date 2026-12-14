@@ -250,7 +250,7 @@ export default function PayClient({ token, initial, extras, trust, result, initi
             </label>
             <label className={styles.consent}>
               <input type="checkbox" name="agreedToTerms" value="1" required checked={agreed} onChange={(event) => { setAgreed(event.target.checked); if (event.target.checked) setError(""); }} />
-              <span>Согласен с <Link href="/legal/offer" target="_blank">офертой</Link>, включая проверку кода в течение 24 часов (<Link href={CODE_CLAIM_OFFER_PATH} target="_blank">п. 6.5</Link>), и <Link href="/legal/policy" target="_blank">политикой конфиденциальности</Link>.</span>
+              <span>Согласен с <Link href="/legal/offer" target="_blank">офертой</Link> (в том числе <Link href={CODE_CLAIM_OFFER_PATH} target="_blank">п. 6.5</Link> — обращения по коду) и <Link href="/legal/policy" target="_blank">политикой конфиденциальности</Link>.</span>
             </label>
             <button type="submit" className={`${styles.primary} ${styles.payButton}`} disabled={busy !== null}>
               {busy === "pay" ? <Loader2 size={18} className={styles.spin} /> : <CreditCard size={18} />} Оплатить {rub(view.finalAmountKopecks)}

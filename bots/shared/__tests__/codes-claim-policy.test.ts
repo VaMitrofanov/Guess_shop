@@ -53,14 +53,15 @@ describe("проверка кода — 24 часа (оферта, п. 6.5)", ()
     const offer = read("src/app/legal/offer/page.tsx");
     expect(CODE_CLAIM_OFFER_PATH).toBe("/legal/offer#codes-24h");
     expect(offer).toContain('id="codes-24h"');
-    expect(offer).toContain("6.5. Проверка кода активации — 24 часа");
+    expect(offer).toContain("6.5. Обращения по коду активации");
+    expect(offer).toContain("Решение принимается по результатам проверки");
     // Письмо, кабинет, страница оплаты, подарок, галочка согласия, вопросы под магазином.
     expect(read("src/lib/codes/delivery.ts")).toContain("CODE_CLAIM_NOTE_SHORT");
     expect(read("src/components/codes-dashboard.tsx")).toContain("{CODE_CLAIM_NOTE}");
     expect(read("src/app/pay/[token]/after-payment.tsx")).toContain("{CODE_CLAIM_NOTE}");
     expect(read("src/app/gift/[token]/gift-client.tsx")).toContain("CODE_CLAIM_OFFER_PATH");
-    expect(read("src/components/codes-store.tsx")).toContain("проверку кода в течение 24 часов");
-    expect(read("src/app/pay/[token]/pay-client.tsx")).toContain("проверку кода в течение 24 часов");
-    expect(read("src/components/codes-info.tsx")).toContain("в течение 24 часов с момента получения кода");
+    expect(read("src/components/codes-store.tsx")).toContain("п. 6.5</Link> — обращения по коду");
+    expect(read("src/app/pay/[token]/pay-client.tsx")).toContain("п. 6.5</Link> — обращения по коду");
+    expect(read("src/components/codes-info.tsx")).toContain("в течение 24 часов после получения кода");
   });
 });

@@ -750,7 +750,7 @@ function Consent({ agreed, onChange }: { agreed: boolean; onChange: (value: bool
   return (
     <label className={styles.consent}>
       <input type="checkbox" checked={agreed} onChange={(event) => onChange(event.target.checked)} />
-      <span>Согласен с <Link href="/legal/offer" target="_blank">офертой</Link>, включая проверку кода в течение 24 часов (<Link href={CODE_CLAIM_OFFER_PATH} target="_blank">п. 6.5</Link>), и <Link href="/legal/policy" target="_blank">политикой конфиденциальности</Link>.</span>
+      <span>Согласен с <Link href="/legal/offer" target="_blank">офертой</Link> (в том числе <Link href={CODE_CLAIM_OFFER_PATH} target="_blank">п. 6.5</Link> — обращения по коду) и <Link href="/legal/policy" target="_blank">политикой конфиденциальности</Link>.</span>
     </label>
   );
 }

@@ -197,7 +197,7 @@ export default function GiftClient(props: {
             {thanked && heart && <p className={styles.thanked}><Heart size={16} fill="currentColor" /> {giver} узнает, что тебе понравилось</p>}
           </section>
         )}
-        <p className={styles.foot}>Вопросы по коду — <a href="https://t.me/RobloxBank_PA" target="_blank" rel="noopener noreferrer">@RobloxBank_PA</a>, в течение 24 часов после открытия (<Link href={CODE_CLAIM_OFFER_PATH} target="_blank">оферта, п. 6.5</Link>)</p>
+        <p className={styles.foot}>Если код не активируется — напишите <a href="https://t.me/RobloxBank_PA" target="_blank" rel="noopener noreferrer">@RobloxBank_PA</a> в течение 24 часов после открытия, проверим и поможем (<Link href={CODE_CLAIM_OFFER_PATH} target="_blank">оферта, п. 6.5</Link>)</p>
       </div>
     </main>
   );
