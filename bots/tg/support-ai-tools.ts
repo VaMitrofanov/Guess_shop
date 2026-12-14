@@ -23,6 +23,7 @@ import { db } from "../shared/db";
 import { loadSupportCustomer } from "../shared/support-ai-context";
 import { gamepassDiagnosis, gamepassIdOf, orderProblemRu } from "../shared/support-ai-facts";
 import { passPriceFor } from "../shared/wb-question-templates";
+import { codeClaimWindowLine } from "../shared/codes-claim-policy";
 import type { SupportChannel } from "../shared/pa-ai-support";
 
 export const SUPPORT_TOOLS: Anthropic.Tool[] = [
@@ -96,10 +97,12 @@ export async function runSupportTool(name: string, input: Record<string, unknown
         if (/^CODE-[A-Z0-9]{6,}$/.test(raw)) {
           const o = await db.codeOrder.findUnique({
             where: { publicId: raw },
-            select: { denomination: true, status: true, createdAt: true, issuedAt: true, revealedAt: true, deliveryMode: true },
+            select: { denomination: true, status: true, createdAt: true, issuedAt: true, revealedAt: true, deliveryMode: true, emailSentAt: true, giftOpenedAt: true },
           }).catch(() => null);
           if (!o) return `Покупка ${raw} не найдена.`;
-          return `Покупка кода Robux ${raw}: ${o.denomination} R$, статус ${o.status}${o.issuedAt ? ", код выдан" : o.status === "PAID" ? ", оплачено — код выдаёт менеджер вручную" : ""}${o.revealedAt ? ", покупатель код открыл" : ""}, доставка ${o.deliveryMode === "EMAIL" ? "на почту" : "в личный кабинет"}.`;
+          // Проверка кода — 24 часа (оферта, п. 6.5): когда код получен и открыто ли окно.
+          const claim = o.issuedAt ? `; ${codeClaimWindowLine(o)}` : "";
+          return `Покупка кода Robux ${raw}: ${o.denomination} R$, статус ${o.status}${o.issuedAt ? ", код выдан" : o.status === "PAID" ? ", оплачено — код выдаёт менеджер вручную" : ""}${o.revealedAt ? ", покупатель код открыл" : ""}, доставка ${o.deliveryMode === "EMAIL" ? "на почту" : "в личный кабинет"}${claim}.`;
         }
         if (!CODE_RE.test(raw)) return "Это не похоже на код WB (7 латинских букв/цифр). Попроси код с карточки или из раздела «Покупки» WB.";
         const found = await orderByCode(raw);

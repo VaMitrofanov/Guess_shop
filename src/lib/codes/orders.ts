@@ -21,7 +21,8 @@ import { giftOpenTokenFor, hashGiftToken, type GiftInput, type GiftTheme } from 
  */
 
 export const CODE_OFFER_TTL_MS = 24 * 60 * 60 * 1000;
-export const CODES_TERMS_VERSION = "2026-11-14-codes";
+/** Версия условий, которые покупатель принимает галочкой; 14.12.2026 — п. 6.5 «Проверка кода — 24 часа». */
+export const CODES_TERMS_VERSION = "2026-12-14-codes";
 /** INITIATED-сессию банка моложе этого возраста отдаём повторно, не создавая новую. */
 const REUSE_PAYMENT_MS = 30 * 60 * 1000;
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? "https://robloxbank.ru";

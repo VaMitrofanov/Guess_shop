@@ -25,6 +25,7 @@ import { CODE_DENOMINATIONS, CODE_MAX_DISCOUNT_PERCENT, CODE_REGION_NOTES, CODE_
 import GiftArt from "@/components/gift-art";
 import styles from "./codes-store.module.css";
 import { trackSiteEvent } from "@/lib/site-track";
+import { CODE_CLAIM_OFFER_PATH } from "../../bots/shared/codes-claim-policy";
 
 /**
  * 🎟 Покупка кода активации на главной (14.11.2026, витрина 2.0 — 15.11.2026).
@@ -749,7 +750,7 @@ function Consent({ agreed, onChange }: { agreed: boolean; onChange: (value: bool
   return (
     <label className={styles.consent}>
       <input type="checkbox" checked={agreed} onChange={(event) => onChange(event.target.checked)} />
-      <span>Согласен с <Link href="/legal/offer" target="_blank">офертой</Link> и <Link href="/legal/policy" target="_blank">политикой конфиденциальности</Link>.</span>
+      <span>Согласен с <Link href="/legal/offer" target="_blank">офертой</Link>, включая проверку кода в течение 24 часов (<Link href={CODE_CLAIM_OFFER_PATH} target="_blank">п. 6.5</Link>), и <Link href="/legal/policy" target="_blank">политикой конфиденциальности</Link>.</span>
     </label>
   );
 }

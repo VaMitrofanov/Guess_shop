@@ -128,6 +128,9 @@
   color: var(--rb-text);
 }
 
+/* Ссылка на пункт (`/legal/offer#codes-24h`): заголовок не прячется под липкой шапкой. */
+.body h3[id] { scroll-margin-top: 96px; }
+
 .body p { margin: 0 0 14px; min-width: 0; }
 .body p:last-child { margin-bottom: 0; }
 

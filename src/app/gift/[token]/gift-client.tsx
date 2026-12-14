@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowUpRight, Check, Copy, Heart, Loader2, Mail } from "lucide-react";
 import type { GiftTheme } from "@/lib/codes/gift";
 import styles from "./gift.module.css";
+import { CODE_CLAIM_OFFER_PATH } from "../../../../bots/shared/codes-claim-policy";
 
 /* 🎁 Открытка-подарок, «вариант В» (19.11.2026).
 
@@ -196,7 +197,7 @@ export default function GiftClient(props: {
             {thanked && heart && <p className={styles.thanked}><Heart size={16} fill="currentColor" /> {giver} узнает, что тебе понравилось</p>}
           </section>
         )}
-        <p className={styles.foot}>Вопросы по коду — <a href="https://t.me/RobloxBank_PA" target="_blank" rel="noopener noreferrer">@RobloxBank_PA</a></p>
+        <p className={styles.foot}>Вопросы по коду — <a href="https://t.me/RobloxBank_PA" target="_blank" rel="noopener noreferrer">@RobloxBank_PA</a>, в течение 24 часов после открытия (<Link href={CODE_CLAIM_OFFER_PATH} target="_blank">оферта, п. 6.5</Link>)</p>
       </div>
     </main>
   );

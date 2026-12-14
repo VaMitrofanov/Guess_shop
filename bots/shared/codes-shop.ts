@@ -24,6 +24,7 @@ import {
   formatRubKopecks,
   quoteCode,
 } from "./codes-pricing";
+import { CODE_CLAIM_NOTE } from "./codes-claim-policy";
 
 export const ROBLOX_REDEEM_LINK = "https://www.roblox.com/redeem";
 
@@ -318,6 +319,8 @@ export function codeChatIssuedText(input: { denomination: number; code: string; 
     several
       ? "Коды сохранены и в кабинете на сайте. Никому их не показывайте: кто ввёл, тот и получил Robux."
       : "Код сохранён и в кабинете на сайте. Никому его не показывайте: кто ввёл, тот и получил Robux.",
+    // Проверка кода — 24 часа (владелец, 14.12.2026; оферта, п. 6.5).
+    CODE_CLAIM_NOTE,
   ];
   // `opened` — код открыт кнопкой «👁 Показать код» (21.11.2026): второй
   // спойлер поверх уже открытого конверта был бы лишним шагом.

@@ -22,6 +22,7 @@ import {
   XCircle,
 } from "lucide-react";
 import styles from "./codes-dashboard.module.css";
+import { CODE_CLAIM_NOTE, CODE_CLAIM_OFFER_PATH } from "../../bots/shared/codes-claim-policy";
 
 export type DashboardCodeOrder = {
   publicId: string;
@@ -290,6 +291,7 @@ function CodeRow({ order }: { order: DashboardCodeOrder }) {
                 <li>Откройте roblox.com/redeem и войдите в нужный аккаунт.</li>
                 <li>{code.includes("\n") ? "Введите коды по очереди, после каждого — «Активировать»." : "Введите код и нажмите «Активировать» — Robux придут сразу."}</li>
               </ol>
+              <p className={styles.claimNote}>{CODE_CLAIM_NOTE} <Link href={CODE_CLAIM_OFFER_PATH} target="_blank">Подробнее</Link></p>
             </>
           ) : (
             <ScratchReveal fetchCode={fetchCode} onRevealed={setCode} />

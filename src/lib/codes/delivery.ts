@@ -4,6 +4,7 @@ import { issuedCodesForOrder } from "@/lib/codes/order-codes";
 import { GIFT_THEME_META, giftOpenTokenFor, isGiftTheme, type GiftTheme } from "@/lib/codes/gift";
 import { sendCodeToChat } from "@/lib/codes/chat-notify";
 import { issueBindToken } from "../../../bots/shared/bot-bind";
+import { CODE_CLAIM_NOTE, CODE_CLAIM_NOTE_SHORT, CODE_CLAIM_OFFER_PATH } from "../../../bots/shared/codes-claim-policy";
 
 /**
  * Письмо с кодом активации.
@@ -80,6 +81,7 @@ export function buildCodeEmail(input: {
     "— Команда RobloxBank",
     "",
     "Пароль Roblox нам не нужен и никогда не запрашивается. Не передавайте код посторонним: кто ввёл код, тот и получил Robux.",
+    `${CODE_CLAIM_NOTE} ${APP_URL}${CODE_CLAIM_OFFER_PATH}`,
     APP_URL,
   ].join("\n");
 
@@ -142,7 +144,7 @@ ${tgUrl ? `
   </tr></table>
 </td></tr>` : ""}
 
-<tr><td style="padding:18px 8px 0;font-size:12px;line-height:1.55;color:#8a8199;text-align:center">Пароль Roblox нам не нужен и никогда не запрашивается.<br>Не передавайте код посторонним: кто ввёл код, тот и получил Robux.<br><a href="${APP_URL}" style="color:#8a8199">robloxbank.ru</a> · заказ ${order}</td></tr>
+<tr><td style="padding:18px 8px 0;font-size:12px;line-height:1.55;color:#8a8199;text-align:center">Пароль Roblox нам не нужен и никогда не запрашивается.<br>Не передавайте код посторонним: кто ввёл код, тот и получил Robux.<br>${escapeHtml(CODE_CLAIM_NOTE_SHORT)} — <a href="${APP_URL}${CODE_CLAIM_OFFER_PATH}" style="color:#8a8199">оферта, п. 6.5</a>.<br><a href="${APP_URL}" style="color:#8a8199">robloxbank.ru</a> · заказ ${order}</td></tr>
 
 </table></td></tr></table></body></html>`;
   return { subject, text, html };

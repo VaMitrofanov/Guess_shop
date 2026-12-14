@@ -9,4 +9,6 @@ export const LEGAL_DETAILS = {
   supportSla: "Ответ на обращение — в течение 24 часов",
   taxSystem: "УСН",
   lastUpdated: "29 июля 2026 г.",
+  /** Оферта правилась отдельно: 14.12.2026 — п. 6.5 «Проверка кода — 24 часа». */
+  offerUpdated: "14 декабря 2026 г.",
 } as const;

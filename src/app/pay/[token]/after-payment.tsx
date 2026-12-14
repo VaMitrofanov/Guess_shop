@@ -8,6 +8,7 @@ import type { PayViewerExtras } from "./pay-client";
 import { ContactEmailCard, TelegramBindCard } from "@/components/account/telegram-bind";
 import ScratchReveal from "@/components/account/scratch-reveal";
 import styles from "./after-payment.module.css";
+import { CODE_CLAIM_NOTE } from "../../../../bots/shared/codes-claim-policy";
 
 /**
  * Экран после оплаты (витрина 2.0, п. 9 плана): код с «Скопировать» и
@@ -176,6 +177,7 @@ export default function AfterPayment(props: {
           </>
         )}
         {issued && !view.gift && extras.isCreator && <span className={styles.codeHint}>Код также {view.deliveryMode === "EMAIL" ? "на почте" : "в кабинете"}. Robux придут сразу после ввода на roblox.com/redeem.</span>}
+        {issued && !view.gift && <span className={styles.codeHint}>{CODE_CLAIM_NOTE}</span>}
       </section>
       {props.info && <p className={styles.ok} role="status"><CheckCircle2 size={16} /> {props.info}</p>}
       {props.error && <p className={styles.error} role="alert"><CircleAlert size={16} /> {props.error}</p>}
