@@ -13,6 +13,7 @@
 
 import { useState } from "react";
 import { collapseFeed, orderFeed, orderHeadline, orderNow, orderStateWord, type FeedOrder } from "@/lib/order-feed";
+import { robuxView, type BuyoutOrderInput } from "@/lib/buyout-summary";
 import { TONE_COLOR } from "./types";
 import styles from "./orders.module.css";
 
@@ -25,6 +26,19 @@ export function StateWord({ order }: { order: FeedOrder }) {
 export function Headline({ order }: { order: FeedOrder }) {
   const text = orderHeadline(order);
   return text ? <span className={styles.headline} title={text}>{text}</span> : null;
+}
+
+/** 🧾 Строка «у клиента» под ником (14.12.2026, карточка с кольцами): в чём
+ * затык, иначе что дальше — из ядра снимка (`order.clientLine`); у выкупленного —
+ * дни в Pending и ответ клиента. Та же строка, что в ленте TWA. */
+export function ClientLine({ order }: {
+  order: { status: string; clientLine?: { focus: string; problem: boolean } | null };
+}) {
+  const completed = order.status === "COMPLETED" ? robuxView(order as unknown as BuyoutOrderInput) : null;
+  const text = completed?.line ?? order.clientLine?.focus ?? null;
+  if (!text) return null;
+  const bad = completed ? completed.ring.kind === "none" : !!order.clientLine?.problem;
+  return <span className={styles.headline} title={text} style={bad ? { color: "var(--o-orange)" } : undefined}>{text}</span>;
 }
 
 export function NowBlock({

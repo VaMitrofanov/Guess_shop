@@ -17,6 +17,9 @@
 
 import { BUYER_STEP_OPTIONS, BUYER_STEP_EVENT, DEAD_END_REASONS, type BuyerStepKind } from "../../bots/shared/buyer-step";
 import { PLACE_HELP_EVENT } from "../../bots/shared/no-place";
+import { AWAITING_CRON_EVERY_H, nextBuyerReminder } from "../../bots/shared/buyer-reminders";
+import { BUYOUT_QUEUE_STATUSES } from "../../bots/shared/order-status";
+import { expectedGamepassPrice } from "../../bots/shared/gamepass-plan";
 
 /** Покупатель открыл свою личную ссылку на инструкцию (пишет Guide). */
 export const GUIDE_OPENED_EVENT = "GUIDE_OPENED";
@@ -73,6 +76,12 @@ export interface JourneyOrder {
   buyoutErrorCode?: string | null;
   orderSource?: string | null;
   channel?: "tg" | "vk" | null;
+  /** Номинал — для «Выкупить пасс 1 429 R$» в «Следующем шаге». */
+  amount?: number | null;
+  /** Стал выкупаемым (пришёл пасс или ключ) — конец шага «Пасс». */
+  readyAt?: string | Date | null;
+  /** Сколько напоминаний бот уже отправил — когда следующее (`buyer-reminders.ts`). */
+  remindersSent?: number | null;
 }
 
 /** Живая проверка пасса (у клиента). */
@@ -85,7 +94,7 @@ export interface JourneyLive {
 
 export type JourneyWho = "buyer" | "us" | "problem";
 export type JourneyTone = "wait" | "us" | "bad" | "done" | "muted";
-type JourneyStepState = "done" | "current" | "bad" | "todo";
+export type JourneyStepState = "done" | "current" | "bad" | "todo";
 type JourneyGroup = "Код и ник" | "Геймпасс" | "Выкуп";
 
 export interface JourneyItem {
@@ -101,10 +110,26 @@ export interface JourneyItem {
 export type JourneyNext =
   | { kind: "nick-passes"; title: string; reason: string }
   | { kind: "step"; step: BuyerStepKind; title: string; reason: string }
-  | { kind: "contact"; title: string; reason: string };
+  | { kind: "contact"; title: string; reason: string }
+  /** Мяч у нас (14.12.2026): выкупить — кнопки выкупа уже в карточке, здесь только что и сколько ждёт. */
+  | { kind: "buyout"; title: string; reason: string };
+
+export type JourneyStepKey = "code" | "nick" | "pass" | "buyout" | "robux";
+
+export interface JourneyStep {
+  key: JourneyStepKey;
+  label: string;
+  state: JourneyStepState;
+  /** Когда шаг пройден (ISO); `null` — ещё нет или не знаем. */
+  at: string | null;
+  /** С какого момента шаг идёт: конец предыдущего. */
+  since: string | null;
+  /** Откуда: «WB», «бот», «ключом»… */
+  sub: string | null;
+}
 
 export interface BuyerJourney {
-  steps: { key: "code" | "nick" | "pass" | "buyout" | "robux"; label: string; state: JourneyStepState }[];
+  steps: JourneyStep[];
   now: { text: string; tone: JourneyTone; since: string | null; detail?: string };
   /** Три последних касания, новые сверху. */
   touches: JourneyItem[];
@@ -137,6 +162,16 @@ const STEP_STATUSES = ["AWAITING_GAMEPASS", "REJECTED", "PENDING"];
 function stepLabel(kind: unknown): string {
   return BUYER_STEP_OPTIONS.find((o) => o.kind === kind)?.label ?? String(kind ?? "инструкцию");
 }
+
+/** Откуда ник — коротко, для кольца шага «Ник». */
+const NICK_VIA_SHORT: Record<string, string> = {
+  "site-search": "сайт", "nick-search": "бот", "gp-validation": "по пассу", "site-gp-link": "сайт",
+};
+/** Откуда пасс — коротко, для кольца шага «Пасс». */
+const PASS_VIA_SHORT: Record<string, string> = {
+  "site-one-tap": "по нику", link: "ссылкой", "site-manual-link": "ссылкой", "wb-chat": "чат WB",
+  "pa-support": "поддержка", "site-api-key": "ключом", "bot-api-key": "ключом", "admin-key": "ключом",
+};
 
 function channelWord(channel: unknown): string {
   return channel === "tg" ? "Telegram" : channel === "vk" ? "VK" : "";
@@ -254,12 +289,39 @@ export function buyerJourney(
     : status === "ERROR" && hasPass ? "bad"
       : hasPass && !passBad && ["PENDING", "IN_PROGRESS"].includes(status) ? "current" : "todo";
   const robuxState: JourneyStepState = completed ? "done" : "todo";
-  const steps: BuyerJourney["steps"] = [
-    { key: "code", label: direct || order.orderSource === "SITE" ? "Оплата" : "Код", state: first },
-    { key: "nick", label: "Ник", state: rejected ? "todo" : nickState },
-    { key: "pass", label: "Пасс", state: rejected ? "todo" : passState },
-    { key: "buyout", label: "Выкуп", state: buyoutState },
-    { key: "robux", label: "Робуксы", state: robuxState },
+
+  /* Моменты шагов (14.12.2026, пять колец в досье): когда пройден, с какого
+     момента идёт и откуда. Неизвестное — `null`, кольцо тогда без времени. */
+  const firstOf = (types: string[]) => sorted.find((e) => types.includes(e.type)) ?? null;
+  const viaOf = (e: JourneyEventRow | null) => String(((e?.payload ?? {}) as Record<string, unknown>).via ?? "");
+  const nickEv = firstOf(["AUDIT_NICK_ENTERED"]);
+  const passEv = firstOf(["AUDIT_GAMEPASS_SUBMITTED", "AUDIT_GAMEPASS_AUTOCREATED"]);
+  const paidOrigin = direct || order.orderSource === "SITE";
+  const codeAt = unpaid ? null : paidOrigin && order.paidAt ? iso(order.paidAt) : iso(order.createdAt);
+  const nickAt = nickEv ? iso(nickEv.createdAt) : guess && order.probableNickAt ? iso(order.probableNickAt) : null;
+  const passAt = order.readyAt ? iso(order.readyAt) : passEv ? iso(passEv.createdAt) : null;
+  const boughtAt = completed && order.completedAt ? iso(order.completedAt) : null;
+  const doneAt = (state: JourneyStepState, at: string | null) => (state === "done" ? at : null);
+  const nickFinal: JourneyStepState = rejected ? "todo" : nickState;
+  const passFinal: JourneyStepState = rejected ? "todo" : passState;
+  const nickDoneAt = doneAt(nickFinal, nickAt);
+  const passDoneAt = doneAt(passFinal, passAt);
+  const steps: JourneyStep[] = [
+    {
+      key: "code", label: paidOrigin ? "Оплата" : "Код", state: first,
+      at: doneAt(first, codeAt), since: iso(order.createdAt),
+      sub: direct ? "прямой" : order.orderSource === "SITE" ? "сайт" : order.orderSource === "WB_DBS" ? "WB DBS" : "WB",
+    },
+    {
+      key: "nick", label: "Ник", state: nickFinal, at: nickDoneAt, since: codeAt ?? iso(order.createdAt),
+      sub: NICK_VIA_SHORT[viaOf(nickEv)] ?? (guess ? "вероятный" : null),
+    },
+    {
+      key: "pass", label: "Пасс", state: passFinal, at: passDoneAt, since: nickDoneAt ?? codeAt ?? iso(order.createdAt),
+      sub: (order.splitCount ?? 0) > 1 ? `${order.splitCount} пасса` : PASS_VIA_SHORT[viaOf(passEv)] ?? null,
+    },
+    { key: "buyout", label: "Выкуп", state: buyoutState, at: boughtAt, since: passDoneAt, sub: null },
+    { key: "robux", label: "Робуксы", state: robuxState, at: null, since: boughtAt, sub: boughtAt ? "в Pending" : null },
   ];
 
   /* ── Чего ждём ──────────────────────────────────────────────────────── */
@@ -336,7 +398,55 @@ export function buyerJourney(
     else next = step("nick", "Без ника не найти аккаунт — с ником дальше можем искать пасс сами.");
   }
 
+  /* Мяч у нас (14.12.2026, карточка с кольцами): что выкупить и сколько ждёт.
+     Кнопок здесь нет — «Выкуплено» и копирование ID уже стоят в карточке. */
+  const readyForUs = !completed && !order.heldAt && !unpaid && hasPass && !passBad && (BUYOUT_QUEUE_STATUSES as string[]).includes(status);
+  if (!next && readyForUs) {
+    const parts = order.splitCount ?? 0;
+    const gross = order.amount ? expectedGamepassPrice(order.amount) : null;
+    const what = parts > 1 ? `${parts} пасса` : gross ? `пасс ${gross.toLocaleString("ru-RU")} R$` : "пасс";
+    next = {
+      kind: "buyout",
+      title: status === "IN_PROGRESS" ? `Выкупается ${what}` : `Выкупить ${what}`,
+      reason: "Пасс принят — дальше наш ход. Кольцо замкнётся за сутки.",
+    };
+  }
+
   return { steps, now, touches, history, next };
+}
+
+/** «Следующий шаг» с кольцом (14.12.2026): голубое — напоминание бота, цветное — сколько заказ ждёт нас. */
+export type JourneyTimer =
+  | { kind: "reminder"; dueAt: string; startAt: string; text: string }
+  | { kind: "span"; since: string; text: string };
+
+/**
+ * Время к «Следующему шагу»: пока ждём покупателя — когда бот сам напомнит
+ * (расписание `bots/shared/buyer-reminders.ts`, то же у крона); мяч у нас —
+ * сколько ждёт выкупа. `null` — времени, которое стоит показать, нет.
+ */
+export function journeyTimer(order: JourneyOrder, journey: BuyerJourney, nowMs: number = Date.now()): JourneyTimer | null {
+  if (journey.next?.kind === "buyout") {
+    const since = journey.steps.find((s) => s.key === "pass")?.at ?? null;
+    return since ? { kind: "span", since, text: `ждёт нас ${fmtWait(ms(since), nowMs)}` } : null;
+  }
+  const reminder = nextBuyerReminder({
+    status: order.status,
+    createdAt: order.createdAt,
+    remindersSent: order.remindersSent ?? 0,
+    heldAt: order.heldAt ?? null,
+    reachable: Boolean(order.channel) || order.orderSource === "WB_DBS",
+  }, nowMs);
+  if (!reminder) return null;
+  const left = reminder.dueAt.getTime() - nowMs;
+  // Крон проходит раз в 2 ч: «пора» значит «в ближайший проход», а не «в эту минуту».
+  const when = reminder.morning ? "утром, после 9:00" : left < 60_000 ? `в ближайшие ${AWAITING_CRON_EVERY_H} ч` : `через ${fmtWait(nowMs, reminder.dueAt.getTime())}`;
+  return {
+    kind: "reminder",
+    dueAt: reminder.dueAt.toISOString(),
+    startAt: reminder.startAt.toISOString(),
+    text: `бот сам напомнит ${when} · ${reminder.level} из ${reminder.total}`,
+  };
 }
 
 /** Сколько ждём — для строки «Ждём ключ · 2 ч». */

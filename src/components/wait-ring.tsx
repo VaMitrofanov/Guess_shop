@@ -41,6 +41,9 @@ const TRACK = "rgba(255,255,255,.09)";
 const DONE = "#30d158";
 const STEP_HEX = { done: "rgba(247,245,255,.55)", current: "#a78bfa", bad: "#ff453a", todo: "rgba(255,255,255,.1)" } as const;
 export type StepState = keyof typeof STEP_HEX;
+/** Точка строки «У клиента сейчас» — цвета своей дольки (14.12.2026, карточка с
+ * кольцами). «Ещё не дошёл» чуть ярче дольки: точка маленькая, иначе не видна. */
+export const STEP_DOT: Record<StepState, string> = { ...STEP_HEX, todo: "rgba(255,255,255,.24)" };
 
 const SANS = `-apple-system, BlinkMacSystemFont, "SF Pro Display", Inter, system-ui, sans-serif`;
 const hexOf = (tone: Tone): string => TONE_HEX[tone] ?? CLIENT;
@@ -93,6 +96,29 @@ function Ring({ size, thick, fill, text, color, weight = 700, fontSize, dotTurn,
       </b>
     </span>
   );
+}
+
+/** Кольцо одного шага пути (14.12.2026, досье сайта — пять колец вместо полосы):
+ * цвет — состояние дольки (пройден светлый, сейчас фиолетовый, беда красная, не
+ * дошёл тусклый), в центре — сколько шаг занял или идёт. */
+export function StepRing({ state, text, size = 44, fontSize, label }: {
+  state: StepState; text: string; size?: number; fontSize?: number; label: string;
+}) {
+  const color = state === "todo" ? "#8e8e97" : state === "done" ? "#f7f5ff" : STEP_HEX[state];
+  return <Ring size={size} fill={STEP_HEX[state]} color={color} weight={650} fontSize={fontSize} text={tight(text, size)} label={label} />;
+}
+
+/** «Робуксы у клиента» (14.12.2026): дни с выкупа. Серый пунктир — мяч у Roblox,
+ * срочности нет; зелёное с ✓ — клиент подтвердил баланс; красное — «ни в Pending,
+ * ни на балансе». Логика — `robuxView` в `src/lib/buyout-summary.ts`. */
+export function RobuxRing({ kind, text, size = 64, fontSize }: {
+  kind: "pending" | "got" | "none"; text: string; size?: number; fontSize?: number;
+}) {
+  const red = TONE_HEX.red as string;
+  const fill = kind === "got" ? DONE : kind === "none" ? red : `repeating-conic-gradient(${CLIENT} 0 9deg, transparent 9deg 15deg)`;
+  const color = kind === "got" ? DONE : kind === "none" ? red : "#b4aec2";
+  const label = kind === "got" ? "робуксы на балансе" : kind === "none" ? `клиент не видит робуксы, ${text} с выкупа` : `в Pending ${text}`;
+  return <Ring size={size} fill={fill} color={color} weight={kind === "pending" ? 600 : 700} fontSize={fontSize ?? (kind === "got" ? Math.round(size / 2.6) : undefined)} text={text} label={label} />;
 }
 
 /** «1д 3ч» в маленьком кольце упирается в обод — без пробела. */

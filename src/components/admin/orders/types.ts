@@ -62,6 +62,8 @@ export interface AdminOrder {
   probableNickAt?: string | null;
   /** 🧭 События пути покупателя (до 12 последних) — только у незакрытых. */
   journeyEvents?: JourneyEventRow[];
+  /** 🧾 Строка «у клиента» для списка (14.12.2026) — из ядра снимка, только у незакрытых. */
+  clientLine?: { focus: string; problem: boolean } | null;
   purchaserUsername: string | null;
   orderSource: string;
   reviewStatus?: "PENDING" | "SUBMITTED" | null;

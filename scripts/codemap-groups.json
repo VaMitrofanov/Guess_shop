@@ -3,7 +3,7 @@
   "groups": {
     "A": {
       "name": "путь клиента",
-      "check": "Сайт (/guide), TG, ВК, чат WB и база ИИ поддержки пересказывают одно правило. Лимиты: кнопка ВК ≤ 40 символов, сообщение WB ≤ 1000, в HTML Telegram — без голых < >. Строки прав ключа — только константы key-scopes.ts (тест key-scopes-source).",
+      "check": "Сайт (/guide), TG, ВК, чат WB и база ИИ поддержки пересказывают одно правило. Лимиты: кнопка ВК ≤ 40 символов, сообщение WB ≤ 1000, в HTML Telegram — без голых < >. Строки прав ключа — только константы key-scopes.ts (тест key-scopes-source). Расписание напоминаний «создайте геймпасс» — bots/shared/buyer-reminders.ts: его читают крон TG, «Следующий шаг» и счётчик 🔔 N/4.",
       "patterns": [
         "src/app/guide/",
         "src/app/wb/",
@@ -20,6 +20,7 @@
         "bots/shared/wb-gate-link",
         "bots/shared/buyer-step",
         "src/lib/buyer-journey",
+        "bots/shared/buyer-reminders",
         "bots/shared/pa-ai-support",
         "bots/shared/support-workflow",
         "bots/tg/pa-",
@@ -31,7 +32,7 @@
     },
     "B": {
       "name": "карточка заказа",
-      "check": "TWA и /admin — пары компонентов (BuyerJourney ↔ buyer-journey-panel, GamepassTools ↔ gamepass-tools, OrderSheet ↔ order-editor, NickGamepasses ↔ order-detail-tools …) и один API /api/twa/orders. Карточка «ждёт выкупа» — bots/shared/admin-order-card.ts.",
+      "check": "TWA и /admin — пары компонентов (BuyerJourney ↔ buyer-journey-panel, GamepassTools ↔ gamepass-tools, OrderSheet ↔ order-editor, NickGamepasses ↔ order-detail-tools …) и один API /api/twa/orders. Карточка «ждёт выкупа» — bots/shared/admin-order-card.ts. «У клиента сейчас» и «Робуксы у клиента» — один компонент на TWA и досье (BuyerSnapshotPanel, RobuxPanel); кольца — src/components/wait-ring.tsx (и ЛК).",
       "patterns": [
         "src/app/twa/",
         "src/components/admin/",
@@ -43,7 +44,8 @@
         "src/lib/admin-card",
         "bots/shared/notify-format",
         "bots/shared/order-thread",
-        "bots/shared/wb-dbs-thread"
+        "bots/shared/wb-dbs-thread",
+        "src/components/wait-ring"
       ]
     },
     "C": {

@@ -9,15 +9,20 @@
    раскрывать ничего не надо. Правило — общий `@/lib/buyer-journey`.
    ───────────────────────────────────────────────────────────────────────── */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   journeySinceText,
   type BuyerJourney,
   type JourneyItem,
   type JourneyNext,
+  type JourneyStep,
+  type JourneyTimer,
   type JourneyTone,
   type JourneyWho,
 } from "@/lib/buyer-journey";
+import { fmtSpan } from "@/lib/order-presentation";
+import { CountdownRing, SpanRing, StepRing } from "@/components/wait-ring";
+import { ADMIN_TIME_ZONE } from "@/lib/admin-time";
 
 const TONE: Record<JourneyTone, string> = {
   wait: "var(--o-orange)", us: "var(--o-blue)", bad: "var(--o-red)", done: "var(--o-green)", muted: "var(--o-muted)",
@@ -25,11 +30,15 @@ const TONE: Record<JourneyTone, string> = {
 const WHO: Record<JourneyWho, string> = { buyer: "var(--o-green)", us: "var(--o-blue)", problem: "var(--o-orange)" };
 const WHO_WORD: Record<JourneyWho, string> = { buyer: "он", us: "мы", problem: "бот" };
 
+/* Время — по Москве, как в TWA, в «У клиента сейчас» и во всей админке
+   (`ADMIN_TIME_ZONE`); до 14.12.2026 здесь было время браузера, и в одном досье
+   соседние строки расходились на 4 часа. */
 const fmt = (value: string) => {
   const d = new Date(value);
-  return d.toDateString() === new Date().toDateString()
-    ? d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })
-    : d.toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", "");
+  const day = (x: Date) => x.toLocaleDateString("ru-RU", { timeZone: ADMIN_TIME_ZONE });
+  return day(d) === day(new Date())
+    ? d.toLocaleTimeString("ru-RU", { timeZone: ADMIN_TIME_ZONE, hour: "2-digit", minute: "2-digit" })
+    : d.toLocaleString("ru-RU", { timeZone: ADMIN_TIME_ZONE, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", "");
 };
 
 const box: React.CSSProperties = {
@@ -37,20 +46,46 @@ const box: React.CSSProperties = {
   display: "flex", flexDirection: "column", gap: 10, minWidth: 0,
 };
 
-/** Полоса из пяти шагов — на месте прежней полосы готовности. */
+/** Сколько шаг занял (пройден) или идёт (сейчас); не начат или не знаем — «—». */
+function stepSpan(step: JourneyStep, nowMs: number): string {
+  if (!step.since) return step.state === "done" ? "✓" : "—";
+  const from = Date.parse(step.since);
+  if (step.state === "done") {
+    // Код WB вводят в момент заказа — «меньше минуты» там не время, а шум: ✓.
+    const took = step.at ? Date.parse(step.at) - from : 0;
+    return took >= 60_000 ? fmtSpan(took) : "✓";
+  }
+  if (step.state === "current" || step.state === "bad") return fmtSpan(Math.max(0, nowMs - from));
+  return "—";
+}
+
+/** Пять колец-шагов в шапке досье (14.12.2026, карточка с кольцами — вместо
+ * полосы): в кольце — сколько шаг занял или идёт, под ним — когда пройден и
+ * откуда, у текущего — чего ждём. Цвета — те же дольки, что у кольца TWA. */
 export function JourneySteps({ journey }: { journey: BuyerJourney }) {
-  const color = TONE[journey.now.tone];
+  // Текущее время — раз в минуту, не на каждой перерисовке (правило чистоты рендера).
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const t = window.setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(t);
+  }, []);
+  const nowWords = journey.now.text.replace(/^\P{L}+/u, "");
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", gap: 4 }} aria-label={`Путь: ${journey.now.text}`}>
+    <div style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(0, 1fr))", gap: 8 }} aria-label={`Путь: ${journey.now.text}`}>
       {journey.steps.map(step => {
-        const tint = step.state === "current" ? color : step.state === "bad" ? "var(--o-red)" : undefined;
-        const bg = step.state === "done" ? "var(--o-green)" : tint ?? "rgba(255,255,255,.1)";
+        const span = stepSpan(step, nowMs);
+        const live = step.state === "current" || step.state === "bad";
+        const sub = step.state === "done"
+          ? [step.at ? fmt(step.at) : null, step.sub].filter(Boolean).join(" · ") || "пройден"
+          : live ? nowWords.toLowerCase() : "—";
         return (
-          <div key={step.key} style={{ display: "flex", flexDirection: "column", gap: 6, minWidth: 0, color: tint ?? (step.state === "done" ? "var(--o-green)" : "var(--o-muted)") }}>
-            <span style={{ height: 6, borderRadius: 3, background: bg }} />
-            <small style={{ fontSize: 12, fontWeight: 700, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-              {step.state === "done" ? "✓ " : ""}{step.label}
-            </small>
+          <div key={step.key} style={{ display: "flex", gap: 8, alignItems: "center", minWidth: 0 }}>
+            <StepRing state={step.state} text={span} size={44}
+              label={`${step.label}: ${step.state === "done" ? `пройден за ${span}` : live ? `идёт ${span}` : "ещё не дошёл"}`} />
+            <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
+              <b style={{ fontSize: 13, color: step.state === "todo" ? "var(--o-muted)" : step.state === "bad" ? "var(--o-red)" : "inherit" }}>{step.label}</b>
+              <small style={{ fontSize: 12, color: step.state === "bad" ? "var(--o-red)" : "var(--o-muted)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{sub}</small>
+            </div>
           </div>
         );
       })}
@@ -58,10 +93,14 @@ export function JourneySteps({ journey }: { journey: BuyerJourney }) {
   );
 }
 
-export function BuyerJourneyPanel({ journey, onNext, onOther }: {
+export function BuyerJourneyPanel({ journey, onNext, onOther, timer, nextNote }: {
   journey: BuyerJourney;
   onNext: (next: JourneyNext) => void;
   onOther?: () => void;
+  /** Кольцо «Следующего шага» (14.12.2026): голубое — бот сам напомнит, цветное — сколько ждёт нас. */
+  timer?: JourneyTimer | null;
+  /** Кто выкупает — «🤖 RBXRUBY сам · …». */
+  nextNote?: string | null;
 }) {
   const [zoom, setZoom] = useState<"day" | "all">("all");
   const [cur, setCur] = useState<number | null>(null);
@@ -98,23 +137,33 @@ export function BuyerJourneyPanel({ journey, onNext, onOther }: {
         )}
         {journey.next && (
           <div style={{ display: "flex", flexDirection: "column", gap: 4, borderRadius: 10, padding: 10, border: "1px solid rgba(167,139,250,.35)", background: "rgba(167,139,250,.08)" }}>
-            <span style={{ fontSize: 11, letterSpacing: ".06em", textTransform: "uppercase", color: "var(--o-muted)", fontWeight: 700 }}>Следующий шаг</span>
-            <b style={{ fontSize: 14 }}>{journey.next.title}</b>
+            <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+              {timer && (timer.kind === "reminder"
+                ? <CountdownRing due={timer.dueAt} start={timer.startAt} service size={44} />
+                : <SpanRing since={timer.since} size={44} />)}
+              <div style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0 }}>
+                <span style={{ fontSize: 11, letterSpacing: ".06em", textTransform: "uppercase", color: "var(--o-muted)", fontWeight: 700 }}>Следующий шаг</span>
+                <b style={{ fontSize: 14 }}>{journey.next.title}</b>
+                {timer && <span style={{ fontSize: 13, color: timer.kind === "reminder" ? "#9db2ff" : "var(--o-muted)" }}>{timer.text}</span>}
+              </div>
+            </div>
             <span style={{ fontSize: 13, color: "var(--o-muted)" }}>{journey.next.reason}</span>
-            <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
-              <button type="button" onClick={() => onNext(journey.next!)} style={{
+            {nextNote && <span style={{ fontSize: 13, color: "var(--o-muted)" }}>{nextNote}</span>}
+            {/* Выкуп — кнопки «Выкуплено» и ID пасса уже в шапке досье. */}
+            {(journey.next.kind !== "buyout" || onOther) && <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
+              {journey.next.kind !== "buyout" && <button type="button" onClick={() => onNext(journey.next!)} style={{
                 flex: 1, border: "none", borderRadius: 9, padding: "8px 10px", cursor: "pointer",
                 background: "var(--o-accent)", color: "#120f1c", fontWeight: 700, fontSize: 13, fontFamily: "inherit",
               }}>
                 {journey.next.kind === "nick-passes" ? "Проверить" : journey.next.kind === "contact" ? "Написать" : "Открыть"}
-              </button>
+              </button>}
               {onOther && (
                 <button type="button" onClick={onOther} style={{
                   border: "1px solid var(--o-line-2)", borderRadius: 9, padding: "8px 10px", cursor: "pointer",
                   background: "transparent", color: "inherit", fontSize: 13, fontFamily: "inherit",
                 }}>Другое ›</button>
               )}
-            </div>
+            </div>}
           </div>
         )}
       </div>

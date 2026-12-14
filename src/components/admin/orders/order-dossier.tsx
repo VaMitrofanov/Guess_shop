@@ -18,7 +18,7 @@ import { AskBuyerBox, GamepassToolRows, KeyCreateBox } from "./gamepass-tools";
 import { buyerStepEventText, type BuyerStepKind } from "../../../../bots/shared/buyer-step";
 import { contactEventText } from "../../../../bots/shared/order-contacts";
 import { OrderContactsBlock, type OrderContactRow } from "./order-contacts-block";
-import { buyerJourney, type JourneyEventRow, type JourneyNext } from "@/lib/buyer-journey";
+import { buyerJourney, journeyTimer, type JourneyEventRow, type JourneyNext, type JourneyOrder } from "@/lib/buyer-journey";
 import { BuyerJourneyPanel, JourneySteps } from "./buyer-journey-panel";
 import { RbxrubyOrderBox } from "@/components/admin/rbxruby/rbxruby-panel";
 import { hasGamepassTool, type GamepassToolId } from "@/lib/gamepass-tools";
@@ -35,6 +35,7 @@ import OrderPlaceBox from "./order-place";
 import WbClaimPanel from "@/app/twa/_components/WbClaimPanel";
 import ReviewProofPanel from "@/app/twa/_components/ReviewProofPanel";
 import BuyerSnapshotPanel from "@/app/twa/_components/BuyerSnapshotPanel";
+import RobuxPanel from "@/app/twa/_components/RobuxPanel";
 
 const TONE_CLASS: Record<BuyoutTone, string> = {
   green: styles.toneGreen, red: styles.toneRed, orange: styles.toneOrange, neutral: styles.toneNeutral, muted: styles.toneMuted,
@@ -209,7 +210,7 @@ export default function OrderDossier({
       .catch(() => {});
     return () => { alive = false; };
   }, [order.id, post]);
-  const journey = useMemo(() => buyerJourney({
+  const journeyOrder = useMemo((): JourneyOrder => ({
     status: order.status, wbCode: order.wbCode, createdAt: order.createdAt, isDirectOrder: order.isDirectOrder,
     paidAt: order.paidAt, robloxUsername: order.robloxUsername, probableNick: order.probableNick,
     probableNickAt: order.probableNickAt ?? null, gamepassUrl: order.gamepassUrl,
@@ -217,7 +218,14 @@ export default function OrderDossier({
     heldAt: order.heldAt, heldReason: order.heldReason, buyoutErrorCode: order.buyoutErrorCode,
     orderSource: order.orderSource,
     channel: order.user?.tgId ? "tg" : order.user?.vkId ? "vk" : null,
-  }, journeyEvents ?? order.journeyEvents ?? [], live), [order, journeyEvents, live]);
+    amount: order.amount, readyAt: order.readyAt ?? null, remindersSent: order.remindersSent ?? 0,
+  }), [order]);
+  const journey = useMemo(() => buyerJourney(journeyOrder, journeyEvents ?? order.journeyEvents ?? [], live),
+    [journeyOrder, journeyEvents, order.journeyEvents, live]);
+  /* Кольцо «Следующего шага» и точки «У клиента сейчас» (14.12.2026, карточка с кольцами). */
+  const nextTimer = journeyTimer(journeyOrder, journey);
+  const stepStates = useMemo(() => Object.fromEntries(journey.steps.map((step) => [step.key, step.state])), [journey]);
+  const rbxNote = order.rbx?.label ? `${order.rbx.auto ? "🤖 RBXRUBY сам · " : "✋ руками · "}${order.rbx.label}` : null;
   /** Какой пункт «📨 Инструкции» открыть выбранным («Следующий шаг»). */
   const [askKind, setAskKind] = useState<BuyerStepKind | undefined>(undefined);
   function openAsk(kind: BuyerStepKind | undefined) {
@@ -232,6 +240,8 @@ export default function OrderDossier({
       return;
     }
     if (nextStep.kind === "step") { openAsk(nextStep.step); return; }
+    // Выкуп — кнопки уже в шапке досье («Выкуплено», ID пасса).
+    if (nextStep.kind === "buyout") return;
     if (href) window.open(href, "_blank", "noopener");
     else onToast("У покупателя нет контакта для лички", true);
   }
@@ -340,7 +350,7 @@ export default function OrderDossier({
           {!order.robloxUsername && order.probableNick && " (вероятный)"} · {clientLabel(order)}
           {href && <> · <a href={href} target="_blank" rel="noreferrer">написать</a></>}
         </div>
-        {/* 🧭 Полоса пути (5 шагов) на месте полосы готовности — 28.10.2026. */}
+        {/* 🧭 Путь: пять колец-шагов (28.10.2026 — полоса; 14.12.2026 — кольца, как в TWA). */}
         {order.status !== "REJECTED" && <JourneySteps journey={journey} />}
         {/* Сигналы — часть шапки (11.11.2026): заморозка, пометки и решения по
             ним одним блоком, у каждого своё действие справа. */}
@@ -482,8 +492,10 @@ export default function OrderDossier({
         {order.status !== "REJECTED" && (
           <BuyerJourneyPanel
             journey={journey}
+            timer={nextTimer}
+            nextNote={journey.next?.kind === "buyout" ? rbxNote : null}
             onNext={runJourneyNext}
-            onOther={hasGamepassTool(order, "ask") ? () => openAsk(undefined) : undefined}
+            onOther={hasGamepassTool(order, "ask") && journey.next?.kind !== "buyout" ? () => openAsk(undefined) : undefined}
           />
         )}
 
@@ -526,8 +538,16 @@ export default function OrderDossier({
                 )}
               </section>
             )}
-            {/* 🧾 У клиента сейчас — тот же снимок, что в TWA и в уведах (13.12.2026). */}
-            {order.status !== "REJECTED" && <BuyerSnapshotPanel key={order.wbCode} code={order.wbCode} token="" defaultOpen />}
+            {/* 💎 Робуксы у клиента — дни в Pending, ответ клиента, отзыв (14.12.2026). */}
+            {order.status === "COMPLETED" && (
+              <RobuxPanel order={order as unknown as BuyoutOrderInput}
+                contact={[order.user?.tgId ? "Telegram" : null, order.user?.vkId ? "ВК" : null].filter(Boolean).join(" · ") || null} />
+            )}
+            {/* 🧾 У клиента сейчас — тот же снимок, что в TWA и в уведах (13.12.2026);
+                на большом экране сразу подробно, с историей ключа (14.12.2026). */}
+            {order.status !== "REJECTED" && (
+              <BuyerSnapshotPanel key={order.wbCode} code={order.wbCode} token="" defaultDetailed steps={stepStates} ready={readyToBuy} />
+            )}
             {/* 👤 Покупатель: история и рефералы (16.11.2026). */}
             {buyerInfo && (
               <div className={styles.box}>

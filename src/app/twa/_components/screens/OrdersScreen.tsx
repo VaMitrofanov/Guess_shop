@@ -21,7 +21,9 @@ import { OrderComposition, OrderPlaceBlock } from "../OrderSettingsBlocks";
 import WbClaimPanel from "../WbClaimPanel";
 import ReviewProofPanel from "../ReviewProofPanel";
 import OrderKeyPanel from "../OrderKeyPanel";
-import BuyerSnapshotPanel from "../BuyerSnapshotPanel";
+import BuyerSnapshotPanel, { snapshotAnchor } from "../BuyerSnapshotPanel";
+import RobuxPanel from "../RobuxPanel";
+import { AWAITING_SCHEDULE } from "../../../../../bots/shared/buyer-reminders";
 import { parseGamepassRef, parseGamepassRefs } from "@/lib/gamepass-id";
 import { isUnpaidDirect } from "@/lib/buyout-queue";
 import { gamepassToolsFor, type GamepassToolId } from "@/lib/gamepass-tools";
@@ -42,7 +44,7 @@ import { WaitHair, WaitMoments, WaitRelay, WaitRing, type StepState } from "@/co
 import { HOLD_PRESETS, parseAdminNote } from "@/lib/order-hold";
 import { MAX_SPLIT_PARTS } from "@/lib/order-gamepass-split";
 import { canOrderAction, ORDER_ACTION_OFF_LABEL, ORDER_ACTIONS } from "@/lib/order-actions";
-import { buildBuyoutSummary, type BuyoutOrderInput } from "@/lib/buyout-summary";
+import { buildBuyoutSummary, robuxView, type BuyoutOrderInput } from "@/lib/buyout-summary";
 
 /** ❄️ Цвет заморозки. Живёт в теме — здесь только короткий псевдоним. */
 const ICE = C.ice;
@@ -64,7 +66,7 @@ type OrderStatus = "AWAITING_PAYMENT" | "PAYMENT_PENDING" | "AWAITING_GAMEPASS" 
 import type { FilterTab } from "@/lib/order-queue";
 import SignalsBoard from "../SignalsBoard";
 import { forgetRecentSearches, loadRecentSearches, rememberRecentSearch } from "@/lib/recent-searches";
-import { buyerJourney, journeySinceText, type JourneyEventRow, type JourneyNext } from "@/lib/buyer-journey";
+import { buyerJourney, journeySinceText, journeyTimer, type JourneyEventRow, type JourneyNext } from "@/lib/buyer-journey";
 import type { BuyerStepKind } from "../../../../../bots/shared/buyer-step";
 import { JourneyBlock, JourneyHistorySheet, JourneyTrack } from "../BuyerJourney";
 import type { LaneId, OrderNarrow, OrderSlice, OrderSlicesPayload, SliceKey } from "@/lib/order-slices";
@@ -181,13 +183,15 @@ interface Order {
   /** Оплата прямого заказа подтверждена. null у прямого = вне очереди выкупа. */
   paidAt: string | null;
   takenAt: string | null;
-  /** Сколько напоминаний «создай геймпасс» бот уже отправил (0…3, потолок). */
+  /** Сколько напоминаний «создай геймпасс» бот уже отправил (0…4, расписание — `bots/shared/buyer-reminders.ts`). */
   remindersSent?: number | null;
   robloxUsername: string | null;
   probableNick: string | null;
   probableNickAt?: string | null;
   /** 🧭 События пути покупателя (до 12 последних) — только у незакрытых. */
   journeyEvents?: JourneyEventRow[];
+  /** 🧾 Строка «у клиента» для ленты (14.12.2026) — из ядра снимка, только у незакрытых. */
+  clientLine?: { focus: string; problem: boolean } | null;
   gpWatchNotifiedPassId: string | null;
   /** П3: клиент ответил «❌ Не мой ник» на GP-watch-пинг — дожимать вручную. */
   gpWatchDeclinedAt: string | null;
@@ -256,6 +260,10 @@ interface EnrichValue {
   journeyEvents?: JourneyEventRow[];
   risk?: OrderRisk | null;
   contact?: OrderContactSummary | null;
+  clientLine?: { focus: string; problem: boolean } | null;
+  /** 💎 Только у выкупленных: ответ на опрос и кто выкупил (14.12.2026). */
+  buyoutFacts?: BuyoutOrderInput["buyoutFacts"];
+  completedBy?: string | null;
 }
 
 /** Живая проверка ГП (gp-live-check): фактическая цена vs ожидаемая по номиналу. */
@@ -2744,6 +2752,7 @@ function OrderCard({
     completedAt: order.completedAt, heldAt: order.heldAt, heldReason: order.heldReason,
     buyoutErrorCode: order.buyoutErrorCode, orderSource: order.orderSource,
     channel: order.user?.tgId ? "tg" as const : order.user?.vkId ? "vk" as const : null,
+    amount: order.amount, readyAt: order.readyAt ?? null, remindersSent: order.remindersSent ?? 0,
   }), [order]);
   const journey = useMemo(
     () => buyerJourney(journeyOrder, order.journeyEvents ?? [], live),
@@ -2752,6 +2761,35 @@ function OrderCard({
   /* ⏱ Пока ждём покупателя, кольцо — из пяти долек пути (01.12.2026, «кольца везде»):
      видно, на каком шаге застрял, без полосы шагов под ником. */
   const waitSteps: StepState[] | null = wait.state === "client" ? journey.steps.map(step => step.state) : null;
+  /* Точки строк «У клиента сейчас» — цвета долек (14.12.2026, карточка с кольцами). */
+  const stepStates = useMemo(() => Object.fromEntries(journey.steps.map(step => [step.key, step.state])), [journey]);
+  /* «Следующий шаг» с кольцом: голубое — бот сам напомнит, цветное — сколько ждёт нас. */
+  const nextTimer = journeyTimer(journeyOrder, journey);
+  const rbxNote = order.rbx?.label ? `${order.rbx.auto ? "🤖 RBXRUBY сам · " : "✋ руками · "}${order.rbx.label}` : null;
+  /* 👆 Тап по дольке кольца → её строка в «У клиента сейчас» (14.12.2026). Угол
+     считается от верха по часовой — как рисуются дольки; с клавиатуры — текущий шаг. */
+  function jumpFromRing(e: React.MouseEvent<HTMLElement>) {
+    const steps = journey.steps;
+    let idx: number;
+    if (order.status === "COMPLETED") idx = steps.length - 1;
+    else if (!waitSteps) idx = steps.findIndex(step => step.key === "buyout");
+    else if (e.detail === 0) idx = Math.max(0, steps.findIndex(step => step.state === "current" || step.state === "bad"));
+    else {
+      const r = e.currentTarget.getBoundingClientRect();
+      const deg = (Math.atan2(e.clientX - (r.left + r.width / 2), (r.top + r.height / 2) - e.clientY) * 180 / Math.PI + 360) % 360;
+      idx = Math.min(steps.length - 1, Math.floor(deg / (360 / steps.length)));
+    }
+    const key = steps[idx]?.key;
+    const panel = document.getElementById(snapshotAnchor(order.wbCode));
+    const target = key === "buyout" ? document.getElementById(`next-${order.wbCode}`)
+      : key === "robux" ? document.getElementById(`robux-${order.wbCode}`)
+      : panel?.querySelector<HTMLElement>(`[data-snap-step="${key}"]`);
+    const el = (target ?? panel) as HTMLElement | null;
+    if (!el) return;
+    haptic.select();
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    el.animate?.([{ backgroundColor: "rgba(167,139,250,.24)" }, { backgroundColor: "rgba(167,139,250,0)" }], { duration: 1100 });
+  }
   const waitSince = journeySinceText(journey);
   const waitText = `${journey.now.text}${waitSince ? ` · ${waitSince}` : ""}`;
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -2769,6 +2807,8 @@ function OrderCard({
       setInstrOpen(true);
       return;
     }
+    // Выкуп — кнопки уже в карточке («Выкуплено», ID пасса).
+    if (next.kind === "buyout") return;
     haptic.impact("light");
     openContact(order.user);
   }
@@ -2899,7 +2939,7 @@ function OrderCard({
         ) : !showWait && (
           <small style={{ color: isDoneState ? C.textTertiary : ageColor(timeRef) }}>{fmtAge(timeRef)}</small>
         )}
-        {showBell && <span className="twa-oc-bell">🔔 {reminders}/3</span>}
+        {showBell && <span className="twa-oc-bell">🔔 {reminders}/{AWAITING_SCHEDULE.length}</span>}
         {/* ⚡ виден прямо в ленте: иначе «подняли наверх» проверяется только
             тем, что заказ оказался сверху, — а это же место занимает и просто
             самый старый. */}
@@ -2939,6 +2979,7 @@ function OrderCard({
         <b>{displayAmount.toLocaleString("ru-RU")}<small>R$</small></b>
       </span>
       <HeadlineTwa order={order} />
+      <ClientLineTwa order={order} />
       {order.contact && !isDoneState && <ContactLineTwa contact={order.contact} />}
       <span className="twa-oc-meta">
         {/* Одиночной карточке бейдж состояния занял место источника — а полоса
@@ -3230,7 +3271,7 @@ function OrderCard({
           ) : (
             <small style={{ color: isDoneState ? C.textTertiary : ageColor(timeRef) }}>{fmtAge(timeRef)}</small>
           ))}
-          {showBell && <span className="twa-oc-bell">🔔 {reminders}/3</span>}
+          {showBell && <span className="twa-oc-bell">🔔 {reminders}/{AWAITING_SCHEDULE.length}</span>}
           {order.priorityAt && <span className="twa-oc-prio" title="Поднят — выкупать первым"><RaiseIcon size={14} on /> первый</span>}
         {/* ★ Избранное видно в ленте (30.11.2026): до этого — только счётчик вкладки, и заказ терялся. */}
         {order.isFavorite && <span className="twa-oc-prio" style={{ color: "#ffd60a", background: "rgba(255,214,10,.14)" }} title="В избранном" aria-label="В избранном"><FavoriteIcon size={14} on /></span>}
@@ -3253,7 +3294,11 @@ function OrderCard({
              заменило отдельный блок с большим кольцом, дольки кольца — полосу шагов,
              ник копируется тапом — строки «Ник» в «Выкупе» больше нет. */
           <div className="twa-os-pass2">
-            <WaitRing split={wait} size={80} thick={8} steps={waitSteps} />
+            <button type="button" className="twa-press-sm" onClick={jumpFromRing}
+              aria-label={waitSteps ? "Шаги пути — показать строку шага" : order.status === "COMPLETED" ? "Показать «Робуксы у клиента»" : "Показать следующий шаг"}
+              style={{ background: "none", border: 0, padding: 0, borderRadius: "50%", cursor: "pointer", flexShrink: 0, color: "inherit" }}>
+              <WaitRing split={wait} size={80} thick={8} steps={waitSteps} />
+            </button>
             <div className="twa-os-pass2-r">
               <div className="twa-os-pass2-top">
                 {nick ? (
@@ -3404,22 +3449,40 @@ function OrderCard({
           );
         })()}
 
-        {/* 🧾 У клиента сейчас: ник, аккаунт, игра, пасс, ключ, связь — одной
-            строкой, по нажатию шесть строк (холст «Ревью ботов», стр. 3, 13.12.2026). */}
-        {order.status !== "REJECTED" && <BuyerSnapshotPanel code={order.wbCode} token={token} />}
+        {/* 🧾 У клиента сейчас: код, ник, игра, пасс, ключ, связь — коротко, точки
+            цвета долек кольца; «подробнее ›» — откуда и когда, история ключа
+            (13.12.2026; 14.12 — карточка с кольцами). Выкуплен — вместо него
+            «Робуксы у клиента»: дни в Pending, ответ клиента, отзыв. */}
+        {order.status === "COMPLETED" ? (
+          <div id={`robux-${order.wbCode}`}>
+            <RobuxPanel order={order as unknown as BuyoutOrderInput}
+              contact={[order.user?.tgId ? "Telegram" : null, order.user?.vkId ? "ВК" : null].filter(Boolean).join(" · ") || null} />
+          </div>
+        ) : order.status !== "REJECTED" && (
+          <BuyerSnapshotPanel code={order.wbCode} token={token} steps={stepStates}
+            codeLine={journey.steps[0]?.sub ? `${order.wbCode} · ${journey.steps[0].sub}` : order.wbCode}
+            ready={readiness.ready} />
+        )}
 
         {/* 🧭 Путь покупателя: чего ждём, касания, «Следующий шаг». Между
             пассом и заметками (макет «Карточка заказа v2», 28.10.2026). */}
         {/* Путь со «Следующим шагом» нужен, пока ждём покупателя. Готов к выкупу
             или выкуплен — шаги видны полосой в шапке, текст лишний. */}
-        {!isDoneState && !readiness.ready && (
-          <JourneyBlock
-            compact
-            journey={journey}
-            onHistory={() => setHistoryOpen(true)}
-            onNext={runJourneyNext}
-            onOther={canInstruct ? () => { setInstrKind(undefined); setInstrOpen(true); } : undefined}
-          />
+        {/* 14.12.2026: готов к выкупу — «Выкупить пасс …» с кольцом «сколько ждёт нас»;
+            «чего ждём» уже под кольцом в шапке, здесь не повторяется. */}
+        {!isDoneState && (!readiness.ready || journey.next?.kind === "buyout") && (
+          <div id={`next-${order.wbCode}`}>
+            <JourneyBlock
+              compact
+              hideNow={showWait}
+              journey={journey}
+              timer={nextTimer}
+              nextNote={journey.next?.kind === "buyout" ? rbxNote : null}
+              onHistory={() => setHistoryOpen(true)}
+              onNext={runJourneyNext}
+              onOther={canInstruct && journey.next?.kind !== "buyout" ? () => { setInstrKind(undefined); setInstrOpen(true); } : undefined}
+            />
+          </div>
         )}
 
         {/* 🤖 RBXRUBY: хроника и ручные кнопки (28.11.2026). */}
@@ -6095,6 +6158,20 @@ function StateWordTwa({ order }: { order: Order }) {
 }
 
 /** Под ником: заметка человека, иначе слова покупателя. Одна строка. */
+/** 🧾 Строка «у клиента» в ленте (14.12.2026): в чём затык, иначе что дальше —
+ * из ядра снимка; у выкупленного — дни в Pending и ответ клиента. */
+function ClientLineTwa({ order }: { order: Order }) {
+  const completed = order.status === "COMPLETED" ? robuxView(order as unknown as BuyoutOrderInput) : null;
+  const text = completed?.line ?? order.clientLine?.focus ?? null;
+  if (!text) return null;
+  const bad = completed ? completed.ring.kind === "none" : !!order.clientLine?.problem;
+  return (
+    <span style={{ display: "block", color: bad ? C.orange : C.textSecondary, fontSize: 14, lineHeight: 1.35, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+      {text}
+    </span>
+  );
+}
+
 function HeadlineTwa({ order }: { order: Order }) {
   const text = orderHeadline(order);
   if (!text) return null;

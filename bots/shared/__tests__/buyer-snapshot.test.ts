@@ -1,12 +1,17 @@
 import {
   accountAge,
+  attemptsWord,
   buildBuyerSnapshot,
   fitLine,
   loadBuyerSnapshot,
+  loadSnapshotFocusMany,
   snapshotForAi,
   snapshotNoticeLine,
   type BuyerSnapshotInput,
+  type SnapshotBit,
 } from "../buyer-snapshot";
+
+const briefText = (b: SnapshotBit[]) => b.map((x) => (x.warn ? `!${x.text}` : x.text)).join(" · ");
 
 const now = new Date("2026-12-13T16:00:00Z");
 const at = (h: number, m = 0) => new Date(Date.UTC(2026, 11, 13, h, m));
@@ -45,14 +50,77 @@ describe("снимок «У клиента сейчас»", () => {
     expect(row("account")).toMatchObject({ chip: "игры скрыты" });
     expect(row("account").value).toContain("id 4812773");
     expect(row("account").value).toContain("2 года");
-    expect(row("game")).toMatchObject({ value: "universe 10784689719", chip: "наша", tone: "ours" });
+    expect(row("game")).toMatchObject({ value: "universe 10784689719", chip: "пасс наш", tone: "ours" });
     expect(row("pass")).toMatchObject({ chip: "создан нами", tone: "ours" });
     expect(row("pass").value).toContain("1 429 R$ → 1 000 R$");
     expect(row("key")).toMatchObject({ chip: "2 из 2 прав", tone: "ok" });
     expect(row("key").note).toContain("прислан в Telegram");
     expect(row("contact")).toMatchObject({ value: "Telegram", chip: "на связи" });
-    expect(s.line).toBe("Player_2014 ✓ · игра наша · пасс 1 429 наш · ключ 2/2 · TG");
+    // Игру создали не мы (её нет в RobloxCreatedUniverse) — «игра наша» не пишем.
+    expect(s.line).toBe("Player_2014 ✓ · пасс 1 429 наш · ключ 2/2 · TG");
     expect(s.problem).toBe(false);
+  });
+
+  it("игра, созданная нами ключом: «создали ключом» и «игра наша»", () => {
+    const s = buildBuyerSnapshot(base({ createdUniverse: { universeId: "10784689719", createdAt: at(11, 2) } }));
+    const game = s.rows.find((r) => r.key === "game")!;
+    expect(game).toMatchObject({ chip: "создана нами", tone: "ours", step: "pass" });
+    expect(briefText(game.brief)).toBe("создали ключом · 13.12 14:02");
+    expect(s.line).toBe("Player_2014 ✓ · игра наша · пасс 1 429 наш · ключ 2/2 · TG");
+  });
+
+  it("дольки и короткий вид: строки привязаны к шагам кольца, аккаунт слит с ником", () => {
+    const s = buildBuyerSnapshot(base());
+    expect(s.rows.map((r) => [r.key, r.step])).toEqual([
+      ["nick", "nick"], ["account", "nick"], ["game", "pass"], ["pass", "pass"], ["key", "pass"], ["contact", null],
+    ]);
+    expect(s.rows.filter((r) => r.inBrief).map((r) => r.key)).toEqual(["nick", "game", "pass", "key", "contact"]);
+    const brief = (k: string) => briefText(s.rows.find((r) => r.key === k)!.brief);
+    expect(brief("nick")).toBe("Player_2014 · аккаунт 2 года · подтверждён");
+    expect(brief("pass")).toBe("1 429 R$ · ключом");
+    expect(brief("key")).toBe("2 из 2 прав · сохранён");
+    expect(brief("contact")).toBe("Telegram · канал ✓");
+    expect(s.focus).toBe("пасс 1 429 наш · ключ 2/2 · TG");
+    expect(s.history.map((h) => h.text)).toEqual(["ключ · TG · создан пасс", "ник Player_2014 · игры скрыты"]);
+  });
+
+  it("мокап «застрял на ключе»: нет universe:write красным, связь только ВК", () => {
+    const s = buildBuyerSnapshot(base({
+      order: { ...base().order, wbCode: "QK7T2LM", amount: 800, status: "AWAITING_GAMEPASS", robloxUsername: "kira_mur", gamepassId: null },
+      nickEvents: [{ nick: "kira_mur", via: "site-search", robloxKnows: true, passesFound: 0, gamesVisibility: "none", at: at(7, 44) }],
+      created: [],
+      key: { robloxUsername: "kira_mur", state: "parked", lastResult: "ok", scopes: ["game-pass:write"], introspectedAt: at(8, 5), createdPasses: 0, createdAt: at(7, 52) },
+      keyOutcomes: [{ via: "vk-bot", result: "no_universe", createdAt: at(8, 5) }, { via: "vk-bot", result: "no_universe", createdAt: at(7, 52) }],
+      account: { robloxUserId: "1", accountCreatedAt: new Date("2023-05-01T00:00:00Z") },
+      contact: { tg: false, vk: true, extraContacts: 0, channelSubscribed: null, wbChat: false },
+    }));
+    const brief = (k: string) => briefText(s.rows.find((r) => r.key === k)!.brief);
+    expect(brief("key")).toBe("1 из 2 прав · !нет universe:write · сохранён · 2 попытки");
+    expect(brief("game")).toBe("нет ни одной · создадим по ключу");
+    expect(brief("pass")).toBe("нужен 1 143 R$");
+    expect(brief("contact")).toBe("ВК · в TG нет");
+    expect(s.focus).toBe("ключ 1/2 — нет universe:write · пасса нет · игр нет · ВК");
+    expect(s.history[0]).toMatchObject({ text: "ключ · ВК · нет плейса и права universe", warn: true });
+    expect(s.problem).toBe(true);
+  });
+
+  it("строка списка: проблема первой и не выкидывается, даже длинная", () => {
+    const s = buildBuyerSnapshot(base({
+      order: { ...base().order, robloxUsername: "Very_Long_Nickname_20", buyoutErrorCode: "REGIONAL_PRICE", status: "ERROR" },
+      created: [], key: null, keyOutcomes: [],
+      contact: { tg: true, vk: true, extraContacts: 0, channelSubscribed: true, wbChat: false },
+    }));
+    expect(s.focus.startsWith("выкуп встал: региональная цена")).toBe(true);
+    expect(s.focus.length).toBeLessThanOrEqual(72);
+    expect(s.focus).not.toContain("Very_Long_Nickname_20");
+  });
+
+  it("попытки по-русски", () => {
+    expect(attemptsWord(1)).toBe("1 попытка");
+    expect(attemptsWord(3)).toBe("3 попытки");
+    expect(attemptsWord(5)).toBe("5 попыток");
+    expect(attemptsWord(12)).toBe("12 попыток");
+    expect(attemptsWord(22)).toBe("22 попытки");
   });
 
   it("RPYW7XB: ключ ждёт права universe — оранжевый, причина в строке", () => {
@@ -184,7 +252,7 @@ describe("loadBuyerSnapshot", () => {
     };
     const s = await loadBuyerSnapshot(db, { code: "abc1234" }, now);
     expect(s).not.toBeNull();
-    expect(s!.line).toBe("Player_2014 ✓ · игра наша · пасс 1 429 наш · ключ 2/2 · TG");
+    expect(s!.line).toBe("Player_2014 ✓ · пасс 1 429 наш · ключ 2/2 · TG");
     expect(s!.rows.find((r) => r.key === "contact")).toMatchObject({ value: "Telegram · чат WB" });
     expect(s!.rows.find((r) => r.key === "contact")!.note).toContain("+1 контакт");
     expect(s!.rows.find((r) => r.key === "nick")!.note).toContain("ввёл в боте");
@@ -197,5 +265,72 @@ describe("loadBuyerSnapshot", () => {
     expect(await loadBuyerSnapshot(db, { code: "NOPE123" })).toBeNull();
     expect(db.orderEvent.findMany).not.toHaveBeenCalled();
     expect(await loadBuyerSnapshot(db, {})).toBeNull();
+  });
+});
+
+describe("loadBuyerSnapshot — игра, созданная нами", () => {
+  it("смотрит RobloxCreatedUniverse по universe из события и пишет «игра наша»", async () => {
+    const db = {
+      wbOrder: {
+        findFirst: jest.fn(async () => ({
+          id: "o1", wbCode: "ABC1234", amount: 1000, status: "PENDING", robloxUsername: "Player_2014", probableNick: null,
+          gamepassId: "2116430301", buyoutErrorCode: null, heldAt: null, heldReason: null, completedAt: null,
+          orderSource: "WB", userId: null, user: { tgId: "1", vkId: null, channelSubscribed: null, channelCheckedAt: null },
+          splitGamepasses: [], contacts: [],
+        })),
+      },
+      orderEvent: {
+        findMany: jest.fn(async () => [
+          { type: "AUDIT_GAMEPASS_AUTOCREATED", payload: { gamepassId: 2116430301, price: 1429, universeId: 10784689719, via: "bot-api-key" }, createdAt: at(11, 3) },
+        ]),
+      },
+      robloxApiKey: { findFirst: jest.fn(async () => base().key) },
+      robloxKeyOutcome: { findMany: jest.fn(async () => []) },
+      userRobloxAccount: { findFirst: jest.fn(async () => null) },
+      robloxCreatedUniverse: { findFirst: jest.fn(async () => ({ universeId: "10784689719", createdAt: at(11, 2) })) },
+    };
+    const s = await loadBuyerSnapshot(db, { code: "ABC1234" }, now);
+    expect(s!.line).toBe("Player_2014 ✓ · игра наша · пасс 1 429 наш · ключ 2/2 · TG");
+    expect((db.robloxCreatedUniverse.findFirst as jest.Mock).mock.calls[0][0].where).toEqual({ universeId: { in: ["10784689719"] } });
+  });
+});
+
+describe("loadSnapshotFocusMany — строки списка одной волной", () => {
+  const order = (over: Record<string, unknown> = {}) => ({
+    id: "o1", wbCode: "QK7T2LM", amount: 800, status: "AWAITING_GAMEPASS", robloxUsername: "Kira_Mur", probableNick: null,
+    gamepassId: null, buyoutErrorCode: null, heldAt: null, heldReason: null, completedAt: null,
+    orderSource: "WB", userId: "u1", user: { tgId: null, vkId: "5" }, splitGamepasses: [], ...over,
+  });
+
+  it("три запроса на страницу, ключ и исходы раскладываются по заказам", async () => {
+    const db = {
+      orderEvent: { findMany: jest.fn(async () => [
+        { orderId: "o1", type: "AUDIT_NICK_ENTERED", payload: { nick: "Kira_Mur", gamesVisibility: "none", robloxKnows: true }, createdAt: at(7, 44) },
+      ]) },
+      robloxApiKey: { findMany: jest.fn(async () => [
+        { robloxUsername: "kira_mur", state: "parked", lastResult: "ok", scopes: ["game-pass:write"], introspectedAt: at(8, 5), createdPasses: 0, createdAt: at(7, 52), lastOrderId: null, userId: "u1" },
+      ]) },
+      robloxKeyOutcome: { findMany: jest.fn(async () => [
+        { via: "vk-bot", result: "no_universe", nick: "Kira_Mur", code: null, createdAt: at(8, 5) },
+        { via: "tg-bot", result: "bad_key", nick: "someone_else", code: "ZZZ0000", createdAt: at(8, 1) },
+      ]) },
+    };
+    const map = await loadSnapshotFocusMany(db, [order(), order({ id: "o2", wbCode: "ZZZ0000", robloxUsername: null, user: { tgId: "9", vkId: null } })] as never, now);
+    expect(map.get("o1")).toEqual({ focus: "ключ 1/2 — нет universe:write · пасса нет · игр нет · ВК", problem: true });
+    expect(map.get("o2")!.focus).toBe("ключ: ключ не принят · пасса нет · TG");
+    expect(db.orderEvent.findMany).toHaveBeenCalledTimes(1);
+    expect(db.robloxApiKey.findMany).toHaveBeenCalledTimes(1);
+    expect(db.robloxKeyOutcome.findMany).toHaveBeenCalledTimes(1);
+    // Ник исходов — без регистра: equals + insensitive на каждый ник.
+    const where = (db.robloxKeyOutcome.findMany as jest.Mock).mock.calls[0][0].where;
+    expect(where.OR).toContainEqual({ nick: { equals: "kira_mur", mode: "insensitive" } });
+  });
+
+  it("пустая страница — без запросов; ошибка базы — пустая карта, не исключение", async () => {
+    const db = { orderEvent: { findMany: jest.fn(async () => { throw new Error("boom"); }) } };
+    expect((await loadSnapshotFocusMany(db, [])).size).toBe(0);
+    expect(db.orderEvent.findMany).not.toHaveBeenCalled();
+    const map = await loadSnapshotFocusMany({}, [order()] as never);
+    expect(map.size).toBe(0);
   });
 });

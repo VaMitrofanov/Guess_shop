@@ -343,3 +343,74 @@ export function buildBuyoutSummary(order: BuyoutOrderInput, now: Date = new Date
     attention,
   };
 }
+
+/* ── «Робуксы у клиента» (14.12.2026, карточка с кольцами) ───────────────────
+   После выкупа карточке нечего делать, кроме одного вопроса: дошли ли робуксы.
+   Кольцо — дни с выкупа (серый пунктир: мяч у Roblox, срочности нет), зелёное
+   с ✓ — клиент подтвердил баланс, красное — «ни в Pending, ни на балансе».
+   Дни видят только админы: клиенту срок Pending не называем (решение 26.10).
+   ────────────────────────────────────────────────────────────────────────── */
+
+export interface RobuxView {
+  ring: { kind: "pending" | "got" | "none"; text: string };
+  /** «в Pending 6 дней — срок клиенту не называем» */
+  headline: string;
+  /** Ответ клиента на «пришли ли робуксы?». */
+  answer: { text: string; tone: BuyoutTone };
+  /** «Следующий шаг»: обычно ничего — Roblox разморозит сам. */
+  next: { title: string; reason: string; tone: "green" | "red" };
+  /** Строка списка заказов. */
+  line: string;
+}
+
+/** Дольше Roblox робуксы в Pending не держит. */
+const PENDING_MAX_DAYS = 30;
+
+export function robuxView(order: BuyoutOrderInput, now: Date = new Date()): RobuxView | null {
+  if (order.status !== "COMPLETED" || !order.completedAt) return null;
+  const days = Math.max(0, Math.floor((now.getTime() - new Date(order.completedAt).getTime()) / DAY));
+  const facts = order.buyoutFacts ?? {};
+  const survey = facts.survey ?? null;
+  const when = facts.surveyAt ? ` · ${fmtShort(new Date(facts.surveyAt))}` : "";
+  const daysText = days < 1 ? "<1 дн" : `${days} дн`;
+  const daysWords = days < 1 ? "меньше суток" : `${days} ${plural(days, ["день", "дня", "дней"])}`;
+  if (survey === "GOT") {
+    return {
+      ring: { kind: "got", text: "✓" },
+      headline: "робуксы на балансе — клиент подтвердил",
+      answer: { text: `✓ нажал «Робуксы поступили»${when}`, tone: "green" },
+      next: { title: "Ничего — заказ закрыт", reason: "Робуксы дошли, клиент это подтвердил.", tone: "green" },
+      line: "выкуплен · робуксы на балансе ✓",
+    };
+  }
+  if (survey === "NONE") {
+    return {
+      ring: { kind: "none", text: daysText },
+      headline: `${daysWords} с выкупа — клиент не видит робуксы`,
+      answer: { text: `✗ ответил «ни в Pending, ни на балансе»${when}`, tone: "red" },
+      next: { title: "Разобраться: клиент не видит робуксы", reason: "Проверить выкуп и аккаунт — ответ «ни в Pending, ни на балансе».", tone: "red" },
+      line: "выкуплен · не видит робуксы ✗",
+    };
+  }
+  // Pending у Roblox — до 30 дней: дальше «в Pending» было бы неправдой.
+  if (days > PENDING_MAX_DAYS) {
+    return {
+      ring: { kind: "pending", text: daysText },
+      headline: `выкуплен ${daysWords} назад — Pending уже позади`,
+      answer: survey === "PENDING"
+        ? { text: `✓ видел их в Pending${when}`, tone: "green" }
+        : { text: "так и не ответил, видит ли робуксы", tone: "muted" },
+      next: { title: "Ничего — заказ закрыт", reason: "Напишет «робуксов нет» — разобраться: Pending не длится дольше 30 дней.", tone: "green" },
+      line: `выкуплен · ${daysText} назад`,
+    };
+  }
+  return {
+    ring: { kind: "pending", text: daysText },
+    headline: `в Pending ${daysWords} — срок клиенту не называем`,
+    answer: survey === "PENDING"
+      ? { text: `✓ видит их в Pending${when}`, tone: "green" }
+      : { text: "ещё не ответил, видит ли робуксы", tone: "muted" },
+    next: { title: "Ничего — Roblox разморозит сам", reason: "«Где робуксы» — бот отвечает по таймеру.", tone: "green" },
+    line: `выкуплен · в Pending ${daysText}${survey === "PENDING" ? " · видит ✓" : ""}`,
+  };
+}

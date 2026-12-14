@@ -1,6 +1,6 @@
 "use client";
 import BasketChip from "./basket-chip";
-import { Headline, StateWord } from "./order-signals";
+import { ClientLine, Headline, StateWord } from "./order-signals";
 import { flagsConfirmText } from "@/lib/order-signals";
 import { orderStateWord } from "@/lib/order-feed";
 
@@ -1541,8 +1541,9 @@ function OrderRow({
       </button>
       <button type="button" className={`${styles.nick} ${!order.robloxUsername && order.probableNick ? styles.nickProbable : ""}`} onClick={onOpen}>
         {order.robloxUsername ?? order.probableNick ?? "ник не указан"}
-        {/* Под ником — главное по заказу: заметка или слова покупателя. */}
+        {/* Под ником — главное по заказу: заметка или слова покупателя, и строка «у клиента». */}
         <Headline order={order} />
+        <ClientLine order={order} />
       </button>
       <span className={styles.client}>{clientLabel(order)}</span>
       <span className={styles.money}>{num(grossOf(order.amount))}<small>R$</small></span>
@@ -1657,6 +1658,7 @@ function QueueCard({
         <strong className={!order.robloxUsername && order.probableNick ? styles.nickProbable : ""}>
           {order.robloxUsername ?? order.probableNick ?? "ник не указан"}
           <Headline order={order} />
+          <ClientLine order={order} />
         </strong>
         <b>{num(grossOf(order.amount))}<small>R$</small></b>
       </button>

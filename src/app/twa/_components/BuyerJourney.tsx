@@ -15,6 +15,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import BottomSheet from "./BottomSheet";
+import { CountdownRing, SpanRing } from "@/components/wait-ring";
+import { ADMIN_TIME_ZONE } from "@/lib/admin-time";
 import { C, MONO } from "./theme";
 import { haptic } from "./haptics";
 import {
@@ -26,6 +28,7 @@ import {
   type JourneyLive,
   type JourneyNext,
   type JourneyOrder,
+  type JourneyTimer,
   type JourneyTone,
   type JourneyWho,
 } from "@/lib/buyer-journey";
@@ -36,13 +39,14 @@ export const JOURNEY_TONE: Record<JourneyTone, string> = {
 const WHO_COLOR: Record<JourneyWho, string> = { buyer: C.green, us: C.blue, problem: C.orange };
 const WHO_WORD: Record<JourneyWho, string> = { buyer: "он", us: "мы", problem: "бот" };
 
+/* По Москве, как шапка карточки и «У клиента сейчас» (`ADMIN_TIME_ZONE`, 14.12.2026):
+   время телефона расходилось с соседними строками на 4 часа. */
 const fmtTime = (value: string) => {
   const d = new Date(value);
-  const today = new Date();
-  const sameDay = d.toDateString() === today.toDateString();
-  return sameDay
-    ? d.toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })
-    : d.toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", "");
+  const day = (x: Date) => x.toLocaleDateString("ru-RU", { timeZone: ADMIN_TIME_ZONE });
+  return day(d) === day(new Date())
+    ? d.toLocaleTimeString("ru-RU", { timeZone: ADMIN_TIME_ZONE, hour: "2-digit", minute: "2-digit" })
+    : d.toLocaleString("ru-RU", { timeZone: ADMIN_TIME_ZONE, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", "");
 };
 
 /* ── Полоса ─────────────────────────────────────────────────────────────── */
@@ -81,10 +85,16 @@ export function JourneyTrack({ journey, labeled }: { journey: BuyerJourney; labe
 }
 
 /* ── Раздел шторки ─────────────────────────────────────────────────────── */
-export function JourneyBlock({ journey, onHistory, onNext, onOther, compact = false }: {
+export function JourneyBlock({ journey, onHistory, onNext, onOther, compact = false, hideNow = false, timer, nextNote }: {
   journey: BuyerJourney;
   /** 16.11.2026: в карточке касания живут в «Хронологии» — здесь только «чего ждём» и «Следующий шаг». */
   compact?: boolean;
+  /** «Чего ждём» уже под кольцом в шапке (14.12.2026) — здесь не повторяем. */
+  hideNow?: boolean;
+  /** Кольцо «Следующего шага»: голубое — бот сам напомнит, цветное — сколько ждёт нас. */
+  timer?: JourneyTimer | null;
+  /** Строка под причиной: кто выкупает — «🤖 RBXRUBY сам · …». */
+  nextNote?: string | null;
   onHistory: () => void;
   onNext: (next: JourneyNext) => void;
   /** «Другое ›» — полное меню «📨 Инструкция». */
@@ -93,6 +103,10 @@ export function JourneyBlock({ journey, onHistory, onNext, onOther, compact = fa
   const color = JOURNEY_TONE[journey.now.tone];
   const since = journeySinceText(journey);
   const bigTone = journey.now.tone !== "done" && journey.now.tone !== "muted";
+  const showNow = !(compact && hideNow);
+  if (!showNow && !journey.next) return null;
+  /* Выкуп — кнопки «Выкуплено» и копирование ID уже в карточке: здесь только что и сколько ждёт. */
+  const nextButton = journey.next && journey.next.kind !== "buyout";
   return (
     <div data-form="journey" style={{
       background: C.card, border: `1px solid ${C.hairline}`, borderRadius: 14, padding: 12,
@@ -106,7 +120,7 @@ export function JourneyBlock({ journey, onHistory, onNext, onOther, compact = fa
         </button>
       </div>}
 
-      <div style={{ display: "flex", gap: 10, alignItems: "center", padding: 10, borderRadius: 12, background: `${color}17` }}>
+      {showNow && <div style={{ display: "flex", gap: 10, alignItems: "center", padding: 10, borderRadius: 12, background: `${color}17` }}>
         {bigTone && since && (
           <div style={{ minWidth: 52, textAlign: "center", lineHeight: 1.05 }}>
             <div style={{ fontSize: 20, fontWeight: 800, color }}>{since}</div>
@@ -116,7 +130,7 @@ export function JourneyBlock({ journey, onHistory, onNext, onOther, compact = fa
           <b style={{ color }}>{journey.now.text}</b>
           {journey.now.detail && <span style={{ color: C.textSecondary }}> · {journey.now.detail}</span>}
         </div>
-      </div>
+      </div>}
 
       {!compact && journey.touches.length > 0 && (
         <div>
@@ -129,21 +143,30 @@ export function JourneyBlock({ journey, onHistory, onNext, onOther, compact = fa
           display: "flex", flexDirection: "column", gap: 4, borderRadius: 12, padding: 11,
           background: `${C.accent}17`, border: `1px solid ${C.accent}59`,
         }}>
-          <span style={{ fontSize: 13, letterSpacing: ".06em", textTransform: "uppercase", color: C.textTertiary, fontWeight: 700 }}>Следующий шаг</span>
-          <b style={{ fontSize: 15 }}>{journey.next.title}</b>
+          <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+            {timer && (timer.kind === "reminder"
+              ? <CountdownRing due={timer.dueAt} start={timer.startAt} service size={48} />
+              : <SpanRing since={timer.since} size={48} />)}
+            <div style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
+              <span style={{ fontSize: 13, letterSpacing: ".06em", textTransform: "uppercase", color: C.textTertiary, fontWeight: 700 }}>Следующий шаг</span>
+              <b style={{ fontSize: 15 }}>{journey.next.title}</b>
+              {timer && <span style={{ fontSize: 14, color: timer.kind === "reminder" ? "#9db2ff" : C.textSecondary }}>{timer.text}</span>}
+            </div>
+          </div>
           <span style={{ fontSize: 14, color: C.textSecondary, lineHeight: 1.35 }}>{journey.next.reason}</span>
-          <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
-            <button type="button" className="twa-press-sm" onClick={() => { haptic.impact("light"); onNext(journey.next!); }}
+          {nextNote && <span style={{ fontSize: 14, color: C.textSecondary }}>{nextNote}</span>}
+          {(nextButton || onOther) && <div style={{ display: "flex", gap: 6, marginTop: 4 }}>
+            {nextButton && <button type="button" className="twa-press-sm" onClick={() => { haptic.impact("light"); onNext(journey.next!); }}
               style={{ flex: 1, border: "none", borderRadius: 10, padding: "11px 8px", background: C.accent, color: "#120f1c", fontSize: 15, fontWeight: 700, fontFamily: "inherit" }}>
               {journey.next.kind === "nick-passes" ? "Проверить" : journey.next.kind === "contact" ? "Написать" : "Открыть"}
-            </button>
+            </button>}
             {onOther && (
               <button type="button" className="twa-press-sm" onClick={() => { haptic.select(); onOther(); }}
                 style={{ border: "none", borderRadius: 10, padding: "11px 12px", background: C.elevated, color: C.textSecondary, fontSize: 14, fontWeight: 600, fontFamily: "inherit" }}>
                 Другое ›
               </button>
             )}
-          </div>
+          </div>}
         </div>
       )}
     </div>

@@ -39,13 +39,13 @@
 | Клиент | `bots/shared/order-contacts.ts`, `account-merge.ts`, `buyer-contact.ts`, `src/lib/capture-nick.ts` |
 | Деньги | `src/lib/wb-api.ts`, `src/lib/tinkoff.ts`, `bots/shared/payment-outbox.ts` |
 | Коды Roblox | `src/lib/codes/*`, модель `CodeOrder` — изолированы, связей мало |
-| Чистые модули без базы (образец) | `src/lib/buyer-journey.ts`, `bots/shared/gamepass-quest.ts`, `buyer-step.ts`, `active-order.ts`, `admin-order-card.ts` |
+| Чистые модули без базы (образец) | `src/lib/buyer-journey.ts`, `bots/shared/gamepass-quest.ts`, `buyer-step.ts`, `active-order.ts`, `admin-order-card.ts`, `buyer-reminders.ts` (расписание напоминаний — его читают крон TG и «Следующий шаг») |
 
 ### 3. Рабочие места — админы
 
 | Место | Файлы | Группы |
 |---|---|---|
-| TWA (телефон) | `src/app/twa/_components/screens/OrdersScreen.tsx`, `OrderSheet.tsx` + ещё 13 экранов | B D |
+| TWA (телефон) | `src/app/twa/_components/screens/OrdersScreen.tsx`, `OrderSheet.tsx` + ещё 13 экранов; блоки «У клиента сейчас» и «Робуксы у клиента» (`BuyerSnapshotPanel`, `RobuxPanel`) — одни и те же в TWA и досье, кольца — `src/components/wait-ring.tsx` | B D |
 | `/admin` сайта | `src/components/admin/orders/orders-workspace.tsx`, `order-dossier.tsx` | B D |
 | API заказов | `src/app/api/twa/orders/route.ts` (42 действия); `/api/admin/orders` — тот же обработчик | B D |
 | Уведомления в беседы | `bots/shared/notify-format.ts` (единый язык), `admin-route.ts` (кому и в какую тему), `admin.ts`, `admin-order-card.ts` (карточка «ждёт выкупа» — одна на ботов и сайт); строка 🧾 «у клиента сейчас» — `loadSnapshotNoticeLine` из `buyer-snapshot.ts` | B E |
@@ -82,7 +82,7 @@
 | **C** | Запросы к Roblox | `bots/shared/roblox-reads.ts` (ник, профиль, аватар, карточка пасса); транспорты — `bots/shared/roblox.ts`, `src/lib/roblox.ts` + мост | тесты обоих транспортов (`roblox-reads`, `roblox-bridge-egress`, `gamepass-details-source`) | ✓ чтения сведены 12.12; поиск игр — `roblox-owned-games.ts` |
 | **D** | Статус заказа | `bots/shared/order-status.ts`: группы, таблица переходов, `moveOrder()` (статус + событие). С 13.12 через неё пишут TWA, `/admin`, TG и ВК, RBXRUBY, чат WB, свипы WB и оплата сайта (Т-Банк, повтор оплаты, выбор пасса, цена-стоп); прямая запись осталась в 3 местах внутри транзакций с журналом рядом (сторож `order-status-writers.test.ts`), списки — база `scripts/status-lists-baseline.json`; `readyAt` — триггер | кнопки TWA и сайта, живой заказ, свипы и гейт, RBXRUBY, оплата, счётчики вкладок | строгий режим — не раньше 21.12 |
 | **D** | Живой заказ | `bots/shared/active-order.ts` (боты и сайт) | строка заказа в ЛК (`ActiveOrderBar`) | ✓ (сведено 12.12) |
-| **E** | Ник и аккаунт клиента | `WbOrder.robloxUsername`, `probableNick`, `WbCode.robloxNick`, `UserRobloxAccount`, `RobloxApiKey.robloxUsername`, события `AUDIT_NICK_ENTERED`; одно чтение всего этого — `bots/shared/buyer-snapshot.ts` («У клиента сейчас», `/api/twa/order-snapshot`, `BuyerSnapshotPanel`) | все чтения ника: карточки, уведы (строка 🧾), ИИ, выкуп, ЛК | ✓ чтение одно с 13.12; хранение — в пяти местах, как было |
+| **E** | Ник и аккаунт клиента | `WbOrder.robloxUsername`, `probableNick`, `WbCode.robloxNick`, `UserRobloxAccount`, `RobloxApiKey.robloxUsername`, события `AUDIT_NICK_ENTERED`; одно чтение всего этого — `bots/shared/buyer-snapshot.ts` («У клиента сейчас», `/api/twa/order-snapshot`, `BuyerSnapshotPanel`; строка «у клиента» в лентах — `loadSnapshotFocusMany`, три запроса на страницу) | все чтения ника: карточки, уведы (строка 🧾), ИИ, выкуп, ЛК | ✓ чтение одно с 13.12; хранение — в пяти местах, как было |
 | — | Возраст заказа | `bots/shared/order-age.ts` (сайт — реэкспорт) | — | ✓ (сведено 12.12) |
 | — | Ссылки на инструкцию | `wb-gate-link.ts`, `guideUrlFor`, `bot-links` ×2 | вторая копия | один файл |
 

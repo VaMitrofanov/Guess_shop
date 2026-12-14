@@ -33,6 +33,7 @@ import { buildOrderProfitSnapshot } from "@/lib/order-profit";
 import { appendOrderAudit, buildRebuyData, buildRestoreToBuyoutData } from "@/lib/order-recovery";
 import { recordOrderStatusChange } from "@/lib/order-status-event";
 import { BUYOUT_EVENT_TYPES, buyoutFactsFromEvents, type BuyoutEventRow } from "@/lib/buyout-summary";
+import { loadSnapshotFocusMany, type SnapshotListOrder } from "../../../../../bots/shared/buyer-snapshot";
 import { recordCompletedNotice } from "@/lib/notice-delivery";
 import { notifyRetailBuyoutAdmins } from "@/lib/buyout-admin-notify";
 import { generateDirectCode } from "@/lib/twa-direct";
@@ -618,7 +619,7 @@ export async function GET(req: NextRequest) {
       .filter((o) => !["COMPLETED", "REJECTED"].includes(o.status))
       .map((o) => o.id);
 
-    const [clusterOrders, codeRecords, firstOrderRows, statusEvents, journeyRows, riskByCode, contactByOrder] = await Promise.all([
+    const [clusterOrders, codeRecords, firstOrderRows, statusEvents, journeyRows, riskByCode, contactByOrder, clientLines] = await Promise.all([
       // «Заказ №N из M» у покупателя — один заход в базу, а не два.
       // Через Prisma это `findMany` с вложенным `user`, и вложенность стоит
       // ОТДЕЛЬНОГО запроса за пользователями: с базой в Сингапуре это лишние
@@ -677,11 +678,18 @@ export async function GET(req: NextRequest) {
         .filter((o: any) => o.status !== "REJECTED")
         .map((o: any) => o.id as string))
         .catch(() => new Map<string, OrderContactSummary>()),
+      /* 🧾 Строка «у клиента» в списке (14.12.2026, карточка с кольцами): в чём
+         затык, иначе что дальше — из того же ядра, что блок «У клиента сейчас».
+         Три запроса на страницу в этой же волне; отказ строку просто не рисует. */
+      journeyIds.length > 0
+        ? loadSnapshotFocusMany(prisma, orders.filter((o) => journeyIds.includes(o.id)) as unknown as SnapshotListOrder[])
+        : new Map<string, { focus: string; problem: boolean }>(),
     ]);
 
     for (const order of orders) {
       order.risk = riskByCode.get(order.wbCode) ?? null;
       order.contact = contactByOrder.get(order.id) ?? null;
+      order.clientLine = clientLines.get(order.id) ?? null;
     }
 
     if (journeyIds.length > 0) {

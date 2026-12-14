@@ -1,4 +1,4 @@
-import { buildBuyoutSummary, buyoutFactsFromEvents, parseNotice, fmtSpan } from "@/lib/buyout-summary";
+import { buildBuyoutSummary, buyoutFactsFromEvents, parseNotice, fmtSpan, robuxView } from "@/lib/buyout-summary";
 
 // YS3NU3X: выкуп 24.10.2026 17:30 UTC (20:30 МСК), две части по 500 за 715.
 const base = {
@@ -107,4 +107,43 @@ it("тип события перехода совпадает с серверн�
   const fs = await import("node:fs");
   const src = fs.readFileSync("bots/shared/order-status.ts", "utf8");
   expect(src).toContain('export const ORDER_STATUS_EVENT = "ORDER_STATUS_CHANGED"');
+});
+
+describe("«Робуксы у клиента» — после выкупа", () => {
+  it("видит в Pending: дни с выкупа, срок клиенту не называем, следующий шаг — ничего", () => {
+    const v = robuxView(base, new Date("2026-10-30T18:00:00Z"))!;
+    expect(v.ring).toEqual({ kind: "pending", text: "6 дн" });
+    expect(v.headline).toBe("в Pending 6 дней — срок клиенту не называем");
+    expect(v.answer).toEqual({ text: "✓ видит их в Pending · 26 окт 12:54", tone: "green" });
+    expect(v.next.title).toBe("Ничего — Roblox разморозит сам");
+    expect(v.line).toBe("выкуплен · в Pending 6 дн · видит ✓");
+  });
+
+  it("ещё не ответил и первые сутки", () => {
+    const v = robuxView({ ...base, buyoutFacts: { gross: 1430, survey: null } }, new Date("2026-10-25T09:00:00Z"))!;
+    expect(v.ring.text).toBe("<1 дн");
+    expect(v.headline).toBe("в Pending меньше суток — срок клиенту не называем");
+    expect(v.answer.tone).toBe("muted");
+    expect(v.line).toBe("выкуплен · в Pending <1 дн");
+  });
+
+  it("подтвердил баланс — зелёное с ✓; «нигде нет» — разобраться", () => {
+    const got = robuxView({ ...base, buyoutFacts: { survey: "GOT", surveyAt: "2026-10-27T10:00:00Z" } }, NOW)!;
+    expect(got.ring).toEqual({ kind: "got", text: "✓" });
+    expect(got.line).toBe("выкуплен · робуксы на балансе ✓");
+    const none = robuxView({ ...base, buyoutFacts: { survey: "NONE" } }, NOW)!;
+    expect(none.ring.kind).toBe("none");
+    expect(none.next).toMatchObject({ title: "Разобраться: клиент не видит робуксы", tone: "red" });
+  });
+
+  it("больше 30 дней — уже не «в Pending»", () => {
+    const v = robuxView({ ...base, buyoutFacts: { survey: null } }, new Date("2026-12-14T18:00:00Z"))!;
+    expect(v.headline).toBe("выкуплен 51 день назад — Pending уже позади");
+    expect(v.line).toBe("выкуплен · 51 дн назад");
+    expect(v.next.title).toBe("Ничего — заказ закрыт");
+  });
+
+  it("не выкуплен — вида нет", () => {
+    expect(robuxView({ ...base, status: "PENDING" }, NOW)).toBeNull();
+  });
 });
