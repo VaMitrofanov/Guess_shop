@@ -36,6 +36,7 @@
 
 import { getGamepassDetails } from "./roblox";
 import { MAX_AUTO_PARTS, MIN_AUTO_PART_ROBUX, expectedGamepassPrice, isAllowedPartAmount } from "./gamepass-plan";
+import { passNotSoldDetail } from "./gamepass-acceptance";
 import { auditGamepassSubmitted, type OrderAuditClient } from "./order-audit";
 import { countPreviousOrders } from "./order-loyalty";
 import { sendAdminOrderCard } from "./admin";
@@ -324,9 +325,8 @@ function checkChatPass(details: PassDetails, expectedPrice: number): PassVerdict
   // проверка первоисточника — в `getGamepassDetailsDirect`). Признаки остаются
   // причиной отказа только когда пасс и правда не продаётся.
   if (!details.isActive) {
-    if (details.isNotInCatalog) return { ok: false, reason: "пасса нет в каталоге — скорее всего игра закрыта" };
-    if (details.isGamePrivate) return { ok: false, reason: "игра закрыта (private) — выкупить нельзя" };
-    return { ok: false, reason: "пасс не выставлен на продажу" };
+    // Те же слова, что у ботов (`passNotSoldDetail`): закрытая игра — не отказ (11.12.2026).
+    return { ok: false, reason: passNotSoldDetail(details) };
   }
   if (Math.abs(details.price - expectedPrice) > PRICE_TOLERANCE) {
     return { ok: false, reason: `цена ${details.price} R$ вместо ${expectedPrice} R$` };

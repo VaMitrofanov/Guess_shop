@@ -20,7 +20,7 @@ import type { PrismaClient, User, WbOrder } from "@prisma/client";
 import { adminTargets } from "../admin-route";
 import { ROBLOX_NICK_RE } from "../admin";
 import { acceptDirectSelection } from "../direct-plan";
-import { passChecklist, priceMismatchMessage } from "../gamepass-acceptance";
+import { passChecklist, passNotSoldDetail, priceMismatchMessage, SALE_TOGGLE_STEPS } from "../gamepass-acceptance";
 import { isAllowedPartAmount, netFromPrice, type PlanPart } from "../gamepass-plan";
 import { clearGamepassFails, reportGamepassFail, type GamepassFailReason } from "../gamepass-stuck-notice";
 import { heldOrderBuyerText, isOrderHeld } from "../held-order-notice";
@@ -396,7 +396,7 @@ export async function submitGamepass(db: PrismaClient, ch: GamepassSubmitChannel
       // Закрытая игра — не помеха выкупу (11.12.2026). Сюда попадаем, когда
       // Roblox НЕ подтвердил продажу: пасс удалён, снят с продажи или сбой.
       if (info.isNotInCatalog || info.isGamePrivate) {
-        reportFail(info.isNotInCatalog ? "pass_not_in_catalog" : "pass_private", info.isNotInCatalog ? "нет в каталоге" : "Roblox не подтвердил продажу (игра закрыта)");
+        reportFail(info.isNotInCatalog ? "pass_not_in_catalog" : "pass_private", passNotSoldDetail(info));
         await show({
           text:
             `❌ <b>Roblox не подтверждает, что геймпасс продаётся.</b>\n\n` +
@@ -406,13 +406,13 @@ export async function submitGamepass(db: PrismaClient, ch: GamepassSubmitChannel
           rows: [guideRow(wbCode)],
         });
       } else {
-        reportFail("pass_not_for_sale", "не в продаже");
+        reportFail("pass_not_for_sale", passNotSoldDetail(info));
         await show({
           text:
             passChecklist({ forSale: false, price: info.price, expected: expectedPrice, owner: info.creatorName }) + `\n\n` +
             `⚠️ Геймпасс не выставлен на продажу.\n\n` +
-            `Зайдите в Creator Dashboard → Creations → Passes, найдите геймпасс <b>${passId}</b>, ` +
-            `нажмите «Edit» и поставьте галочку «On Sale». После этого пришлите ссылку снова.\n\n` +
+            `Откройте геймпасс <b>${passId}</b> в Creator Hub: ${SALE_TOGGLE_STEPS} (<b>${expectedPrice} R$</b>). ` +
+            `После этого пришлите ссылку снова.\n\n` +
             `📖 Как правильно создать и активировать — в инструкции:`,
           rows: [guideRow(wbCode)],
         });

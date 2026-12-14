@@ -310,6 +310,26 @@ export function priceMismatchMessage(opts: {
 }
 
 /* ─────────────────────────────────────────────────────────────────────────────
+   Одни слова про продажу пасса — боты, чат WB, карточки админам (волна 2,
+   «те же слова», 14.12.2026). Инструкция на сайте и ИИ поддержки говорят
+   «Sales → Item for sale»; боты до 14.12 писали устаревшее «галочку On Sale».
+   ───────────────────────────────────────────────────────────────────────── */
+
+/** Как включить продажу — шагами инструкции на сайте (`guide-steps.tsx`, шаг Sales). */
+export const SALE_TOGGLE_STEPS = "нажмите на пасс → «Sales» → включите «Item for sale» → цена → «Save Changes»";
+
+/**
+ * Почему Roblox не подтвердил продажу — для ленты заказа и карточек админам.
+ * Закрытая игра — не отказ (11.12.2026): она лишь объясняет, почему Roblox
+ * молчит; «выкупить нельзя» не пишем нигде.
+ */
+export function passNotSoldDetail(d: { isNotInCatalog?: boolean; isGamePrivate?: boolean }): string {
+  if (d.isNotInCatalog) return "нет в каталоге";
+  if (d.isGamePrivate) return "Roblox не подтвердил продажу (игра закрыта)";
+  return "не в продаже";
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
    ✅ Чек-лист проверки пасса (15.11.2026, владелец: «человек видит, что именно
    не так, а не "пасс не подходит"»). Те же проверки, что уже делаются, одним
    списком над подсказкой «что поправить». Пункт без данных не показываем.
@@ -327,7 +347,7 @@ export function passChecklist(opts: {
   const esc = (s: string) => (opts.html === false ? s : s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"));
   const expected = Math.round(opts.expected);
   const lines = [`🔎 ${b("Проверил ваш геймпасс")}`];
-  lines.push(opts.forSale ? "✅ В продаже" : "❌ Не в продаже — включите «On Sale»");
+  lines.push(opts.forSale ? "✅ В продаже" : "❌ Не в продаже — включите «Item for sale»");
   if (typeof opts.price === "number" && opts.price > 0) {
     const price = Math.round(opts.price);
     lines.push(Math.abs(price - expected) <= 2 ? `✅ Цена ${price} R$` : `❌ Цена ${price} R$ — нужно ${b(`${expected} R$`)}`);

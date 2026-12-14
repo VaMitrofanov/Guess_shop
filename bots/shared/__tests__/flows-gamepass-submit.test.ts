@@ -298,3 +298,31 @@ describe("оба бота — через сценарий, своих копий
     expect(src).not.toContain("Разбивка не сходится");
   });
 });
+
+describe("те же слова про продажу пасса: боты, чат WB, инструкция", () => {
+  const ROOT = join(__dirname, "../../..");
+  const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
+
+  it("«не в продаже» — шагами инструкции на сайте (Sales → Item for sale), без «On Sale»", async () => {
+    detailsMock.mockResolvedValue({ isActive: false, price: 715, creatorName: "Kid" });
+    const shown: FlowScreen[] = [];
+    await submitGamepass(fakeDb().db, {
+      platform: "TG", via: "tg-bot", id: 1,
+      checking: async () => async (s) => { shown.push(s); },
+      searchOwner: async () => undefined, buyerHtml: "tg", clearStep: () => undefined, afterAccepted: async () => undefined,
+    }, { wbCode: "ABC1234", denomination: 500, passId: "555" });
+    const text = flowPlainText(shown[0].text);
+    expect(text).toContain("«Sales» → включите «Item for sale»");
+    expect(text).not.toContain("On Sale");
+    const guide = read("src/app/guide/guide-steps.tsx");
+    expect(guide).toContain("<b>Sales</b> → <b>Item for sale</b>");
+  });
+
+  it("чат WB: закрытая игра — не «выкупить нельзя», причины те же, что у ботов", () => {
+    const chat = read("bots/shared/wb-chat-gamepass.ts");
+    expect(chat).not.toContain("выкупить нельзя");
+    expect(chat).toContain("passNotSoldDetail(details)");
+    expect(read("bots/shared/flows/gamepass-submit.ts")).toContain("passNotSoldDetail(info)");
+    expect(read("bots/shared/gamepass-acceptance.ts")).not.toContain("«On Sale»");
+  });
+});
