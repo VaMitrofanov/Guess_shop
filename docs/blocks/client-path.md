@@ -8,6 +8,11 @@
 `GamepassCheck.tsx`, `KeyCreate.tsx`, `PlaceSteps.tsx`). Боты — `bots/tg/handlers.ts`,
 `bots/vk/handlers.ts`; общие экраны квеста — `bots/shared/gamepass-quest.ts`, тексты ключа —
 `bots/shared/gamepass-create-messages.ts`, план — `gamepass-plan.ts`, приём — `gamepass-acceptance.ts`.
+Сценарии ботов — один раз в `bots/shared/flows/*` (волна 2, 14.12.2026): чужой код (`code-claim`),
+ключ вне шага и без заказа (`stray-key`), «игры нет» (`place-help`), разбор аккаунта → план
+(`quest-plan`), пасс, выбранный на сайте (`preselected-pass`), приём пасса (`gamepass-submit`).
+Сценарий отдаёт экран `FlowScreen` (`flows/screen.ts`): TG рисует HTML и кнопки, «напишите нам» —
+кнопкой `sup:<повод>`; ВК — тот же текст без тегов, payload-кнопки, поддержка — строкой со ссылкой.
 
 **Группа A** ([CODEMAP](../CODEMAP.md)): одно правило пересказано в пяти каналах — инструкция,
 TG, ВК, чат WB, ИИ поддержки. Меняешь шаг — проверь все пять.

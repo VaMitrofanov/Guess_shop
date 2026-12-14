@@ -75,12 +75,12 @@
 
 | | Понятие | Где живёт сейчас | Проверь ещё | Цель — один дом |
 |---|---|---|---|---|
-| **A** | Путь клиента: шаги, тексты, кнопки | инструкция, TG, ВК, чат WB, ИИ | все пять каналов; лимиты: кнопка ВК ≤ 40, сообщение WB ≤ 1000, HTML Telegram без голых `< >` | `bots/shared/flows/*` — сценарий один раз, каналы рисуют |
+| **A** | Путь клиента: шаги, тексты, кнопки | инструкция, TG, ВК, чат WB, ИИ. Сценарии ботов — `bots/shared/flows/*` (с 14.12): чужой код, ключ вне шага и без заказа, «игры нет», разбор аккаунта → план, пасс с сайта, приём пасса; экран — `FlowScreen` (`flows/screen.ts`), TG рисует HTML и кнопки, ВК — тот же текст без тегов | все пять каналов; лимиты: кнопка ВК ≤ 40, сообщение WB ≤ 1000, HTML Telegram без голых `< >` | новые шаги — сразу в `flows/*`; в ботах остались ник, ключ, сохранённый ключ, код доставки (33 пары, замер 14.12) |
 | **A** | Права ключа и ответы на ошибки | `key-scopes.ts` (`GAMEPASS_WRITE`, `UNIVERSE_WRITE`); остаток копий — в тесте `key-scopes-source` (может только падать) | сайт, ЛК, оба бота, чат WB, база ИИ | ✓ источник один с 12.12; JSX инструкции и тексты чата WB — по мере правки |
 | **B** | Карточка заказа в TWA и на сайте | 9 пар: BuyerJourney ↔ buyer-journey-panel, GamepassTools ↔ gamepass-tools, OrderSheet ↔ order-editor, NickGamepasses ↔ order-detail-tools, FirstInLineBlock ↔ first-in-line-panel, HomeV3Twa ↔ home-v3, RbxrubyTwa ↔ rbxruby-panel, Dashboard ↔ overview-screen, WbDeliveryScreen ↔ wb-delivery-client | парный компонент | логика в `src/lib/*-view.ts` |
 | **B** | Карточка «ждёт выкупа» в беседе | `bots/shared/admin-order-card.ts` (текст), отправка — `admin.ts` и `src/lib/admin-card.ts` | — (сведено 12.12) | ✓ |
 | **C** | Запросы к Roblox | `bots/shared/roblox-reads.ts` (ник, профиль, аватар, карточка пасса); транспорты — `bots/shared/roblox.ts`, `src/lib/roblox.ts` + мост | тесты обоих транспортов (`roblox-reads`, `roblox-bridge-egress`, `gamepass-details-source`) | ✓ чтения сведены 12.12; поиск игр — `roblox-owned-games.ts` |
-| **D** | Статус заказа | `bots/shared/order-status.ts`: группы, таблица переходов, `moveOrder()` (статус + событие). С 13.12 через неё пишут TWA, `/admin`, TG и ВК, RBXRUBY, чат WB, свипы WB и оплата сайта (Т-Банк, повтор оплаты, выбор пасса, цена-стоп); прямая запись осталась в 3 местах внутри транзакций с журналом рядом (сторож `order-status-writers.test.ts`), списки — база `scripts/status-lists-baseline.json`; `readyAt` — триггер | кнопки TWA и сайта, живой заказ, свипы и гейт, RBXRUBY, оплата, счётчики вкладок | строгий режим — не раньше 21.12 |
+| **D** | Статус заказа | `bots/shared/order-status.ts`: группы, таблица переходов, `moveOrder()` (статус + событие). С 13.12 через неё пишут TWA, `/admin`, TG и ВК, RBXRUBY, чат WB, свипы WB и оплата сайта (Т-Банк, повтор оплаты, выбор пасса, цена-стоп); прямая запись осталась в 3 местах внутри транзакций с журналом рядом — две в `order-benefits.ts`, одна в приёме пасса `flows/gamepass-submit.ts` (сторож `order-status-writers.test.ts`), списки — база `scripts/status-lists-baseline.json`; `readyAt` — триггер. Строгий режим — `order-status-strict.ts`: с 21.12.2026 сам, если неделя без неожиданных переходов; отказ — `ORDER_STATUS_REFUSED` и карточка в «Сделать» (`order-status-refused.ts`, крон TG) | кнопки TWA и сайта, живой заказ, свипы и гейт, RBXRUBY, оплата, счётчики вкладок | `planOrderMove` в пачках строгость не проверяет — по мере правки на `moveOrder` |
 | **D** | Живой заказ | `bots/shared/active-order.ts` (боты и сайт) | строка заказа в ЛК (`ActiveOrderBar`) | ✓ (сведено 12.12) |
 | **E** | Ник и аккаунт клиента | `WbOrder.robloxUsername`, `probableNick`, `WbCode.robloxNick`, `UserRobloxAccount`, `RobloxApiKey.robloxUsername`, события `AUDIT_NICK_ENTERED`; одно чтение всего этого — `bots/shared/buyer-snapshot.ts` («У клиента сейчас», `/api/twa/order-snapshot`, `BuyerSnapshotPanel`; строка «у клиента» в лентах — `loadSnapshotFocusMany`, три запроса на страницу) | все чтения ника: карточки, уведы (строка 🧾), ИИ, выкуп, ЛК | ✓ чтение одно с 13.12; хранение — в пяти местах, как было |
 | — | Возраст заказа | `bots/shared/order-age.ts` (сайт — реэкспорт) | — | ✓ (сведено 12.12) |
@@ -92,9 +92,11 @@
   `bots/shared/browser-purchase.ts`). Клиент Roblox сведён 12.12: чтения — `roblox-reads.ts`,
   у сайта свой короткий транспорт и мост первым. Остальные одноимённые
   файлы в `src/lib` уже импортируют `bots/shared` (реэкспорт или тонкая обёртка).
-- **TG ↔ ВК:** 69 одинаковых текстов длиннее 40 символов, 13 одноимённых функций
-  (`handleRobloxNickInput`, `resolveWorkingOrder` — у ВК есть `wbOnly`, у TG нет, …). Правка
-  поведения в одном боте — проверь второй. Цель — волна 2 ([roadmap](roadmap.md)).
+- **TG ↔ ВК:** 33 пары похожих функций (сходство ≥ 30 %, ~1550 строк на меньшей стороне; было 41 и
+  ~2370 до 14.12). Сведены в `bots/shared/flows/*`: чужой код, ключ вне шага и без заказа, «игры нет»,
+  план квеста, пасс с сайта, приём пасса. Остались крупные: ввод ника (120/103 строк), ввод ключа
+  (105/116), код доставки WB (79/54), сверка шага с базой (55/63), сохранённый ключ, смена владельца
+  ключа. Правка поведения в одном боте — проверь второй ([roadmap](roadmap.md)).
 - **TWA ↔ `/admin`:** 9 пар компонентов (таблица выше, группа B).
 
 ## Инварианты, которые легко сломать
@@ -110,6 +112,7 @@
 - Брошенная оплата старше 2 ч — не живой заказ (`active-order.ts`).
 - После отказа (REJECTED) покупатель может сменить пасс; после выкупа — нет (`CHANGEABLE_ORDER_STATUSES`).
 - Статус меняет только `moveOrder()` (или `planOrderMove()` в пакете транзакции) — без него переход не попадёт в журнал заказа.
+  С 21.12.2026 неожиданный переход `moveOrder()` может отказать (строгий режим): новый законный путь — сразу в `ORDER_TRANSITIONS`.
 - Игру, созданную ключом, ищем в `RobloxCreatedUniverse` до создания новой (24 ч) — иначе вторая игра на аккаунте клиента.
 - Все уведы админам — через `formatAdminNotice` + `orderRef` (тест `admin-notice-style`).
 - `NEXT_PUBLIC_*` вшиваются при сборке; env — в Coolify до пуша (`docs/ops/deploy.md`).

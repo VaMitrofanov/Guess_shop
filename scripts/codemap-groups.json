@@ -16,6 +16,7 @@
         "bots/shared/gamepass-",
         "bots/shared/key-",
         "bots/shared/durable-map",
+        "bots/shared/flows/",
         "bots/shared/quest-steps",
         "bots/shared/menu-steps",
         "bots/shared/step-shapes",
