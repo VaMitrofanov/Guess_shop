@@ -177,6 +177,7 @@ import { settleForeignCodeClaim as settleCodeClaim } from "../shared/flows/code-
 import { sendPlaceHelp } from "../shared/flows/place-help";
 import { handleStrayKey, type StrayKeyChannel } from "../shared/flows/stray-key";
 import { showQuestPlan as showQuestPlanFlow, type QuestPlanInput } from "../shared/flows/quest-plan";
+import { offerPreselectedPass } from "../shared/flows/preselected-pass";
 import type { FlowScreen } from "../shared/flows/screen";
 import { SUPPORT_METRIC_EVENT, isRobuxSupportContext, recordSupportMetric } from "../shared/support-metric";
 import { CODES_CB, CODES_MENU_BTN } from "../shared/codes-shop";
@@ -3338,63 +3339,14 @@ async function runGateNickSearch(bot: Telegraf, ctx: any, code: string, denomina
   }
 }
 
+/** Пасс уже выбран на сайте: «заказ оформлен» или «выкупаем?» — сценарий общий с ВК. */
 async function offerPreselectedGamepass(
-  ctx: any,
+  ctx: TgFlowCtx,
   code: string,
   passPrice: number,
   guideUrl: string,
 ): Promise<boolean> {
-  try {
-    if (!code) return false;
-    const wbCode = await db.wbCode.findFirst({
-      where: { code: { equals: code, mode: "insensitive" } },
-      select: { selectedGamepassId: true },
-    });
-    const gpId = wbCode?.selectedGamepassId ? String(wbCode.selectedGamepassId) : "";
-    if (!/^\d{3,15}$/.test(gpId)) return false;
-
-    // Case 1 — order already placed from the site.
-    const order = await db.wbOrder.findFirst({
-      where: { wbCode: { equals: code, mode: "insensitive" } },
-      select: { id: true, status: true },
-    });
-    if (order && order.status !== "AWAITING_GAMEPASS" && order.status !== "REJECTED") {
-      await ctx.reply(
-        `✅ <b>Заказ уже оформлен</b> — ваш геймпасс принят! 🙌\n\n` +
-        `🔑 Код ВБ: <code>${code}</code>\n` +
-        `📊 Слежу за статусом: приняли → выкупаем → готово ✨\n\n` +
-        `Как только выкупим — сразу напишу сюда.`,
-        {
-          parse_mode: "HTML",
-          link_preview_options: { is_disabled: true },
-          ...Markup.inlineKeyboard([
-            [Markup.button.callback("📊 Мой заказ", CB.refreshStatus)],
-            [Markup.button.callback("💎 Купить ещё напрямую", CB.startDirect)],
-          ]),
-        }
-      );
-      return true;
-    }
-
-    // Case 2 — fallback one-tap offer.
-    await ctx.reply(
-      `🎯 Вы уже выбрали геймпасс на сайте!\n\n` +
-      `Выкупаем его за <b>${passPrice} R$</b>? Жмите «✅ Да» — проверю и оформлю заказ.`,
-      {
-        parse_mode: "HTML",
-        link_preview_options: { is_disabled: true },
-        ...Markup.inlineKeyboard([
-          [Markup.button.callback(`✅ Да, выкупаем (${passPrice} R$)`, CB.gpPick(gpId))],
-          [Markup.button.callback("🔎 Выбрать другой геймпасс", CB.findGpStart)],
-          [Markup.button.url("📖 Инструкция", guideUrl)],
-        ]),
-      }
-    );
-    return true;
-  } catch (err: any) {
-    console.error("[TG] offerPreselectedGamepass:", err?.message ?? err);
-    return false;
-  }
+  return offerPreselectedPass(db, { platform: "TG", show: (screen) => showFlow(ctx, screen) }, { code, passPrice, guideUrl });
 }
 
 /**

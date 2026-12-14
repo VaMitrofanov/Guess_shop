@@ -178,6 +178,7 @@ import { settleForeignCodeClaim as settleCodeClaim } from "../shared/flows/code-
 import { sendPlaceHelp } from "../shared/flows/place-help";
 import { handleStrayKey, type StrayKeyChannel } from "../shared/flows/stray-key";
 import { showQuestPlan as showQuestPlanFlow, type QuestPlanInput } from "../shared/flows/quest-plan";
+import { offerPreselectedPass } from "../shared/flows/preselected-pass";
 import { vkPayloadFor, vkScreenText, type FlowButton, type FlowScreen } from "../shared/flows/screen";
 import { SUPPORT_METRIC_EVENT, isRobuxSupportContext, recordSupportMetric } from "../shared/support-metric";
 import {
@@ -2482,54 +2483,8 @@ async function vkOfferPreselectedGamepass(
   passPrice: number,
   guideUrl: string,
 ): Promise<boolean> {
-  try {
-    if (!code) return false;
-    const wbCode = await db.wbCode.findFirst({
-      where: { code: { equals: code, mode: "insensitive" } },
-      select: { selectedGamepassId: true },
-    });
-    const gpId = wbCode?.selectedGamepassId ? String(wbCode.selectedGamepassId) : "";
-    if (!/^\d{3,15}$/.test(gpId)) return false;
-
-    // Case 1 — order already placed from the site.
-    const order = await db.wbOrder.findFirst({
-      where: { wbCode: { equals: code, mode: "insensitive" } },
-      select: { id: true, status: true },
-    });
-    if (order && order.status !== "AWAITING_GAMEPASS" && order.status !== "REJECTED") {
-      await ctx.reply({
-        message:
-          `✅ Заказ уже оформлен — ваш геймпасс принят! 🙌\n\n` +
-          `🔑 Код ВБ: ${code}\n` +
-          `📊 Слежу за статусом: приняли → выкупаем → готово ✨\n\n` +
-          `Как только выкупим — сразу напишу сюда.`,
-        keyboard: Keyboard.builder()
-          .textButton({ label: "📊 Мой заказ", payload: { command: "status" }, color: "positive" })
-          .row()
-          .textButton({ label: "💎 Купить ещё напрямую", payload: { command: "start_direct" }, color: "primary" })
-          .inline(),
-      });
-      return true;
-    }
-
-    // Case 2 — fallback one-tap offer.
-    await ctx.reply({
-      message:
-        `🎯 Вы уже выбрали геймпасс на сайте!\n\n` +
-        `Выкупаем его за ${passPrice} R$? Жмите «✅ Да» — проверю и оформлю заказ.`,
-      keyboard: Keyboard.builder()
-        .textButton({ label: `✅ Да, выкупаем (${passPrice} R$)`, payload: { command: "gp_pick", passId: gpId }, color: "positive" })
-        .row()
-        .textButton({ label: "🔎 Выбрать другой", payload: { command: "find_gp_start" }, color: "primary" })
-        .row()
-        .urlButton({ label: "📖 Инструкция", url: guideUrl })
-        .inline(),
-    });
-    return true;
-  } catch (err: any) {
-    console.error("[VK] vkOfferPreselectedGamepass:", err?.message ?? err);
-    return false;
-  }
+  // Сценарий общий с TG (`flows/preselected-pass.ts`).
+  return offerPreselectedPass(db, { platform: "VK", show: (screen) => showVkFlow(ctx, screen, "VK/preselected") }, { code, passPrice, guideUrl });
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
