@@ -33,6 +33,7 @@ const code = (rel: string) =>
 
 const TG = code("bots/tg/handlers.ts");
 const VK = code("bots/vk/handlers.ts");
+const FLOW = code("bots/shared/flows/delivery-code.ts");
 
 describe("окно автопривязки", () => {
   test("сутки — покрывает 63 из 64 наблюдавшихся покупателей", () => {
@@ -77,17 +78,17 @@ describe("лимит попыток остаётся единственной з
 });
 
 describe("оба бота отвечают одинаково на любой исход", () => {
-  test.each([["TG", TG], ["VK", VK]])("%s не возвращает промах в общий обработчик", (_name, source) => {
-    // `if (!match) return false` отправлял человека в «нет активных заявок»
-    // и делал ответ бота различимым — обе беды разом.
-    expect(source).not.toContain("if (!match) return false;");
-    expect(source).toContain("if (!match) {");
+  test("общий сценарий не возвращает промах в общий обработчик", () => {
+    expect(FLOW).not.toContain("if (!match) return false;");
+    expect(FLOW).toContain("if (!match) {");
   });
 
-  test.each([["TG", TG], ["VK", VK]])("%s зовёт оператора, когда кода нет в базе", (_name, source) => {
-    // Кода доставки у нас нет у 70 % DBS-заказов (покупатель не присылал его в
-    // чат WB) — без пинга оператор просто не узнаёт, что человек пришёл.
-    expect(source).toContain("notifyDbsUnknownDeliveryCode");
+  test("общий сценарий зовёт оператора, когда кода нет в базе", () => {
+    expect(FLOW).toContain("notifyDbsUnknownDeliveryCode");
+  });
+
+  test.each([["TG", TG], ["VK", VK]])("%s вызывает общий сценарий handleDeliveryCode", (_name, source) => {
+    expect(source).toContain("handleDeliveryCode");
   });
 
   test.each([["TG", TG], ["VK", VK]])("%s ловит 5–6 цифр только у человека без активного шага", (_name, source) => {

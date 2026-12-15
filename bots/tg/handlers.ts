@@ -156,17 +156,14 @@ import { WEB_LOGIN_APPROVE_CB, WEB_LOGIN_ASK_TEXT, WEB_LOGIN_DONE_TEXT, WEB_LOGI
 import { browserFailureMessage, getBrowserSession, isBrowserInfrastructureFailure } from "../shared/browser-purchase";
 import { createBotPayment, isTerminalBotPaymentError, type BotPaymentMethod } from "../shared/bot-payment-api";
 import {
-  allowDeliveryCodeAttempt,
   findDbsOrderByDeliveryCode,
   isServiceOwned,
-  linkWbOrderToBuyer,
 } from "../shared/wb-buyer-link";
-import { notifyDbsBuyerFoundLate, notifyDbsUnknownDeliveryCode } from "../shared/wb-delivery-admin-notify";
-import { dbsRef, noteDbsBuyerSignedIn, refreshDbsCardByCode } from "../shared/wb-dbs-thread";
+import { noteDbsBuyerSignedIn, refreshDbsCardByCode } from "../shared/wb-dbs-thread";
 import { recordOrderCardRoot, orderThreadRoots, replyToRoot } from "../shared/order-thread";
 import { formatAdminNotice, orderRef } from "../shared/notify-format";
 import { TG_HELP_START } from "../shared/bot-links";
-import { wbGateUrl } from "../shared/wb-gate-link";
+
 import { confirmXlink, parseXlinkPayload } from "../shared/cross-platform-claim";
 import { xlinkLinkedText, xlinkOwnerConfirmedText } from "../shared/cross-platform-notify";
 import { settleForeignCodeClaim as settleCodeClaim } from "../shared/flows/code-claim";
@@ -175,6 +172,7 @@ import { handleStrayKey, type StrayKeyChannel } from "../shared/flows/stray-key"
 import { showQuestPlan as showQuestPlanFlow, type QuestPlanInput } from "../shared/flows/quest-plan";
 import { offerPreselectedPass } from "../shared/flows/preselected-pass";
 import { BUYOUT_ETA_NOTE, submitGamepass } from "../shared/flows/gamepass-submit";
+import { handleDeliveryCode } from "../shared/flows/delivery-code";
 import type { FlowScreen } from "../shared/flows/screen";
 import { SUPPORT_METRIC_EVENT, isRobuxSupportContext, recordSupportMetric } from "../shared/support-metric";
 import { CODES_CB, CODES_MENU_BTN } from "../shared/codes-shop";
@@ -4733,96 +4731,28 @@ async function handleAdminSearch(ctx: any, query: string) {
 // ─────────────────────────────────────────────────────────────────────────────
 
 /** Покупатель прислал в бота код доставки Wildberries вместо нашего кода.
- *
- * Внутри трёхчасового окна (решение владельца О5) заказ привязывается сам и
- * человек сразу видит свой статус. За пределами окна бот **не привязывает**:
- * зовёт оператора и отвечает ровно тем же текстом, что и при промахе, — иначе
- * по разнице ответов можно перебирать пятизначный код.
- *
- * Возвращает `true`, если сообщение обработано. */
-type DeliveryCodeCtx = {
-  reply: (text: string, extra?: Record<string, unknown>) => Promise<unknown>;
-  from?: { username?: string; first_name?: string; last_name?: string };
-};
-
-async function handleWbDeliveryCodeEntry(ctx: DeliveryCodeCtx, tgId: string, code: string): Promise<boolean> {
-  if (!allowDeliveryCodeAttempt(`tg:${tgId}`)) return false;
-  const match = await findDbsOrderByDeliveryCode(db, code);
-
-  // Один и тот же ответ при промахе и при «нашли, но окно закрыто».
-  const askSupport = async () => {
-    await ctx.reply(
-      "Похоже, это код доставки Wildberries, а не код для активации.\n\n" +
-      // 15.11.2026: без обещания «передал менеджеру» — с первого раза админов
-      // не зовём (повтор зовёт, notifyDbsUnknownDeliveryCode). Текст один на все исходы.
-      "🔑 Нам нужен семизначный код — он пришёл вам в чат заказа на WB. Пришлите его сюда, и заказ откроется сразу.\n\n" +
-      "Не находите код — напишите менеджеру, он поможет.",
-      { parse_mode: "HTML", ...Markup.inlineKeyboard([[Markup.button.url("💬 Написать менеджеру", SUPPORT_URL)]]) },
-    );
-  };
-
-  // Ответ ОДИН на все исходы — в этом весь смысл: по разнице ответов
-  // пятизначный код можно было бы перебирать. Раньше промах возвращал `false`
-  // и падал в общее «нет активных заявок» — и оракул, и тупик разом.
-  if (!match) {
-    await askSupport();
-    notifyDbsUnknownDeliveryCode(
-      ctx.from?.username ? `@${ctx.from.username}` : `tg:${tgId}`,
-      code,
-    );
-    return true;
-  }
-  if (match.alreadyOwned) {
-    await askSupport();
-    return true;
-  }
-
-  if (!match.withinAutoWindow) {
-    await askSupport();
-    notifyDbsBuyerFoundLate(
-      await dbsRef(db, match.marketplaceOrderId, match.wbOrderId),
-      ctx.from?.username ? `@${ctx.from.username}` : `tg:${tgId}`,
-      Math.round((Date.now() - match.receivedAt.getTime()) / 3_600_000),
-    );
-    return true;
-  }
-
-  if (!match.activationCode) {
-    await askSupport();
-    return true;
-  }
-
-  // Внутри окна: заводим пользователя, если его ещё нет, и привязываем.
-  let user = await db.user.findUnique({ where: { tgId } });
-  if (!user) {
-    user = await db.user.create({
-      data: {
-        tgId,
-        name: [ctx.from?.first_name, ctx.from?.last_name].filter(Boolean).join(" ") || null,
-        username: ctx.from?.username ?? null,
-      },
-    });
-  }
-  const linked = await linkWbOrderToBuyer(db, match.activationCode, user.id, `tg:${tgId}`);
-  if (!linked.ok) {
-    await askSupport();
-    return true;
-  }
-  // Заказа на выкуп может ещё не быть — тогда это обычная активация гейта.
-  await ctx.reply(
-    `✅ Нашёл ваш заказ по коду доставки!\n\n` +
-    `🔑 Ваш код активации: <code>${escapeHtml(match.activationCode)}</code>\n\n` +
-    `Отправьте его мне сообщением — и я открою вашу персональную инструкцию.`,
-    {
-      parse_mode: "HTML",
-      link_preview_options: { is_disabled: true },
-      ...Markup.inlineKeyboard([
-        [Markup.button.url("📖 ОТКРЫТЬ ИНСТРУКЦИЮ", wbGateUrl(match.activationCode, "https://robloxbank.ru"))],
-        [Markup.button.callback("📊 Мой заказ", CB.refreshStatus)],
-      ]),
+ * Общий сценарий — `flows/delivery-code.ts`. */
+async function handleWbDeliveryCodeEntry(ctx: Context, tgId: string, code: string): Promise<boolean> {
+  const who = ctx.from?.username ? `@${ctx.from.username}` : `tg:${tgId}`;
+  return handleDeliveryCode(db, {
+    platform: "TG",
+    rateKey: `tg:${tgId}`,
+    who,
+    ensureUser: async () => {
+      let user = await db.user.findUnique({ where: { tgId } });
+      if (!user) {
+        user = await db.user.create({
+          data: {
+            tgId,
+            name: [ctx.from?.first_name, ctx.from?.last_name].filter(Boolean).join(" ") || null,
+            username: ctx.from?.username ?? null,
+          },
+        });
+      }
+      return user;
     },
-  );
-  return true;
+    show: (screen) => showFlow(ctx, screen),
+  }, code);
 }
 
 async function handleWbCodeTextEntry(bot: Telegraf, ctx: any, tgId: string, text: string): Promise<void> {

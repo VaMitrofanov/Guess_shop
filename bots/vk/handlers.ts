@@ -157,16 +157,12 @@ import { confirmGpWatch, declineGpWatch } from "../shared/gp-watch-confirm";
 import { assertOwnsIntent, vkActor } from "../shared/ownership";
 import { createBotPayment, isTerminalBotPaymentError, type BotPaymentMethod } from "../shared/bot-payment-api";
 import {
-  allowDeliveryCodeAttempt,
-  findDbsOrderByDeliveryCode,
   isServiceOwned,
-  linkWbOrderToBuyer,
 } from "../shared/wb-buyer-link";
-import { notifyDbsBuyerFoundLate, notifyDbsUnknownDeliveryCode } from "../shared/wb-delivery-admin-notify";
-import { dbsRef, noteDbsBuyerSignedIn } from "../shared/wb-dbs-thread";
+import { noteDbsBuyerSignedIn } from "../shared/wb-dbs-thread";
 import { recordOrderCardRoot, orderThreadRoots, replyToRoot } from "../shared/order-thread";
 import { formatAdminNotice, orderRef } from "../shared/notify-format";
-import { wbGateUrl } from "../shared/wb-gate-link";
+
 import { confirmXlink, parseXlinkPayload } from "../shared/cross-platform-claim";
 import { xlinkLinkedText, xlinkOwnerConfirmedText } from "../shared/cross-platform-notify";
 import { settleForeignCodeClaim as settleCodeClaim } from "../shared/flows/code-claim";
@@ -175,6 +171,7 @@ import { handleStrayKey, type StrayKeyChannel } from "../shared/flows/stray-key"
 import { showQuestPlan as showQuestPlanFlow, type QuestPlanInput } from "../shared/flows/quest-plan";
 import { offerPreselectedPass } from "../shared/flows/preselected-pass";
 import { BUYOUT_ETA_NOTE as BUYOUT_ETA_NOTE_HTML, submitGamepass, type AcceptedInfo } from "../shared/flows/gamepass-submit";
+import { handleDeliveryCode } from "../shared/flows/delivery-code";
 import { flowPlainText, vkPayloadFor, vkScreenText, type FlowButton, type FlowScreen } from "../shared/flows/screen";
 import { SUPPORT_METRIC_EVENT, isRobuxSupportContext, recordSupportMetric } from "../shared/support-metric";
 import {
@@ -5369,66 +5366,22 @@ async function sendVkBuyerMenu(ctx: MessageContext, vkUserId: number): Promise<v
   await ctx.reply({ message: "⚙️ Настройки:", keyboard: nickKb.inline() });
 }
 
-/** Зеркало TG-ветки: покупатель прислал код доставки Wildberries вместо нашего.
- *
- * Внутри трёхчасового окна (О5) заказ привязывается сам; за пределами — бот
- * зовёт оператора и отвечает ровно тем же текстом, что и при промахе, чтобы по
- * разнице ответов нельзя было перебирать пятизначный код. */
-type VkDeliveryCodeCtx = { reply: (text: string) => Promise<unknown> };
-
-async function handleVkDeliveryCodeEntry(ctx: VkDeliveryCodeCtx, vkUserId: number, code: string): Promise<boolean> {
-  if (!allowDeliveryCodeAttempt(`vk:${vkUserId}`)) return false;
-  const match = await findDbsOrderByDeliveryCode(db, code);
-
-  const askSupport = async () => {
-    await ctx.reply(
-      "Похоже, это код доставки Wildberries, а не код для активации.\n\n" +
-      // 15.11.2026: без обещания «передал менеджеру» — с первого раза админов
-      // не зовём (повтор зовёт, notifyDbsUnknownDeliveryCode). Текст один на все исходы.
-      "🔑 Нам нужен семизначный код — он пришёл вам в чат заказа на WB. Пришлите его сюда, и заказ откроется сразу.\n\n" +
-      "Не находите код — напишите менеджеру, он поможет.",
-    );
-  };
-
-  // Ответ ОДИН на все исходы — иначе по разнице ответов перебирается код.
-  // Раньше промах возвращал `false` и падал в общее «нет активных заявок».
-  if (!match) {
-    await askSupport();
-    notifyDbsUnknownDeliveryCode(`vk:${vkUserId}`, code);
-    return true;
-  }
-  if (match.alreadyOwned) {
-    await askSupport();
-    return true;
-  }
-  if (!match.withinAutoWindow || !match.activationCode) {
-    await askSupport();
-    if (match.activationCode) {
-      notifyDbsBuyerFoundLate(
-        await dbsRef(db, match.marketplaceOrderId, match.wbOrderId),
-        `vk:${vkUserId}`,
-        Math.round((Date.now() - match.receivedAt.getTime()) / 3_600_000),
-      );
-    }
-    return true;
-  }
-
-  let user = await db.user.findFirst({ where: { vkId: String(vkUserId) } });
-  if (!user) {
-    user = await db.user.create({ data: { vkId: String(vkUserId), name: await vkGetName(vkUserId) } });
-  }
-  const linked = await linkWbOrderToBuyer(db, match.activationCode, user.id, `vk:${vkUserId}`);
-  if (!linked.ok) {
-    await askSupport();
-    return true;
-  }
-  await ctx.reply(
-    `✅ Нашёл ваш заказ по коду доставки!\n\n` +
-    `🔑 Ваш код активации: ${match.activationCode}\n\n` +
-    `Отправьте его мне сообщением — и я открою вашу персональную инструкцию.\n` +
-    wbGateUrl(match.activationCode, "https://robloxbank.ru"),
-  );
-  return true;
+/** Покупатель прислал код доставки Wildberries вместо нашего кода.
+ * Общий сценарий — `flows/delivery-code.ts`. */
+async function handleVkDeliveryCodeEntry(ctx: MessageContext, vkUserId: number, code: string): Promise<boolean> {
+  return handleDeliveryCode(db, {
+    platform: "VK",
+    rateKey: `vk:${vkUserId}`,
+    who: `vk:${vkUserId}`,
+    ensureUser: async () => {
+      let user = await db.user.findFirst({ where: { vkId: String(vkUserId) } });
+      if (!user) {
+        user = await db.user.create({ data: { vkId: String(vkUserId), name: await vkGetName(vkUserId) } });
+      }
+      return user;
+    },
+    show: (screen) => showVkFlow(ctx, screen, "VK/delivery-code"),
+  }, code);
 }
 
 async function handleIdleMessage(
