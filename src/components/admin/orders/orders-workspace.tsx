@@ -47,6 +47,7 @@ import { RB_BUYNOW, type RbxrubySplitCounts, type RbxrubyView } from "@/lib/rbxr
 import { FAVORITE_MARK, FavoriteIcon, RAISE_MARK, RaiseIcon } from "@/components/icons/order-marks";
 import { WaitRelay, WaitRing } from "@/components/wait-ring";
 import { HOLD_KINDS, HOLD_KIND_META, type HoldKind } from "@/lib/hold-kinds-meta";
+import { READY_STATUSES } from "@/lib/order-presentation";
 import { gpLiveKey } from "@/lib/gp-live-key";
 
 const PAGE_SIZE = 50;
@@ -334,7 +335,7 @@ export default function OrdersWorkspace({
 
   useEffect(() => {
     const need = orders
-      .filter(o => ["PENDING", "IN_PROGRESS", "ERROR"].includes(o.status) && (o.gamepassUrl || (o.splitGamepasses?.length ?? 0) > 0))
+      .filter(o => READY_STATUSES.includes(o.status) && (o.gamepassUrl || (o.splitGamepasses?.length ?? 0) > 0))
       // Ключ — заказ вместе с пассом (`gpLiveKey`, 12.12.2026): сменили пасс — спросим заново.
       .filter(o => !live[gpLiveKey(o)])
       .slice(0, LIVE_CHECK_BATCH)
@@ -351,10 +352,10 @@ export default function OrdersWorkspace({
         if (!res.ok) return;
         const data = await res.json();
         if (cancelled || !data?.results) return;
-        if (need.length === LIVE_CHECK_BATCH && need.every(n => data.results[n.id])) setLiveTick(t => t + 1);
+        if (need.length === LIVE_CHECK_BATCH && need.every(n => data.results[n.id]?.key === n.key)) setLiveTick(t => t + 1);
         setLive(prev => {
           const next = { ...prev };
-          for (const n of need) if (data.results[n.id]) next[n.key] = data.results[n.id];
+          for (const n of need) if (data.results[n.id]?.key === n.key) next[n.key] = data.results[n.id];
           return next;
         });
       } catch { /* живая проверка необязательна: строка просто останется без флага */ }
@@ -583,8 +584,8 @@ export default function OrdersWorkspace({
   }, [run, askFor]);
 
   /** Главное действие строки — одно на состояние заказа. */
-  const runPrimary = useCallback(async (order: AdminOrder) => {
-    const action = primaryActionFor(order, live[gpLiveKey(order)]);
+  const runPrimary = useCallback(async (order: AdminOrder, price = live[gpLiveKey(order)] as LiveCheck | null) => {
+    const action = primaryActionFor(order, price);
     if (!action) return;
     if (action.kind === "contact") {
       const href = contactHref(order);
@@ -823,6 +824,8 @@ export default function OrdersWorkspace({
       if (key === "c" && cursorOrder) {
         event.preventDefault();
         if (event.shiftKey) { copyText(cursorOrder.wbCode); showToast({ text: `⧉ ${cursorOrder.wbCode}` }); return; }
+        const copyButton = document.querySelector<HTMLButtonElement>(`[data-copy-order="${CSS.escape(cursorOrder.id)}"]`);
+        if (copyButton) { copyButton.click(); return; }
         const ids = gamepassIdsOf(cursorOrder);
         if (ids.length === 0) { showToast({ text: "У заказа нет геймпасса", error: true }); return; }
         copyText(ids.join("\n"));
@@ -1127,7 +1130,7 @@ export default function OrdersWorkspace({
             live={live[gpLiveKey(openOrder)]}
             packDupIn={packDup.get(openOrder.id) ?? null}
             onClose={() => setOpenId(null)}
-            onPrimary={() => void runPrimary(openOrder)}
+            onPrimary={price => void runPrimary(openOrder, price ?? null)}
             onHold={() => void toggleHold(openOrder)}
             onAckFlag={(kind) => void ackFlag(openOrder, kind)}
             onError={() => void setError(openOrder)}
@@ -1332,6 +1335,8 @@ export default function OrdersWorkspace({
             if (command === "complete" && cursorOrder) await complete(cursorOrder);
             if (command === "hold" && cursorOrder) await toggleHold(cursorOrder);
             if (command === "copy-id" && cursorOrder) {
+              const copyButton = document.querySelector<HTMLButtonElement>(`[data-copy-order="${CSS.escape(cursorOrder.id)}"]`);
+              if (copyButton) { copyButton.click(); return; }
               const ids = gamepassIdsOf(cursorOrder);
               if (ids.length > 0) { copyText(ids.join("\n")); showToast({ text: `⧉ ${ids.join(", ")}` }); }
             }

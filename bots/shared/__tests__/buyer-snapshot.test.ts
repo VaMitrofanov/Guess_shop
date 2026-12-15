@@ -311,10 +311,10 @@ describe("loadSnapshotFocusMany — строки списка одной вол�
       robloxApiKey: { findMany: jest.fn(async () => [
         { robloxUsername: "kira_mur", state: "parked", lastResult: "ok", scopes: ["game-pass:write"], introspectedAt: at(8, 5), createdPasses: 0, createdAt: at(7, 52), lastOrderId: null, userId: "u1" },
       ]) },
-      robloxKeyOutcome: { findMany: jest.fn(async () => [
-        { via: "vk-bot", result: "no_universe", nick: "Kira_Mur", code: null, createdAt: at(8, 5) },
-        { via: "tg-bot", result: "bad_key", nick: "someone_else", code: "ZZZ0000", createdAt: at(8, 1) },
-      ]) },
+      $queryRaw: jest.fn(async () => [
+        { id: "o1", via: "vk-bot", result: "no_universe", nick: "Kira_Mur", code: null, createdAt: at(8, 5) },
+        { id: "o2", via: "tg-bot", result: "bad_key", nick: "someone_else", code: "ZZZ0000", createdAt: at(8, 1) },
+      ]),
     };
     const map = await loadSnapshotFocusMany(db, [order(), order({ id: "o2", wbCode: "ZZZ0000", robloxUsername: null, user: { tgId: "9", vkId: null } })] as never, now);
     expect(map.get("o1")).toEqual({ focus: "ключ 1/2 — нет universe:write · пасса нет · игр нет · ВК", problem: true });
@@ -324,10 +324,13 @@ describe("loadSnapshotFocusMany — строки списка одной вол�
       select: expect.objectContaining({ events: expect.objectContaining({ take: 40 }) }),
     }));
     expect(db.robloxApiKey.findMany).toHaveBeenCalledTimes(1);
-    expect(db.robloxKeyOutcome.findMany).toHaveBeenCalledTimes(1);
-    // Ник исходов — без регистра: equals + insensitive на каждый ник.
-    const where = (db.robloxKeyOutcome.findMany as jest.Mock).mock.calls[0][0].where;
-    expect(where.OR).toContainEqual({ nick: { equals: "kira_mur", mode: "insensitive" } });
+    expect(db.$queryRaw).toHaveBeenCalledTimes(1);
+    const [chunks, rows] = (db.$queryRaw as jest.Mock).mock.calls[0];
+    expect(chunks.join("?")).toMatch(/LATERAL[\s\S]*lower\(nick\) = o.nick[\s\S]*LIMIT 12/);
+    expect(JSON.parse(rows)).toEqual([
+      { id: "o1", code: "QK7T2LM", nick: "kira_mur" },
+      { id: "o2", code: "ZZZ0000", nick: null },
+    ]);
   });
 
   it("пустая страница — без запросов; ошибка базы — пустая карта, не исключение", async () => {

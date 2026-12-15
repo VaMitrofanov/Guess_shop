@@ -157,7 +157,7 @@ function toneOfMs(ms: number): Tone {
   return "red";
 }
 
-const READY_STATUSES = ["PENDING", "IN_PROGRESS", "ERROR"];
+export const READY_STATUSES = ["PENDING", "IN_PROGRESS", "ERROR"];
 
 export function waitSplit(
   order: Pick<PresentableOrder, "status" | "createdAt" | "pendingAt" | "readyAt" | "completedAt">,
@@ -252,7 +252,7 @@ export const fmtLeft = (ms: number): string => (ms < 0 ? `−${fmtSpan(-ms)}` : 
 
 /** Метка перевыкупа видна, пока заказ снова не закрыт: дальше она — история. */
 function isRebuyQueued(order: Pick<PresentableOrder, "status">): boolean {
-  return ["PENDING", "IN_PROGRESS", "ERROR"].includes(order.status);
+  return READY_STATUSES.includes(order.status);
 }
 
 /** Порог, после которого заказ без ссылки перестаёт быть «новым» (см. order-queue). */
@@ -339,7 +339,8 @@ export function primaryActionFor(order: PresentableOrder, live?: GpLive | null):
      «Выкуплено» остаётся в меню для случая «купили другой пасс». */
   if (live?.priceMismatch)
     return { kind: "contact", icon: "✉", label: "Написать", labelLong: "Написать за пассом с нужной ценой", tone: "blue" };
-  return { kind: "action", action: "complete", icon: "✓", label: "Выкуплено", tone: "green" };
+  // Ручная отметка уже состоявшейся покупки доступна и при сбое Roblox.
+  return { kind: "action", action: "complete", icon: "✓", label: "Отметить выкуп", tone: priceVerified(live) ? "green" : "blue" };
 }
 
 /* ── Строка-флаг ─────────────────────────────────────────────────────────────

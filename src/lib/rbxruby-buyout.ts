@@ -1213,7 +1213,9 @@ export async function rbxrubyStates(orderIds: string[]): Promise<Record<string, 
  * очередь («Не дошло → Выкупить снова»), и его надо дать купить.
  */
 export async function rbxrubyBusyMessage(orderId: string): Promise<string | null> {
-  const st = (await rbxrubyStates([orderId]).catch(() => ({} as Record<string, RbxrubyOrderState>)))[orderId];
+  const states = await rbxrubyStates([orderId]).catch(() => null);
+  if (!states) return "Не удалось проверить выкуп RBXRUBY. Не покупайте вручную до повторной проверки.";
+  const st = states[orderId];
   return st?.state === "open"
     ? `🤖 Этот заказ сейчас выкупает RBXRUBY${st.part ? ` (${st.part})` : ""} — руками не покупайте. Дождитесь результата или нажмите «Отменить у RBXRUBY».`
     : null;
@@ -1227,10 +1229,11 @@ export async function lockManualBuy(orderId: string, by: string): Promise<string
   const busy = await rbxrubyBusyMessage(orderId);
   if (busy) return busy;
   const at = new Date();
-  await prisma.orderEvent.create({
+  const lock = await prisma.orderEvent.createMany({
+    skipDuplicates: true, // повтор той же минуты
     data: { orderId, type: MANUAL_BUY_LOCK, idempotencyKey: `manual-lock:${orderId}:${Math.floor(at.getTime() / 60_000)}`, payload: { by, at: at.toISOString() } },
-  }).catch(() => undefined); // та же минута — бронь уже стоит
-  return null;
+  }).catch(() => null);
+  return lock ? null : "Бронь не подтверждена. Не покупайте вручную до повторной проверки.";
 }
 
 /** Хроника по одному заказу для карточки. */

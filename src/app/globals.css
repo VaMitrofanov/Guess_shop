@@ -1935,6 +1935,7 @@ html.twa-route-active [contenteditable="true"] {
 .twa-os-pass2-nick i { margin-left: 6px; color: #8e8a99; font-size: 15px; font-style: normal; font-weight: 500; }
 .twa-os-pass2-nick.is-dim { color: #8e8a99; font-size: 18px; font-weight: 600; }
 .twa-os-pass2-sum { flex: none; color: #f7f5ff; font-size: 22px; font-weight: 800; letter-spacing: -.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.twa-os-pass2-sum span { display: block; font-size: 11px; color: #bdb9ca; text-align: right; letter-spacing: 0; }
 .twa-os-pass2-sum small { margin-left: 3px; color: #a8f0be; font-size: 14px; font-weight: 700; }
 /* Пасс и цена одной строкой: слева ID (копировать), справа цена (открыть пасс). */
 .twa-blk-pair { gap: 0; padding: 0; }
@@ -2256,11 +2257,19 @@ html.twa-route-active [contenteditable="true"] {
 .twa-os-passport > strong { flex: 1; min-width: 0; font-size: 26px; font-weight: 700; letter-spacing: -.02em; line-height: 1.15; overflow-wrap: anywhere; }
 .twa-os-passport > .twa-os-amount { flex: 0 0 auto; align-items: flex-end; text-align: right; }
 .twa-os-foot { display: flex; align-items: center; gap: 8px; }
-.twa-os-foot > .twa-oc-prim { flex: 1; justify-content: center; min-height: 50px; border-radius: 14px; background: #30d158; color: #0d1f14; font-size: 16px; }
+.twa-os-foot > .twa-oc-prim { flex: 1; min-width: 0; white-space: normal; line-height: 1.15; padding: 0 6px; justify-content: center; min-height: 50px; border-radius: 14px; background: #30d158; color: #0d1f14; font-size: 16px; }
 .twa-os-foot > .twa-oc-prim.is-blue { background: rgba(10,132,255,.2); color: #8cc4ff; }
 .twa-os-foot > .twa-oc-prim.is-ice { background: rgba(100,210,255,.18); color: #8fdcff; }
 .twa-os-foot > .twa-oc-copy { flex: 0 0 auto; min-height: 50px; padding: 0 16px; border-radius: 14px; }
 .twa-os-foot > .twa-oc-more { min-height: 50px; min-width: 52px; border-radius: 14px; }
+@media (max-width: 430px) {
+  .twa-os-foot { gap: 6px; }
+  .twa-os-foot > .twa-oc-more { min-width: 44px; }
+  .twa-os-foot > .twa-oc-copy { padding: 0 10px; }
+  .twa-os-foot > .twa-oc-prim { font-size: 14px; }
+  .twa-os-pass2 { gap: 10px; }
+  .twa-os-pass2-nick { white-space: normal; overflow-wrap: anywhere; font-size: 20px; }
+}
 
 /* ── 21.10 (2): лента без прилипшей шапки, кнопка «Наверх», карточка покупателя ── */
 .twa-liquid-titlebar { transition: padding .25s ease; }

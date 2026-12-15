@@ -2,12 +2,14 @@ jest.mock("server-only", () => ({}), { virtual: true });
 jest.mock("@/lib/twa-notify", () => ({ notifyOrderCompleted: jest.fn() }));
 jest.mock("@/lib/notice-delivery", () => ({ recordCompletedNotice: jest.fn() }));
 jest.mock("@/lib/prisma", () => ({ prisma: {
-  wbOrder: { findUnique: jest.fn(), update: jest.fn() },
+  wbOrder: { findUnique: jest.fn(), update: jest.fn(), findMany: jest.fn(async () => []) },
+  orderEvent: { findMany: jest.fn(), createMany: jest.fn() },
+  wbSyncCursor: { findUnique: jest.fn(async () => null) },
   $transaction: jest.fn(),
 } }));
 
 import { prisma } from "@/lib/prisma";
-import { applyRbxrubyState } from "@/lib/rbxruby-buyout";
+import { applyRbxrubyState, lockManualBuy } from "@/lib/rbxruby-buyout";
 import { notifyOrderCompleted } from "@/lib/twa-notify";
 
 it("ошибка записи части откатывает результат, повтор переводит в очередь только один раз", async () => {
@@ -41,4 +43,13 @@ it("ошибка записи части откатывает результат
   expect(tx.wbOrder.updateMany).toHaveBeenCalledTimes(1);
   expect(tx.wbOrder.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "PENDING", gamepassUrl: "https://www.roblox.com/game-pass/2" }) }));
   expect(notifyOrderCompleted).not.toHaveBeenCalled();
+});
+
+it("ошибка чтения или записи не разрешает ручную покупку, повтор брони допустим", async () => {
+  (prisma.orderEvent.findMany as jest.Mock).mockRejectedValueOnce(new Error("read")).mockResolvedValue([]);
+  expect(await lockManualBuy("demo", "admin")).toContain("Не удалось проверить");
+  expect(prisma.orderEvent.createMany).not.toHaveBeenCalled();
+  (prisma.orderEvent.createMany as jest.Mock).mockRejectedValueOnce(new Error("write")).mockResolvedValue({ count: 0 });
+  expect(await lockManualBuy("demo", "admin")).toContain("Бронь не подтверждена");
+  expect(await lockManualBuy("demo", "admin")).toBeNull();
 });

@@ -708,7 +708,6 @@ export async function loadSnapshotFocusMany(db: Db, orders: SnapshotListOrder[],
   if (!orders.length) return out;
   try {
     const ids = orders.map((o) => o.id);
-    const codes = orders.map((o) => o.wbCode);
     const nickOf = (o: SnapshotListOrder) => (o.robloxUsername ?? o.probableNick ?? "").trim().toLowerCase() || null;
     const nicks = [...new Set(orders.map(nickOf).filter(Boolean) as string[])];
     const [events, keys, outcomes] = await Promise.all([
@@ -726,17 +725,27 @@ export async function loadSnapshotFocusMany(db: Db, orders: SnapshotListOrder[],
         orderBy: { lastUsedAt: "desc" },
         select: { ...KEY_SELECT, lastOrderId: true, userId: true },
       }).catch(() => []),
-      // Ник в исходах пишется как прислан (73 из 102 — не в нижнем регистре, 14.12):
-      // сравниваем без регистра, по `equals` на каждый ник — `in` регистр не снимает.
-      db.robloxKeyOutcome.findMany({
-        where: { OR: [{ code: { in: codes } }, ...nicks.map((n) => ({ nick: { equals: n, mode: "insensitive" } }))] },
-        orderBy: { createdAt: "desc" },
-        take: 400,
-        select: { via: true, result: true, nick: true, code: true, createdAt: true },
-      }).catch(() => []),
+      // Как в досье, последние 12 по коду или нику для каждого заказа.
+      db.$queryRaw`
+        SELECT o.id, k.via, k.result, k."createdAt"
+        FROM jsonb_to_recordset(${JSON.stringify(orders.map(o => ({ id: o.id, code: o.wbCode, nick: nickOf(o) })))}::jsonb)
+          AS o(id text, code text, nick text)
+        CROSS JOIN LATERAL (
+          SELECT via, result, "createdAt", id FROM "RobloxKeyOutcome"
+          WHERE code = o.code OR lower(nick) = o.nick
+          ORDER BY "createdAt" DESC, id DESC LIMIT 12
+        ) k
+        ORDER BY o.id, k."createdAt" DESC, k.id DESC
+      `.catch(() => []),
     ]);
     const eventsBy = new Map<string, AuditRow[]>();
     for (const row of events as Array<{ id: string; events: AuditRow[] }>) eventsBy.set(row.id, row.events);
+    const outcomesBy = new Map<string, SnapshotKeyOutcome[]>();
+    for (const row of outcomes as Array<SnapshotKeyOutcome & { id: string }>) {
+      const list = outcomesBy.get(row.id) ?? [];
+      list.push(row);
+      outcomesBy.set(row.id, list);
+    }
     type KeyHit = SnapshotKeyRow & { lastOrderId: string | null; userId: string | null };
     for (const o of orders) {
       const nick = nickOf(o);
@@ -746,9 +755,7 @@ export async function loadSnapshotFocusMany(db: Db, orders: SnapshotListOrder[],
         ?? (nick ? keyList.find((k) => o.userId && k.userId === o.userId && same(k.robloxUsername, nick)) : null)
         ?? (nick ? keyList.find((k) => same(k.robloxUsername, nick)) : null)
         ?? null;
-      const keyOutcomes = (outcomes as Array<SnapshotKeyOutcome & { nick: string | null; code: string | null }>)
-        .filter((x) => x.code === o.wbCode || (nick && same(x.nick, nick)))
-        .slice(0, 12);
+      const keyOutcomes = outcomesBy.get(o.id) ?? [];
       const snap = buildBuyerSnapshot({
         order: {
           wbCode: o.wbCode, amount: o.amount, status: o.status,

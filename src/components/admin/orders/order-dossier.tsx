@@ -22,6 +22,9 @@ import { buyerJourney, journeyTimer, type JourneyEventRow, type JourneyNext, typ
 import { BuyerJourneyPanel, JourneySteps } from "./buyer-journey-panel";
 import { RbxrubyOrderBox } from "@/components/admin/rbxruby/rbxruby-panel";
 import { hasGamepassTool, type GamepassToolId } from "@/lib/gamepass-tools";
+import { useOrderPrice } from "@/lib/use-order-price";
+import { READY_STATUSES } from "@/lib/order-presentation";
+import { gpLiveKey } from "@/lib/gp-live-key";
 import { WaitRing } from "@/components/wait-ring";
 import { AdminOrder, LiveCheck, TONE_COLOR, clientLabel, contactHref, copyText, gamepassIdOf, gamepassIdsOf, num, rub } from "./types";
 import styles from "./orders.module.css";
@@ -76,7 +79,7 @@ function timesLabel(n: number): string {
 }
 
 export default function OrderDossier({
-  order, live, packDupIn = null, onClose, onPrimary, onHold, onAckFlag, onFavorite, onPriority, onRebuy, onSplit, onEdit, onToast, onChanged,
+  order, live: listPrice, packDupIn = null, onClose, onPrimary, onHold, onAckFlag, onFavorite, onPriority, onRebuy, onSplit, onEdit, onToast, onChanged,
   initialTool = null, instructSignal,
 }: {
   order: AdminOrder;
@@ -84,7 +87,7 @@ export default function OrderDossier({
   /** Тот же пасс в другом заказе этой очереди — код того заказа. */
   packDupIn?: string | null;
   onClose: () => void;
-  onPrimary: () => void;
+  onPrimary: (price?: LiveCheck) => void;
   onHold: () => void;
   /** 🏷 «✓ Договорились» по пометке. */
   onAckFlag?: (kind: string) => void;
@@ -169,6 +172,10 @@ export default function OrderDossier({
     })();
   }, [tab, audit, post, onToast]);
 
+  const parts = order.splitGamepasses ?? [];
+  const checkPrice = READY_STATUSES.includes(order.status)
+    && (parts.length ? parts.some(part => !part.purchasedAt) : !!order.gamepassUrl);
+  const { live, checking, retry } = useOrderPrice(order, checkPrice, listPrice);
   const lane = laneOf(order);
   const badge = orderBadge(order);
   const flag = orderFlag(order, live, order.remindersSent ?? 0, { splitProgress: true, packDupIn });
@@ -248,12 +255,11 @@ export default function OrderDossier({
   const [idCopied, setIdCopied] = useState(false);
   /* Флаг под пассом — только то, чего не сказали заголовок блока и строка
      цены: «цена не сходится» и «продаётся, цена сходится» там уже есть. */
-  const flagShown = flag && !(live?.priceMismatch && flag.tone === "orange") && flag.tone !== "green" ? flag : null;
+  const flagShown = flag && !order.heldAt && !(live?.priceMismatch && !packDupIn && !parts.length && flag.tone === "orange") && flag.tone !== "green" ? flag : null;
   const ids = gamepassIdsOf(order);
   const singleId = gamepassIdOf(order);
   const payment = order.paymentAttempts?.[0];
   const buyout = buildBuyoutSummary(order as unknown as BuyoutOrderInput);
-  const parts = order.splitGamepasses ?? [];
   const href = contactHref(order);
 
   async function saveNote() {
@@ -360,11 +366,13 @@ export default function OrderDossier({
         <WbClaimPanel code={order.wbCode} token="" flags={order.flags} onChanged={onChanged} delivered={order.status === "COMPLETED"} />
         {/* 🔎 Пруф отзыва — тот же блок, что в TWA (01.12.2026). */}
         {order.heldAt && <ReviewProofPanel code={order.wbCode} token="" />}
+        {flagShown && <div style={{ marginTop: 9, color: TONE_COLOR[flagShown.tone], fontSize: 13.5 }}>{flagShown.text}</div>}
         {/* ID пасса — главное в досье: на компьютере выкупают вставкой ID.
             Крупная плашка, клик (или C) копирует. В TWA на этом месте ник. */}
         {ids.length > 0 && (
           <button
             type="button"
+            data-copy-order={order.id}
             className={`${styles.idHero} ${idCopied ? styles.idHeroDone : ""}`}
             onClick={() => {
               if (rbxBusy) { onToast("⛔ СТОП: заказ выкупает RBXRUBY — руками не покупать", true); return; }
@@ -374,8 +382,14 @@ export default function OrderDossier({
               if (!["COMPLETED", "REJECTED"].includes(order.status)) {
                 void fetch("/api/admin/orders", { method: "POST", headers: { "Content-Type": "application/json" },
                   body: JSON.stringify({ action: "gp-live-check", orderIds: [order.id], intent: "buy" }) })
-                  .then((r) => r.json()).then((d) => { const busy = d?.results?.[order.id]?.rbxBusy; if (busy) { onToast(`⛔ СТОП: ${busy}`, true); setRbxLive("open"); } })
-                  .catch(() => {});
+                  .then((r) => r.json()).then((d) => { const busy = d?.results?.[order.id]?.rbxBusy; if (busy) { onToast(`⛔ СТОП: ${busy}`, true); setRbxLive("open"); return; }
+                    const info = d?.results?.[order.id];
+                    if (info?.key !== gpLiveKey(order) || !priceVerified(info)) {
+                      onToast("СТОП · проверьте актуальный пасс и цену", true);
+                      retry();
+                    }
+                  })
+                  .catch(() => onToast("Не удалось проверить цену и бронь", true));
               }
               setIdCopied(true);
               window.setTimeout(() => setIdCopied(false), 1400);
@@ -384,14 +398,17 @@ export default function OrderDossier({
             <span className={styles.idHeroText}>
               <small>{idCopied ? "Скопировано" : ids.length > 1 ? `${ids.length} ID пассов · клик — скопировать все` : "ID пасса · клик — скопировать"}</small>
               <strong>{ids.length > 1 ? ids.join(" · ") : ids[0]}</strong>
-              {ids.length === 1 && !rbxBusy && !order.heldAt && order.status !== "COMPLETED" && order.status !== "REJECTED" && (
+              {checkPrice && !rbxBusy && !order.heldAt && order.status !== "COMPLETED" && order.status !== "REJECTED" && (
                 <em style={{ color: live?.isForSale === false ? "var(--o-red)" : live?.priceMismatch ? "var(--o-orange)" : priceVerified(live) ? "var(--o-green)" : "var(--o-muted)" }}>
-                  {live?.isForSale === false ? "⛔ снят с продажи" : live?.priceMismatch ? "⚠ цена не сходится" : readyToBuy ? `✓ Списать ${num(live!.livePrice!)} R$` : "Цена не проверена"}
+                  {live?.isForSale === false ? "⛔ снят с продажи" : live?.priceMismatch ? `⚠ Пасс ${num(live.livePrice!)} R$ · нужен ${num(live.expected!)} R$` : priceVerified(live) ? `${readyToBuy ? "✓ Списать" : "Цена пасса"} ${num(live!.livePrice!)} R$` : checking ? "Проверяем цену…" : "Цена не проверена"}
                 </em>
               )}
             </span>
             <span className={styles.idHeroIcon} aria-hidden="true">{idCopied ? "✓" : "⧉"}<kbd>C</kbd></span>
           </button>
+        )}
+        {checkPrice && !checking && live?.isForSale !== false && !live?.priceMismatch && !priceVerified(live) && (
+          <button className={styles.btn} type="button" onClick={retry}>Проверить цену ещё раз</button>
         )}
         {next && next.tone !== "green" && !journey.next && (
           <div className={styles.nextStep} style={{ color: TONE_COLOR[next.tone] }}>
@@ -401,7 +418,7 @@ export default function OrderDossier({
 
         <div className={`${styles.actions} ${moreActions ? styles.actionsOpen : ""}`}>
           {action && (
-            <button type="button" className={`${styles.btn} ${action.tone === "green" ? styles.btnGreen : styles.btnPrimary}`} onClick={onPrimary}>
+            <button type="button" className={`${styles.btn} ${action.tone === "green" ? styles.btnGreen : styles.btnPrimary}`} onClick={() => onPrimary(live)}>
               {action.icon} {action.labelLong ?? action.label}
               {action.action === "complete" && <kbd>⌘↵</kbd>}
               {action.action === "restore-to-buyout" && <kbd>R</kbd>}
@@ -590,11 +607,7 @@ export default function OrderDossier({
 
             <OrderPlaceBox order={order} post={post} onToast={onToast} onChanged={onChanged} />
 
-            {/* ⏱ Кольцо, как в TWA (30.11.2026; 01.12 — выкупленный зелёный, «✓ когда · кто»). */}
-
             <div className={styles.kv}>
-              <div><div className={styles.kvKey}>Грязные</div><div className={styles.kvValue}>{num(grossOf(order.amount))}<small>R$</small></div></div>
-              <div><div className={styles.kvKey}>Чистые</div><div className={styles.kvValue}>{num(order.amount)}<small>R$</small></div></div>
               <div><div className={styles.kvKey}>Оплачено</div><div className={styles.kvValue}>{payment ? rub(payment.amountKopecks) : rub(order.saleAmountKopecks)}</div></div>
               <div><div className={styles.kvKey}>Создан</div><div className={styles.kvValue}>{fmtAge(order.createdAt)} назад</div></div>
               <div><div className={styles.kvKey}>В очереди</div><div className={styles.kvValue}>{order.pendingAt ? `${fmtAge(order.pendingAt)}` : "—"}</div></div>
@@ -603,12 +616,7 @@ export default function OrderDossier({
             </div>
 
             <div className={styles.box}>
-              <div className={styles.boxHead}>
-                Состав заказа
-                {live && <em style={{ color: live?.isForSale === false ? "var(--o-red)" : live?.priceMismatch ? "var(--o-orange)" : priceVerified(live) ? "var(--o-green)" : "var(--o-muted)" }}>
-                  {live?.isForSale === false ? "снят с продажи" : live?.priceMismatch ? "цена не сходится" : priceVerified(live) ? "продаётся, цена сходится" : "Цена не проверена"}
-                </em>}
-              </div>
+              {parts.length > 0 && <div className={styles.boxHead}>Состав заказа</div>}
               {/* Повтор с закрытым заказом — справка: выкуп идёт с разных
                   аккаунтов, другой аккаунт тот же пасс купит (21.10). */}
               {live?.reusedIn && !packDupIn && (
@@ -641,17 +649,12 @@ export default function OrderDossier({
                 </div>
               ) : singleId ? (
                 <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                  <span style={{ fontFamily: "ui-monospace, Menlo, monospace", fontSize: 15 }}>{singleId}</span>
-                  {/* Одна строка с ценой: раньше рядом стояли «ожидаемая 1143» и
-                      флаг «⚠ цена 1000 ≠ 1143» — две цифры про одно и то же. */}
-                  {live?.priceMismatch && live.livePrice != null
-                    ? <span style={{ color: "var(--o-orange)" }}>пасс {num(live.livePrice)} R$ · нужен {num(live.expected ?? grossOf(order.amount))} R$</span>
-                    : <span style={{ color: "var(--o-muted)" }}>нужен пасс за {num(grossOf(order.amount))} R$</span>}
+                  {!priceVerified(live) && !live?.priceMismatch && <span style={{ color: "var(--o-muted)" }}>Расчётная цена {num(grossOf(order.amount))} R$</span>}
                   {live?.sellerName && <span style={{ color: "var(--o-muted)" }}>продавец {live.sellerName}</span>}
                   <a style={{ marginLeft: "auto", color: "#b9aaff" }} href={`https://www.roblox.com/game-pass/${singleId}`} target="_blank" rel="noreferrer">открыть на Roblox ↗</a>
                 </div>
               ) : null}
-              {flagShown && <div style={{ marginTop: 9, color: TONE_COLOR[flagShown.tone], fontSize: 13.5 }}>{flagShown.text}</div>}
+
 
               {/* ── 🎮 Настройка геймпассов — одно меню ──────────────────────
                   Инструментов четыре, и до 19.10.2026 они лежали в четырёх

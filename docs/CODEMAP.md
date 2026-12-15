@@ -20,8 +20,8 @@
 |---|---|---|
 | Чат WB (DBS) | `bots/shared/wb-delivery-sync.ts` (синк, код доставки, ссылка), `wb-chat-gamepass.ts`, `wb-chat-key.ts`, `wb-gate-link.ts` (тексты и ссылка `/wb/<код>`) | A D |
 | Инструкция `/guide` | `src/app/guide/` — `GuideClient.tsx` (фазы intro → gate → instruction), `GamepassCheck.tsx`, `KeyCreate.tsx`, `PlaceSteps.tsx`, `WBInstructionV2.tsx`; вход `/wb/[...slug]` → `/guide?source=wb&skip=1&code=…` | A C E |
-| Telegram-бот | `bots/tg/handlers.ts` (~8,5 тыс. строк), `bots/tg/session.ts` — шаги клиента; с копией в базе, переживают выкат: ключ и просьба по ключу (`key-wait.ts`), ник и показанный план (`quest-steps.ts`), шаги меню — мастер прямого заказа, ключ в нём, почта для чека, «Сменить ник» (`menu-steps.ts`) → `durable-map.ts`, форма строки — `step-shapes.ts`; в памяти — ссылка, отзыв, скрин оплаты (их поднимает база заказов) и шаги админов | A D E |
-| ВК-бот | `bots/vk/handlers.ts` (~6,2 тыс.), своя память шагов (шаг ключа и просьба — с копией в базе, как в TG); лимиты клавиатуры 40 символов / 10 кнопок / 6 рядов | A D E |
+| Telegram-бот | `bots/tg/handlers.ts` (~7,6 тыс. строк), `bots/tg/session.ts` — шаги клиента; с копией в базе, переживают выкат: ключ и просьба по ключу (`key-wait.ts`), ник и показанный план (`quest-steps.ts`), шаги меню — мастер прямого заказа, ключ в нём, почта для чека, «Сменить ник» (`menu-steps.ts`) → `durable-map.ts`, форма строки — `step-shapes.ts`; в памяти — ссылка, отзыв, скрин оплаты (их поднимает база заказов) и шаги админов | A D E |
+| ВК-бот | `bots/vk/handlers.ts` (~5,3 тыс.), своя память шагов (шаг ключа и просьба — с копией в базе, как в TG); лимиты клавиатуры 40 символов / 10 кнопок / 6 рядов | A D E |
 | Поддержка PA и ИИ | `bots/tg/pa-*.ts`, `bots/shared/pa-ai-support.ts`, `support-workflow.ts` — пересказывают путь словами; клиент GramJS аккаунта PA — только с `gramjs-entity-cache.ts` (кэш сущностей без утечки, OOM раз в ~38 ч до 13.12) | A E |
 | Витрина, касса, ЛК | `src/app/checkout`, `src/app/dashboard`, прямые заказы, коды | D E |
 
@@ -45,7 +45,7 @@
 
 | Место | Файлы | Группы |
 |---|---|---|
-| TWA (телефон) | `src/app/twa/_components/screens/OrdersScreen.tsx`, `OrderSheet.tsx` + ещё 13 экранов; блоки «У клиента сейчас» и «Робуксы у клиента» (`BuyerSnapshotPanel`, `RobuxPanel`) — одни и те же в TWA и досье, кольца — `src/components/wait-ring.tsx` | B D |
+| TWA (телефон) | `src/app/twa/_components/screens/OrdersScreen.tsx`, `OrderSheet.tsx` + ещё 13 экранов; блоки «У клиента сейчас» и «Робуксы у клиента» (`BuyerSnapshotPanel`, `RobuxPanel`) — одни и те же в TWA и досье, проверка активного пасса — `src/lib/use-order-price.ts` и `gp-live-key.ts`, кольца — `src/components/wait-ring.tsx` | B D |
 | `/admin` сайта | `src/components/admin/orders/orders-workspace.tsx`, `order-dossier.tsx` | B D |
 | API заказов | `src/app/api/twa/orders/route.ts` (42 действия); `/api/admin/orders` — тот же обработчик | B D |
 | Уведомления в беседы | `bots/shared/notify-format.ts` (единый язык), `admin-route.ts` (кому и в какую тему), `admin.ts`, `admin-order-card.ts` (карточка «ждёт выкупа» — одна на ботов и сайт); строка 🧾 «у клиента сейчас» — `loadSnapshotNoticeLine` из `buyer-snapshot.ts` | B E |

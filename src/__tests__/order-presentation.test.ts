@@ -69,8 +69,9 @@ describe("заморозка бьёт статус", () => {
 });
 
 describe("главное действие определяется состоянием, а не срезом", () => {
-  it("PENDING с пассом закрывается «Выкуплено»", () => {
-    expect(primaryActionFor(order())).toMatchObject({ action: "complete", label: "Выкуплено" });
+  it("Ручная отметка не подтверждает непроверенную цену", () => {
+    expect(primaryActionFor(order())).toMatchObject({ action: "complete", label: "Отметить выкуп", tone: "blue" });
+    expect(primaryActionFor(order(), { isForSale: true, priceMismatch: false, livePrice: 1429 })?.tone).toBe("green");
     expect(canComplete(order())).toBe(true);
   });
 

@@ -54,9 +54,9 @@ describe("главное действие при неверной цене па�
     const action = primaryAction(order as never, { isForSale: true, priceMismatch: true, livePrice: 1702, expected: 715 } as never);
     expect(action?.kind).toBe("contact");
   });
-  it("цена сходится — «Выкуплено»", () => {
+  it("цена сходится — «Отметить выкуп»", () => {
     const action = primaryAction(order as never, { isForSale: true, priceMismatch: false, livePrice: 715, expected: 715 } as never);
-    expect(action?.label).toBe("Выкуплено");
+    expect(action?.label).toBe("Отметить выкуп");
   });
 });
 

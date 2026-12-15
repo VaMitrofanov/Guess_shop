@@ -79,6 +79,8 @@ import { RB_BUYNOW, type RbxrubyRowMark, type RbxrubySplitCounts, type RbxrubyVi
 import { HOLD_KINDS, HOLD_KIND_META, type HoldKind } from "@/lib/hold-kinds-meta";
 import { BuyerDossierSheet, BuyerLine, ReviewPlaque } from "../RiskBits";
 import { vkCommunityDialogUrl } from "../../../../../bots/shared/vk-links";
+import { useOrderPrice } from "@/lib/use-order-price";
+import { READY_STATUSES } from "@/lib/order-presentation";
 import { gpLiveKey } from "@/lib/gp-live-key";
 
 // «Ждут ссылку»: сервер отдаёт первые N — самые свежие, дальше хвост от самых
@@ -1988,7 +1990,7 @@ function SplitPartsBlock({ parts, orderAmount, orderId, token, onChanged }: {
       if (!r.ok) { haptic.notify("error"); toast(d?.error ?? "Ошибка", "error"); return; }
       toast(
         d.allDone
-          ? `🧩 ${d.progress} — все части отмечены. Нажми «Выкуплено», чтобы закрыть заказ и уведомить клиента`
+          ? `🧩 ${d.progress} — все части отмечены. Нажми «Отметить выкуп», чтобы закрыть заказ и уведомить клиента`
           : `🧩 ${d.progress}`,
         d.allDone ? "success" : "default",
       );
@@ -2040,7 +2042,7 @@ function SplitPartsBlock({ parts, orderAmount, orderId, token, onChanged }: {
           const bought = !!p.purchasedAt;
           return (
             <div key={p.id} style={{
-              display: "flex", alignItems: "center", gap: 8,
+              display: "grid", gridTemplateColumns: "32px 1fr auto", alignItems: "center", gap: "2px 6px",
               padding: "6px 8px", borderRadius: 9,
               background: isNext ? `${C.blue}12` : "transparent",
               border: isNext ? `1px solid ${C.blue}44` : "1px solid transparent",
@@ -2053,7 +2055,7 @@ function SplitPartsBlock({ parts, orderAmount, orderId, token, onChanged }: {
                 disabled={busy !== null}
                 aria-label={bought ? `Снять отметку выкупа с части ${i + 1}` : `Отметить часть ${i + 1} выкупленной`}
                 style={{
-                  width: 30, height: 30, flexShrink: 0, marginLeft: -4,
+                  width: 34, height: 40, gridRow: "1 / 3", marginLeft: -4,
                   display: "grid", placeItems: "center",
                   borderRadius: 9, cursor: busy ? "wait" : "pointer",
                   border: bought ? "none" : `1.5px solid ${isNext ? C.blue : C.border}`,
@@ -2066,7 +2068,7 @@ function SplitPartsBlock({ parts, orderAmount, orderId, token, onChanged }: {
               </button>
               <span style={{
                 fontSize: 14, fontWeight: 700, color: bought ? C.textTertiary : "#e5e5ea",
-                fontVariantNumeric: "tabular-nums", minWidth: 66,
+                fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap",
               }}>
                 {p.amount.toLocaleString("ru-RU")} R$
               </span>
@@ -2085,7 +2087,7 @@ function SplitPartsBlock({ parts, orderAmount, orderId, token, onChanged }: {
                   toast(`ID ${p.gamepassId} скопирован`, "success");
                 }}
                 style={{
-                  padding: "3px 7px", marginLeft: -3, borderRadius: 7, border: "none", cursor: "pointer",
+                  gridColumn: "2 / 4", gridRow: 2, textAlign: "left", padding: "3px 0", borderRadius: 7, border: "none", cursor: "pointer",
                   background: copiedId === p.gamepassId ? `${C.green}26` : "transparent",
                   color: copiedId === p.gamepassId ? C.green : C.blue,
                   fontSize: 14, fontWeight: 600, fontFamily: "inherit",
@@ -2094,8 +2096,8 @@ function SplitPartsBlock({ parts, orderAmount, orderId, token, onChanged }: {
               >
                 {copiedId === p.gamepassId ? "✓ скопирован" : p.gamepassId}
               </button>
-              <span style={{ marginLeft: "auto", fontSize: 14, color: bought ? C.green : C.textTertiary, fontVariantNumeric: "tabular-nums" }}>
-                {bought ? `−${(p.chargedPrice ?? 0).toLocaleString("ru-RU")} R$` : `ждёт ${Math.ceil(p.amount / 0.7).toLocaleString("ru-RU")} R$`}
+              <span style={{ gridColumn: 3, gridRow: 1, whiteSpace: "nowrap", fontSize: 13, color: bought ? C.green : C.textSecondary, fontVariantNumeric: "tabular-nums" }}>
+                {bought ? p.chargedPrice == null ? "отмечено" : `−${p.chargedPrice.toLocaleString("ru-RU")} R$` : `ждёт ${Math.ceil(p.amount / 0.7).toLocaleString("ru-RU")} R$`}
               </span>
             </div>
           );
@@ -2117,8 +2119,8 @@ function SplitPartsBlock({ parts, orderAmount, orderId, token, onChanged }: {
           «клиент знает». Её нужно назвать прямо, иначе её узнают методом проб. */}
       <div style={{ fontSize: 14, lineHeight: 1.45, color: C.textTertiary }}>
         {allDone
-          ? "Все части отмечены. Клиент узнает только после «Выкуплено»."
-          : "Галочка — отметка для нас, клиенту ничего не уходит. Уведомление шлёт «Выкуплено»."}
+          ? "Все части отмечены. Клиент узнает только после «Отметить выкуп»."
+          : "Галочка — отметка для нас, клиенту ничего не уходит. Уведомление шлёт «Отметить выкуп»."}
       </div>
     </div>
   );
@@ -2482,7 +2484,7 @@ function BuyerHistory({ order, token, active, platform, shortName, onContact }: 
 
 /* ───────────── OrderCard — compact layout ───────────── */
 function OrderCard({
-  order, token, currentTab, exiting, onRunAction, onSaveNote, onPurchaseDone, onToggleFavorite, onTogglePriority, onMoved, live, solo, packDupIn,
+  order, token, currentTab, exiting, onRunAction, onSaveNote, onPurchaseDone, onToggleFavorite, onTogglePriority, onMoved, live: listPrice, solo, packDupIn,
 }: {
   order: Order;
   /** Тот же пасс стоит в другом заказе этой очереди — код того заказа. */
@@ -2734,6 +2736,9 @@ function OrderCard({
      пасс второй раз. Состояние — из ленты (`rbxrubyOpen`) и живое из блока RBXRUBY. */
   const [rbxLive, setRbxLive] = useState<string | null | undefined>(undefined);
   const rbxBusy = !isDoneState && (rbxLive === "open" || (rbxLive === undefined && !!order.rbxrubyOpen));
+  const checkPrice = expanded && READY_STATUSES.includes(order.status)
+    && (split.length ? split.some(part => !part.purchasedAt) : !!passId);
+  const { live, checking, retry } = useOrderPrice(order, checkPrice, listPrice, token);
   const primary = rbxBusy ? null : primaryActionFor(order, live);
   const reminders = order.remindersSent ?? 0;
   const showBell = order.status === "AWAITING_GAMEPASS" && reminders > 0;
@@ -2841,7 +2846,7 @@ function OrderCard({
       if (!r.ok) { haptic.notify("error"); toast(d?.error ?? "Ошибка", "error"); return; }
       haptic.notify("success");
       toast(d.allDone
-        ? `🧩 ${d.progress} — все части отмечены. Нажми «Выкуплено», чтобы закрыть заказ`
+        ? `🧩 ${d.progress} — все части отмечены. Нажми «Отметить выкуп», чтобы закрыть заказ`
         : `🧩 ${d.progress}`, d.allDone ? "success" : "default");
       onMoved();
     } catch { haptic.notify("error"); toast("Ошибка сети", "error"); }
@@ -2902,6 +2907,7 @@ function OrderCard({
         setRbxLive("open");
         return;
       }
+      if (info.key !== gpLiveKey(order)) { toast("Заказ изменился · обновите карточку", "error"); return; }
       if (info.isForSale === false) {
         haptic.notify("error");
         toast("⛔ СТОП: пасс снят с продажи", "error");
@@ -2924,7 +2930,7 @@ function OrderCard({
         return;
       }
       toast(`✓ цена сходится: ${info.livePrice} R$`, "success");
-    } catch { /* проверка не обязана мешать копированию */ }
+    } catch { toast("СТОП · цена и бронь не подтверждены", "error"); }
   }
 
   /* Сводка рисуется дважды: строкой в ленте и шапкой шторки. В шторке под ней
@@ -2957,7 +2963,7 @@ function OrderCard({
         {order.rbx?.label && (
           <span className="twa-oc-rbx" style={{ color: order.rbx.auto ? "#9db2ff" : C.textTertiary }}>{order.rbx.auto ? "🤖 " : "руками: "}{order.rbx.label}</span>
         )}
-        {order.rebuyAt && ["PENDING", "IN_PROGRESS", "ERROR"].includes(order.status) && (
+        {order.rebuyAt && READY_STATUSES.includes(order.status) && (
           <span className="twa-oc-prio" style={{ color: C.pink, background: `${C.pink}1f` }} title={order.rebuyReason ?? "Выкуплен, но не дошёл"}>🔁 перевыкуп</span>
         )}
         <BasketChips risk={order.risk} />
@@ -3286,7 +3292,7 @@ function OrderCard({
         {order.rbx?.label && (
           <span className="twa-oc-rbx" style={{ color: order.rbx.auto ? "#9db2ff" : C.textTertiary }}>{order.rbx.auto ? "🤖 " : "руками: "}{order.rbx.label}</span>
         )}
-        {order.rebuyAt && ["PENDING", "IN_PROGRESS", "ERROR"].includes(order.status) && (
+        {order.rebuyAt && READY_STATUSES.includes(order.status) && (
           <span className="twa-oc-prio" style={{ color: C.pink, background: `${C.pink}1f` }} title={order.rebuyReason ?? "Выкуплен, но не дошёл"}>🔁 перевыкуп</span>
         )}
         <BasketChips risk={order.risk} />
@@ -3314,10 +3320,9 @@ function OrderCard({
                     {nick}<i aria-hidden="true">{copied === "nick" ? "✓" : "⧉"}</i>
                   </button>
                 ) : <strong className="twa-os-pass2-nick is-dim">ник не указан</strong>}
-                <b className="twa-os-pass2-sum">{displayAmount.toLocaleString("ru-RU")}<small>R$</small></b>
+                <b className="twa-os-pass2-sum"><span>Клиенту</span>{order.amount.toLocaleString("ru-RU")}<small>R$</small></b>
               </div>
-              <WaitMoments split={wait} by={boughtBy} waitingText={waitText}
-                extra={displayAmount !== order.amount ? `клиенту ${order.amount.toLocaleString("ru-RU")}` : undefined} />
+              <WaitMoments split={wait} by={boughtBy} waitingText={waitText} />
             </div>
           </div>
         ) : (
@@ -3389,7 +3394,10 @@ function OrderCard({
             ника и отдельной карточки пасса. Статус пасса — в шапке блока. */}
         {(() => {
           const passState = split.length > 0
-            ? { icon: "🧩", text: `${split.filter(part => part.purchasedAt).length}/${split.length} частей`, tone: "" }
+            ? !nextPart ? { icon: "✓", text: "Все части отмечены", tone: "" }
+              : live?.isForSale === false ? { icon: "⛔", text: "Пасс снят", tone: "is-stop" }
+              : live?.priceMismatch ? { icon: "⚠", text: "Не та цена", tone: "is-warn" }
+              : { icon: "🧩", text: `Часть ${nextPartIdx + 1} из ${split.length}`, tone: "" }
             : !passId
               ? { icon: "⏳", text: "ждём пасс", tone: "is-wait" }
               : live?.isForSale === false
@@ -3400,7 +3408,7 @@ function OrderCard({
                     ? { icon: "", text: "Пасс", tone: "" }
                     : verified
                       ? { icon: "✓", text: "Цена подтверждена", tone: "is-ok" }
-                      : { icon: "", text: "Цена не проверена", tone: "is-warn" };
+                      : { icon: "", text: checking ? "Проверяем цену…" : "Цена не проверена", tone: "is-warn" };
           const next = order.heldAt ? null : sharedNextStep(order as never, live, order.remindersSent ?? 0, { packDupIn });
           return (
             <div className="twa-blk" id={journey.next?.kind === "buyout" ? `next-${order.wbCode}` : undefined}>
@@ -3408,6 +3416,10 @@ function OrderCard({
                 <span aria-hidden="true">🛒</span><h4>Выкуп</h4>
                 <em className={`twa-blk-pill ${passState.tone}`}>{passState.icon} {passState.text}</em>
               </div>
+              {packDupIn && <div className="twa-blk-next" style={{ color: C.yellow }}>Тот же пасс в {packDupIn} · нужен другой аккаунт</div>}
+              {checkPrice && !checking && !rbxBusy && !live?.priceMismatch && live?.isForSale !== false && !live?.livePrice && (
+                <button type="button" className="twa-blk-row twa-press-sm" onClick={retry}>Проверить цену ещё раз</button>
+              )}
               {/* Ник — крупно в паспорте с кольцом и копируется там же (01.12.2026). */}
               {!showWait && (nick ? (
                 <button type="button" className={`twa-blk-row twa-press-sm${nickIsGuess ? " is-guess" : ""}`}
@@ -3436,7 +3448,7 @@ function OrderCard({
                   <a className="twa-blk-pair-price" href={`https://www.roblox.com/game-pass/${passId}`} target="_blank" rel="noreferrer"
                     aria-label={live?.isForSale === false ? "Снят с продажи — открыть пасс" : live?.priceMismatch ? "Не та цена — открыть пасс" : "Открыть пасс в Roblox"}>
                     <span className={`twa-blk-v ${passState.tone}`}>
-                      {live?.livePrice != null ? `${live.livePrice.toLocaleString("ru-RU")} R$` : `${Math.ceil(order.amount / 0.7).toLocaleString("ru-RU")} R$`}
+                      {live?.livePrice != null ? `${live.livePrice.toLocaleString("ru-RU")} R$` : `≈ ${Math.ceil(order.amount / 0.7).toLocaleString("ru-RU")} R$`}
                     </span>
                     <i aria-hidden="true">↗</i>
                   </a>
@@ -4492,7 +4504,7 @@ export default function OrdersScreen({
   useEffect(() => {
     const need = allOrders
       .filter(o => (o.gamepassUrl || o.splitGamepasses?.length)
-        && ["PENDING", "IN_PROGRESS", "ERROR"].includes(o.status)
+        && READY_STATUSES.includes(o.status)
         && !liveRequestedRef.current.has(gpLiveKey(o))
         && !liveInFlightRef.current.has(gpLiveKey(o)))
       .map(o => ({ id: o.id, key: gpLiveKey(o) }))
@@ -4509,7 +4521,7 @@ export default function OrdersScreen({
         const d = await r.json().catch(() => null);
         if (!r.ok || !d?.results) return;
         // Успех — только теперь заказ (с этим пассом) считается спрошенным.
-        const answered = need.filter(n => d.results[n.id]);
+        const answered = need.filter(n => d.results[n.id]?.key === n.key);
         if (answered.length === 30) setLiveTick(t => t + 1);
         answered.forEach(n => liveRequestedRef.current.add(n.key));
         setLiveMap(prev => {

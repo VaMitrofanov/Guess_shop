@@ -6,11 +6,12 @@ import { lockManualBuy, rbxrubyBusyMessage } from "@/lib/rbxruby-buyout";
 import { prisma } from "@/lib/prisma";
 import { notifyOrderCompleted, notifyOrderRejected, notifyRebind, notifyGamepassAttached, notifyGpWatchPing, notifyRegionalPriceNeeded } from "@/lib/twa-notify";
 import { searchForSalePassesByNick } from "@/lib/roblox-gamepass-search";
-import { getGamepassById, getRobloxUserById } from "@/lib/roblox";
+import { getGamepassDetails, getGamepassById, getRobloxUserById } from "@/lib/roblox";
 import { apiKeyOwnerId, isOrderNick } from "../../../../../bots/shared/api-key-owner";
 import { parseGamepassRef } from "@/lib/gamepass-id";
 import { EDITABLE_STATUSES, ERRORABLE_STATUSES, QUEUEABLE_STATUSES, REBINDABLE_STATUSES, REJECTABLE_STATUSES } from "@/lib/order-actions";
-import { bridgeConfigured, bridgeGamepassDetails } from "@/lib/roblox-bridge";
+import { parseGamepassCard } from "../../../../../bots/shared/roblox-reads";
+import { gpLiveKey } from "@/lib/gp-live-key";
 import {
   BuyoutError,
   purchaseGamepassWithCookie,
@@ -132,11 +133,7 @@ function gpIdOf(url: string | null | undefined): string | null {
 /**
  * Живая цена пасса.
  *
- * 20.09.2026 в правке D53GT92 стояло «1 111 R$ ≠ 715», когда пасс уже стоил
- * 715: цена жила 10 минут в памяти процесса, а при сбое первоисточника
- * подменялась зеркалом roproxy, которое само кэширует. Теперь порядок такой:
- * первоисточник напрямую → он же через SG-мост → зеркало, и ответ зеркала
- * помечен `mirror`, чтобы экран не выдавал его за живой. `fresh` — мимо кэша.
+ * Проверенный ответ моста или Roblox. Зеркало — только для справки.
  */
 async function getGpInfoCached(gpId: string, opts: { fresh?: boolean } = {}): Promise<GpInfo | null> {
   const hit = gpInfoCache.get(gpId);
@@ -146,21 +143,8 @@ async function getGpInfoCached(gpId: string, opts: { fresh?: boolean } = {}): Pr
     return info;
   };
 
-  try {
-    const r = await fetch(`https://apis.roblox.com/game-passes/v1/game-passes/${gpId}/product-info`, {
-      signal: AbortSignal.timeout(6000),
-      cache: "no-store",
-    });
-    if (r.ok) {
-      const j: any = await r.json().catch(() => null);
-      if (j?.ProductId) return remember({ price: j.PriceInRobux ?? null, isForSale: j.IsForSale === true, source: "live" });
-    }
-  } catch { /* дальше — мост */ }
-
-  if (bridgeConfigured()) {
-    const d = await bridgeGamepassDetails(gpId).catch(() => null);
-    if (d) return remember({ price: d.isActive ? d.price : null, isForSale: d.isActive, source: "live" });
-  }
+  const card = await getGamepassDetails(gpId).catch(() => null);
+  if (card) return remember({ price: card.isActive ? card.price : null, isForSale: card.isActive, source: "live" });
 
   try {
     const r = await fetch(`https://apis.roproxy.com/game-passes/v1/game-passes/${gpId}/product-info`, {
@@ -168,8 +152,8 @@ async function getGpInfoCached(gpId: string, opts: { fresh?: boolean } = {}): Pr
       cache: "no-store",
     });
     if (r.ok) {
-      const j: any = await r.json().catch(() => null);
-      if (j) return remember({ price: j.PriceInRobux ?? null, isForSale: j.IsForSale ?? false, source: "mirror" });
+      const mirror = parseGamepassCard(await r.json(), gpId);
+      if (mirror) return { price: mirror.isActive ? mirror.price : null, isForSale: mirror.isActive, source: "mirror" };
     }
   } catch { /* нет данных */ }
   return null;
@@ -1509,8 +1493,9 @@ export async function POST(req: NextRequest) {
     const GP_INFO_CONCURRENCY = 8;
     for (let i = 0; i < uniqueGpIds.length; i += GP_INFO_CONCURRENCY) {
       const window = uniqueGpIds.slice(i, i + GP_INFO_CONCURRENCY);
-      const infos = await Promise.all(window.map((id) => getGpInfoCached(id)));
-      window.forEach((id, index) => infoByGpId.set(id, infos[index]));
+      const fresh = ids.length === 1 && (body.intent === "inspect" || body.intent === "buy");
+      const infos = await Promise.all(window.map((id) => getGpInfoCached(id, { fresh })));
+      window.forEach((id, index) => infoByGpId.set(id, infos[index]?.source === "live" ? infos[index] : null));
     }
 
     for (const { order: o, gpId, expected } of checks) {
@@ -1518,6 +1503,7 @@ export async function POST(req: NextRequest) {
       const reusedCode = reusedBy.get(gpId);
       const basePrice = publicInfo?.price ?? null;
       results[o.id] = {
+        key: gpLiveKey(o),
         expected,
         livePrice: basePrice,
         basePrice,
@@ -1531,7 +1517,7 @@ export async function POST(req: NextRequest) {
     // 🖐 Админ скопировал ID, чтобы выкупить руками: бронь от RBXRUBY на 10 мин (29.11.2026).
     if (body.intent === "buy" && ids.length === 1) {
       const { lockManualBuy } = await import("@/lib/rbxruby-buyout");
-      const busy = await lockManualBuy(ids[0], actor.displayName).catch(() => null);
+      const busy = await lockManualBuy(ids[0], actor.displayName);
       if (busy) results[ids[0]] = { ...(results[ids[0]] ?? {}), rbxBusy: busy };
     }
     return NextResponse.json({ results });
