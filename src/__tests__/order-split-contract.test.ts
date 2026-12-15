@@ -186,12 +186,14 @@ describe("контракт разбитого выкупа", () => {
   it("уведомление клиенту шлёт только закрытие всего заказа", () => {
     const completeStart = route.indexOf('if (action === "complete")');
     const completeEnd = route.indexOf('if (action === "mark-split-part")', completeStart);
-    expect(route.slice(completeStart, completeEnd)).toContain("notifyOrderCompleted");
+    expect(route.slice(completeStart, completeEnd)).toContain("after(() => deliverCompletion(orderId, completedAt))");
   });
 
   it("ручное «Выкуплено» закрывает и оставшиеся части", () => {
     // Иначе карточка COMPLETED показывала бы «1/3» и вводила в заблуждение.
-    expect(route).toContain('wbOrderGamepass.updateMany({\n            where: { orderId, purchasedAt: null }');
+    expect(route).toContain("await closeManual(order, completeMove, completedAt)");
+    const store = readFileSync(path.join(ROOT, "src/lib/order-completion.ts"), "utf8");
+    expect(store).toContain("where: { orderId: order.id, purchasedAt: null }");
   });
 
   it("когда все части отмечены, кнопка выкупа не предлагает купить купленное", () => {

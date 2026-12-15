@@ -34,6 +34,7 @@ import { appendOrderAudit, buildRebuyData, buildRestoreToBuyoutData } from "@/li
 import { recordOrderStatusChange } from "@/lib/order-status-event";
 import { BUYOUT_EVENT_TYPES, buyoutFactsFromEvents, type BuyoutEventRow } from "@/lib/buyout-summary";
 import { loadSnapshotFocusMany, type SnapshotListOrder } from "../../../../../bots/shared/buyer-snapshot";
+import { closeManual, deliverCompletion, markManualPart, completionPending, queueCompletion } from "@/lib/order-completion";
 import { recordCompletedNotice } from "@/lib/notice-delivery";
 import { notifyRetailBuyoutAdmins } from "@/lib/buyout-admin-notify";
 import { generateDirectCode } from "@/lib/twa-direct";
@@ -1922,66 +1923,18 @@ export async function POST(req: NextRequest) {
       ? splitParts.reduce((sum, p) => sum + (Number(p.chargedPrice) || Math.ceil(p.amount / 0.7)), 0)
       : Math.ceil(order.amount / 0.7);
     const money = buildOrderProfitSnapshot(order, settings ?? {}, purchaseRobux);
+    const completedAt = new Date();
     const completeMove = planOrderMove({
       orderId, from: order.status, to: "COMPLETED", actor: `admin:${actor.displayName}`,
       // ⚡ живёт, пока заказ в очереди: закрытый заказ «первым» не бывает.
-      data: { buyoutErrorCode: null, purchaseRate: currentRate, completedAt: new Date(), priorityAt: null, priorityBy: null, ...(money ?? {}) },
+      data: { buyoutErrorCode: null, purchaseRate: currentRate, completedAt, priorityAt: null, priorityBy: null, ...(money ?? {}) },
       extra: { wbCode: order.wbCode, amount: order.amount, gross: purchaseRobux },
     });
-    const closed = await prisma.$transaction([
-      prisma.wbOrder.update({
-        where: { id: orderId, status: order.status, updatedAt: order.updatedAt, heldAt: null },
-        data:  completeMove.data,
-      }),
-      // Ручное «Выкуплено» закрывает и оставшиеся части: заказ не может быть
-      // выполнен, пока в нём висят невыкупленные куски — иначе карточка
-      // COMPLETED показывала бы «1/3» и вводила в заблуждение.
-      ...(splitParts.length > 0
-        ? [prisma.wbOrderGamepass.updateMany({
-            where: { orderId, purchasedAt: null },
-            data: { purchasedAt: new Date() },
-          })]
-        : []),
-      ...(completeMove.event ? [prisma.orderEvent.create(completeMove.event)] : []),
-    ]).then(() => true, (error: unknown) => {
-      if ((error as { code?: string })?.code === "P2025") return false;
-      throw error;
-    });
-    if (!closed) return NextResponse.json({ error: "Заказ уже изменён. Обновите карточку." }, { status: 409 });
+    if (!await closeManual(order, completeMove, completedAt))
+      return NextResponse.json({ error: "Заказ уже изменён. Обновите карточку." }, { status: 409 });
     cachedCounts = null;
-    /* Уведомление клиенту уходит ТОЛЬКО здесь — при закрытии всего заказа.
-       Отметка отдельной части (`mark-split-part`) клиенту не видна: он получил
-       не всё, за что заплатил, и «заказ выполнен» было бы неправдой.
-
-       Через `after`, а не плавающим промисом: работа после ответа обязана быть
-       заявлена, иначе рантайм вправе оборвать её вместе с запросом. И исход
-       теперь записывается в заказ — недоставленное письмо больше не выглядит
-       как отправленное (49ANALQ, 08.09.2026). */
-    after(async () => {
-      try {
-        const notice = await notifyOrderCompleted(order.user, orderId, order.amount, order.isDirectOrder);
-        await recordCompletedNotice({
-          orderId,
-          wbCode: order.wbCode,
-          amount: order.amount,
-          userDisplay: order.user?.username ? `@${order.user.username}` : order.user?.tgId ?? order.user?.vkId ?? "—",
-          robloxUsername: order.robloxUsername,
-          completedAt: order.completedAt,
-          result: notice,
-        });
-      } catch (error) {
-        console.error("[orders/complete] уведомление о выкупе упало:", error);
-        await recordCompletedNotice({
-          orderId,
-          wbCode: order.wbCode,
-          amount: order.amount,
-          userDisplay: order.user?.username ? `@${order.user.username}` : order.user?.tgId ?? order.user?.vkId ?? "—",
-          robloxUsername: order.robloxUsername,
-          completedAt: order.completedAt,
-          result: { delivered: false, bonusDelivered: false, kind: "thanks", channel: order.user?.tgId ? "tg" : order.user?.vkId ? "vk" : "none" },
-        }).catch(() => {});
-      }
-    });
+    // Если процесс остановится до after, запись подхватит фоновая сверка.
+    after(() => deliverCompletion(orderId, completedAt));
     return NextResponse.json({ ok: true });
   }
 
@@ -1991,6 +1944,7 @@ export async function POST(req: NextRequest) {
      робуксов, и терять его нельзя (49ANALQ: три дня тишины и обращение в
      поддержку). Действие идемпотентности не требует — админ жмёт осознанно. */
   if (action === "resend-completed-notice") {
+    if (await completionPending(orderId)) return NextResponse.json({ error: "Доставка ещё проверяется" }, { status: 409 });
     if (order.status !== "COMPLETED") {
       return NextResponse.json({ error: "Заказ ещё не выкуплен" }, { status: 400 });
     }
@@ -2032,42 +1986,10 @@ export async function POST(req: NextRequest) {
     { const rbxBusy = await rbxrubyBusyMessage(orderId); if (rbxBusy) return NextResponse.json({ error: rbxBusy }, { status: 409 }); }
     }
 
-    if (markPurchased) {
-      // Цену списания при ручной покупке никто не сообщает — записываем
-      // ожидаемую по номиналу части и помечаем в заметке, что она расчётная.
-      const assumed = Math.ceil(part.amount / 0.7);
-      await prisma.wbOrderGamepass.update({
-        where: { id: part.id },
-        data: { purchasedAt: new Date(), chargedPrice: part.chargedPrice ?? assumed },
-      });
-      await appendAdminNote(
-        orderId,
-        `[РАЗБИВКА-РУЧНАЯ ${stamp}] часть ${part.position + 1}: GP ${part.gamepassId} отмечена выкупленной (${assumed} R$ расчётно)`,
-      );
-    } else {
-      await prisma.wbOrderGamepass.update({
-        where: { id: part.id },
-        data: { purchasedAt: null, chargedPrice: null },
-      });
-      await appendAdminNote(
-        orderId,
-        `[РАЗБИВКА-РУЧНАЯ ${stamp}] часть ${part.position + 1}: GP ${part.gamepassId} снята отметка выкупа`,
-      );
-    }
-
-    const fresh: StoredPart[] = await prisma.wbOrderGamepass.findMany({
-      where: { orderId },
-      orderBy: { position: "asc" },
-    });
-    const nextPart = nextUnpurchasedPart(fresh);
-    // `gamepassUrl` заказа всегда смотрит на текущую часть — от этого зависят
-    // очередь, живая проверка цены и скрипт покупки.
-    if (nextPart) {
-      await prisma.wbOrder.update({
-        where: { id: orderId },
-        data: { gamepassUrl: `https://www.roblox.com/game-pass/${nextPart.gamepassId}` },
-      });
-    }
+    const fresh = await markManualPart(order, part, markPurchased ? new Date() : null);
+    if (!fresh) return NextResponse.json({ error: "Заказ изменён или заморожен. Обновите карточку." }, { status: 409 });
+    const change = markPurchased ? `отмечена выкупленной (${Math.ceil(part.amount / 0.7)} R$ расчётно)` : "снята отметка выкупа";
+    await appendAdminNote(orderId, `[РАЗБИВКА-РУЧНАЯ ${stamp}] часть ${part.position + 1}: GP ${part.gamepassId} ${change}`);
     cachedCounts = null;
 
     return NextResponse.json({
@@ -2315,14 +2237,20 @@ export async function POST(req: NextRequest) {
           )
         : chargedPrice;
       const money = buildOrderProfitSnapshot(order, settings ?? {}, totalCharged);
-      await moveOrder(prisma, {
-        orderId, from: order.status, fromAny: ["PENDING", "IN_PROGRESS", "ERROR"], to: "COMPLETED",
-        actor: `admin:${actor.displayName}`,
-        data: { buyoutErrorCode: null, purchaseRate: currentRate, purchaserUsername, completedAt: new Date(), priorityAt: null, priorityBy: null, ...(money ?? {}) },
-        extra: { wbCode: order.wbCode, amount: order.amount, gross: totalCharged, why: "buyout" },
+      const completedAt = new Date();
+      const closed = await prisma.$transaction(async tx => {
+        const moved = await moveOrder(tx, {
+          orderId, from: order.status, fromAny: ["PENDING", "IN_PROGRESS", "ERROR"], to: "COMPLETED",
+          where: { userId: order.userId, amount: order.amount },
+          actor: `admin:${actor.displayName}`,
+          data: { buyoutErrorCode: null, purchaseRate: currentRate, purchaserUsername, completedAt, priorityAt: null, priorityBy: null, ...(money ?? {}) },
+          extra: { wbCode: order.wbCode, amount: order.amount, gross: totalCharged, why: "buyout" },
+        });
+        if (moved.moved) await queueCompletion(tx, order, completedAt);
+        return moved.moved;
       });
       cachedCounts = null;
-      notifyOrderCompleted(order.user, orderId, order.amount, order.isDirectOrder ?? false).catch(() => {});
+      if (closed) after(() => deliverCompletion(orderId, completedAt));
       await notifyRetailBuyoutAdmins({
         source: "twa-order",
         wbCode: order.wbCode,
@@ -2341,7 +2269,7 @@ export async function POST(req: NextRequest) {
         chargedPrice: totalCharged,
         basePrice: base,
         balance: purchaseResult.balance,
-        msg: purchaseResult.msg,
+        msg: closed ? purchaseResult.msg : "Покупка прошла, но заказ уже изменён. Не выкупайте повторно. Проверьте историю.",
       });
     }
 

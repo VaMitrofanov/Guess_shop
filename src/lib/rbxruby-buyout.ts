@@ -10,8 +10,7 @@ import { bridgeConfigured, bridgeGamepassById, bridgeSearchGamepasses } from "@/
 import { getGamepassDetails, getRobloxUserById, getUniverseGamepasses, getUserGamepasses, getUserGames } from "@/lib/roblox";
 import { buildOrderProfitSnapshot } from "@/lib/order-profit";
 import { moveOrder, type OrderMoveDb } from "../../bots/shared/order-status";
-import { notifyOrderCompleted } from "@/lib/twa-notify";
-import { recordCompletedNotice } from "@/lib/notice-delivery";
+import { deliverCompletion, queueCompletion } from "@/lib/order-completion";
 import { sendTelegramMessage } from "@/lib/telegram";
 import { buysByRate, summarizeRate, trackRate, type RateBucket, type RateStats, type RateSummary } from "@/lib/rbxruby-rate-stats";
 import { adminTargets, type AdminTopic } from "../../bots/shared/admin-route";
@@ -1059,6 +1058,7 @@ export async function applyRbxrubyState(orderId: string, info: RbxrubyOrder): Pr
 
   if (info.status === "Completed") {
     let note = "";
+    const completedAt = new Date();
     const result = await prisma.$transaction(async tx => {
       if (!await recordResult(orderId, info.orderId, info, tx)) return "noop";
       if (!["PENDING", "IN_PROGRESS", "ERROR"].includes(order.status)) return "closed";
@@ -1094,13 +1094,14 @@ export async function applyRbxrubyState(orderId: string, info: RbxrubyOrder): Pr
       const moved = await moveOrder(tx, {
         orderId, from: order.status, to: "COMPLETED", where: { updatedAt: order.updatedAt }, actor: ACTOR_STATUS, reason: "выкуплен через RBXRUBY",
         data: {
-          buyoutErrorCode: null, completedAt: new Date(), priorityAt: null, priorityBy: null,
+          buyoutErrorCode: null, completedAt, priorityAt: null, priorityBy: null,
           purchaserUsername: info.buyerRobloxUsername ?? ACTOR,
           ...(money ?? {}),
         },
         extra: { wbCode: order.wbCode, amount: order.amount, extId: info.orderId, usd: info.price, rate: info.rate, seller: info.buyerRobloxUsername },
       });
       if (!moved.moved) throw new Error("RBXRUBY: заказ изменился при закрытии");
+      await queueCompletion(tx, order, completedAt);
       note = `выкуплен через RBXRUBY: $${info.price ?? "?"} по ${info.rate ?? "?"}$/1k${info.buyerRobloxUsername ? `, аккаунт ${info.buyerRobloxUsername}` : ""}`;
       return "done";
     });
@@ -1115,17 +1116,7 @@ export async function applyRbxrubyState(orderId: string, info: RbxrubyOrder): Pr
     }
     await addNote(orderId, note).catch(error => console.warn("[rbxruby] заметка", error));
     if (result === "part") return "completed";
-    const userDisplay = order.user?.username ? `@${order.user.username}` : order.user?.tgId ?? order.user?.vkId ?? "—";
-    try {
-      const notice = await notifyOrderCompleted(order.user, orderId, order.amount, order.isDirectOrder);
-      await recordCompletedNotice({ orderId, wbCode: order.wbCode, amount: order.amount, userDisplay, robloxUsername: order.robloxUsername, completedAt: order.completedAt, result: notice });
-    } catch (e) {
-      console.error("[rbxruby] уведомление о выкупе упало:", e);
-      await recordCompletedNotice({
-        orderId, wbCode: order.wbCode, amount: order.amount, userDisplay, robloxUsername: order.robloxUsername, completedAt: order.completedAt,
-        result: { delivered: false, bonusDelivered: false, kind: "thanks", channel: order.user?.tgId ? "tg" : order.user?.vkId ? "vk" : "none" },
-      }).catch(() => {});
-    }
+    await deliverCompletion(orderId, completedAt).catch(error => console.error("[rbxruby] проверит очередь", error));
     return "completed";
   }
 

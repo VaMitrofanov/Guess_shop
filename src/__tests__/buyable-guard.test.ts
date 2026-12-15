@@ -48,7 +48,7 @@ describe("пути выкупа под гардом", () => {
   });
 
   it("TWA отметка части разбивки", () => {
-    expectGuardBefore(block(route, 'if (action === "mark-split-part")', 'if (action === "reject")'), "purchasedAt: new Date()");
+    expectGuardBefore(block(route, 'if (action === "mark-split-part")', 'if (action === "reject")'), "await markManualPart");
   });
 
   it("TWA скрипт ручной покупки", () => {

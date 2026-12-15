@@ -145,3 +145,6 @@
 - Ожидание после выкупа и коды — bots/shared/robux-wait.ts, robux-eta.ts и completed-messages.ts.
 - Инструкция и полномочия — bots/shared/pa-ai-support.ts, support-workflow.ts, support-ai.ts и bots/tg/support-ai-direct.ts.
 - Повтор результата поставщика — src/lib/rbxruby-buyout.ts и src/__tests__/rbxruby-result.test.ts.
+
+- Закрытие TWA, отметка части и восстановление уведомления Web — src/lib/order-completion.ts,
+  запуск сверки через src/instrumentation.ts. Связаны src/lib/rbxruby-buyout.ts и src/app/api/twa/orders/route.ts.
