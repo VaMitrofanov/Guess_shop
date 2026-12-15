@@ -150,3 +150,7 @@
   запуск сверки через src/instrumentation.ts. Связаны src/lib/rbxruby-buyout.ts и src/app/api/twa/orders/route.ts.
 
 Проверка домена витрины — метки в `src/app/page.tsx` и файл `public/.well-known/oplata-verify.txt` ([описание](blocks/client-path.md)).
+
+- Обзор смены и значки статусов — `src/components/admin/overview/shift.tsx` и
+  `shift.module.css`. Проверять вместе с Dashboard, HomeV3Twa, OrdersScreen,
+  TwaApp, overview-screen, home-v3 и orders-workspace ([описание](blocks/order-core.md#обзор-смены)).

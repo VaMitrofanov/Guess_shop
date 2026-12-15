@@ -1,4 +1,6 @@
 "use client";
+import { StatusIcon } from "@/components/admin/overview/shift";
+import { SlidersHorizontal } from "lucide-react";
 import { basketLabel } from "@/lib/wb-basket";
 import { flagsConfirmText } from "@/lib/order-signals";
 import { collapseFeed, orderChronology, orderFeed, orderHeadline, orderNow, orderStateWord, type ChronologyJourneyItem } from "@/lib/order-feed";
@@ -2484,7 +2486,7 @@ function BuyerHistory({ order, token, active, platform, shortName, onContact }: 
 
 /* ───────────── OrderCard — compact layout ───────────── */
 function OrderCard({
-  order, token, currentTab, exiting, onRunAction, onSaveNote, onPurchaseDone, onToggleFavorite, onTogglePriority, onMoved, live: listPrice, solo, packDupIn,
+  openSettings, onSettingsConsumed, order, token, currentTab, exiting, onRunAction, onSaveNote, onPurchaseDone, onToggleFavorite, onTogglePriority, onMoved, live: listPrice, solo, packDupIn,
 }: {
   order: Order;
   /** Тот же пасс стоит в другом заказе этой очереди — код того заказа. */
@@ -2495,6 +2497,8 @@ function OrderCard({
      рисует поиск по коду. Всё, что в ленте договаривает окружение (вкладка
      называет состояние, шапка аккордеона «Готово» — покупателя), здесь обязано
      быть на самой карточке. */
+  openSettings?: boolean;
+  onSettingsConsumed?: () => void;
   solo?: boolean;
   exiting: boolean;
   onRunAction: (action: string, reason?: string) => Promise<ActionResult>;
@@ -2519,7 +2523,7 @@ function OrderCard({
   const [rejectOpen, setRejectOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [sheetExpanded, setSheetExpanded] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(!!openSettings);
   /* 📨 Инструкция покупателю — своя кнопка карточки (28.10.2026). Раньше
      пряталась в «Инструментах пасса», и о ней не знали. */
   const [instrOpen, setInstrOpen] = useState(false);
@@ -2944,6 +2948,7 @@ function OrderCard({
   const summary = () => (
     <>
       <span className="twa-oc-top">
+        <StatusIcon order={order} />
         <b style={{ color: tabBadge?.color ?? sourceMeta?.color ?? C.accent }}>
           {tabBadge?.label ?? sourceMeta?.label ?? order.orderSource}
         </b>
@@ -3115,7 +3120,7 @@ function OrderCard({
       )}
       <button type="button" className="twa-oc-more twa-oc-set twa-press-sm" aria-label="Настройка заказа"
         onClick={() => { haptic.select(); setMenuOpen(true); }}>
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="18" r="2" /></svg>
+        <SlidersHorizontal size={20} aria-hidden="true" />
       </button>
     </div>
   );
@@ -3172,7 +3177,7 @@ function OrderCard({
         )}
         <button type="button" className="twa-oc-more twa-oc-set twa-press-sm" aria-label="Настройка заказа"
           onClick={e => { e.stopPropagation(); haptic.select(); setMenuOpen(true); }}>
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="18" r="2" /></svg>
+          <SlidersHorizontal size={20} aria-hidden="true" />
         </button>
         {/* Главное действие — справа, крупное и отдельно от ID (16.11.2026):
             «Выкуплено» шлёт уведомление клиенту, промах по нему дорогой. */}
@@ -3217,10 +3222,11 @@ function OrderCard({
       splitIds={splitIds}
       grossAmount={dirtyAmount}
       busy={primaryBusy}
-      onClose={() => setMenuOpen(false)}
+      onClose={() => { setMenuOpen(false); onSettingsConsumed?.(); }}
       onCopy={(text, label) => copyAnd(text, "pass", label)}
       onPick={id => {
         setMenuOpen(false);
+        onSettingsConsumed?.();
         /* Формы досье: открываем сам лист, нужную форму в нём — и ведём к ней
            глаз. Лист разворачиваем на весь экран: формы живут в его конце, и
            на 76 % высоты половина из них осталась бы за краем. */
@@ -3276,6 +3282,7 @@ function OrderCard({
 
       <div ref={sheetBodyRef} className="twa-os-head">
         <span className="twa-oc-top">
+          <StatusIcon order={order} />
           {sourceMeta && <b style={{ color: sourceMeta.color }}>{sourceMeta.label}</b>}
           {tabBadge && tabBadge.label !== sourceMeta?.label && <b style={{ color: tabBadge.color }}>{tabBadge.label}</b>}
           {/* С кольцом в паспорте «выкуплен когда · кто» — третьим моментом под ником. */}
@@ -4107,7 +4114,7 @@ function SearchProfileCard({ user, orders }: {
    Main screen
    ───────────────────────────────────────────────────────────────────────── */
 export default function OrdersScreen({
-  token, onActionDone, initialQuery, initialTab, initialCreate, initialExport, initialFocusSearch, onInitialQueryConsumed, onOpenDelivery,
+  token, onActionDone, initialEditId, initialQuery, initialTab, initialCreate, initialExport, initialFocusSearch, onInitialQueryConsumed, onOpenDelivery,
 }: {
   /** «＋» → «ID очереди»: открыть выгрузку сразу. */
   initialExport?: boolean;
@@ -4115,6 +4122,7 @@ export default function OrdersScreen({
   initialFocusSearch?: boolean;
   token: string;
   onActionDone?: () => void;
+  initialEditId?: string;
   initialQuery?: string;
   /** Найденный заказ DBS открывается на своём экране — с тем же запросом. */
   onOpenDelivery?: (query: string) => void;
@@ -4145,6 +4153,7 @@ export default function OrdersScreen({
     return () => { alive = false; };
   }, [token]);
   const [query, setQuery] = useState(initialQuery ?? "");
+  const [editTarget, setEditTarget] = useState(initialEditId);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
   useEffect(() => { setRecentSearches(loadRecentSearches("twa")); }, []);
   // Вкладка «Все»: по умолчанию хронологическая лента (новые сверху),
@@ -5271,6 +5280,9 @@ export default function OrdersScreen({
                 выглядела ровно так же, как в своём разделе. */}
             {query && searchMode === "spotlight" && allOrders[0] && (
               <OrderCard
+                onSettingsConsumed={() => setEditTarget(undefined)}
+                openSettings={editTarget === allOrders[0].id}
+                key={allOrders[0].id}
                 order={allOrders[0]}
                 token={token}
                 currentTab={orderToTab(allOrders[0])}
@@ -5368,6 +5380,8 @@ export default function OrdersScreen({
                   <OrderCard
                     order={order}
                     token={token}
+                    onSettingsConsumed={() => setEditTarget(undefined)}
+                    openSettings={editTarget === order.id}
                     currentTab={query ? orderToTab(order) : isAttentionView ? "ATTENTION" : filter}
                     live={liveMap[gpLiveKey(order)]}
                     packDupIn={packDup.get(order.id) ?? null}

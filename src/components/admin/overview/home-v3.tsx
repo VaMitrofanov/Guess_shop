@@ -1,6 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type ComponentType, type ReactNode } from "react";
+import { Shift } from "./shift";
+import shift from "./shift.module.css";
+import type { AdminOverview } from "@/types/admin-overview";
+import orderStyles from "../orders/orders.module.css";
+import NewOrderDialog from "../orders/new-order-dialog";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -21,7 +26,7 @@ import styles from "./home-v3.module.css";
 import { SpecRing, SplitChip } from "@/components/wait-ring";
 
 /* ─────────────────────────────────────────────────────────────────────────────
-   Главная «Сейчас» — версия 3 мокапа (29.11.2026): поиск → автовыкуп с
+   Обзор смены: поиск → сводка очереди → автовыкуп с
    расчётом по цене → «Сделать» (полосы разделов, клик = полный раздел) →
    «В фоне» → «Ещё». Тексты полос — `home-sections.ts` (общий с TWA),
    цвета — `section-colors.ts`.
@@ -39,8 +44,9 @@ const ICONS: Record<SectionId, SectionIcon> = {
 export type HomeOpen = SectionId | null;
 
 export default function HomeV3({
-  first, codes, awaitingPass, onToast, onChanged, renderSection, more,
+  overview, first, codes, awaitingPass, onToast, onChanged, renderSection, more,
 }: {
+  overview: AdminOverview;
   first: FirstInLine | null;
   codes: PendingCodeOrders | null | undefined;
   awaitingPass: { orders: number; stale: number } | null;
@@ -56,6 +62,7 @@ export default function HomeV3({
   const [claims, setClaims] = useState<number | null>(null);
   const [open, setOpen] = useState<HomeOpen>(null);
   const [moreOpen, setMoreOpen] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
   const [q, setQ] = useState("");
 
   useEffect(() => {
@@ -86,15 +93,25 @@ export default function HomeV3({
   return (
     <div className={styles.home}>
       <header className={styles.head}>
-        <h1>Сейчас</h1>
-        <form className={styles.search} onSubmit={(e) => { e.preventDefault(); if (q.trim()) router.push(`/admin/orders?q=${encodeURIComponent(q.trim())}`); }}>
+        <h1>Обзор смены</h1>
+        <form className={styles.search} onSubmit={(e) => { e.preventDefault(); if (q.trim()) router.push(`/admin/orders?slice=ALL&q=${encodeURIComponent(q.trim())}`); }}>
           <Search size={18} aria-hidden="true" />
           <input value={q} onChange={(e) => setQ(e.target.value)} aria-label="Найти заказ" placeholder="Найти заказ: код WB, ник, пасс, DIR-…" />
-          <kbd>⌘K</kbd>
+          {q.trim() ? <button className={shift.find} type="submit">Найти</button> : <kbd>⌘K</kbd>}
         </form>
+        <button className={shift.create} type="button" onClick={() => setCreating(true)}>＋ Новый заказ</button>
       </header>
+      {creating && <div className={orderStyles.paletteScope}><NewOrderDialog onClose={() => setCreating(false)} onToast={onToast}
+        onCreated={code => { setCreating(false); onChanged(); router.push("/admin/orders?slice=ALL&q=" + encodeURIComponent(code)); }} /></div>}
+      <Shift desktop={overview} first={first} rbx={rbx} queue={overview.slices.slices.BUYOUT}
+        errors={overview.slices.slices.ERROR.orders} diff={overview.diff}
+        go={target => router.push(target === "AUTO" ? "/admin/rbxruby" : "/admin/orders?slice=" + target)}
+        order={(code, id, edit) => router.push(`/admin/orders?slice=ALL&q=${encodeURIComponent(code)}&order=${encodeURIComponent(id)}${edit ? "&edit=1" : ""}`)} />
 
-      <RbxHero rbx={rbx} onSaved={setRbx} onToast={onToast} />
+      {rbx?.configured && <details>
+        <summary style={{ cursor: "pointer", color: "#c8b9ff" }}>Сток и расчёт по курсу</summary>
+        <RbxHero rbx={rbx} onSaved={setRbx} onToast={onToast} />
+      </details>}
 
       <section className={styles.block} aria-label="Сделать">
         <h2>Сделать</h2>

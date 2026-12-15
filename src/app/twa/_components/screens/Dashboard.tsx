@@ -21,7 +21,7 @@ import type { FirstInLine } from "@/types/first-in-line";
 import type { VkNeedsHuman } from "@/types/vk-needs-human";
 import FirstInLineBlock from "../FirstInLineBlock";
 import { RbxrubyDirectTwa } from "../RbxrubyTwa";
-import HomeV3Twa from "../HomeV3Twa";
+import HomeV3Twa, { HomeSearch } from "../HomeV3Twa";
 import BuyoutFocus from "../BuyoutFocus";
 import type { OverviewDiff, OverviewFeedRow } from "@/types/admin-overview";
 import type { WbDeliveryQueueSnapshot } from "@/types/wb-delivery";
@@ -122,7 +122,7 @@ export default function Dashboard({
   onOpenDelivery,
 }: {
   token: string;
-  onOpenOrders?: (query?: string, tab?: OrdersTab) => void;
+  onOpenOrders?: (query?: string, tab?: OrdersTab, editId?: string) => void;
   onOpenInbox?: () => void;
   onOpenDelivery?: (focus?: WbDeliveryFocus | null) => void;
   onCreateOrder?: (mode: "manual" | "direct") => void;
@@ -207,8 +207,13 @@ export default function Dashboard({
   /* ⚡ «Первым делом» — общий компонент (`FirstInLineBlock`): тот же блок стоит
      на экране «Выкупы», и копия здесь неизбежно разошлась бы с ним. */
 
-  if (loading) return <Skeleton />;
-  if (!data) return <ErrorState onRetry={() => void load(true)} />;
+  const search = <HomeSearch onSearch={q => onOpenOrders?.(q)} />;
+  if (loading || !data) return (
+    <div className="twa-liquid-dashboard">
+      {search}
+      {loading ? <Skeleton /> : <ErrorState onRetry={() => void load(true)} />}
+    </div>
+  );
 
   const { buyout, errors, awaitingLink, held, inbox, dbs } = data;
   const totalCodes = data.codes.reduce((sum, code) => sum + code.count, 0);
@@ -234,7 +239,7 @@ export default function Dashboard({
 
   return (
     <div className="twa-liquid-dashboard twa-fade-in">
-      {/* Поиск переехал в 🔍 шапки — он один на все экраны (21.10). */}
+      {search}
       {!data.apiAvailable && (
         <div className="twa-liquid-alert">
           <CircleAlert size={19} />
@@ -242,27 +247,15 @@ export default function Dashboard({
         </div>
       )}
 
-      {/* ⏱ Старейшие в очереди — плитки «кольцо в эстафете» (30.11.2026): в кольце —
-          сколько заказ уже у нас, под кодом серым — сколько был у покупателя. */}
-      {(data.oldestQueue?.length ?? 0) > 0 && (
-        <div className="twa-oldest" role="list" aria-label="Старейшие в очереди">
-          {data.oldestQueue!.map(o => {
-            const split = waitSplit({ status: o.status, createdAt: o.createdAt, pendingAt: o.pendingAt, readyAt: o.readyAt, completedAt: null });
-            return (
-              <button key={o.wbCode} type="button" role="listitem" className="twa-oldest-tile twa-press-sm" onClick={() => onOpenOrders?.(o.wbCode)}>
-                <WaitRing split={split} size={56} />
-                <b>{o.wbCode}</b>
-                <small>+{fmtSpan(split.clientMs)}</small>
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      {/* ── Главная «Сейчас», версия 3 мокапа (29.11.2026): поиск → автовыкуп с
+      {/* ── Обзор смены: поиск → сводка → автовыкуп с
           расчётом по цене → «Сделать» → «В фоне». Тап по полосе открывает раздел. */}
       <HomeV3Twa
         token={token}
+        queue={buyout}
+        errors={errors.count}
+        diff={data.shift?.diff}
+        onQueue={openOrders}
+        onEdit={(code, id) => onOpenOrders?.(code, undefined, id)}
         first={fil}
         codes={codeOrders}
         wbClaims={data.openClaims?.total ?? null}
@@ -350,6 +343,23 @@ export default function Dashboard({
           />
         ) : null}
       />
+
+      {/* ⏱ Старейшие в очереди — плитки «кольцо в эстафете» (30.11.2026): в кольце —
+          сколько заказ уже у нас, под кодом серым — сколько был у покупателя. */}
+      {(data.oldestQueue?.length ?? 0) > 0 && (
+        <div className="twa-oldest" role="list" aria-label="Старейшие в очереди">
+          {data.oldestQueue!.map(o => {
+            const split = waitSplit({ status: o.status, createdAt: o.createdAt, pendingAt: o.pendingAt, readyAt: o.readyAt, completedAt: null });
+            return (
+              <button key={o.wbCode} type="button" role="listitem" className="twa-oldest-tile twa-press-sm" onClick={() => onOpenOrders?.(o.wbCode)}>
+                <WaitRing split={split} size={56} />
+                <b>{o.wbCode}</b>
+                <small>+{fmtSpan(split.clientMs)}</small>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* ── 3. Ориентир: всё открытое — числами ─────────────────────────── */}
       <div className="twa-section-label twa-ori-label">
@@ -655,9 +665,9 @@ function ShiftBlock({
 function Skeleton() {
   // Подпись в заглушке: без неё пустые серые блоки читались как «сломалось».
   return (
-    <div className="twa-liquid-dashboard" aria-busy="true">
+    <div className="twa-liquid-dashboard" style={{padding:0}} aria-busy="true">
       <div style={{ color: C.textTertiary, fontSize: 14, padding: "2px 4px" }}>Считаем очередь и смену…</div>
-      {[49, 210, 150, 96].map((height, index) => <div key={index} className="twa-liquid-skeleton" style={{ height, opacity: 0.82 - index * 0.1 }} />)}
+      {[210, 150, 96].map((height, index) => <div key={index} className="twa-liquid-skeleton" style={{ height, opacity: 0.82 - index * 0.1 }} />)}
     </div>
   );
 }

@@ -1,4 +1,6 @@
 "use client";
+import { StatusIcon } from "@/components/admin/overview/shift";
+import { SlidersHorizontal } from "lucide-react";
 import BasketChip from "./basket-chip";
 import { ClientLine, Headline, StateWord } from "./order-signals";
 import { flagsConfirmText } from "@/lib/order-signals";
@@ -1109,6 +1111,7 @@ export default function OrdersWorkspace({
                     leaving={leaving.has(order.id)}
                     onOpen={() => { setCursor(index); setOpenId(order.id); setMode("split"); }}
                     onPrimary={() => void runPrimary(order)}
+                    onEdit={() => { setCursor(index); setEditId(order.id); }}
                     onPriority={() => void togglePriority(order)}
                   />
                 ))}
@@ -1571,6 +1574,7 @@ function OrderRow({
       {/* 🏷 Сигналы (пометки, заморозка) — первыми в колонке «что с заказом»:
           это и есть его состояние, а не приписка к коду. */}
       <span className={styles.flag} style={{ color: flag ? TONE_COLOR[flag.tone] : "var(--o-muted)" }} title={flag?.text}>
+        <StatusIcon order={order} />
         <StateWord order={order} />
         {order.heldAt || (!flag && orderStateWord(order)) ? null : (flag?.text ?? "—")}
         {order.rbx?.label && <small className={order.rbx.auto ? styles.rbxMarkAuto : styles.rbxMark}>{order.rbx.auto ? "🤖 " : "руками: "}{order.rbx.label}</small>}
@@ -1610,7 +1614,7 @@ function OrderRow({
           title="Правка: ник, геймпасс, номинал, заметка (I)"
           aria-label={`Править заказ ${order.wbCode}`}
         >
-          ✎
+          <SlidersHorizontal size={16} />
         </button>
         <button type="button" className={`${styles.mini} ${styles.miniQuiet}`} onClick={onOpen} aria-label="Открыть досье">›</button>
       </span>
@@ -1621,7 +1625,7 @@ function OrderRow({
 /* ── Карточка очереди ─────────────────────────────────────────────────────── */
 
 function QueueCard({
-  order, index, live, packDupIn, selected, cursor, open, busy, leaving, onOpen, onPrimary, onPriority,
+  order, index, live, packDupIn, selected, cursor, open, busy, leaving, onOpen, onPrimary, onPriority, onEdit,
 }: {
   order: AdminOrder;
   index: number;
@@ -1635,6 +1639,7 @@ function QueueCard({
   onOpen: () => void;
   onPrimary: () => void;
   onPriority: () => void;
+  onEdit: () => void;
 }) {
   const lane = laneOf(order);
   const badge = orderBadge(order);
@@ -1667,6 +1672,7 @@ function QueueCard({
           : <span className={styles.age} style={{ color: TONE_COLOR[ageTone(basis)] }}>{fmtAge(basis)}</span>}
         {badge && <span style={{ color: TONE_COLOR[badge.tone] }}>{badge.label}</span>}
         <BasketChip risk={order.risk} />
+        <StatusIcon order={order} />
         <StateWord order={order} />
         <span className={styles.code} style={{ marginLeft: "auto" }}>{order.wbCode}</span>
       </button>
@@ -1686,8 +1692,8 @@ function QueueCard({
       </div>
       {/* Ряд действий рисуется и без главного действия: «⚡ вперёд очереди»
           нужно ровно там, где заказ ничем не закрыть прямо сейчас. */}
-      {(action || !isHeld(order)) && (
-        <div className={styles.cardActions}>
+      <div className={styles.cardActions}>
+          <button type="button" className={styles.mini} onClick={onEdit} aria-label={`Править заказ ${order.wbCode}`}><SlidersHorizontal size={16} /></button>
           {action && (
             <button
               type="button"
@@ -1711,7 +1717,6 @@ function QueueCard({
             </button>
           )}
         </div>
-      )}
     </div>
   );
 }

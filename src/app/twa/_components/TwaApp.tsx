@@ -156,6 +156,7 @@ export default function TwaApp() {
   // «Новый заказ» на главной раньше вёл на вкладку NEW (лента заказов, ждущих
   // ссылку) — экран менялся, ничего не происходило. Теперь тот же тап открывает
   // форму создания, которая уже живёт в Заказах.
+  const [orderEditId, setOrderEditId] = useState<string>();
   const [ordersCreatePreload, setOrdersCreatePreload] = useState<"manual" | "direct" | null>(null);
   const [wbTabPreload,       setWbTabPreload]       = useState<"analytics" | "reviews" | "codes">("analytics");
   const [ordersExportPreload, setOrdersExportPreload] = useState(false);
@@ -492,12 +493,12 @@ export default function TwaApp() {
       {/* Content */}
       <div className="twa-liquid-content" style={{ flex: 1, overflowY: "auto", WebkitOverflowScrolling: "touch" }}>
         {screen === "dashboard"  && <Dashboard      {...sp}
-          onOpenOrders={(query, tab) => { setOrderQueryPreload(query ?? ""); setOrdersTabPreload(tab ?? ""); setScreen("orders"); }}
+          onOpenOrders={(query, tab, editId) => { setOrderEditId(editId); setOrderQueryPreload(query ?? ""); setOrdersTabPreload(tab ?? ""); setScreen("orders"); }}
           onOpenInbox={() => { setWbTabPreload("reviews"); setScreen("wb"); }}
           onOpenDelivery={(focus) => { setDeliveryFocusPreload(focus ?? null); setDeliveryQueryPreload(""); setScreen("delivery"); }}
           onCreateOrder={(mode) => { setOrdersCreatePreload(mode); setScreen("orders"); }}
         />}
-        {screen === "orders"     && <OrdersScreen   {...sp} onActionDone={refreshBadge} initialQuery={orderQueryPreload} initialTab={ordersTabPreload} initialCreate={ordersCreatePreload} initialExport={ordersExportPreload} initialFocusSearch={ordersFocusPreload} onInitialQueryConsumed={() => { setOrderQueryPreload(""); setOrdersTabPreload(""); setOrdersCreatePreload(null); setOrdersExportPreload(false); setOrdersFocusPreload(false); }} onOpenDelivery={(q) => { setDeliveryQueryPreload(q); setDeliveryFocusPreload(null); setScreen("delivery"); }} />}
+        {screen === "orders"     && <OrdersScreen   {...sp} onActionDone={refreshBadge} initialEditId={orderEditId} initialQuery={orderQueryPreload} initialTab={ordersTabPreload} initialCreate={ordersCreatePreload} initialExport={ordersExportPreload} initialFocusSearch={ordersFocusPreload} onInitialQueryConsumed={() => { setOrderEditId(undefined); setOrderQueryPreload(""); setOrdersTabPreload(""); setOrdersCreatePreload(null); setOrdersExportPreload(false); setOrdersFocusPreload(false); }} onOpenDelivery={(q) => { setDeliveryQueryPreload(q); setDeliveryFocusPreload(null); setScreen("delivery"); }} />}
         {screen === "wb"         && <WbScreen       key={wbTabPreload} {...sp} initialTab={wbTabPreload} />}
         {screen === "delivery"   && <WbDeliveryScreen {...sp} initialFocus={deliveryFocusPreload} initialQuery={deliveryQueryPreload} />}
         {screen === "rbxruby"    && <RbxrubyScreen {...sp} />}

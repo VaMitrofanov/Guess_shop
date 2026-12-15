@@ -65,7 +65,7 @@
   "src/app/api/twa/drain/route.ts|@typescript-eslint/no-explicit-any": 8,
   "src/app/api/twa/intents/route.ts|@typescript-eslint/no-explicit-any": 6,
   "src/app/api/twa/orders/enrich/route.ts|@typescript-eslint/no-explicit-any": 12,
-  "src/app/api/twa/orders/route.ts|@typescript-eslint/no-explicit-any": 55,
+  "src/app/api/twa/orders/route.ts|@typescript-eslint/no-explicit-any": 53,
   "src/app/api/twa/predict/route.ts|@typescript-eslint/no-explicit-any": 4,
   "src/app/api/twa/roblox-account/purchase/route.ts|@typescript-eslint/no-explicit-any": 10,
   "src/app/api/twa/system/route.ts|@typescript-eslint/no-explicit-any": 1,

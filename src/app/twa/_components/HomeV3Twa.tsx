@@ -5,6 +5,8 @@ import {
   ArrowRight, ChevronRight, EyeOff, MessageCircle, MessageSquareWarning,
   Puzzle, RefreshCw, Search, Ticket, Undo2, Zap,
 } from "lucide-react";
+import { Shift } from "@/components/admin/overview/shift";
+import type { OverviewDiff } from "@/types/admin-overview";
 import { FavoriteIcon, RaiseIcon } from "@/components/icons/order-marks";
 import { favoriteCard, favoritesUrl, FAVORITES_HOME_LIMIT, type FavoriteOrderRow } from "@/lib/favorites-view";
 import type { FirstInLine } from "@/types/first-in-line";
@@ -33,10 +35,28 @@ const ICONS: Record<SectionId, SectionIcon> = {
   rebuy: RefreshCw, pinned: RaiseIcon, hidden: EyeOff, wbReturns: Undo2, awaitingPass: Puzzle, favorites: FavoriteIcon,
 };
 
+export function HomeSearch({ onSearch }: { onSearch: (q: string) => void }) {
+  const [q, setQ] = useState("");
+  return (
+      <form onSubmit={(e) => { e.preventDefault(); if (q.trim()) onSearch(q.trim()); }}
+        style={{ display: "flex", alignItems: "center", gap: 8, background: "rgba(255,255,255,0.07)", borderRadius: 12, padding: "0 12px", height: 46 }}>
+        <Search size={17} color={C.textSecondary} aria-hidden="true" />
+        <input value={q} onChange={(e) => setQ(e.target.value)} aria-label="Найти заказ" placeholder="Найти заказ: код, ник, пасс" enterKeyHint="search"
+          style={{ background: "transparent", border: 0, color: C.textPrimary, font: "inherit", fontSize: 16, outline: "none", flexGrow: 1, minWidth: 0 }} />
+        {q.trim() && <button type="submit" aria-label="Искать" style={{ color: "#c8b9ff", padding: 10 }}><ArrowRight size={18} /></button>}
+      </form>
+  );
+}
+
 export default function HomeV3Twa({
-  token, first, codes, wbClaims, awaitingPass, onSearch, onOpenWbClaims, onOpenAwaiting, onOpenFavorites, onChanged, renderSection,
+  token, queue, errors, diff, onQueue, onEdit, first, codes, wbClaims, awaitingPass, onSearch, onOpenWbClaims, onOpenAwaiting, onOpenFavorites, onChanged, renderSection,
 }: {
   token: string;
+  queue: { orders: number; gross: number };
+  errors: number;
+  diff?: OverviewDiff;
+  onQueue: (target: "BUYOUT" | "ERROR") => void;
+  onEdit: (code: string, id: string) => void;
   first: FirstInLine | null;
   codes: PendingCodeOrders | null | undefined;
   wbClaims: number | null;
@@ -52,7 +72,6 @@ export default function HomeV3Twa({
   const auth = useMemo(() => ({ Authorization: `Bearer ${token}` }), [token]);
   const [rbx, setRbx] = useState<RbxrubyOverviewView | null>(null);
   const [open, setOpen] = useState<SectionId | null>(null);
-  const [q, setQ] = useState("");
 
   useEffect(() => {
     let alive = true;
@@ -79,14 +98,13 @@ export default function HomeV3Twa({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18, color: C.textPrimary }}>
-      <form onSubmit={(e) => { e.preventDefault(); if (q.trim()) onSearch(q.trim()); }}
-        style={{ display: "flex", alignItems: "center", gap: 8, background: "rgba(255,255,255,0.07)", borderRadius: 12, padding: "0 12px", height: 46 }}>
-        <Search size={17} color={C.textSecondary} aria-hidden="true" />
-        <input value={q} onChange={(e) => setQ(e.target.value)} aria-label="Найти заказ" placeholder="Найти заказ: код, ник, пасс" enterKeyHint="search"
-          style={{ background: "transparent", border: 0, color: C.textPrimary, font: "inherit", fontSize: 16, outline: "none", flexGrow: 1, minWidth: 0 }} />
-      </form>
-
-      <RbxHeroTwa rbx={rbx} auth={auth} onSaved={setRbx} />
+      <Shift first={first} rbx={rbx} queue={queue} errors={errors} diff={diff}
+        go={target => { if (target === "AUTO") window.dispatchEvent(new Event("rbxruby:open")); else onQueue(target); }}
+        order={(code, id, edit) => edit ? onEdit(code, id) : onSearch(code)} />
+      {rbx?.configured && <details>
+        <summary style={{ color: "#c8b9ff" }}>Сток и расчёт по курсу</summary>
+        <RbxHeroTwa rbx={rbx} auth={auth} onSaved={setRbx} />
+      </details>}
 
       <section aria-label="Сделать" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>Сделать</h2>

@@ -278,6 +278,7 @@ export default function OverviewScreen({
           Полосы разделов → клик открывает полный раздел прямо здесь. Старые
           блоки (дорожки, «пока вас не было», система, витрина) — в «Ещё». */}
       <HomeV3
+        overview={data}
         first={fil}
         codes={data.codeOrders}
         awaitingPass={{ orders: link.orders, stale: link.stale }}
