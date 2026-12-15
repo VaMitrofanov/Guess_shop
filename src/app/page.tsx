@@ -23,6 +23,7 @@ import styles from "./storefront2.module.css";
 // metadataBase, то есть от канонического хоста (apex).
 export const metadata: Metadata = {
   alternates: { canonical: "/" },
+  other: { "cryptoproc-verify": "cp_6a8f9d2c4e5b" },
 };
 
 // Тексты первого экрана зависят от серверного режима выдачи кодов
