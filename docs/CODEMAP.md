@@ -148,3 +148,5 @@
 
 - Закрытие TWA, отметка части и восстановление уведомления Web — src/lib/order-completion.ts,
   запуск сверки через src/instrumentation.ts. Связаны src/lib/rbxruby-buyout.ts и src/app/api/twa/orders/route.ts.
+
+Проверка домена витрины — метки в `src/app/page.tsx` и файл `public/.well-known/oplata-verify.txt` ([описание](blocks/client-path.md)).
