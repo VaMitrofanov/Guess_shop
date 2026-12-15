@@ -38,13 +38,12 @@ import {
 } from "../shared/support-intake";
 import { REVOKED_CODE_REFUSAL, isRevokedCode } from "../shared/wb-code-revocation";
 import { pendingLink, pendingReview, explicitReviewAt, pendingPhotoKind, pendingRejectionReason, pendingReviewRejectReason, linkFailCounts, pendingDirectFlow, pendingDirectPaymentEmail, pendingNickEdit, pendingPaymentDetails, pendingPaymentScreenshot, pendingRobloxNick, pendingApiKey, pendingDirectKey, heldGameKeys, keyOwnerSwitch, keyAsks, keyWaitMisses, questPlans, type LinkFailState, type DirectFlowState, type LinkState } from "./session";
-import { getGamepassDetails, getGamepassProductInfo, purchaseGamepassVerified, getRobuxBalance, resetPurchaseCsrf, keyOwnerName } from "../shared/roblox";
+import { getGamepassDetails, getGamepassProductInfo, purchaseGamepassVerified, getRobuxBalance, resetPurchaseCsrf } from "../shared/roblox";
 import { buildGamepassPurchaseScript, gamepassPageUrl } from "../shared/roblox-purchase-script";
 import { ownedFromSearch, searchGamepassesByNick, type GamepassSearchOutcome } from "../shared/gamepass-search";
-import { parseExperienceRef, type GamesVisibility } from "../shared/roblox-owned-games";
+import { parseExperienceRef } from "../shared/roblox-owned-games";
 import {
   createTargetsFor,
-  planFromOwned,
   targetsToCreate,
   type CheckPlan,
   type OwnedPass,
@@ -59,26 +58,22 @@ import {
   questKeyFailScreen,
   questKeyScreen,
   questKeyWorkingText,
-  questStoredKeyWorkingText,
-  questNoAccountScreen,
   type QuestScreen,
 } from "../shared/gamepass-quest";
 import { gamepassAutocreateEnabled } from "../shared/gamepass-autocreate-flag";
 import { gateCheckLines, SUB_GATE_WHY, subGateOrderText } from "../shared/sub-gate";
 import {
   createPassesByKey,
-  createPassesWithStoredKey,
   hasStoredKeyFor,
   looksLikeApiKey,
-  recordAutocreateTrace,
 } from "../shared/gamepass-autocreate";
-import { keyCreateSuccessText, keyCreateVerdict, keyOtherAccountVerdict, keyParkedVerdict, keyStoredVerdict } from "../shared/gamepass-create-messages";
-import { operatorWroteRecently, quietKeyAdminText, quietKeyBuyerText } from "../shared/key-quiet";
+import { keyCreateSuccessText, keyCreateVerdict, keyParkedVerdict } from "../shared/gamepass-create-messages";
+import { operatorWroteRecently } from "../shared/key-quiet";
 import { BUYOUT_QUEUE_STATUSES, PROBLEM_ORDER_STATUSES, moveOrder, planOrderMove, type OrderMoveDb } from "../shared/order-status";
 import { scopeHelp } from "../shared/no-place";
 import { adminTargets, adminTargetsForNotice, chronicleInChat, groupSafeMarkup, replyToRootFor } from "../shared/admin-route";
 import { parseGamepassRef, parseGamepassUrl } from "../shared/gamepass-id";
-import { noteProbableNick } from "../shared/nick";
+
 import { parkRobloxKey } from "../shared/parked-key";
 import { forgetTgKeyAlbum, keyAlbumBuffers, rememberTgKeyAlbum, tgKeyAlbumFileIds } from "../shared/key-album";
 import { createChangeNickWindow, nickChangeAllowedFor, nickChangeTooLateText } from "../shared/change-nick-window";
@@ -112,7 +107,7 @@ import { robuxWaitText } from "../shared/robux-wait";
 import { PASS_ID_IMAGE, PASS_ID_IMAGE_CAPTION, passIdHelpText } from "../shared/passid-help";
 import { tryTgAi } from "./tg-ai";
 import { fetchSupportImage, isConversationalText, SCREENSHOT_OWN_FLOW_RE } from "../shared/support-ai";
-import { KEY_WAIT_MAX_MISSES, STEP_SCREENSHOT_TEXT, keyStepForAi, keyWaitOffersStoredRetry, keyWaitRepromptText, textStepForAi, type TextStep } from "../shared/key-wait";
+import { KEY_WAIT_MAX_MISSES, STEP_SCREENSHOT_TEXT, keyStepForAi, keyWaitRepromptText, textStepForAi, type TextStep } from "../shared/key-wait";
 import { reviewPitchDue, robuxGotCardText } from "../shared/robux-got-card";
 import { GP_HIDDEN_ITEM, STAGE_KEYS, faqContextLines, faqStage, gpPassPrice, personalFaqAnswer, priceLabelSuffix, stageNextLine, type FaqStage } from "../shared/smart-faq";
 import {
@@ -144,7 +139,7 @@ import { intentPartsRows } from "../shared/gamepass-acceptance";
 import { buildBuyerMenuText } from "../shared/buyer-menu";
 import { passFitsAmount } from "../shared/direct-requote";
 import { loadRobloxApiKeyForUser, rememberRobloxApiKey, type RobloxApiKeyClient } from "../shared/roblox-api-key-store";
-import { formatOrderAge } from "../shared/order-age";
+import { formatOrderAge, pendingStage } from "../shared/order-age";
 import { confirmGpWatch, declineGpWatch } from "../shared/gp-watch-confirm";
 import { twaLaunchUrl } from "../shared/twa-link";
 import { tgActor, assertOwnsIntent } from "../shared/ownership";
@@ -173,7 +168,10 @@ import { showQuestPlan as showQuestPlanFlow, type QuestPlanInput } from "../shar
 import { offerPreselectedPass } from "../shared/flows/preselected-pass";
 import { BUYOUT_ETA_NOTE, submitGamepass } from "../shared/flows/gamepass-submit";
 import { handleDeliveryCode } from "../shared/flows/delivery-code";
-import type { FlowScreen } from "../shared/flows/screen";
+import { handleNickInput, type NickStepChannel } from "../shared/flows/nick-step";
+import { handleKeyInput, routeOffKey, runStoredKey, switchKeyOwner, type KeyStepChannel } from "../shared/flows/key-step";
+import { sweepStaleStep, type StepSweep } from "../shared/flows/step-sweep";
+import type { FlowBubble, FlowScreen } from "../shared/flows/screen";
 import { SUPPORT_METRIC_EVENT, isRobuxSupportContext, recordSupportMetric } from "../shared/support-metric";
 import { CODES_CB, CODES_MENU_BTN } from "../shared/codes-shop";
 import {
@@ -186,6 +184,7 @@ import {
   findRelevantOrder as findRelevantOrderIn,
   orderPickerLabel,
   pickRelevantLiveOrder,
+  resolveWorkingOrder as resolveWorkingOrderIn,
 } from "../shared/active-order";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -2169,27 +2168,11 @@ async function findActiveOrders(userId: string): Promise<any[]> {
 }
 
 /**
- * Заказ, с которым покупатель работает прямо сейчас.
- *
- * До этого каждая ветка ника и геймпасса брала «самый свежий изменяемый заказ».
- * У покупателя двух карточек это значило, что геймпасс второго заказа мог
- * улететь в первый. Порядок теперь такой: закреплённый в сессии код →
- * единственный кандидат → просьба выбрать.
+ * Заказ, с которым покупатель работает прямо сейчас: код из шага ника или
+ * ссылки → единственный кандидат → выбор. Правило общее с ВК (`active-order.ts`).
  */
-async function resolveWorkingOrder(
-  tgIdNum: number,
-  userId: string,
-): Promise<{ order: any } | { choose: any[] } | null> {
-  const orders = await db.wbOrder.findMany({
-    where: { userId, status: { in: CHANGEABLE_ORDER_STATUSES } },
-    orderBy: { createdAt: "desc" },
-  });
-  if (orders.length === 0) return null;
-  const pinned = pendingRobloxNick.get(tgIdNum)?.wbCode ?? pendingLink.get(tgIdNum)?.wbCode;
-  const pinnedOrder = pinned ? orders.find((o: any) => o.wbCode === pinned) : undefined;
-  if (pinnedOrder) return { order: pinnedOrder };
-  if (orders.length === 1) return { order: orders[0] };
-  return { choose: orders };
+async function resolveWorkingOrder(tgIdNum: number, userId: string) {
+  return resolveWorkingOrderIn(db, userId, pendingRobloxNick.get(tgIdNum)?.wbCode ?? pendingLink.get(tgIdNum)?.wbCode);
 }
 
 /** Экран «какой из заказов?». Один и тот же для /start, «Мой заказ» и ветки ника. */
@@ -2212,23 +2195,6 @@ function buildOrderPicker(orders: any[]): StatusMessage {
 
 // Ф7 (2026-07-12): нейтральная нота вместо прежнего алармистского баннера
 // «Roblox ввёл ограничения… 1–3 дня». Зеркало — bots/vk/handlers.ts.
-
-/**
- * Gives a PENDING order a sense of forward motion even while it just sits in the
- * manager queue. Derives a plausible "stage" from elapsed time so the status line
- * visibly advances over time ("как будто кипит работа") without ever claiming a
- * manager has actually started — that's the real IN_PROGRESS, set by hand. Stages
- * stay within "queued / checking / preparing" semantics so we never over-promise.
- */
-function pendingStage(createdAt: Date | string): { label: string; note: string } {
-  const mins = (Date.now() - new Date(createdAt).getTime()) / 60_000;
-  if (mins < 3)   return { label: "🆕 Заказ создан",             note: "Только что приняли — ставим в очередь на выкуп." };
-  if (mins < 12)  return { label: "🔍 Проверяем геймпасс",      note: "Сверяем геймпасс и цену перед выкупом." };
-  if (mins < 30)  return { label: "📋 Поставлен в очередь",     note: "Заказ в очереди — скоро возьмём в работу." };
-  if (mins < 90)  return { label: "💼 Готовим к выкупу",        note: "Менеджер вот-вот возьмёт ваш геймпасс в работу." };
-  if (mins < 360) return { label: "⏳ В очереди на выкуп",      note: "Сейчас у Roblox задержки, поэтому очередь движется медленнее обычного. Заказ на месте — уведомим сразу, как выкупим 🙏" };
-  return            { label: "⏳ В очереди на выкуп",        note: "Заказ в очереди и никуда не пропадёт — из-за задержек Roblox выкуп сейчас может занять до нескольких суток. Уведомим сразу, как выкупим 🙏" };
-}
 
 // ── 🧭 Умный FAQ (15.11.2026): вопросы и кнопки по этапу заказа ──────────
 // Логика этапов и тексты — `bots/shared/smart-faq.ts` (общая с ВК).
@@ -3371,60 +3337,21 @@ const changeNickWindow = createChangeNickWindow();
  *  - "cleared" — стейт снят, текст (валидный WB-код) должен уйти обычным маршрутом;
  *  - "replied" — стейт снят, юзеру честно отвечено по фактическому статусу.
  */
-async function sweepStaleOrderState(ctx: any, wbCode: string, text: string): Promise<"valid" | "cleared" | "replied"> {
-  let order: any = null;
-  try {
-    order = await db.wbOrder.findFirst({
-      where: { wbCode },
-      select: { status: true, wbCode: true },
-    });
-  } catch { return "valid"; }
-  if (!order || order.status === "AWAITING_GAMEPASS" || order.status === "REJECTED") return "valid";
-  // ✏️ Покупатель сам нажал «Изменить заказ» — заказ в очереди менять можно (JDDR6UB).
-  if (changeNickWindow.allows(ctx.from.id, order.wbCode, order.status)) return "valid";
-
-  pendingLink.delete(ctx.from.id);
-  pendingRobloxNick.delete(ctx.from.id);
-  pendingApiKey.delete(ctx.from.id);
-  // План относился к заказу, который уже уехал дальше: держать его — значит
-  // дать «Подтвердить» оформить набор по чужому, уже неактуальному разбору.
-  questPlans.delete(ctx.from.id);
-  pendingNickEdit.delete(ctx.from.id);
-  linkFailCounts.delete(ctx.from.id);
-
-  // Валидный существующий WB-код не глотаем — пусть активируется штатно.
-  if (/^[A-Za-z0-9]{7}$/.test(text) && /[A-Za-z]/.test(text)) {
-    const codeExists = await db.wbCode.findFirst({
-      where: { code: { equals: text.toUpperCase(), mode: "insensitive" } },
-      select: { id: true },
-    }).catch(() => null);
-    if (codeExists) return "cleared";
-  }
-
-  const statusKb = Markup.inlineKeyboard([[Markup.button.callback("📊 Мой заказ", CB.refreshStatus)]]);
-  if (order.status === "PENDING" || order.status === "IN_PROGRESS") {
-    await ctx.reply(
-      `✅ По заказу <code>${order.wbCode}</code> всё уже принято — он в очереди на выкуп, ничего присылать не нужно.\n\n` +
-      `Как выкупим — сразу напишу сюда 💛`,
-      { parse_mode: "HTML", ...statusKb }
-    );
-  } else if (order.status === "COMPLETED") {
-    await ctx.reply(
-      `🎉 Заказ <code>${order.wbCode}</code> уже выполнен!\n\nХотите ещё робуксов? Оформите прямой заказ — без карты WB, быстрее и выгоднее.`,
-      { parse_mode: "HTML", ...Markup.inlineKeyboard([
-        [Markup.button.callback("💎 Купить напрямую", CB.startDirect)],
-        [Markup.button.callback("📊 Мой заказ", CB.refreshStatus)],
-      ]) }
-    );
-  } else if (order.status === "AWAITING_PAYMENT" || order.status === "PAYMENT_PENDING") {
-    await ctx.reply(
-      `💳 Заказ <code>${order.wbCode}</code> ждёт оплату — реквизиты выше в чате. После оплаты пришлите скрин сюда.`,
-      { parse_mode: "HTML", ...statusKb }
-    );
-  } else {
-    await ctx.reply(`ℹ️ Статус заказа <code>${order.wbCode}</code> изменился — проверьте кнопкой ниже.`, { parse_mode: "HTML", ...statusKb });
-  }
-  return "replied";
+async function sweepStaleOrderState(ctx: any, wbCode: string, text: string): Promise<StepSweep> {
+  const tgIdNum = ctx.from.id;
+  return sweepStaleStep(db, {
+    platform: "TG",
+    changeAllowed: (code, status) => changeNickWindow.allows(tgIdNum, code, status),
+    clearSteps: () => {
+      pendingLink.delete(tgIdNum);
+      pendingRobloxNick.delete(tgIdNum);
+      pendingApiKey.delete(tgIdNum);
+      questPlans.delete(tgIdNum);
+      pendingNickEdit.delete(tgIdNum);
+      linkFailCounts.delete(tgIdNum);
+    },
+    show: (screen) => showFlow(ctx, screen),
+  }, wbCode, text);
 }
 
 /** Клавиатура экрана квеста: `url` рисуется ссылкой, остальное — callback'ом. */
@@ -3497,255 +3424,85 @@ async function showQuestPlan(
      */
     fromNick?: { bot: Telegraf };
   },
-  edit?: (text: string, extra: Record<string, unknown>) => Promise<void>,
+  /** Пузырь «Ищу…» после ввода ника: итог встаёт в него. */
+  bubble?: FlowBubble,
 ): Promise<CheckPlan> {
   const tgIdNum = ctx.from.id;
   const bot = opts.fromNick?.bot;
   return showQuestPlanFlow(keyStore, {
     dbUserId: () => dbUserIdFor(ctx),
     rememberPlan: (plan) => questPlans.set(tgIdNum, plan),
-    runStoredKey: async () => { if (bot) await runStoredKeyCreate(bot, ctx, { edit }); },
-    show: (screen) => showQuest(ctx, screen, edit),
+    runStoredKey: async () => { if (bot) await runStoredKeyCreate(bot, ctx, { bubble }); },
+    show: (screen) => (bubble ? bubble.quest(screen) : showQuest(ctx, screen)),
     awaitKeySoft: (pending) => pendingApiKey.set(tgIdNum, { ...pending, soft: true }),
   }, { ...opts, fromNick: Boolean(bot) });
 }
 
 /**
- * ✨ Создать сохранённым ключом (13.12.2026: и по кнопке, и сам — сразу после
- * карточки «Проверили аккаунт», если ключ от этого аккаунта уже у нас).
+ * ✨ Создать сохранённым ключом — по кнопке или сам, сразу после карточки
+ * «Проверили аккаунт». Сценарий общий с ВК (`flows/key-step.ts`).
  */
-async function runStoredKeyCreate(
-  bot: Telegraf,
-  ctx: any,
-  /** Сам, после ввода ника: работаем в том же пузыре «Ищу…», без новой строки. */
-  opts: { edit?: (text: string, extra: Record<string, unknown>) => Promise<void> } = {},
-): Promise<void> {
-  const quest = questPlans.get(ctx.from.id);
-  const targets = quest && targetsToCreate(quest.plan).length > 0
-    ? createTargetsFor(quest.denomination)
-    : [];
-  const userId = quest && gamepassAutocreateEnabled() ? await dbUserIdFor(ctx) : null;
-  if (!quest || targets.length === 0 || !userId) {
-    await ctx.reply(
-      "Проверка устарела — пришлите ник ещё раз, посмотрим аккаунт заново.",
-      Markup.inlineKeyboard([[Markup.button.callback("🔎 Ввести ник Roblox", CB.findGpStart)]]),
-    );
-    return;
-  }
-  const prices = targets.map((t) => t.price);
-  let edit: (text: string, extra: Record<string, unknown>) => Promise<void>;
-  if (opts.edit) {
-    edit = opts.edit;
-    await edit(questStoredKeyWorkingText(prices, quest.nick), { parse_mode: "HTML" });
-  } else {
-    const working = await ctx.reply(questKeyWorkingText(prices), { parse_mode: "HTML" });
-    const chatId = ctx.chat?.id ?? ctx.from.id;
-    edit = async (text: string, extra: Record<string, unknown>) => {
-      try {
-        await bot.telegram.editMessageText(chatId, working.message_id, undefined, text, extra as Parameters<typeof bot.telegram.editMessageText>[4]);
-      } catch {
-        await ctx.reply(text, extra);
-      }
-    };
-  }
-
-  const outcome = await createPassesWithStoredKey(db as unknown as Parameters<typeof createPassesWithStoredKey>[0], {
-    userId,
-    nick: quest.nick,
-    targets: prices,
-    wbCode: quest.wbCode,
-  });
-
-  if (!outcome) {
-    // Ключ успели удалить между показом кнопки и нажатием — обычная развилка.
-    await edit("Сохранённого ключа больше нет — выберите способ ниже.", { parse_mode: "HTML" });
-    await showQuestFork(ctx, quest);
-    return;
-  }
-  if (outcome.error && outcome.created.length === 0) {
-    // Ключ сохранён у нас — после правки прав его повторяет кнопка (11.12.2026).
-    // Сохранённый ключ умер (клиент сделал новый) — так и говорим (12.12.2026).
-    const verdict = keyStoredVerdict(outcome.error);
-    // Следующий присланный ключ — в работу, без лишней кнопки.
-    if (!pendingApiKey.has(ctx.from.id)) {
-      pendingApiKey.set(ctx.from.id, { wbCode: quest.wbCode, denomination: quest.denomination, nick: quest.nick });
-    }
-    // Игры по нику не видны: сохранённый ключ годный, ждём ссылку на игру
-    // следующим сообщением — тем же путём, что и присланный ключ.
-    if (verdict.needsGameLink) {
-      const stored = await loadRobloxApiKeyForUser(db as unknown as Parameters<typeof loadRobloxApiKeyForUser>[0], userId, quest.nick).catch(() => null);
-      if (stored) {
-        heldGameKeys.hold(ctx.from.id, stored.key);
-        pendingApiKey.set(ctx.from.id, { wbCode: quest.wbCode, denomination: quest.denomination, nick: quest.nick });
-      }
-    }
-    // О чём просим — для повтора на «не то» и для ИИ (`key-wait.ts`).
-    keyAsks.remember(ctx.from.id, verdict);
-    if (await quietKeyTg(ctx, { wbCode: quest.wbCode, nick: quest.nick, code: outcome.error ?? null, title: verdict.title, text: verdict.text }, edit)) return;
-    await showQuest(ctx, questKeyFailScreen({ verdict, wbCode: quest.wbCode, nick: quest.nick, scopes: outcome.keyScopes }), edit);
-    if (verdict.placeHelp) await sendPlaceHelpTg(ctx, verdict.placeHelp, { wbCode: quest.wbCode, denomination: quest.denomination, nick: quest.nick });
-    return;
-  }
-  await finishKeyCreated(bot, ctx, quest, outcome.created, edit);
+async function runStoredKeyCreate(bot: Telegraf, ctx: any, opts: { bubble?: FlowBubble } = {}): Promise<void> {
+  await runStoredKey(db, tgKeyChannel(bot, ctx), opts);
 }
 
-/**
- * Пасс создан по ключу (присланному или сохранённому): сообщаем и сразу
- * оформляем заказ (13.12.2026). Пасс сделали мы сами на аккаунте владельца
- * ключа — переспрашивать «это ваш?» нечего, человек получает «принят, в
- * очереди на выкуп».
- */
-async function finishKeyCreated(
-  bot: Telegraf,
-  ctx: any,
-  quest: { wbCode: string; denomination: number; nick: string; owned: OwnedPass[]; gamesVisibility?: GamesVisibility | null },
-  created: Array<{ gamePassId: number | string; name?: string | null; priceInRobux: number }>,
-  edit: (text: string, extra: Record<string, unknown>) => Promise<void>,
-): Promise<void> {
-  pendingApiKey.delete(ctx.from.id);
-  heldGameKeys.drop(ctx.from.id);
-  await edit(
-    `✅ <b>Геймпасс готов</b>\n\n${keyCreateSuccessText(created.map((c) => c.priceInRobux), quest.nick)}\n\nОформляем заказ — это несколько секунд.`,
-    { parse_mode: "HTML" },
-  );
-  const owned: OwnedPass[] = [
-    ...quest.owned,
-    ...created.map((c) => ({
-      gamepassId: String(c.gamePassId),
-      name: c.name || `Пасс ${c.priceInRobux}`,
-      price: c.priceInRobux,
-      isForSale: true,
-    })),
-  ];
-  const plan = planFromOwned(quest.denomination, owned);
-  questPlans.set(ctx.from.id, { wbCode: quest.wbCode, denomination: quest.denomination, nick: quest.nick, plan, owned, gamesVisibility: quest.gamesVisibility ?? null });
-  if (planIsReady(plan)) {
-    await handleQuestConfirm(bot, ctx);
-    return;
-  }
-  // Созданного не хватило на план (не должно случаться) — показываем итог как есть.
-  await showQuestPlan(ctx, { wbCode: quest.wbCode, denomination: quest.denomination, nick: quest.nick, owned });
-}
-
-async function handleRobloxNickInput(bot: Telegraf, ctx: any, raw: string): Promise<void> {
-  const tgIdNum = ctx.from.id;
-  const state = pendingRobloxNick.get(tgIdNum);
-  if (!state) return;
-
-  // Мы сами предлагаем «не нашли — пришли ссылку», и часть покупателей
-  // присылает ссылку, не дожидаясь кнопки. Раньше на это отвечало «⚠️ Ник не
-  // похож на ник Roblox» — тупик ровно там, где у человека уже есть всё, что
-  // нам нужно. Ссылка/ID уходит в тот же канонический разбор геймпасса.
-  // Только ссылочные формы: поле подписано «ник», а чисто цифровой ник Roblox
-  // проходит ROBLOX_NICK_RE — голое число обязано остаться ником.
-  const pastedPassId = parseGamepassUrl(raw);
-  if (pastedPassId) {
-    pendingRobloxNick.delete(tgIdNum);
-    pendingLink.set(tgIdNum, { ...state, viaManualLink: true });
-    await processGamepassSubmission(bot, ctx, state, pastedPassId, { viaManualLink: true });
-    return;
-  }
-
-  const nick = raw.trim().replace(/^@/, "");
-  if (!ROBLOX_NICK_RE.test(nick)) {
-    void recordBuyerDeadEnd(stepDb, { wbCode: state.wbCode, via: "tg-bot", reason: "nick_format", sentLength: nick.length, sent: nick });
-    await ctx.reply(
-      "⚠️ Ник не похож на ник Roblox.\n\n" +
-      "Должно быть 3–20 символов: буквы, цифры или подчёркивание. " +
-      "Например: <code>lokomotiv_2018</code>\n\n" +
-      "Если под рукой есть <b>ссылка на сам геймпасс</b> — пришлите её, этого тоже достаточно.",
-      { parse_mode: "HTML", ...Markup.inlineKeyboard([[gpLinkBtn()]]) }
-    );
-    return;
-  }
-
-  const expectedPrice = Math.ceil(state.denomination / 0.7);
-
-  await ctx.sendChatAction("typing");
-  const checkingMsg = await ctx.reply(`🔎 Ищу геймпассы у <b>${nick}</b>…`, { parse_mode: "HTML" });
-
-  // Результат РЕДАКТИРУЕТСЯ в пузырь «Ищу…» (edit-in-place): delete+send
-  // оставлял клиента на его сообщении, а результат приходил ниже видимой
-  // области — жалоба «анимация исчезает, ответа не видно без пролистывания».
-  // Прокрутить чат Bot API не может, поэтому результат должен появиться в том
-  // же видимом сообщении. Фолбэк на delete+reply — если edit не прошёл.
-  const showResult = async (text: string, extra: Record<string, unknown>): Promise<void> => {
+/** Пузырь TG: итог правит сообщение «Ищу… / Создаём…», не вышло — новым ниже (`dropOnFail` — старое убрать). */
+function tgBubble(bot: Telegraf, ctx: TgFlowCtx, messageId: number, opts: { dropOnFail?: boolean } = {}): FlowBubble {
+  const chatId = ctx.chat.id;
+  const edit = async (text: string, extra: Record<string, unknown>): Promise<void> => {
     try {
-      await bot.telegram.editMessageText(ctx.chat.id, checkingMsg.message_id, undefined, text, extra as any);
+      await bot.telegram.editMessageText(chatId, messageId, undefined, text, extra as Parameters<typeof bot.telegram.editMessageText>[4]);
     } catch {
-      try { await bot.telegram.deleteMessage(ctx.chat.id, checkingMsg.message_id); } catch {}
+      if (opts.dropOnFail) {
+        try { await bot.telegram.deleteMessage(chatId, messageId); } catch { /* уже нет */ }
+      }
       await ctx.reply(text, extra);
     }
   };
+  return {
+    say: (html) => edit(html, { parse_mode: "HTML" }),
+    quest: (screen) => showQuest(ctx, screen, edit),
+  };
+}
 
-  let outcome: GamepassSearchOutcome;
-  try {
-    outcome = await searchGamepassesByNick(nick, expectedPrice);
-  } catch (err: any) {
-    // Infra failure (bridge/Roblox down) is NOT «ника нет на Roblox» — saying
-    // so sends users with a valid nick into a retyping spiral. Be honest.
-    console.error("[TG/find-gp] searchGamepassesByNick failed:", err?.message ?? err);
-    // pendingRobloxNick сохраняем: после инфра-сбоя клиент, скорее всего,
-    // просто пришлёт ник ещё раз — текст должен уйти в поиск, а не в ошибку.
-    const downGuideUrl = `https://robloxbank.ru/guide?source=wb&skip=1&code=${state.wbCode}`;
-    await showResult(
-      "⚠️ Поиск по нику временно недоступен — не получилось связаться с Roblox.\n\n" +
-      "Попробуйте ещё раз через минуту или пришлите ссылку на геймпасс вручную.\n\n" +
-      "📖 Вся инструкция по созданию и оформлению — по кнопке ниже.",
-      {
-        parse_mode: "HTML",
-        link_preview_options: { is_disabled: true },
-        ...Markup.inlineKeyboard([
-          [Markup.button.url("📖 ИНСТРУКЦИЯ", downGuideUrl)],
-          [Markup.button.callback("🔎 Попробовать ещё раз", CB.findGpRetry)],
-          [gpLinkBtn()],
-        ]),
-      }
-    );
-    return;
-  }
-
-  // User has moved past the input stage in every branch below.
+/** Ссылка на пасс вместо ника или ключа: шаг ссылки с меткой «вручную» и разбор пасса. */
+async function submitPassFromStep(bot: Telegraf, ctx: TgFlowCtx, passId: string, step: LinkState): Promise<void> {
+  const tgIdNum = ctx.from.id;
+  pendingApiKey.delete(tgIdNum);
   pendingRobloxNick.delete(tgIdNum);
+  pendingLink.set(tgIdNum, { ...step, viaManualLink: true });
+  await processGamepassSubmission(bot, ctx, step, passId, { viaManualLink: true });
+}
 
-  // Early nick capture: every branch except user_not_found means the nick is a
-  // real Roblox account — note it on the order (заметка, не основное поле:
-  // юзер мог опечататься), even if the gamepass never materialises (VFNCQMT).
-  if (outcome.status !== "user_not_found") {
-    void noteProbableNick({
-      nick, source: "nick-search", wbCode: state.wbCode,
-      passesFound: outcome.status === "ok" ? outcome.all.length : 0,
-      gamesVisibility: outcome.games?.visibility,
-    });
-  }
-
-  // ── Аккаунта нет на Roblox — почти всегда опечатка ───────────────────────
-  if (outcome.status === "user_not_found") {
-    await showQuest(ctx, questNoAccountScreen({ nick, wbCode: state.wbCode }), showResult);
-    return;
-  }
-
-  // ── Дальше решает разбор плана, а не число найденных пассов ──────────────
-  // Раньше здесь было пять текстовых веток («нет пассов», «ни один не за N»,
-  // «ровно один», «несколько»), и каждая просила ОДИН пасс ровно за
-  // `ceil(номинал/0.7)`. Сайт с 06.09.2026 отвечает иначе: смотрит, что уже
-  // выставлено, складывает из этого заказ и просит создать только недостающее.
-  // Ветка ника в боте теперь считает тем же модулем (`gamepass-plan`), поэтому
-  // на один и тот же аккаунт бот и сайт отвечают одинаково.
-  const owned = outcome.status === "no_gamepasses" ? [] : ownedFromSearch(outcome.all);
-  await showQuestPlan(
-    ctx,
-    {
-      wbCode: state.wbCode,
-      denomination: state.denomination,
-      nick,
-      owned,
-      gamesVisibility: outcome.games?.visibility,
-      account: { ...outcome.account, gamesCount: outcome.games?.count ?? null },
-      fromNick: { bot },
+/** Канал TG для ввода ника (`flows/nick-step.ts`). */
+function tgNickChannel(bot: Telegraf, ctx: TgFlowCtx): NickStepChannel {
+  const tgIdNum = ctx.from.id;
+  return {
+    platform: "TG",
+    via: "tg-bot",
+    show: (screen) => showFlow(ctx, screen),
+    searching: async (html) => {
+      await ctx.sendChatAction("typing");
+      const checking = await ctx.reply(html, { parse_mode: "HTML" });
+      // Результат правит пузырь «Ищу…»: delete+send оставлял клиента на его
+      // сообщении, а ответ приходил ниже видимой области.
+      return tgBubble(bot, ctx, checking.message_id, { dropOnFail: true });
     },
-    showResult,
-  );
+    submitPass: (_raw, passId, step) => submitPassFromStep(bot, ctx, passId, step),
+    // После сбоя Roblox клиент, скорее всего, пришлёт ник ещё раз — шаг ника держим.
+    keepSearching: () => undefined,
+    leaveNickStep: () => { pendingRobloxNick.delete(tgIdNum); },
+    showPlan: async (input, bubble) => {
+      await showQuestPlan(ctx, { ...input, fromNick: input.fromNick ? { bot } : undefined }, bubble);
+    },
+  };
+}
+
+/** Ввод ника по заказу из шага TG. Сценарий общий с ВК (`flows/nick-step.ts`). */
+async function handleRobloxNickInput(bot: Telegraf, ctx: any, raw: string): Promise<void> {
+  const state = pendingRobloxNick.get(ctx.from.id);
+  if (!state) return;
+  await handleNickInput(db, tgNickChannel(bot, ctx), raw, state);
 }
 
 /** Id нашего пользователя по Telegram-аккаунту — нужен, чтобы взять ЕГО ключ. */
@@ -3806,8 +3563,8 @@ async function handleQuestConfirm(bot: Telegraf, ctx: any): Promise<void> {
  * только создать игру и пасс). Сохраняем его зашифрованным, как и раньше.
  */
 /**
- * Бот ждёт ключ, а пришла ссылка на пасс или ник. Отвечаем на то, что
- * прислано: ссылку — в приём геймпасса, ник — в поиск. `true` = обработано.
+ * Бот ждёт ключ, а пришла ссылка на пасс или ник — отвечаем на присланное.
+ * `true` = обработано. Сценарий общий с ВК (`flows/key-step.ts`).
  */
 async function routeOffKeyInput(
   bot: Telegraf,
@@ -3815,25 +3572,7 @@ async function routeOffKeyInput(
   keyState: { wbCode: string; denomination: number; nick: string },
   text: string,
 ): Promise<boolean> {
-  const tgIdNum = ctx.from.id;
-  const input = classifyBuyerInput(text);
-  const state: LinkState = { wbCode: keyState.wbCode, denomination: keyState.denomination };
-  if (input.kind === "gamepass") {
-    pendingApiKey.delete(tgIdNum);
-    heldGameKeys.drop(tgIdNum);
-    pendingLink.set(tgIdNum, { ...state, viaManualLink: true });
-    await processGamepassSubmission(bot, ctx, state, input.passId, { viaManualLink: true });
-    return true;
-  }
-  // Ник — только пока ключ не ждёт ссылку на игру и строка не похожа на ключ.
-  const nick = text.trim().replace(/^@/, "");
-  if (!heldGameKeys.get(tgIdNum) && !looksLikeApiKey(nick) && ROBLOX_NICK_RE.test(nick)) {
-    pendingApiKey.delete(tgIdNum);
-    pendingRobloxNick.set(tgIdNum, state);
-    await handleRobloxNickInput(bot, ctx, nick);
-    return true;
-  }
-  return false;
+  return routeOffKey(tgKeyChannel(bot, ctx), keyState, text);
 }
 
 /**
@@ -4015,107 +3754,47 @@ function textStepOfTg(userId: number): TextStep | null {
 async function handleApiKeyInput(bot: Telegraf, ctx: any, raw: string): Promise<void> {
   const pending = pendingApiKey.get(ctx.from.id);
   if (!pending) return;
-  const quest = questPlans.get(ctx.from.id);
+  await handleKeyInput(db, tgKeyChannel(bot, ctx), raw, pending);
+}
 
-  // Ключ уже у нас и ждёт ссылку на игру (по нику игры не видны): ссылка —
-  // ответ на наш же вопрос, ключ заново не нужен.
-  const heldKey = heldGameKeys.get(ctx.from.id);
-  const game = heldKey ? parseExperienceRef(raw) : null;
-  const key = game && heldKey ? heldKey : raw.trim();
-
-  if (!game && !looksLikeApiKey(key)) {
-    void recordBuyerDeadEnd(stepDb, { wbCode: pending.wbCode, via: "tg-bot", reason: "key_format", sentLength: key.length, sent: key });
-    // Вопрос своими словами — к ИИ: он знает, о чём бот просил (13.12.2026,
-    // `key-wait.ts`). Раньше любой текст получал «это не похоже на ключ».
-    if (isConversationalText(raw) && await tryKeyStepAi(bot, ctx, raw)) return;
-    // Второй промах подряд — менеджер, а не та же фраза по кругу (как в ВК).
-    if (keyWaitMisses.note(ctx.from.id) >= KEY_WAIT_MAX_MISSES) {
-      await handOffKeyStuckTg(bot, ctx, raw, { wbCode: pending.wbCode, denomination: pending.denomination });
-      return;
-    }
-    // Повтор — о том, о чём просил последний отказ (RPYW7XB: после «не та
-    // строка universe» бот отвечал «жду ссылку на игру»).
-    const last = keyAsks.get(ctx.from.id);
-    const ask = last?.ask ?? (heldKey ? "game_link" : "key");
-    await ctx.reply(keyWaitRepromptText(ask), { parse_mode: "HTML", ...Markup.inlineKeyboard([
-      ...(keyWaitOffersStoredRetry(ask, Boolean(last?.saved)) ? [[Markup.button.callback("🔄 Поправил — проверить", QUEST.keyStored)]] : []),
-      [Markup.button.url("📸 Шаги с картинками", guideUrlFor(pending.wbCode, pending.nick, "key"))],
-      [Markup.button.callback("↩️ Другой способ", QUEST.fork)],
-    ]) });
-    return;
-  }
-  keyWaitMisses.reset(ctx.from.id);
-
-  // По ключу создаём ЭТАЛОННЫЙ набор под номинал, а не «чего не хватает»:
-  // руками тут никто ничего не делает, и подбирать под то, что валяется на
-  // аккаунте, значит получать неудобные для выкупа пассы (см. createTargetsFor).
-  const targets = quest && targetsToCreate(quest.plan).length > 0
-    ? createTargetsFor(quest.denomination)
-    : [];
-  if (targets.length === 0) {
-    pendingApiKey.delete(ctx.from.id);
-    await ctx.reply(
-      "Создавать больше нечего — проверим аккаунт заново.",
-      Markup.inlineKeyboard([[Markup.button.callback("🔄 Проверить ещё раз", CB.findGpRetry)]]),
-    );
-    return;
-  }
-
-  const prices = targets.map((t) => t.price);
-  const working = await ctx.reply(questKeyWorkingText(prices), { parse_mode: "HTML" });
-  const edit = async (text: string, extra: Record<string, unknown>) => {
-    try {
-      await bot.telegram.editMessageText(ctx.chat.id, working.message_id, undefined, text, extra as any);
-    } catch {
-      await ctx.reply(text, extra);
-    }
+/** Канал TG для шага ключа (`flows/key-step.ts`): память шага, показ, менеджер. */
+function tgKeyChannel(bot: Telegraf, ctx: TgFlowCtx & KeyStepCtx): KeyStepChannel {
+  const tgIdNum = ctx.from.id;
+  return {
+    platform: "TG",
+    via: "tg-bot",
+    id: tgIdNum,
+    buyer: `${ctx.from.username ? `@${ctx.from.username}` : ctx.from.first_name ?? ""} (ID: ${tgIdNum})`,
+    held: heldGameKeys,
+    asks: keyAsks,
+    ownerSwitch: keyOwnerSwitch,
+    misses: { note: () => keyWaitMisses.note(tgIdNum), reset: () => keyWaitMisses.reset(tgIdNum) },
+    quest: () => questPlans.get(tgIdNum),
+    rememberPlan: (plan) => questPlans.set(tgIdNum, plan),
+    keyStep: () => pendingApiKey.get(tgIdNum),
+    awaitKey: (step) => pendingApiKey.set(tgIdNum, step),
+    leaveKeyStep: () => { pendingApiKey.delete(tgIdNum); },
+    show: (screen) => showFlow(ctx, screen),
+    working: async (html) => {
+      const working = await ctx.reply(html, { parse_mode: "HTML" });
+      return tgBubble(bot, ctx, working.message_id);
+    },
+    dbUserId: () => dbUserIdFor(ctx),
+    confirm: () => handleQuestConfirm(bot, ctx),
+    showPlan: async (input) => { await showQuestPlan(ctx, { ...input, fromNick: undefined }); },
+    showFork: (quest) => showQuestFork(ctx, quest),
+    placeHelp: (verdict, info) => sendPlaceHelpTg(ctx, verdict, info),
+    managerOnLine: () => managerActiveTg(tgIdNum),
+    handOffStuck: (raw, step) => handOffKeyStuckTg(bot, ctx, raw, step),
+    // Вопрос своими словами — к ИИ: он знает, о чём бот просил (13.12.2026).
+    askAi: async (raw) => isConversationalText(raw) && tryKeyStepAi(bot, ctx, raw),
+    submitPass: (_raw, passId, step) => submitPassFromStep(bot, ctx, passId, step),
+    enterNick: async (nick, step) => {
+      pendingApiKey.delete(tgIdNum);
+      pendingRobloxNick.set(tgIdNum, step);
+      await handleRobloxNickInput(bot, ctx, nick);
+    },
   };
-
-  const outcome = await createPassesByKey({ apiKey: key, nick: pending.nick, targets: prices, game, wbCode: pending.wbCode });
-
-  if (outcome.created.length > 0) {
-    keyAsks.forget(ctx.from.id);
-    // След пишем ДО ответа покупателю: пасс уже создан на чужом аккаунте, и
-    // админ должен видеть, что именно он выкупает, даже если дальше что-то
-    // упадёт. Ошибка следа не превращает созданный пасс в отказ.
-    await recordAutocreateTrace(db as any, {
-      wbCode: pending.wbCode,
-      nick: pending.nick,
-      apiKey: key,
-      created: outcome.created,
-      partial: Boolean(outcome.error),
-      scopes: outcome.keyScopes,
-    }).catch((err) => console.warn("[TG/key] след не записан:", err?.message ?? err));
-  }
-
-  if (!outcome.error && outcome.created.length > 0 && quest) {
-    await finishKeyCreated(bot, ctx, quest, outcome.created, edit);
-    return;
-  }
-
-  // Годный ключ упёрся не в себя — сохраняем, воркер применит сам (`parked-key.ts`).
-  const parked = outcome.created.length === 0
-    ? await parkRobloxKey(db, { key, nick: pending.nick, error: outcome.error, tgId: ctx.from.id, wbCode: pending.wbCode, scopes: outcome.keyScopes })
-    : false;
-  // Отложенный ключ при сбое Roblox — «ключ принят», без «попробуйте ещё раз» (11.12.2026).
-  let verdict = parked ? keyParkedVerdict(outcome.error) : keyCreateVerdict(outcome.error);
-  // Ключ с другого аккаунта — один вопрос «робуксы на владельца ключа?» (11.12.2026).
-  if (outcome.error === "key_other_account" && outcome.created.length === 0) {
-    const owner = await keyOwnerName(key).catch(() => null);
-    if (owner && owner.toLowerCase() !== pending.nick.toLowerCase()) {
-      keyOwnerSwitch.hold(ctx.from.id, { key, owner });
-      verdict = keyOtherAccountVerdict(owner, pending.nick);
-    }
-  }
-  // Ключ годный, не хватает ссылки на игру — держим его до следующего сообщения.
-  if (verdict.needsGameLink && outcome.created.length === 0) heldGameKeys.hold(ctx.from.id, key);
-  else heldGameKeys.drop(ctx.from.id);
-  // О чём просим — для повтора на «не то» и для ИИ (`key-wait.ts`).
-  keyAsks.remember(ctx.from.id, verdict);
-  // Менеджер ведёт клиента в PA — бот не спорит с ним о ключе (12.12.2026, `key-quiet.ts`).
-  if (!verdict.switchTo && await quietKeyTg(ctx, { wbCode: pending.wbCode, nick: pending.nick, code: outcome.error ?? null, title: verdict.title, text: verdict.text }, edit)) return;
-  await showQuest(ctx, questKeyFailScreen({ verdict, wbCode: pending.wbCode, nick: pending.nick, scopes: outcome.keyScopes }), edit);
-  if (verdict.placeHelp) await sendPlaceHelpTg(ctx, verdict.placeHelp, { wbCode: pending.wbCode, denomination: pending.denomination, nick: pending.nick });
 }
 
 /** Оператор PA писал этому клиенту за последние 3 часа? Кеш 2 минуты. */
@@ -4141,66 +3820,11 @@ async function managerActiveTg(tgId: number): Promise<boolean> {
 }
 
 /**
- * Ключ не сработал, а клиента ведёт оператор PA (писал за последние 3 часа):
- * клиенту — «ключ получили, менеджер на связи», менеджеру в беседу — причина и
- * готовый текст. `true` — ответили тихо, экран отказа не нужен.
- */
-async function quietKeyTg(
-  ctx: any,
-  info: { wbCode: string | null; nick: string | null; code: string | null; title: string; text: string },
-  edit: (text: string, extra: Record<string, unknown>) => Promise<unknown>,
-): Promise<boolean> {
-  if (!(await managerActiveTg(ctx.from.id))) return false;
-  await edit(quietKeyBuyerText("tg"), {});
-  const who = `${ctx.from.username ? `@${ctx.from.username}` : ctx.from.first_name ?? ""} (ID: ${ctx.from.id})`;
-  const card = quietKeyAdminText({ via: "tg-bot", wbCode: info.wbCode, nick: info.nick, buyer: who, code: info.code, title: info.title, text: info.text });
-  void adminTargets("action", { loud: true }).then((targets) =>
-    Promise.allSettled(targets.map((t) => tgSend(t.chatId, card, t.extra))));
-  console.log(`[TG/key] при менеджере: ${info.code ?? "?"} — клиенту «менеджер на связи», причина в беседу (tgId=${ctx.from.id})`);
-  return true;
-}
-
-/**
- * «✅ Да, робуксы на <владельца ключа>» (11.12.2026). Ник заказа меняется на
- * аккаунт из ключа: перепроверяем его, как будто человек сам прислал этот ник,
- * и тем же ключом создаём пасс — второй раз ничего присылать не нужно.
+ * «✅ Да, робуксы на <владельца ключа>» (11.12.2026): ник заказа — аккаунт из
+ * ключа, тот же ключ — в работу. Сценарий общий с ВК (`flows/key-step.ts`).
  */
 async function handleKeyOwnerSwitch(bot: Telegraf, ctx: any): Promise<void> {
-  const id = ctx.from.id;
-  const sw = keyOwnerSwitch.take(id);
-  const pending = pendingApiKey.get(id);
-  if (!sw || !pending) {
-    await ctx.reply("Ключ уже не у нас — пришлите его ещё раз.", Markup.inlineKeyboard([[Markup.button.callback("↩️ Другой способ", QUEST.fork)]]));
-    return;
-  }
-  let search: GamepassSearchOutcome;
-  try {
-    search = await searchGamepassesByNick(sw.owner, Math.ceil(pending.denomination / 0.7));
-  } catch {
-    keyOwnerSwitch.hold(id, sw);
-    await ctx.reply("Roblox не ответил — нажмите кнопку ещё раз через минуту.");
-    return;
-  }
-  if (search.status === "user_not_found") {
-    await ctx.reply(`Аккаунт ${sw.owner} сейчас не открывается в Roblox — пришлите ключ ещё раз или выберите другой способ.`, Markup.inlineKeyboard([[Markup.button.callback("↩️ Другой способ", QUEST.fork)]]));
-    return;
-  }
-  void noteProbableNick({
-    nick: sw.owner, source: "nick-search", wbCode: pending.wbCode,
-    passesFound: search.status === "ok" ? search.all.length : 0,
-    gamesVisibility: search.games?.visibility,
-  });
-  const owned = search.status === "no_gamepasses" ? [] : ownedFromSearch(search.all);
-  const plan = planFromOwned(pending.denomination, owned);
-  questPlans.set(id, { wbCode: pending.wbCode, denomination: pending.denomination, nick: sw.owner, plan, owned, gamesVisibility: search.games?.visibility ?? null });
-  pendingApiKey.set(id, { ...pending, nick: sw.owner });
-  // На аккаунте владельца ключа пассы уже есть — создавать нечего, сразу итог.
-  if (targetsToCreate(plan).length === 0) {
-    pendingApiKey.delete(id);
-    await showQuestPlan(ctx, { wbCode: pending.wbCode, denomination: pending.denomination, nick: sw.owner, owned, gamesVisibility: search.games?.visibility });
-    return;
-  }
-  await handleApiKeyInput(bot, ctx, sw.key);
+  await switchKeyOwner(db, tgKeyChannel(bot, ctx));
 }
 
 /**

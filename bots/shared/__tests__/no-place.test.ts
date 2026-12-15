@@ -186,8 +186,13 @@ describe("админам и в заказ", () => {
 
 describe("проводка", () => {
   it("оба бота шлют помощь после экрана отказа", () => {
-    expect(read("bots/tg/handlers.ts").match(/if \(verdict\.placeHelp\) await sendPlaceHelpTg/g)?.length).toBe(3);
-    expect(read("bots/vk/handlers.ts").match(/if \(verdict\.placeHelp\) await sendPlaceHelpVk/g)?.length).toBe(3);
+    // Присланный и сохранённый ключ — общий сценарий (`flows/key-step.ts`, волна 2),
+    // помощь шлёт канал; ключ прямого заказа — пока свой в каждом боте.
+    expect(read("bots/shared/flows/key-step.ts").match(/if \(verdict\.placeHelp\) await ch\.placeHelp/g)?.length).toBe(2);
+    expect(read("bots/tg/handlers.ts")).toContain("placeHelp: (verdict, info) => sendPlaceHelpTg(ctx, verdict, info)");
+    expect(read("bots/vk/handlers.ts")).toContain("placeHelp: (verdict, info) => sendPlaceHelpVk(ctx, vkUserId, verdict, info)");
+    expect(read("bots/tg/handlers.ts").match(/if \(verdict\.placeHelp\) await sendPlaceHelpTg/g)?.length).toBe(1);
+    expect(read("bots/vk/handlers.ts").match(/if \(verdict\.placeHelp\) await sendPlaceHelpVk/g)?.length).toBe(1);
   });
 
   it("сайт: раздел в блоке ключа и по ?stage=place, сигнал админам", () => {

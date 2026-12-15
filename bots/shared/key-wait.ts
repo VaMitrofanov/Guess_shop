@@ -139,6 +139,8 @@ export function createKeyAskStore(ttlMs = DAY_MS, now: Clock = Date.now, asks: M
   };
 }
 
+export type KeyAskStore = ReturnType<typeof createKeyAskStore>;
+
 /** Карта просьб с копией в базе: `key-ask:<канал>:<id>`. */
 export function durableKeyAsks(channel: "tg" | "vk", ttlMs = DAY_MS): DurableMap<string, KeyAskMemo> {
   return new DurableMap<string, KeyAskMemo>({

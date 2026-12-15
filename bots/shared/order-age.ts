@@ -33,3 +33,21 @@ export function formatOrderAge(createdAt: Date | string, now: Date | number = Da
   if (days >= 3) return `🟠 ${age}`;
   return `🟡 ${age}`;
 }
+
+/**
+ * Этап заказа в очереди (PENDING) по времени — одна строка для TG и ВК
+ * (волна 2, 15.12.2026; были `pendingStage` и `vkPendingStage`).
+ *
+ * Статус видимо движется, пока заказ просто стоит в очереди, но не обещает
+ * лишнего: только «в очереди / проверяем / готовим». Что менеджер взял заказ,
+ * говорит настоящий IN_PROGRESS — его ставят руками.
+ */
+export function pendingStage(createdAt: Date | string, now: number = Date.now()): { label: string; note: string } {
+  const mins = (now - new Date(createdAt).getTime()) / MINUTE_MS;
+  if (mins < 3) return { label: "🆕 Заказ создан", note: "Только что приняли — ставим в очередь на выкуп." };
+  if (mins < 12) return { label: "🔍 Проверяем геймпасс", note: "Сверяем геймпасс и цену перед выкупом." };
+  if (mins < 30) return { label: "📋 Поставлен в очередь", note: "Заказ в очереди — скоро возьмём в работу." };
+  if (mins < 90) return { label: "💼 Готовим к выкупу", note: "Менеджер вот-вот возьмёт ваш геймпасс в работу." };
+  if (mins < 360) return { label: "⏳ В очереди на выкуп", note: "Сейчас у Roblox задержки, поэтому очередь движется медленнее обычного. Заказ на месте — уведомим сразу, как выкупим 🙏" };
+  return { label: "⏳ В очереди на выкуп", note: "Заказ в очереди и никуда не пропадёт — из-за задержек Roblox выкуп сейчас может занять до нескольких суток. Уведомим сразу, как выкупим 🙏" };
+}

@@ -183,9 +183,16 @@ describe("проводка в ботах", () => {
   });
 
   it("тупики пишутся в заказ в обоих ботах", () => {
-    for (const reason of ["key_format", "nick_format", "link_format"]) {
-      expect(tg).toContain(`reason: "${reason}"`);
-      expect(vk).toContain(`reason: "${reason}"`);
+    expect(tg).toContain('reason: "link_format"');
+    expect(vk).toContain('reason: "link_format"');
+    // Ввод ника и ключа — общие сценарии (волна 2, 15.12.2026): пишут сами, боты их зовут.
+    const flows = jest.requireActual<typeof import("fs")>("fs");
+    const dir = jest.requireActual<typeof import("path")>("path").join(__dirname, "..", "flows");
+    expect(flows.readFileSync(`${dir}/nick-step.ts`, "utf8")).toContain('reason: "nick_format"');
+    expect(flows.readFileSync(`${dir}/key-step.ts`, "utf8")).toContain('reason: "key_format"');
+    for (const source of [tg, vk]) {
+      expect(source).toContain('from "../shared/flows/nick-step"');
+      expect(source).toContain('from "../shared/flows/key-step"');
     }
   });
 });

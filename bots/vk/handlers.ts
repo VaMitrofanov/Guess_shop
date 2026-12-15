@@ -16,7 +16,7 @@ import { db, getCustomerStatus, getGreeting, getIdleGreeting } from "../shared/d
 import { sendAdminOrderCard, sendAdminReviewCard, sendAdminPaymentCard, notifySupportShown, DIRECT_PACKS, directPrice, customRate, BONUS_MIN_PACK, CUSTOM_MIN, CUSTOM_MAX, ROBLOX_NICK_RE } from "../shared/admin";
 import { vkGetName, vkSend, vkSendPhoto, stripHtml, tgSend, tgMessageId, escapeHtml } from "../shared/notify";
 import { getState, setState, clearState, getQuestPlan, setQuestPlan, clearQuestPlan, heldGameKeys, keyOwnerSwitch, keyAsks } from "./session";
-import { STEP_SCREENSHOT_TEXT, keyStepForAi, keyWaitOffersStoredRetry, keyWaitRepromptText, textStepForAi, type TextStep } from "../shared/key-wait";
+import { STEP_SCREENSHOT_TEXT, keyStepForAi, keyWaitRepromptText, textStepForAi, type TextStep } from "../shared/key-wait";
 import {
   AI_HANDOFF_PAUSE_MS,
   MAX_KEY_MISSES,
@@ -33,13 +33,12 @@ import {
   type SupportPauseDb,
 } from "./support-pause";
 import { Keyboard } from "vk-io";
-import { getGamepassDetails, getGamepassProductInfo, keyOwnerName } from "../shared/roblox";
+import { getGamepassDetails, getGamepassProductInfo } from "../shared/roblox";
 import { vkUploadMessagePhotos } from "../shared/vk-photo";
 import { ownedFromSearch, searchGamepassesByNick, type GamepassSearchOutcome } from "../shared/gamepass-search";
 import { parseExperienceRef, type GamesVisibility } from "../shared/roblox-owned-games";
 import {
   createTargetsFor,
-  planFromOwned,
   targetsToCreate,
   type CheckPlan,
   type OwnedPass,
@@ -55,28 +54,24 @@ import {
   questKeyFailScreen,
   questKeyScreen,
   questKeyWorkingText,
-  questStoredKeyWorkingText,
-  questNoAccountScreen,
   type QuestScreen,
 } from "../shared/gamepass-quest";
 import { gamepassAutocreateEnabled } from "../shared/gamepass-autocreate-flag";
 import { gateCheckLines, SUB_GATE_WHY, subGateOrderText } from "../shared/sub-gate";
 import {
   createPassesByKey,
-  createPassesWithStoredKey,
   hasStoredKeyFor,
   looksLikeApiKey,
-  recordAutocreateTrace,
 } from "../shared/gamepass-autocreate";
-import { keyCreateSuccessText, keyCreateVerdict, keyOtherAccountVerdict, keyParkedVerdict, keyStoredVerdict } from "../shared/gamepass-create-messages";
-import { MANAGER_WINDOW_MS, quietKeyAdminText, quietKeyBuyerText } from "../shared/key-quiet";
+import { keyCreateSuccessText, keyCreateVerdict, keyParkedVerdict } from "../shared/gamepass-create-messages";
+import { MANAGER_WINDOW_MS } from "../shared/key-quiet";
 import { planOrderMove } from "../shared/order-status";
 import { adminTargets, adminTargetsForNotice, chronicleInChat, replyToRootFor } from "../shared/admin-route";
 import { parseGamepassRef, parseGamepassUrl } from "../shared/gamepass-id";
 import { enforceVkInlineKbLimits, vkButtonLabel } from "../shared/vk-kb";
 import { tryVkCodesShop } from "./codes-shop";
 import { CODES_CB, CODES_MENU_BTN } from "../shared/codes-shop";
-import { noteProbableNick } from "../shared/nick";
+
 import { scopeHelp } from "../shared/no-place";
 import { parkRobloxKey } from "../shared/parked-key";
 import { KEY_ALBUM_FRAMES, keyAlbumBuffers } from "../shared/key-album";
@@ -172,7 +167,11 @@ import { showQuestPlan as showQuestPlanFlow, type QuestPlanInput } from "../shar
 import { offerPreselectedPass } from "../shared/flows/preselected-pass";
 import { BUYOUT_ETA_NOTE as BUYOUT_ETA_NOTE_HTML, submitGamepass, type AcceptedInfo } from "../shared/flows/gamepass-submit";
 import { handleDeliveryCode } from "../shared/flows/delivery-code";
-import { flowPlainText, vkPayloadFor, vkScreenText, type FlowButton, type FlowScreen } from "../shared/flows/screen";
+import { handleNickInput, type NickStepChannel } from "../shared/flows/nick-step";
+import { handleKeyInput, routeOffKey, runStoredKey, switchKeyOwner, type KeyStepChannel } from "../shared/flows/key-step";
+import { sweepStaleStep, type StepSweep } from "../shared/flows/step-sweep";
+import { pendingStage } from "../shared/order-age";
+import { flowPlainText, vkPayloadFor, vkScreenText, type FlowBubble, type FlowButton, type FlowScreen } from "../shared/flows/screen";
 import { SUPPORT_METRIC_EVENT, isRobuxSupportContext, recordSupportMetric } from "../shared/support-metric";
 import {
   BUYER_HINT_REQUEST_TEXT, extractBuyerHints, findOrderByBuyerHints, matchedByLabel,
@@ -180,10 +179,10 @@ import {
 import { vkCommunityDialogUrl, vkDialogLink } from "../shared/vk-links";
 import {
   ACTIVE_ORDER_STATUSES as VK_ACTIVE_STATUSES,
-  CHANGEABLE_ORDER_STATUSES as VK_CHANGEABLE_ORDER_STATUSES,
   findLiveOrders,
   findRelevantOrder as findRelevantOrderIn,
   orderPickerLabel,
+  resolveWorkingOrder as resolveWorkingOrderIn,
 } from "../shared/active-order";
 
 // VK API instance injected from bot.ts to avoid circular import.
@@ -2402,63 +2401,16 @@ async function sweepStaleVkOrderState(
   vkUserId: number,
   wbCode: string,
   text: string,
-): Promise<"valid" | "cleared" | "replied"> {
-  let order: any = null;
-  try {
-    order = await db.wbOrder.findFirst({
-      where: { wbCode },
-      select: { status: true, wbCode: true },
-    });
-  } catch { return "valid"; }
-  if (!order || order.status === "AWAITING_GAMEPASS" || order.status === "REJECTED") return "valid";
-  // ✏️ Покупатель сам нажал «Изменить заказ» — заказ в очереди менять можно (JDDR6UB).
-  if (changeNickWindow.allows(vkUserId, order.wbCode, order.status)) return "valid";
-
-  clearState(vkUserId);
-  // План относился к заказу, который уже уехал дальше: держать его — значит
-  // дать «Подтвердить» оформить набор по чужому, уже неактуальному разбору.
-  clearQuestPlan(vkUserId);
-
-  // Валидный существующий WB-код не глотаем — пусть активируется штатно.
-  if (/^[A-Za-z0-9]{7}$/.test(text) && /[A-Za-z]/.test(text)) {
-    const codeExists = await db.wbCode.findFirst({
-      where: { code: { equals: text.toUpperCase(), mode: "insensitive" } },
-      select: { id: true },
-    }).catch(() => null);
-    if (codeExists) return "cleared";
-  }
-
-  const statusKb = Keyboard.builder()
-    .textButton({ label: "📊 Мой заказ", payload: { command: "status" }, color: "primary" })
-    .inline();
-  if (order.status === "PENDING" || order.status === "IN_PROGRESS") {
-    await ctx.reply({
-      message:
-        `✅ По заказу ${order.wbCode} всё уже принято — он в очереди на выкуп, ничего присылать не нужно.\n\n` +
-        `Как выкупим — сразу напишу сюда 💛`,
-      keyboard: statusKb,
-    });
-  } else if (order.status === "COMPLETED") {
-    await ctx.reply({
-      message: `🎉 Заказ ${order.wbCode} уже выполнен!\n\nХотите ещё робуксов? Оформите прямой заказ — без карты WB, быстрее и выгоднее.`,
-      keyboard: Keyboard.builder()
-        .textButton({ label: "💎 Купить напрямую", payload: { command: "start_direct" }, color: "positive" })
-        .row()
-        .textButton({ label: "📊 Мой заказ", payload: { command: "status" }, color: "primary" })
-        .inline(),
-    });
-  } else if (order.status === "AWAITING_PAYMENT" || order.status === "PAYMENT_PENDING") {
-    await ctx.reply({
-      message: `💳 Заказ ${order.wbCode} ждёт оплату — реквизиты выше в чате. После оплаты пришлите скрин сюда.`,
-      keyboard: statusKb,
-    });
-  } else {
-    await ctx.reply({
-      message: `ℹ️ Статус заказа ${order.wbCode} изменился — проверьте кнопкой ниже.`,
-      keyboard: statusKb,
-    });
-  }
-  return "replied";
+): Promise<StepSweep> {
+  return sweepStaleStep(db, {
+    platform: "VK",
+    changeAllowed: (code, status) => changeNickWindow.allows(vkUserId, code, status),
+    clearSteps: () => {
+      clearState(vkUserId);
+      clearQuestPlan(vkUserId);
+    },
+    show: (screen) => showVkFlow(ctx, screen, "VK/step-sweep"),
+  }, wbCode, text);
 }
 
 /**
@@ -3346,53 +3298,54 @@ async function showVkQuestPlan(
   ctx: MessageContext,
   vkUserId: number,
   opts: QuestPlanInput,
-  edit?: (payload: { message: string; keyboard?: unknown }) => Promise<void>,
+  /** Пузырь «Ищу…» после ввода ника: итог встаёт в него. */
+  bubble?: FlowBubble,
 ): Promise<CheckPlan> {
   return showQuestPlanFlow(vkKeyStore, {
     dbUserId: () => vkDbUserId(vkUserId),
     rememberPlan: (plan) => setQuestPlan(vkUserId, plan),
-    runStoredKey: () => handleQuestStoredKey(ctx, vkUserId, { edit }),
-    show: (screen) => showVkQuest(ctx, screen, "VK/quest-result", edit),
+    runStoredKey: () => handleQuestStoredKey(ctx, vkUserId, { bubble }),
+    show: (screen) => (bubble ? bubble.quest(screen) : showVkQuest(ctx, screen, "VK/quest-result")),
     // Ключ попросили в карточке (как в TG): вопрос своими словами вернёт шаг ссылки.
     awaitKeySoft: (pending) => setState(vkUserId, { type: "AWAITING_API_KEY", ...pending, soft: true }),
   }, opts);
 }
 
 /**
- * Пасс создан по ключу (присланному или сохранённому): сообщаем и сразу
- * оформляем заказ (13.12.2026) — пасс сделали мы сами на аккаунте владельца
- * ключа, переспрашивать «это ваш?» нечего. Зеркало `finishKeyCreated` в TG.
+ * Пузырь ВК: первый итог правит сообщение «Ищу… / Создаём…», следующие —
+ * новыми сообщениями (`buildVkEditInPlace`). Тот же текст без HTML.
  */
-async function finishVkKeyCreated(
-  ctx: MessageContext,
-  vkUserId: number,
-  quest: { wbCode: string; denomination: number; nick: string; owned: OwnedPass[]; gamesVisibility?: GamesVisibility | null },
-  created: Array<{ gamePassId: number | string; name?: string | null; priceInRobux: number }>,
-  showResult: (payload: string | { message: string; keyboard?: unknown }) => Promise<void>,
-): Promise<void> {
-  heldGameKeys.drop(vkUserId);
-  setState(vkUserId, { type: "AWAITING_LINK", wbCode: quest.wbCode, denomination: quest.denomination });
-  await showResult(
-    `✅ Геймпасс готов\n\n${keyCreateSuccessText(created.map((c) => c.priceInRobux), quest.nick)}\n\nОформляем заказ — это несколько секунд.`,
-  );
-  const owned: OwnedPass[] = [
-    ...quest.owned,
-    ...created.map((c) => ({
-      gamepassId: String(c.gamePassId),
-      name: c.name || `Пасс ${c.priceInRobux}`,
-      price: c.priceInRobux,
-      isForSale: true,
-    })),
-  ];
-  const plan = planFromOwned(quest.denomination, owned);
-  setQuestPlan(vkUserId, { wbCode: quest.wbCode, denomination: quest.denomination, nick: quest.nick, plan, owned, gamesVisibility: quest.gamesVisibility ?? null });
-  if (planIsReady(plan)) {
-    await handleQuestConfirm(ctx, vkUserId);
-    return;
-  }
-  await showVkQuestPlan(ctx, vkUserId, { wbCode: quest.wbCode, denomination: quest.denomination, nick: quest.nick, owned });
+function vkBubble(ctx: MessageContext, vkUserId: number, sentMsg: unknown, tag: string): FlowBubble {
+  const edit = buildVkEditInPlace(ctx, vkUserId, sentMsg);
+  return {
+    say: (html) => edit(plainText(html)),
+    quest: (screen) => showVkQuest(ctx, screen, tag, edit),
+  };
 }
 
+/** Канал ВК для ввода ника (`flows/nick-step.ts`). */
+function vkNickChannel(ctx: MessageContext, vkUserId: number): NickStepChannel {
+  return {
+    platform: "VK",
+    via: "vk-bot",
+    show: (screen) => showVkFlow(ctx, screen, "VK/nick"),
+    searching: async (html) => {
+      const searchingMsg: unknown = await ctx.reply(plainText(html));
+      return vkBubble(ctx, vkUserId, searchingMsg, "VK/quest-nick");
+    },
+    submitPass: async (raw, _passId, step) => {
+      setState(vkUserId, { type: "AWAITING_LINK", ...step, viaManualLink: true });
+      await handleGamepassLink(ctx, vkUserId, raw, step.wbCode, step.denomination, { viaManualLink: true });
+    },
+    // Шаг ссылки принимает и ник: следующий ник после сбоя Roblox снова уйдёт в поиск.
+    keepSearching: (step) => setState(vkUserId, { type: "AWAITING_LINK", ...step }),
+    // Следующим сообщением всё ещё может прийти ссылка.
+    leaveNickStep: (step) => setState(vkUserId, { type: "AWAITING_LINK", ...step }),
+    showPlan: async (input, bubble) => { await showVkQuestPlan(ctx, vkUserId, input, bubble); },
+  };
+}
+
+/** Ввод ника по заказу. Сценарий общий с TG (`flows/nick-step.ts`). */
 async function handleRobloxNickInput(
   ctx: MessageContext,
   vkUserId: number,
@@ -3400,101 +3353,7 @@ async function handleRobloxNickInput(
   wbCode: string,
   denomination: number,
 ): Promise<void> {
-  // Мы сами предлагаем «не нашли — пришли ссылку», и часть покупателей
-  // присылает ссылку, не дожидаясь кнопки. Раньше на это отвечало «⚠️ Ник не
-  // похож на ник Roblox» — тупик ровно там, где у человека уже есть всё, что
-  // нам нужно. Ссылка/ID уходит в тот же канонический разбор геймпасса.
-  // Только ссылочные формы: поле подписано «ник», а чисто цифровой ник Roblox
-  // проходит ROBLOX_NICK_RE — голое число обязано остаться ником.
-  if (parseGamepassUrl(raw)) {
-    setState(vkUserId, { type: "AWAITING_LINK", wbCode, denomination, viaManualLink: true });
-    await handleGamepassLink(ctx, vkUserId, raw, wbCode, denomination, { viaManualLink: true });
-    return;
-  }
-
-  const nick = raw.trim().replace(/^@/, "");
-  if (!ROBLOX_NICK_RE.test(nick)) {
-    void recordBuyerDeadEnd(stepDb, { wbCode, via: "vk-bot", reason: "nick_format", sentLength: nick.length, sent: nick });
-    await ctx.reply({
-      message:
-        "⚠️ Ник не похож на ник Roblox.\n\n" +
-        "Должно быть 3–20 символов: буквы, цифры или подчёркивание. Например: lokomotiv_2018\n\n" +
-        "Если под рукой есть ссылка на сам геймпасс — пришлите её, этого тоже достаточно.",
-      keyboard: Keyboard.builder()
-        .textButton({ label: GP_LINK_LABEL, payload: { command: "send_gp_link" }, color: "primary" })
-        .inline(),
-    });
-    return;
-  }
-
-  const searchingMsg: any = await ctx.reply(`🔎 Ищу геймпассы у ${nick}…`);
-  const showResult = buildVkEditInPlace(ctx, vkUserId, searchingMsg);
-  const expectedPrice = Math.ceil(denomination / 0.7);
-
-  let outcome: GamepassSearchOutcome;
-  try {
-    outcome = await searchGamepassesByNick(nick, expectedPrice);
-  } catch (err: any) {
-    // Infra failure (bridge/Roblox down) is NOT «ника нет на Roblox» — be honest.
-    console.error("[VK/find-gp] searchGamepassesByNick failed:", err?.message ?? err);
-    setState(vkUserId, { type: "AWAITING_LINK", wbCode, denomination });
-    const downGuideUrl = `https://robloxbank.ru/guide?source=wb&skip=1&code=${wbCode}`;
-    await showResult({
-      message:
-        "⚠️ Поиск по нику временно недоступен — не получилось связаться с Roblox.\n\n" +
-        "Попробуйте ещё раз через минуту или пришлите ссылку на геймпасс вручную.\n\n" +
-        "📖 Вся инструкция по созданию и оформлению — по кнопке ниже.",
-      keyboard: Keyboard.builder()
-        .urlButton({ label: "📖 ИНСТРУКЦИЯ", url: downGuideUrl })
-        .row()
-        .textButton({ label: "🔎 Попробовать ещё раз", payload: { command: "find_gp_recheck" }, color: "primary" })
-        .row()
-        .textButton({ label: GP_LINK_LABEL, payload: { command: "send_gp_link" }, color: "secondary" })
-        .inline(),
-    });
-    return;
-  }
-
-  // Возврат в LINK-стейт: следующим сообщением всё ещё может прийти ссылка.
-  setState(vkUserId, { type: "AWAITING_LINK", wbCode, denomination });
-
-  // Early nick capture: every branch except user_not_found means the nick is a
-  // real Roblox account — note it on the order (заметка, не основное поле:
-  // юзер мог опечататься), even if the gamepass never materialises (VFNCQMT).
-  if (outcome.status !== "user_not_found") {
-    void noteProbableNick({
-      nick, source: "nick-search", wbCode,
-      passesFound: outcome.status === "ok" ? outcome.all.length : 0,
-      gamesVisibility: outcome.games?.visibility,
-    });
-  }
-
-  // ── Аккаунта нет на Roblox — почти всегда опечатка ───────────────────────
-  if (outcome.status === "user_not_found") {
-    await showVkQuest(ctx, questNoAccountScreen({ nick, wbCode }), "VK/quest-nonick", showResult);
-    return;
-  }
-
-  // ── Дальше решает разбор плана, а не число найденных пассов ──────────────
-  // Было пять текстовых веток, и каждая просила ОДИН пасс ровно за
-  // `ceil(номинал/0.7)`. Сайт с 06.09.2026 смотрит, что уже выставлено, и
-  // просит создать только недостающее; здесь тот же модуль (`gamepass-plan`),
-  // поэтому на один и тот же аккаунт бот и сайт отвечают одинаково.
-  const owned = outcome.status === "no_gamepasses" ? [] : ownedFromSearch(outcome.all);
-  await showVkQuestPlan(
-    ctx,
-    vkUserId,
-    {
-      wbCode,
-      denomination,
-      nick,
-      owned,
-      gamesVisibility: outcome.games?.visibility,
-      account: { ...outcome.account, gamesCount: outcome.games?.count ?? null },
-      fromNick: true,
-    },
-    showResult,
-  );
+  await handleNickInput(db, vkNickChannel(ctx, vkUserId), raw, { wbCode, denomination });
 }
 
 /**
@@ -3575,72 +3434,58 @@ async function handleQuestFork(ctx: MessageContext, vkUserId: number): Promise<v
 
 /**
  * «✨ Создать за меня» — сохранённым ключом, без единого действия покупателя.
+ * Сценарий общий с TG (`flows/key-step.ts`).
  */
-async function handleQuestStoredKey(
-  ctx: MessageContext,
-  vkUserId: number,
-  /** Сам, после ввода ника: строка «создаём сами» встаёт на место «Ищу…». */
-  opts: { edit?: (payload: { message: string; keyboard?: unknown }) => Promise<void> } = {},
-): Promise<void> {
-  const quest = getQuestPlan(vkUserId);
-  const targets = quest && targetsToCreate(quest.plan).length > 0
-    ? createTargetsFor(quest.denomination)
-    : [];
-  const userId = quest && gamepassAutocreateEnabled() ? await vkDbUserId(vkUserId) : null;
-  if (!quest || targets.length === 0 || !userId) {
-    await ctx.reply({
-      message: "Проверка устарела — пришлите ник ещё раз, посмотрим аккаунт заново.",
-      keyboard: Keyboard.builder()
-        .textButton({ label: "🔎 Ввести ник Roblox", payload: { command: "find_gp_start" }, color: "primary" })
-        .inline(),
-    });
-    return;
-  }
-  const prices = targets.map((t) => t.price);
-  let showResult: (payload: string | { message: string; keyboard?: unknown }) => Promise<void>;
-  if (opts.edit) {
-    await opts.edit({ message: plainText(questStoredKeyWorkingText(prices, quest.nick)) });
-    // Пузырь «Ищу…» уже занят строкой «создаём сами» — итог приходит ниже
-    // (редактор без сообщения сразу уходит в обычный reply).
-    showResult = buildVkEditInPlace(ctx, vkUserId, null);
-  } else {
-    const workingMsg: any = await ctx.reply(plainText(questKeyWorkingText(prices)));
-    showResult = buildVkEditInPlace(ctx, vkUserId, workingMsg);
-  }
+async function handleQuestStoredKey(ctx: MessageContext, vkUserId: number, opts: { bubble?: FlowBubble } = {}): Promise<void> {
+  await runStoredKey(db, vkKeyChannel(ctx, vkUserId), opts);
+}
 
-  const outcome = await createPassesWithStoredKey(db as any, {
-    userId,
-    nick: quest.nick,
-    targets: prices,
-    wbCode: quest.wbCode,
-  });
-
-  if (!outcome) {
-    // Ключ успели удалить между показом кнопки и нажатием — обычная развилка.
-    await showResult("Сохранённого ключа больше нет — выберите способ ниже.");
-    await handleQuestFork(ctx, vkUserId);
-    return;
-  }
-  if (outcome.error && outcome.created.length === 0) {
-    // Ключ сохранён у нас — после правки прав его повторяет кнопка (11.12.2026).
-    // Сохранённый ключ умер (клиент сделал новый) — так и говорим (12.12.2026).
-    const verdict = keyStoredVerdict(outcome.error);
-    // Следующий присланный ключ — в работу, без лишней кнопки.
-    setState(vkUserId, { type: "AWAITING_API_KEY", wbCode: quest.wbCode, denomination: quest.denomination, nick: quest.nick });
-    // Игры по нику не видны: сохранённый ключ годный, ждём ссылку на игру
-    // следующим сообщением — тем же путём, что и присланный ключ.
-    if (verdict.needsGameLink) {
-      const stored = await loadRobloxApiKeyForUser(db as any, userId, quest.nick).catch(() => null);
-      if (stored) heldGameKeys.hold(vkUserId, stored.key);
-    }
-    // О чём просим — для повтора на «не то» и для ИИ (`key-wait.ts`).
-    keyAsks.remember(vkUserId, verdict);
-    if (await quietKeyVk(vkUserId, { wbCode: quest.wbCode, nick: quest.nick, code: outcome.error ?? null, title: verdict.title, text: verdict.text }, showResult)) return;
-    await showVkQuest(ctx, questKeyFailScreen({ verdict, wbCode: quest.wbCode, nick: quest.nick, scopes: outcome.keyScopes }), "VK/quest-keyfail", showResult);
-    if (verdict.placeHelp) await sendPlaceHelpVk(ctx, vkUserId, verdict.placeHelp, { wbCode: quest.wbCode, denomination: quest.denomination, nick: quest.nick });
-    return;
-  }
-  await finishVkKeyCreated(ctx, vkUserId, quest, outcome.created, showResult);
+/** Канал ВК для шага ключа (`flows/key-step.ts`): память шага, показ, менеджер. */
+function vkKeyChannel(ctx: MessageContext, vkUserId: number): KeyStepChannel {
+  return {
+    platform: "VK",
+    via: "vk-bot",
+    id: vkUserId,
+    buyer: `vk.com/id${vkUserId}`,
+    held: heldGameKeys,
+    asks: keyAsks,
+    ownerSwitch: keyOwnerSwitch,
+    misses: { note: () => noteKeyMiss(vkUserId), reset: () => resetKeyMisses(vkUserId) },
+    quest: () => getQuestPlan(vkUserId),
+    rememberPlan: (plan) => setQuestPlan(vkUserId, plan),
+    keyStep: () => {
+      const st = getState(vkUserId);
+      return st?.type === "AWAITING_API_KEY" ? { wbCode: st.wbCode, denomination: st.denomination, nick: st.nick } : undefined;
+    },
+    awaitKey: (step) => setState(vkUserId, { type: "AWAITING_API_KEY", ...step }),
+    leaveKeyStep: (step) => setState(vkUserId, { type: "AWAITING_LINK", ...step }),
+    show: (screen) => showVkFlow(ctx, screen, "VK/key"),
+    working: async (html) => {
+      const workingMsg: unknown = await ctx.reply(plainText(html));
+      return vkBubble(ctx, vkUserId, workingMsg, "VK/quest-key");
+    },
+    dbUserId: () => vkDbUserId(vkUserId),
+    confirm: () => handleQuestConfirm(ctx, vkUserId),
+    showPlan: async (input) => { await showVkQuestPlan(ctx, vkUserId, input); },
+    showFork: () => handleQuestFork(ctx, vkUserId),
+    placeHelp: (verdict, info) => sendPlaceHelpVk(ctx, vkUserId, verdict, info),
+    managerOnLine: () => vkManagerOnLine(vkUserId),
+    handOffStuck: async (raw) => {
+      clearState(vkUserId);
+      await ctx.reply("Похоже, с ключом не выходит — не мучайтесь, сейчас подключу живого человека 🤝");
+      // Бот только что обещал живого человека — алерт уходит сразу, и в нём
+      // последние слова клиента: описание у нас уже есть.
+      await triggerSupport(ctx, vkUserId, "key-stuck", { problemText: raw });
+    },
+    submitPass: async (raw, _passId, step) => {
+      setState(vkUserId, { type: "AWAITING_LINK", ...step, viaManualLink: true });
+      await handleGamepassLink(ctx, vkUserId, raw, step.wbCode, step.denomination, { viaManualLink: true });
+    },
+    enterNick: async (nick, step) => {
+      setState(vkUserId, { type: "AWAITING_ROBLOX_NICK", ...step });
+      await handleRobloxNickInput(ctx, vkUserId, nick, step.wbCode, step.denomination);
+    },
+  };
 }
 
 /** Ветка «сделаем за тебя»: просим ключ. */
@@ -3703,7 +3548,7 @@ async function sendPlaceHelpVk(
 
 /**
  * Бот ждёт ключ, а пришла ссылка на пасс или ник — отвечаем на присланное.
- * `true` = обработано. Зеркало `routeOffKeyInput` в TG.
+ * `true` = обработано. Сценарий общий с TG (`flows/key-step.ts`).
  */
 async function routeVkOffKeyInput(
   ctx: MessageContext,
@@ -3711,20 +3556,7 @@ async function routeVkOffKeyInput(
   keyState: { wbCode: string; denomination: number; nick: string },
   text: string,
 ): Promise<boolean> {
-  const input = classifyBuyerInput(text);
-  if (input.kind === "gamepass") {
-    heldGameKeys.drop(vkUserId);
-    setState(vkUserId, { type: "AWAITING_LINK", wbCode: keyState.wbCode, denomination: keyState.denomination, viaManualLink: true });
-    await handleGamepassLink(ctx, vkUserId, text, keyState.wbCode, keyState.denomination, { viaManualLink: true });
-    return true;
-  }
-  const nick = text.trim().replace(/^@/, "");
-  if (!heldGameKeys.get(vkUserId) && !looksLikeApiKey(nick) && ROBLOX_NICK_RE.test(nick)) {
-    setState(vkUserId, { type: "AWAITING_ROBLOX_NICK", wbCode: keyState.wbCode, denomination: keyState.denomination });
-    await handleRobloxNickInput(ctx, vkUserId, nick, keyState.wbCode, keyState.denomination);
-    return true;
-  }
-  return false;
+  return routeOffKey(vkKeyChannel(ctx, vkUserId), keyState, text);
 }
 
 /** Канал ВК для сценария «ключ вне шага» (`flows/stray-key.ts`). */
@@ -3790,46 +3622,11 @@ async function sendVkKeyAlbum(ctx: MessageContext, vkUserId: number): Promise<vo
 }
 
 /**
- * «✅ Да, робуксы на <владельца ключа>» (11.12.2026). Ник заказа меняется на
- * аккаунт из ключа: перепроверяем его, как будто человек сам прислал этот ник,
- * и тем же ключом создаём пасс — второй раз ничего присылать не нужно.
+ * «✅ Да, робуксы на <владельца ключа>» (11.12.2026): ник заказа — аккаунт из
+ * ключа, тот же ключ — в работу. Сценарий общий с TG (`flows/key-step.ts`).
  */
 async function handleVkKeyOwnerSwitch(ctx: MessageContext, vkUserId: number): Promise<void> {
-  const sw = keyOwnerSwitch.take(vkUserId);
-  const st = getState(vkUserId);
-  const pending = st?.type === "AWAITING_API_KEY" ? { wbCode: st.wbCode, denomination: st.denomination, nick: st.nick } : null;
-  if (!sw || !pending) {
-    await ctx.reply("Ключ уже не у нас — пришлите его ещё раз.");
-    return;
-  }
-  let search: GamepassSearchOutcome;
-  try {
-    search = await searchGamepassesByNick(sw.owner, Math.ceil(pending.denomination / 0.7));
-  } catch {
-    keyOwnerSwitch.hold(vkUserId, sw);
-    await ctx.reply("Roblox не ответил — нажмите кнопку ещё раз через минуту.");
-    return;
-  }
-  if (search.status === "user_not_found") {
-    await ctx.reply(`Аккаунт ${sw.owner} сейчас не открывается в Roblox — пришлите ключ ещё раз или выберите другой способ.`);
-    return;
-  }
-  void noteProbableNick({
-    nick: sw.owner, source: "nick-search", wbCode: pending.wbCode,
-    passesFound: search.status === "ok" ? search.all.length : 0,
-    gamesVisibility: search.games?.visibility,
-  });
-  const owned = search.status === "no_gamepasses" ? [] : ownedFromSearch(search.all);
-  const plan = planFromOwned(pending.denomination, owned);
-  setQuestPlan(vkUserId, { wbCode: pending.wbCode, denomination: pending.denomination, nick: sw.owner, plan, owned, gamesVisibility: search.games?.visibility ?? null });
-  // На аккаунте владельца ключа пассы уже есть — создавать нечего, сразу итог.
-  if (targetsToCreate(plan).length === 0) {
-    await showVkQuestPlan(ctx, vkUserId, { wbCode: pending.wbCode, denomination: pending.denomination, nick: sw.owner, owned, gamesVisibility: search.games?.visibility });
-    return;
-  }
-  const next = { ...pending, nick: sw.owner };
-  setState(vkUserId, { type: "AWAITING_API_KEY", ...next });
-  await handleVkApiKeyInput(ctx, vkUserId, sw.key, next);
+  await switchKeyOwner(db, vkKeyChannel(ctx, vkUserId));
 }
 
 /** Шаг, на котором бот ждёт текст (ключ, ссылку на пасс, ник), — по состоянию ВК. */
@@ -3865,140 +3662,14 @@ async function handleVkStepScreenshot(ctx: MessageContext, vkUserId: number, ste
   await deliverSupportIntake(ctx, vkUserId, `Скриншот на шаге: ${where}`, url);
 }
 
+/** Ключ на шаге ключа. Сценарий общий с TG (`flows/key-step.ts`). */
 async function handleVkApiKeyInput(
   ctx: MessageContext,
   vkUserId: number,
   raw: string,
   pending: { wbCode: string; denomination: number; nick: string },
 ): Promise<void> {
-  const quest = getQuestPlan(vkUserId);
-  // Ключ уже у нас и ждёт ссылку на игру (по нику игры не видны).
-  const heldKey = heldGameKeys.get(vkUserId);
-  const game = heldKey ? parseExperienceRef(raw) : null;
-  const key = game && heldKey ? heldKey : raw.trim();
-
-  if (!game && !looksLikeApiKey(key)) {
-    void recordBuyerDeadEnd(stepDb, { wbCode: pending.wbCode, via: "vk-bot", reason: "key_format", sentLength: key.length, sent: key });
-    // Ожидание ключа НЕ бесконечно. Раньше любой текст получал «это не похоже
-    // на ключ» — человек писал менеджеру, а бот отвечал ему этой фразой снова и
-    // снова (11.09 — четыре раза подряд, в том числе на «спасибо, чуть позже
-    // скину»). Второй промах заканчивает ожидание и зовёт живого человека.
-    if (noteKeyMiss(vkUserId) >= MAX_KEY_MISSES) {
-      resetKeyMisses(vkUserId);
-      clearState(vkUserId);
-      await ctx.reply("Похоже, с ключом не выходит — не мучайтесь, сейчас подключу живого человека 🤝");
-      // Бот только что обещал живого человека — алерт уходит сразу, и в нём
-      // последние слова клиента: описание у нас уже есть.
-      await triggerSupport(ctx, vkUserId, "key-stuck", { problemText: raw });
-      return;
-    }
-    // Повтор — о том, о чём просил последний отказ (13.12.2026, RPYW7XB): после
-    // «не та строка universe» не «жду ссылку на игру», а «добавьте universe».
-    const last = keyAsks.get(vkUserId);
-    const ask = last?.ask ?? (heldKey ? "game_link" : "key");
-    const kb = Keyboard.builder();
-    if (keyWaitOffersStoredRetry(ask, Boolean(last?.saved))) {
-      kb.textButton({ label: "🔄 Поправил — проверить", payload: { command: "quest_key_saved" }, color: "positive" }).row();
-    }
-    await ctx.reply({
-      message: plainText(keyWaitRepromptText(ask)),
-      keyboard: kb
-        .urlButton({ label: "📸 Шаги с картинками", url: guideUrlFor(pending.wbCode, pending.nick, "key") })
-        .row()
-        .textButton({ label: "↩️ Другой способ", payload: { command: "quest_fork" }, color: "secondary" })
-        .inline(),
-    });
-    return;
-  }
-  resetKeyMisses(vkUserId);
-
-  const targets = quest && targetsToCreate(quest.plan).length > 0
-    ? createTargetsFor(quest.denomination)
-    : [];
-  if (targets.length === 0) {
-    setState(vkUserId, { type: "AWAITING_LINK", wbCode: pending.wbCode, denomination: pending.denomination });
-    await ctx.reply({
-      message: "Создавать больше нечего — проверим аккаунт заново.",
-      keyboard: Keyboard.builder()
-        .textButton({ label: "🔄 Проверить ещё раз", payload: { command: "find_gp_recheck" }, color: "primary" })
-        .inline(),
-    });
-    return;
-  }
-
-  const prices = targets.map((t) => t.price);
-  const workingMsg: any = await ctx.reply(plainText(questKeyWorkingText(prices)));
-  const showResult = buildVkEditInPlace(ctx, vkUserId, workingMsg);
-
-  const outcome = await createPassesByKey({ apiKey: key, nick: pending.nick, targets: prices, game, wbCode: pending.wbCode });
-
-  if (outcome.created.length > 0) {
-    heldGameKeys.drop(vkUserId);
-    keyAsks.forget(vkUserId);
-    // След пишем ДО ответа покупателю: пасс уже создан на чужом аккаунте, и
-    // админ должен видеть, что именно он выкупает.
-    await recordAutocreateTrace(db as any, {
-      wbCode: pending.wbCode,
-      nick: pending.nick,
-      apiKey: key,
-      created: outcome.created,
-      partial: Boolean(outcome.error),
-      scopes: outcome.keyScopes,
-    }).catch((err: any) => console.warn("[VK/key] след не записан:", err?.message ?? err));
-  }
-
-  if (!outcome.error && outcome.created.length > 0 && quest) {
-    await finishVkKeyCreated(ctx, vkUserId, quest, outcome.created, showResult);
-    return;
-  }
-
-  // Годный ключ упёрся не в себя — сохраняем, воркер применит сам (`parked-key.ts`).
-  const parked = outcome.created.length === 0
-    ? await parkRobloxKey(db, { key, nick: pending.nick, error: outcome.error, vkId: vkUserId, wbCode: pending.wbCode, scopes: outcome.keyScopes })
-    : false;
-  // Отложенный ключ при сбое Roblox — «ключ принят», без «попробуйте ещё раз» (11.12.2026).
-  let verdict = parked ? keyParkedVerdict(outcome.error) : keyCreateVerdict(outcome.error);
-  // Ключ с другого аккаунта — один вопрос «робуксы на владельца ключа?» (11.12.2026).
-  if (outcome.error === "key_other_account" && outcome.created.length === 0) {
-    const owner = await keyOwnerName(key).catch(() => null);
-    if (owner && owner.toLowerCase() !== pending.nick.toLowerCase()) {
-      keyOwnerSwitch.hold(vkUserId, { key, owner });
-      verdict = keyOtherAccountVerdict(owner, pending.nick);
-    }
-  }
-  // Ключ годный, не хватает ссылки на игру — держим его до следующего сообщения.
-  if (verdict.needsGameLink && outcome.created.length === 0) heldGameKeys.hold(vkUserId, key);
-  else heldGameKeys.drop(vkUserId);
-  // О чём просим — для повтора на «не то» и для ИИ (`key-wait.ts`).
-  keyAsks.remember(vkUserId, verdict);
-  // Менеджер ведёт клиента — бот не спорит с ним о ключе (12.12.2026, `key-quiet.ts`).
-  if (!verdict.switchTo && await quietKeyVk(vkUserId, { wbCode: pending.wbCode, nick: pending.nick, code: outcome.error ?? null, title: verdict.title, text: verdict.text }, showResult)) return;
-  await showVkQuest(
-    ctx,
-    questKeyFailScreen({ verdict, wbCode: pending.wbCode, nick: pending.nick, scopes: outcome.keyScopes }),
-    "VK/quest-keyfail",
-    showResult,
-  );
-  if (verdict.placeHelp) await sendPlaceHelpVk(ctx, vkUserId, verdict.placeHelp, { wbCode: pending.wbCode, denomination: pending.denomination, nick: pending.nick });
-}
-
-/**
- * Ключ не сработал, а клиента прямо сейчас ведёт менеджер (писал в диалог за
- * последние 3 часа): клиенту — «ключ получили, менеджер на связи», менеджеру —
- * причина и готовый текст. `true` — ответили тихо, экран отказа не нужен.
- */
-async function quietKeyVk(
-  vkUserId: number,
-  info: { wbCode: string | null; nick: string | null; code: string | null; title: string; text: string },
-  show: (text: string) => Promise<unknown>,
-): Promise<boolean> {
-  if (!(await vkManagerOnLine(vkUserId))) return false;
-  await show(quietKeyBuyerText("vk"));
-  const card = quietKeyAdminText({ via: "vk-bot", wbCode: info.wbCode, nick: info.nick, buyer: `vk.com/id${vkUserId}`, code: info.code, title: info.title, text: info.text });
-  void adminTargets("action", { loud: true }).then((targets) =>
-    Promise.allSettled(targets.map((t) => tgSend(t.chatId, card, t.extra))));
-  console.log(`[VK/key] при менеджере: ${info.code ?? "?"} — клиенту «менеджер на связи», причина в беседу (vkUserId=${vkUserId})`);
-  return true;
+  await handleKeyInput(db, vkKeyChannel(ctx, vkUserId), raw, pending);
 }
 
 /** User tapped a "💎 ${name} · ${price} R$" button → run the canonical flow. */
@@ -5134,33 +4805,13 @@ async function findActiveOrders(userId: string): Promise<any[]> {
 }
 
 /**
- * Заказ, с которым покупатель работает прямо сейчас: закреплённый в стейте код →
- * единственный кандидат → просьба выбрать. Раньше все ветки брали «самый свежий
- * изменяемый заказ», и у покупателя двух карточек геймпасс второго заказа мог
- * уйти в первый.
+ * Заказ, с которым покупатель работает прямо сейчас: код из шага ника или
+ * ссылки → единственный кандидат → выбор. Правило общее с TG (`active-order.ts`).
  */
-async function resolveWorkingOrder(
-  vkUserId: number,
-  userId: string,
-  opts: { wbOnly?: boolean } = {},
-): Promise<{ order: any } | { choose: any[] } | null> {
-  const orders = await db.wbOrder.findMany({
-    where: {
-      userId,
-      status: { in: VK_CHANGEABLE_ORDER_STATUSES },
-      ...(opts.wbOnly ? { isDirectOrder: false } : {}),
-    },
-    orderBy: { createdAt: "desc" },
-  });
-  if (orders.length === 0) return null;
+async function resolveWorkingOrder(vkUserId: number, userId: string, opts: { wbOnly?: boolean } = {}) {
   const state = getState(vkUserId);
-  const pinned = state && (state.type === "AWAITING_ROBLOX_NICK" || state.type === "AWAITING_LINK")
-    ? state.wbCode
-    : null;
-  const pinnedOrder = pinned ? orders.find((o: any) => o.wbCode === pinned) : undefined;
-  if (pinnedOrder) return { order: pinnedOrder };
-  if (orders.length === 1) return { order: orders[0] };
-  return { choose: orders };
+  const pinned = state && (state.type === "AWAITING_ROBLOX_NICK" || state.type === "AWAITING_LINK") ? state.wbCode : null;
+  return resolveWorkingOrderIn(db, userId, pinned, opts);
 }
 
 /** Экран «какой из заказов?» — один и тот же для «Начать», статуса и ветки ника. */
@@ -5189,22 +4840,6 @@ async function replyOrderPicker(ctx: MessageContext, orders: any[]): Promise<voi
 // «Roblox ввёл ограничения… 1–3 дня». Зеркало — bots/tg/handlers.ts.
 /** Сноска про сроки выкупа — общая с TG, без HTML. */
 const BUYOUT_ETA_NOTE = flowPlainText(BUYOUT_ETA_NOTE_HTML);
-
-/**
- * Plain-text VK mirror of the TG `pendingStage` — gives a PENDING order a sense
- * of forward motion from elapsed time so the status visibly "moves" even with no
- * real change. Stays within queued/checking/preparing semantics — never claims a
- * manager has actually started (that's the real IN_PROGRESS).
- */
-function vkPendingStage(createdAt: Date | string): { label: string; note: string } {
-  const mins = (Date.now() - new Date(createdAt).getTime()) / 60_000;
-  if (mins < 3)   return { label: "🆕 Заказ создан",             note: "Только что приняли — ставим в очередь на выкуп." };
-  if (mins < 12)  return { label: "🔍 Проверяем геймпасс",      note: "Сверяем геймпасс и цену перед выкупом." };
-  if (mins < 30)  return { label: "📋 Поставлен в очередь",     note: "Заказ в очереди — скоро возьмём в работу." };
-  if (mins < 90)  return { label: "💼 Готовим к выкупу",        note: "Менеджер вот-вот возьмёт ваш геймпасс в работу." };
-  if (mins < 360) return { label: "⏳ В очереди на выкуп",      note: "Сейчас у Roblox задержки, поэтому очередь движется медленнее обычного. Заказ на месте — уведомим сразу, как выкупим 🙏" };
-  return            { label: "⏳ В очереди на выкуп",        note: "Заказ в очереди и никуда не пропадёт — из-за задержек Roblox выкуп сейчас может занять до нескольких суток. Уведомим сразу, как выкупим 🙏" };
-}
 
 const vkRobuxEtaDb = db as unknown as RobuxEtaDb;
 
@@ -5536,7 +5171,7 @@ async function handleIdleMessage(
     const pendingAgeMs   = Date.now() - new Date(order.createdAt).getTime();
     const pendingOver120 = order.status === "PENDING" && pendingAgeMs > 120 * 60 * 1000;
     // PENDING shows a time-based pseudo-stage so it visibly "moves" over time.
-    const stage     = order.status === "PENDING" ? vkPendingStage(order.createdAt) : null;
+    const stage     = order.status === "PENDING" ? pendingStage(order.createdAt) : null;
     const statusStr = stage ? stage.label : (label[order.status] ?? order.status);
 
     // For COMPLETED: check if review bonus was already claimed

@@ -107,3 +107,43 @@ export function orderPickerLabel(order: {
   const code = String(order.wbCode).startsWith("DIR-") ? "Прямой" : order.wbCode;
   return `${code} · ${order.amount} R$${who ? ` · ${who}` : " · ник не указан"}`;
 }
+
+type WorkingOrderQuery = {
+  where: { userId: string; status: { in: WbOrderStatus[] }; isDirectOrder?: boolean };
+  orderBy: { createdAt: "desc" };
+};
+
+/** Минимум клиента базы для выбора рабочего заказа (Prisma и тестовые моки). */
+export type WorkingOrderReader<T extends { wbCode: string }> = {
+  wbOrder: { findMany(args: WorkingOrderQuery): Promise<T[]> };
+};
+
+/**
+ * Заказ, с которым покупатель работает прямо сейчас — одно правило для TG и ВК
+ * (волна 2, 15.12.2026; было по копии в каждом боте).
+ *
+ * Раньше каждая ветка ника и пасса брала «самый свежий изменяемый заказ», и у
+ * покупателя двух карточек пасс второго заказа мог улететь в первый. Порядок:
+ * код, закреплённый в шаге бота (ник или ссылка) → единственный кандидат →
+ * просьба выбрать. `wbOnly` — без прямых заказов («Сменить ник» в ВК).
+ */
+export async function resolveWorkingOrder<T extends { wbCode: string }>(
+  db: WorkingOrderReader<T>,
+  userId: string,
+  pinnedWbCode: string | null | undefined,
+  opts: { wbOnly?: boolean } = {},
+): Promise<{ order: T } | { choose: T[] } | null> {
+  const orders = await db.wbOrder.findMany({
+    where: {
+      userId,
+      status: { in: CHANGEABLE_ORDER_STATUSES },
+      ...(opts.wbOnly ? { isDirectOrder: false } : {}),
+    },
+    orderBy: { createdAt: "desc" },
+  });
+  if (orders.length === 0) return null;
+  const pinnedOrder = pinnedWbCode ? orders.find((o) => o.wbCode === pinnedWbCode) : undefined;
+  if (pinnedOrder) return { order: pinnedOrder };
+  if (orders.length === 1) return { order: orders[0] };
+  return { choose: orders };
+}

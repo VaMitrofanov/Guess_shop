@@ -27,6 +27,8 @@ const read = (rel: string) => readFileSync(resolve(ROOT, rel), "utf8");
 
 const TG = read("bots/tg/handlers.ts");
 const VK = read("bots/vk/handlers.ts");
+// Шаг ключа — общий сценарий (`flows/key-step.ts`, волна 2, 15.12.2026).
+const KEY_STEP = read("bots/shared/flows/key-step.ts");
 
 describe.each([
   ["TG", TG],
@@ -34,8 +36,13 @@ describe.each([
 ])("%s: квест собран из общего ядра", (_name, source) => {
   test("разбор аккаунта считает общий gamepass-plan, а не своя арифметика", () => {
     expect(source).toContain('from "../shared/gamepass-plan"');
-    expect(source).toContain("planFromOwned(");
     expect(source).toContain("targetsToCreate(");
+    // Разбор после ника, ключа и смены владельца — общие сценарии (волна 2, 15.12.2026).
+    expect(source).toContain('from "../shared/flows/nick-step"');
+    expect(source).toContain('from "../shared/flows/key-step"');
+    expect(KEY_STEP).toContain("planFromOwned(");
+    expect(KEY_STEP).toContain("targetsToCreate(");
+    expect(read("bots/shared/flows/quest-plan.ts")).toContain("planFromOwned(");
   });
 
   test("тексты и кнопки берутся из общего gamepass-quest", () => {
@@ -54,7 +61,9 @@ describe.each([
 
   test("вердикты по ключу — общие с сайтом, своих формулировок нет", () => {
     expect(source).toContain('from "../shared/gamepass-create-messages"');
-    expect(source).toContain("keyCreateVerdict(");
+    expect(KEY_STEP).toContain('from "../gamepass-create-messages"');
+    expect(KEY_STEP).toContain("keyCreateVerdict(");
+    expect(KEY_STEP).toContain("keyStoredVerdict(");
   });
 
   // Приём пасса — общий сценарий (`flows/gamepass-submit.ts`, волна 2, 14.12.2026).
@@ -76,13 +85,15 @@ describe.each([
     // Иначе повторяется случай 07.09.2026: пасс на 20 R$ на аккаунте → заказ
     // из «2838 + 20» вместо «2143 + 715».
     expect(source).toContain("createTargetsFor(quest.denomination)");
+    expect(KEY_STEP.match(/createTargetsFor\(quest\.denomination\)/g)?.length).toBe(2);
   });
 
   test("сохранённый ключ берётся только СВОЙ (фильтр по userId)", () => {
     // Ключ — креденшл: брать его «по нику» значит позволить любому, кто знает
     // чужой ник, создавать геймпассы на чужом аккаунте.
-    expect(source).toContain("createPassesWithStoredKey");
-    expect(source).toContain("userId");
+    expect(source).toContain("runStoredKey(db, ");
+    expect(KEY_STEP).toContain("createPassesWithStoredKey");
+    expect(KEY_STEP).toContain("userId");
     expect(read("bots/shared/roblox-api-key-store.ts")).toContain("where: { userId, robloxUsername: nick,");
     // Заменённый новым ключ кнопка повтора не берёт (12.12.2026).
     expect(read("bots/shared/roblox-api-key-store.ts")).toContain("lastResult: { notIn: [...DEAD_KEY_RESULTS] }");
@@ -117,6 +128,7 @@ describe("ключ обрабатывается раньше ника и ссы�
   test("TG не удаляет сообщение клиента с ключом", () => {
     const branch = TG.slice(TG.indexOf("async function handleApiKeyInput"));
     expect(branch.slice(0, 1500)).not.toContain("ctx.deleteMessage(ctx.message.message_id)");
+    expect(KEY_STEP).not.toContain("deleteMessage");
   });
 });
 

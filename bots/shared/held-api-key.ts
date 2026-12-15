@@ -10,7 +10,7 @@
    ключ ещё и отложен в базу (`parked-key.ts`), и воркер применит его сам.
    ───────────────────────────────────────────────────────────────────────── */
 
-interface HeldApiKeyStore {
+export interface HeldApiKeyStore {
   hold(userId: string | number, key: string): void;
   get(userId: string | number): string | null;
   drop(userId: string | number): void;
@@ -56,3 +56,5 @@ export function createKeyOwnerSwitchStore(ttlMs = 15 * 60 * 1000) {
     },
   };
 }
+
+export type KeyOwnerSwitchStore = ReturnType<typeof createKeyOwnerSwitchStore>;

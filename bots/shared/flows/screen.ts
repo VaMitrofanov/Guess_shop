@@ -15,7 +15,7 @@
    (тап зовёт менеджера), в ВК — строка со ссылкой, кнопки поддержки там нет.
    ───────────────────────────────────────────────────────────────────────── */
 
-import { QUEST } from "../gamepass-quest";
+import { QUEST, type QuestScreen } from "../gamepass-quest";
 
 export type FlowPlatform = "TG" | "VK";
 export type FlowVia = "tg-bot" | "vk-bot";
@@ -48,6 +48,19 @@ export interface FlowScreen {
   menu?: boolean;
 }
 
+/**
+ * Пузырь «Ищу… / Создаём…»: итог шага встаёт в то же видимое сообщение —
+ * иначе он уезжает ниже экрана, и человек жалуется «анимация исчезла, а
+ * ответа нет». TG правит пузырь каждый раз, ВК — один раз, дальше новыми
+ * сообщениями. Не вышло поправить — новым сообщением ниже.
+ */
+export interface FlowBubble {
+  /** Строка с минимальной разметкой (`<b>`, `<code>`); ВК снимает теги. */
+  say(html: string): Promise<void>;
+  /** Экран квеста (итог разбора, отказ по ключу) — с кнопками. */
+  quest(screen: QuestScreen): Promise<void>;
+}
+
 /** Кнопки сценария — те же callback'и, что TG понимает с давних пор. */
 export const FLOW = {
   status: "refresh_status",
@@ -56,6 +69,8 @@ export const FLOW = {
   findGp: QUEST.nick,
   findGpRetry: QUEST.recheck,
   sendGpLink: QUEST.passid,
+  questFork: QUEST.fork,
+  keyRecheck: QUEST.keyStored,
   gpPick: (passId: string): string => `gp_pick:${passId}`,
 } as const;
 
