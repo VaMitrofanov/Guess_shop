@@ -1928,9 +1928,9 @@ export async function POST(req: NextRequest) {
       data: { buyoutErrorCode: null, purchaseRate: currentRate, completedAt: new Date(), priorityAt: null, priorityBy: null, ...(money ?? {}) },
       extra: { wbCode: order.wbCode, amount: order.amount, gross: purchaseRobux },
     });
-    await prisma.$transaction([
+    const closed = await prisma.$transaction([
       prisma.wbOrder.update({
-        where: { id: orderId },
+        where: { id: orderId, status: order.status, updatedAt: order.updatedAt, heldAt: null },
         data:  completeMove.data,
       }),
       // Ручное «Выкуплено» закрывает и оставшиеся части: заказ не может быть
@@ -1943,7 +1943,11 @@ export async function POST(req: NextRequest) {
           })]
         : []),
       ...(completeMove.event ? [prisma.orderEvent.create(completeMove.event)] : []),
-    ]);
+    ]).then(() => true, (error: unknown) => {
+      if ((error as { code?: string })?.code === "P2025") return false;
+      throw error;
+    });
+    if (!closed) return NextResponse.json({ error: "Заказ уже изменён. Обновите карточку." }, { status: 409 });
     cachedCounts = null;
     /* Уведомление клиенту уходит ТОЛЬКО здесь — при закрытии всего заказа.
        Отметка отдельной части (`mark-split-part`) клиенту не видна: он получил

@@ -44,7 +44,7 @@ export function keyWaitRepromptText(ask: KeyAsk): string {
     case "universe":
       return "⏳ Жду ключ с правом <b>universe → write</b>. Добавьте эту строку тому же ключу (шаги — в сообщении выше) или пришлите сюда новый ключ.";
     case "gamepass":
-      return "⏳ Жду ключ с правом <b>game-pass → write</b>. Добавьте эту строку тому же ключу (шаги — в сообщении выше) или пришлите сюда новый ключ.";
+      return "⏳ Жду ключ с правом <b>game-passes → write</b>. Добавьте эту строку тому же ключу (шаги — в сообщении выше) или пришлите сюда новый ключ.";
     case "game_link":
       return `Жду ссылку на вашу игру: ${GAME_LINK_HOWTO}\n\nИли пришлите новый ключ.`;
     case "key":
@@ -60,7 +60,7 @@ export function keyWaitOffersStoredRetry(ask: KeyAsk, saved: boolean): boolean {
 
 const ASK_WORDS: Record<KeyAsk, string> = {
   universe: "чтобы клиент добавил тому же ключу строку universe → write (или прислал новый ключ)",
-  gamepass: "чтобы клиент добавил тому же ключу строку game-pass → write (или прислал новый ключ)",
+  gamepass: "чтобы клиент добавил тому же ключу строку game-passes → write (или прислал новый ключ)",
   game_link: "ссылку на игру клиента (или новый ключ)",
   key: "сам ключ — одну длинную строку из Roblox",
 };

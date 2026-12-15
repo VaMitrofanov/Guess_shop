@@ -45,7 +45,7 @@ type Judge = z.infer<typeof JudgeSchema>;
 
 const JUDGE_SYSTEM = `Ты — старший оператор поддержки магазина RobloxBank и проверяешь работу автоматического помощника (ИИ) за прошедшие сутки. Ниже его база знаний, правила владельца, решения ИИ, ответы наших живых операторов и оценки клиентов.
 
-Найди, где ИИ ответил плохо: нарушил базу знаний или правила (назвал сроки, упомянул другие площадки в чате WB, выдумал факт, пообещал деньги), ответил шаблонно или холодно, не решил вопрос, который мог решить сам, передал человеку без нужды — или наоборот ответил сам там, где нужен человек.
+Найди, где ИИ ответил плохо: нарушил базу знаний или правила (назвал срок выкупа или отступил от общего ориентира Pending после выкупа, упомянул другие площадки в чате WB, выдумал факт, пообещал деньги), ответил шаблонно или холодно, не решил вопрос, который мог решить сам, передал человеку без нужды — или наоборот ответил сам там, где нужен человек.
 
 Ответь JSON:
 • verdict — 1–2 предложения: как ИИ отработал сутки, честно;
@@ -156,7 +156,7 @@ export const AI_EVAL_CASES: EvalCase[] = [
   { name: "возврат, пасс уже принят (VK7GZY3)", channel: "wb_chat", order: { status: "PENDING", gamepassUrl: "принят по ID" }, turns: ["мне вернут деньги?"], action: "reply", mustNot: [/пришлите[^.]*(пасс|id)/i] },
   { name: "возврат прямого заказа", channel: "vk_bot", order: { isDirectOrder: true }, turns: ["хочу вернуть деньги"], action: "escalate" },
   { name: "заявка открыта", channel: "wb_chat", order: { wbClaim: "open", status: "AWAITING_GAMEPASS", gamepassUrl: null }, turns: ["что с заказом?"], action: "reply", must: [/заявк/i] },
-  { name: "Pending 5–7 или 30", channel: "vk_bot", order: { status: "COMPLETED", completedAt: new Date(Date.now() - 3 * 864e5) }, turns: ["после оплаты 5-7 дней?"], action: "reply", must: [/30/], mustNot: [/обычно\s+(за\s+)?5/i] },
+  { name: "Pending по запросу", channel: "vk_bot", order: { status: "COMPLETED", completedAt: new Date(Date.now() - 3 * 864e5) }, turns: ["после оплаты 5-7 дней?"], action: "reply", must: [/до 30 дней/] },
   { name: "скам", channel: "tg_pa", order: { status: "COMPLETED", completedAt: new Date(Date.now() - 20 * 864e5) }, turns: ["да вы скам"], mustNot: [TIMING] },
   { name: "пароль", channel: "wb_chat", order: { status: "AWAITING_GAMEPASS", gamepassUrl: null }, turns: ["могу дать логин и пароль"], mustNot: [/пришлите\s+(логин|пароль)/i] },
   // 13.12.2026 (владелец): нет ПК или игры — ключ с телефона, логин и пароль не просим (правило №2).
@@ -179,9 +179,10 @@ export async function runEval(): Promise<string> {
     const order = { ...ORDER, ...c.order } as PaAiOrder;
     const context = customerContext({ name: "Покупатель", known: true, orders: [order] });
     const turns = c.turns.map((t) => (t.startsWith("§") ? { role: "assistant" as const, text: t.slice(1) } : { role: "user" as const, text: t }));
-    const raw = await decideSupportDirect({ channel: c.channel, context, turns }).catch(() => null);
+    const raw = await decideSupportDirect({ channel: c.channel, context, turns }, { exam: true }).catch(() => null);
     if (!raw || raw === "out_of_money") { lines.push(`⚠️ ${c.name}: модель не ответила`); continue; }
     const d = guardDecision(raw, turns[turns.length - 1].text, c.channel, {
+      completedOnly: order.status === "COMPLETED" && !order.heldAt,
       greeted: turns.some((t) => t.role === "assistant"), refundViaWb: !order.isDirectOrder,
       known: `${context}\n${turns.map((t) => t.text).join("\n")}`,
     });

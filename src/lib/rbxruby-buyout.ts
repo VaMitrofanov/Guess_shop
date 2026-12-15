@@ -964,8 +964,9 @@ async function submit(c: Candidate, pass: Extract<PassCheck, { ok: true }>, acto
     const msg = e instanceof RbxrubyError ? `${e.status} ${e.message}` : String(e);
     // 409 ORDER_ALREADY_EXISTS — заказ у площадки есть, доведёт синк.
     if (e instanceof RbxrubyError && e.code === "ORDER_ALREADY_EXISTS") return true;
-    await recordResult(c.id, extId, { status: "Error", error: { message: msg } });
-    await moveOrder(moveDb(), { orderId: c.id, from: "IN_PROGRESS", to: "PENDING", actor: ACTOR_STATUS, reason: "RBXRUBY не принял заказ", extra: { extId } });
+    // При неизвестном исходе автоматическая сверка проверит заказ по extId.
+    if (!(e instanceof RbxrubyError) || !e.status || e.status >= 500 || e.status === 408) return true;
+    if (!await releaseReservation(c.id, extId, { status: "Error", error: { message: msg } }, "RBXRUBY не принял заказ")) return false;
     await addNote(c.id, `RBXRUBY не принял заказ: ${msg}`);
     await alert("buyout", formatAdminNotice({
       marker: "action", zone: "ВЫКУП", title: "RBXRUBY не принял заказ",
@@ -977,24 +978,31 @@ async function submit(c: Candidate, pass: Extract<PassCheck, { ok: true }>, acto
   }
 }
 
-async function recordResult(orderId: string, extId: string, state: Partial<RbxrubyOrder>): Promise<boolean> {
-  try {
-    await prisma.orderEvent.create({
-      data: {
-        orderId, type: RBXRUBY_RESULT, idempotencyKey: `rbxruby:result:${extId}`,
-        payload: JSON.parse(JSON.stringify({ extId, ...state, at: new Date().toISOString() })),
-      },
-    });
+// Запись результата — в той же транзакции, что и изменение заказа.
+// Конфликт ключа означает повтор доставки. Ошибка БД должна прервать транзакцию.
+async function recordResult(orderId: string, extId: string, state: Partial<RbxrubyOrder>, db: Pick<typeof prisma, "orderEvent"> = prisma): Promise<boolean> {
+  const saved = await db.orderEvent.createMany({
+    skipDuplicates: true,
+    data: [{
+      orderId, type: RBXRUBY_RESULT, idempotencyKey: `rbxruby:result:${extId}`,
+      payload: JSON.parse(JSON.stringify({ ...state, extId, at: new Date().toISOString() })),
+    }],
+  });
+  return saved.count === 1;
+}
+
+async function releaseReservation(orderId: string, extId: string, state: Partial<RbxrubyOrder>, reason: string, actor = ACTOR_STATUS) {
+  return prisma.$transaction(async tx => {
+    if (!await recordResult(orderId, extId, state, tx)) return false;
+    await moveOrder(tx, { orderId, from: "IN_PROGRESS", to: "PENDING", actor, reason, extra: { extId } });
     return true;
-  } catch {
-    return false; // итог уже записан (вебхук и тик пришли вместе)
-  }
+  });
 }
 
 async function syncInFlight(): Promise<{ synced: number; completed: string[]; failed: string[] }> {
   const subs = await prisma.orderEvent.findMany({
     where: { type: RBXRUBY_SUBMIT, createdAt: { gte: new Date(Date.now() - 30 * 86400_000) } },
-    select: { orderId: true, payload: true },
+    select: { orderId: true, payload: true, createdAt: true },
   });
   if (!subs.length) return { synced: 0, completed: [], failed: [] };
   const done = await prisma.orderEvent.findMany({
@@ -1015,8 +1023,8 @@ async function syncInFlight(): Promise<{ synced: number; completed: string[]; fa
     } catch (e) {
       if (e instanceof RbxrubyError && e.status === 404) {
         // Площадка заказа не знает — значит, создание не прошло.
-        await recordResult(s.orderId, extId, { status: "Error", error: { message: "RBXRUBY: заказ не найден" } });
-        await moveOrder(moveDb(), { orderId: s.orderId, from: "IN_PROGRESS", to: "PENDING", actor: ACTOR_STATUS, reason: "RBXRUBY не знает заказа", extra: { extId } });
+        if (Date.now() - s.createdAt.getTime() < 120_000) continue;
+        await releaseReservation(s.orderId, extId, { status: "Error", error: { message: "RBXRUBY: заказ не найден" } }, "RBXRUBY не знает заказа");
       } else {
         console.warn("[rbxruby] info", extId, e instanceof Error ? e.message : e);
       }
@@ -1049,10 +1057,55 @@ export async function applyRbxrubyState(orderId: string, info: RbxrubyOrder): Pr
     return "open";
   }
 
-  if (!(await recordResult(orderId, info.orderId, info))) return "noop";
-
   if (info.status === "Completed") {
-    if (!["PENDING", "IN_PROGRESS", "ERROR"].includes(order.status)) {
+    let note = "";
+    const result = await prisma.$transaction(async tx => {
+      if (!await recordResult(orderId, info.orderId, info, tx)) return "noop";
+      if (!["PENDING", "IN_PROGRESS", "ERROR"].includes(order.status)) return "closed";
+      let rate = Number(info.rate) > 0 ? Number(info.rate) : maxRate();
+      let robuxUsed = info.robuxAmount || expectedPassPrice(order.amount);
+
+      // Часть разбитого заказа: отмечаем часть; заказ закрываем только после последней.
+      const sub = await tx.orderEvent.findUnique({ where: { idempotencyKey: `rbxruby:submit:${info.orderId}` }, select: { payload: true } });
+      const sp = (sub?.payload ?? {}) as { partId?: string; partPosition?: number; partCount?: number };
+      if (sp.partId) {
+        await tx.wbOrderGamepass.update({ where: { id: sp.partId, orderId, purchasedAt: null }, data: { purchasedAt: new Date(), chargedPrice: info.robuxAmount || null } });
+        const parts = await tx.wbOrderGamepass.findMany({ where: { orderId }, orderBy: { position: "asc" } });
+        const next = parts.find((p) => !p.purchasedAt);
+        note = `RBXRUBY: часть ${(sp.partPosition ?? 0) + 1}/${sp.partCount ?? parts.length} выкуплена — $${info.price ?? "?"} по ${info.rate ?? "?"}${info.buyerRobloxUsername ? `, ${info.buyerRobloxUsername}` : ""}`;
+        if (next) {
+          const moved = await moveOrder(tx, {
+            orderId, from: order.status, to: "PENDING", where: { updatedAt: order.updatedAt }, actor: ACTOR_STATUS, reason: "часть выкуплена, следующая — в очередь",
+            data: { gamepassUrl: `https://www.roblox.com/game-pass/${next.gamepassId}` },
+            extra: { extId: info.orderId, part: (sp.partPosition ?? 0) + 1, next: next.position + 1 },
+          });
+          if (!moved.moved) throw new Error("RBXRUBY: заказ изменился при записи части");
+          return "part";
+        }
+        // Последняя часть: себестоимость — сумма частей, курс — средний по факту.
+        const results = await tx.orderEvent.findMany({ where: { orderId, type: RBXRUBY_RESULT }, select: { payload: true } });
+        const usdAll = results.reduce((s, e) => s + ((e.payload as { status?: string; price?: number }).status === "Completed" ? Number((e.payload as { price?: number }).price) || 0 : 0), 0);
+        robuxUsed = parts.reduce((s, p) => s + (Number(p.chargedPrice) || Math.ceil(p.amount / 0.7)), 0);
+        if (robuxUsed > 0 && usdAll > 0) rate = Math.round((usdAll / robuxUsed) * 1000 * 1000) / 1000;
+      }
+
+      const settings = await tx.globalSettings.findUnique({ where: { id: "global" } });
+      const money = buildOrderProfitSnapshot(order, { purchaseRate: rate, usdToRub: settings?.usdToRub ?? null }, robuxUsed);
+      const moved = await moveOrder(tx, {
+        orderId, from: order.status, to: "COMPLETED", where: { updatedAt: order.updatedAt }, actor: ACTOR_STATUS, reason: "выкуплен через RBXRUBY",
+        data: {
+          buyoutErrorCode: null, completedAt: new Date(), priorityAt: null, priorityBy: null,
+          purchaserUsername: info.buyerRobloxUsername ?? ACTOR,
+          ...(money ?? {}),
+        },
+        extra: { wbCode: order.wbCode, amount: order.amount, extId: info.orderId, usd: info.price, rate: info.rate, seller: info.buyerRobloxUsername },
+      });
+      if (!moved.moved) throw new Error("RBXRUBY: заказ изменился при закрытии");
+      note = `выкуплен через RBXRUBY: $${info.price ?? "?"} по ${info.rate ?? "?"}$/1k${info.buyerRobloxUsername ? `, аккаунт ${info.buyerRobloxUsername}` : ""}`;
+      return "done";
+    });
+    if (result === "noop") return "noop";
+    if (result === "closed") {
       await alert("action", formatAdminNotice({
         marker: "urgent", zone: "ВЫКУП", title: "RBXRUBY выкупил закрытый заказ",
         lines: [orderRef({ code: order.wbCode, denomination: order.amount }, []), `У нас статус ${order.status} — проверьте, не двойной ли выкуп.`],
@@ -1060,44 +1113,8 @@ export async function applyRbxrubyState(orderId: string, info: RbxrubyOrder): Pr
       }));
       return "completed";
     }
-    let rate = Number(info.rate) > 0 ? Number(info.rate) : maxRate();
-    let robuxUsed = info.robuxAmount || expectedPassPrice(order.amount);
-
-    // Часть разбитого заказа: отмечаем часть; заказ закрываем только после последней.
-    const sub = await prisma.orderEvent.findUnique({ where: { idempotencyKey: `rbxruby:submit:${info.orderId}` }, select: { payload: true } });
-    const sp = (sub?.payload ?? {}) as { partId?: string; partPosition?: number; partCount?: number };
-    if (sp.partId) {
-      await prisma.wbOrderGamepass.update({ where: { id: sp.partId }, data: { purchasedAt: new Date(), chargedPrice: info.robuxAmount || null } }).catch(() => {});
-      const parts = await prisma.wbOrderGamepass.findMany({ where: { orderId }, orderBy: { position: "asc" } });
-      const next = parts.find((p) => !p.purchasedAt);
-      await addNote(orderId, `RBXRUBY: часть ${(sp.partPosition ?? 0) + 1}/${sp.partCount ?? parts.length} выкуплена — $${info.price ?? "?"} по ${info.rate ?? "?"}${info.buyerRobloxUsername ? `, ${info.buyerRobloxUsername}` : ""}`);
-      if (next) {
-        await moveOrder(moveDb(), {
-          orderId, from: "IN_PROGRESS", to: "PENDING", actor: ACTOR_STATUS, reason: "часть выкуплена, следующая — в очередь",
-          data: { gamepassUrl: `https://www.roblox.com/game-pass/${next.gamepassId}` },
-          extra: { extId: info.orderId, part: (sp.partPosition ?? 0) + 1, next: next.position + 1 },
-        });
-        return "completed";
-      }
-      // Последняя часть: себестоимость — сумма частей, курс — средний по факту.
-      const results = await prisma.orderEvent.findMany({ where: { orderId, type: RBXRUBY_RESULT }, select: { payload: true } });
-      const usdAll = results.reduce((s, e) => s + ((e.payload as { status?: string; price?: number }).status === "Completed" ? Number((e.payload as { price?: number }).price) || 0 : 0), 0);
-      robuxUsed = parts.reduce((s, p) => s + (Number(p.chargedPrice) || Math.ceil(p.amount / 0.7)), 0);
-      if (robuxUsed > 0 && usdAll > 0) rate = Math.round((usdAll / robuxUsed) * 1000 * 1000) / 1000;
-    }
-
-    const settings = await prisma.globalSettings.findUnique({ where: { id: "global" } });
-    const money = buildOrderProfitSnapshot(order, { purchaseRate: rate, usdToRub: settings?.usdToRub ?? null }, robuxUsed);
-    await moveOrder(moveDb(), {
-      orderId, from: order.status, to: "COMPLETED", cas: false, actor: ACTOR_STATUS, reason: "выкуплен через RBXRUBY",
-      data: {
-        buyoutErrorCode: null, completedAt: new Date(), priorityAt: null, priorityBy: null,
-        purchaserUsername: info.buyerRobloxUsername ?? ACTOR,
-        ...(money ?? {}),
-      },
-      extra: { wbCode: order.wbCode, amount: order.amount, extId: info.orderId, usd: info.price, rate: info.rate, seller: info.buyerRobloxUsername },
-    });
-    await addNote(orderId, `выкуплен через RBXRUBY: $${info.price ?? "?"} по ${info.rate ?? "?"}$/1k${info.buyerRobloxUsername ? `, аккаунт ${info.buyerRobloxUsername}` : ""}`);
+    await addNote(orderId, note).catch(error => console.warn("[rbxruby] заметка", error));
+    if (result === "part") return "completed";
     const userDisplay = order.user?.username ? `@${order.user.username}` : order.user?.tgId ?? order.user?.vkId ?? "—";
     try {
       const notice = await notifyOrderCompleted(order.user, orderId, order.amount, order.isDirectOrder);
@@ -1113,9 +1130,9 @@ export async function applyRbxrubyState(orderId: string, info: RbxrubyOrder): Pr
   }
 
   // Error / Cancelled: резерв освобождаем, заказ — обратно людям.
-  if (info.status === "Error") await rbxrubyCancel(info.orderId).catch(() => {});
   const why = info.error?.message || info.error?.reason || info.status;
-  await moveOrder(moveDb(), { orderId, from: "IN_PROGRESS", to: "PENDING", actor: ACTOR_STATUS, reason: `RBXRUBY: ${info.status} — ${why}`, extra: { extId: info.orderId } });
+  if (!await releaseReservation(orderId, info.orderId, info, `RBXRUBY: ${info.status} — ${why}`)) return "noop";
+  if (info.status === "Error") await rbxrubyCancel(info.orderId).catch(() => {});
   await addNote(orderId, `RBXRUBY: ${info.status} — ${why}`);
   await alert("buyout", formatAdminNotice({
     marker: "action", zone: "ВЫКУП", title: `RBXRUBY: ${info.status === "Error" ? "ошибка" : "отменён"}`,
@@ -2129,8 +2146,8 @@ export async function cancelAtRbxruby(orderId: string, by: string, opts: { exclu
   if (!extId) return { ok: false, message: "заказ не отправлялся в RBXRUBY" };
   try {
     const info = await rbxrubyCancel(extId);
-    await recordResult(orderId, extId, { ...info, status: "Cancelled", error: { message: `отменил ${by}` } });
-    await moveOrder(moveDb(), { orderId, from: "IN_PROGRESS", to: "PENDING", actor: `admin:${by}`, reason: "RBXRUBY отменён вручную", extra: { extId } });
+    if (!await releaseReservation(orderId, extId, { ...info, status: "Cancelled", error: { message: `отменил ${by}` } }, "RBXRUBY отменён вручную", `admin:${by}`))
+      return { ok: false, message: "Результат уже обработан, обновите заказ" };
     if (exclude) await setRbxrubyExcluded(orderId, true, by);
     await addNote(orderId, exclude ? `RBXRUBY: отменён вручную (${by}), автоматом больше не пойдёт` : `RBXRUBY: отменён (${by}) — после разморозки уйдёт снова сам`);
     return { ok: true, message: "отменён, резерв вернулся" };

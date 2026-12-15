@@ -104,7 +104,7 @@ export default function OrderKeyPanel({ code, token }: { code: string; token: st
       </Row>
       {view.rights && (
         <Row label="Права">
-          <Tick ok={view.rights.gamePass} text="game-pass → write" />
+          <Tick ok={view.rights.gamePass} text="game-passes → write" />
           <Tick ok={view.rights.universe} text="universe → write" />
           {view.rights.other.length > 0 && <span style={{ fontSize: 14, color: C.textSecondary }}>ещё: {view.rights.other.join(", ")}</span>}
           <span style={{ fontSize: 14, color: C.textTertiary }}>Roblox, {mskShort(view.rights.checkedAt)}</span>

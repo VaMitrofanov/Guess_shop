@@ -320,6 +320,16 @@ export default function OrdersWorkspace({
      статус или ⚡ у заказа, — тогда блок перечитывает себя. */
   const firstSignal = orders.map(o => `${o.id}:${o.status}:${o.priorityAt ? 1 : 0}`).join(",");
 
+  const [liveTick, setLiveTick] = useState(0);
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      setLive({});
+      setLiveTick(t => t + 1);
+    }, 90_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   /* ── Живая проверка пассов ────────────────────────────────────────────── */
 
   useEffect(() => {
@@ -341,6 +351,7 @@ export default function OrdersWorkspace({
         if (!res.ok) return;
         const data = await res.json();
         if (cancelled || !data?.results) return;
+        if (need.length === LIVE_CHECK_BATCH && need.every(n => data.results[n.id])) setLiveTick(t => t + 1);
         setLive(prev => {
           const next = { ...prev };
           for (const n of need) if (data.results[n.id]) next[n.key] = data.results[n.id];
@@ -350,7 +361,7 @@ export default function OrdersWorkspace({
     })();
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [orders]);
+  }, [orders, liveTick]);
 
   /* ── Действия ─────────────────────────────────────────────────────────── */
 

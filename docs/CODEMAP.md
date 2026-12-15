@@ -138,3 +138,10 @@
 4. Документация: правь **страницу блока** (`docs/blocks/`, пока её нет — тематический файл из
    [оглавления](README.md)), новость — в [журнал](changelog/2026.md), решение владельца — в
    [decisions/](decisions/README.md).
+
+## Точки проверки клиентских правил
+
+- Оформление и два разрешения — bots/shared/key-scopes.ts, buyer-step.ts и flows/gamepass-submit.ts.
+- Ожидание после выкупа и коды — bots/shared/robux-wait.ts, robux-eta.ts и completed-messages.ts.
+- Инструкция и полномочия — bots/shared/pa-ai-support.ts, support-workflow.ts, support-ai.ts и bots/tg/support-ai-direct.ts.
+- Повтор результата поставщика — src/lib/rbxruby-buyout.ts и src/__tests__/rbxruby-result.test.ts.

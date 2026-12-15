@@ -47,10 +47,10 @@ const detailsMock = getGamepassDetails as jest.Mock;
 const moveMock = recordOrderMove as jest.Mock;
 
 interface Code { id: string; code: string; userId: string | null; status: string; isUsed: boolean }
-interface Order { id: string; wbCode: string; status: string; gamepassUrl: string | null; heldAt?: Date | null; heldReason?: string | null; amount: number; createdAt: Date }
+interface Order { userId?: string; id: string; wbCode: string; status: string; gamepassUrl: string | null; heldAt?: Date | null; heldReason?: string | null; amount: number; createdAt: Date }
 
 /** Prisma в памяти: ровно то, что трогает транзакция приёма пасса. */
-function fakeDb(input: { codes?: Code[]; orders?: Order[] } = {}) {
+function fakeDb(input: { codes?: Code[]; orders?: Order[]; purchased?: number } = {}) {
   const codes = (input.codes ?? []).map((c) => ({ ...c }));
   const orders = (input.orders ?? []).map((o) => ({ ...o }));
   const parts: { orderId: string; gamepassId: string; amount: number }[] = [];
@@ -93,6 +93,7 @@ function fakeDb(input: { codes?: Code[]; orders?: Order[] } = {}) {
       },
     },
     wbOrderGamepass: {
+      count: async () => input.purchased ?? 0,
       deleteMany: async () => { writes.push("parts.delete"); return { count: 0 }; },
       createMany: async ({ data }: { data: { orderId: string; gamepassId: string; amount: number }[] }) => { parts.push(...data); writes.push(`parts.create:${data.length}`); return { count: data.length }; },
     },
@@ -130,7 +131,7 @@ beforeEach(() => {
 
 describe("транзакция приёма пасса", () => {
   it("новый заказ: код занят, заказ «К выкупу» с площадкой, ник и аудит", async () => {
-    const f = fakeDb({ codes: [{ id: "c1", code: "abc1234", userId: null, status: "ACTIVE", isUsed: false }] });
+    const f = fakeDb({ codes: [{ id: "c1", code: "abc1234", userId: null, status: "AVAILABLE", isUsed: false }] });
     const r = await commitGamepassOrder(f.db, BASE);
     expect(r.kind).toBe("accepted");
     expect(f.writes).toEqual(["code.claim", "order.create:TG", "user.nick"]);
@@ -196,7 +197,7 @@ describe("транзакция приёма пасса", () => {
   });
 
   it("разбивка не сходится — откат, частей нет", async () => {
-    const f = fakeDb({ codes: [{ id: "c1", code: "ABC1234", userId: null, status: "ACTIVE", isUsed: false }] });
+    const f = fakeDb({ codes: [{ id: "c1", code: "ABC1234", userId: null, status: "AVAILABLE", isUsed: false }] });
     const parts = [
       { gamepassId: "555", amount: 300, price: 429 },
       { gamepassId: "556", amount: 100, price: 143 },
@@ -209,7 +210,7 @@ describe("транзакция приёма пасса", () => {
   });
 
   it("набор сходится — части с позициями", async () => {
-    const f = fakeDb({ codes: [{ id: "c1", code: "ABC1234", userId: null, status: "ACTIVE", isUsed: false }] });
+    const f = fakeDb({ codes: [{ id: "c1", code: "ABC1234", userId: null, status: "AVAILABLE", isUsed: false }] });
     const parts = [
       { gamepassId: "555", amount: 1500, price: 2143 },
       { gamepassId: "556", amount: 500, price: 715 },
@@ -258,7 +259,7 @@ describe("сценарий: проверка пасса", () => {
 
   it("Roblox недоступен: цена ЧАСТИ в ответе, алерт — через маршрутизацию админов", async () => {
     detailsMock.mockResolvedValue({ validationSkipped: true, isActive: true, price: 0 });
-    const f = fakeDb({ codes: [{ id: "c1", code: "ABC1234", userId: null, status: "ACTIVE", isUsed: false }] });
+    const f = fakeDb({ codes: [{ id: "c1", code: "ABC1234", userId: null, status: "AVAILABLE", isUsed: false }] });
     const { ch, shown, log } = channel();
     const parts = [{ gamepassId: "555", amount: 1500, price: 2143 }, { gamepassId: "556", amount: 500, price: 715 }] as never;
     await submitGamepass(f.db, ch, { ...INPUT, parts });
@@ -325,4 +326,35 @@ describe("те же слова про продажу пасса: боты, ча�
     expect(read("bots/shared/flows/gamepass-submit.ts")).toContain("passNotSoldDetail(info)");
     expect(read("bots/shared/gamepass-acceptance.ts")).not.toContain("«On Sale»");
   });
+});
+
+it.each([null, "u1"])("не оживляет аннулированный код владельца %s", async userId => {
+  const f = fakeDb({ codes: [{ id: "c", code: BASE.wbCode, userId, status: "REVOKED", isUsed: false }] });
+  expect((await commitGamepassOrder(f.db, BASE)).kind).toBe("changed");
+  expect(f.writes).toEqual([]);
+});
+it.each(["AWAITING_PAYMENT", "PAYMENT_PENDING"])("пасс не заменяет оплату %s", async status => {
+  const wbCode = "DIR-TEST";
+  const f = fakeDb({ orders: [{ id: "o", wbCode, status, amount: 500, gamepassUrl: null, createdAt: new Date() }] });
+  expect((await commitGamepassOrder(f.db, { ...BASE, wbCode })).kind).toBe("changed");
+  expect(f.writes).toEqual([]);
+});
+
+it("не создаёт отсутствующий прямой заказ по коду", async () => {
+  const f = fakeDb();
+  expect((await commitGamepassOrder(f.db, { ...BASE, wbCode: "DIR-NONE" })).kind).toBe("changed");
+  expect(f.writes).toEqual([]);
+});
+it("не стирает уже купленную часть", async () => {
+  const wbCode = "DIR-SPLIT";
+  const f = fakeDb({ purchased: 1, orders: [{ id: "o", wbCode, status: "PENDING", amount: 500, gamepassUrl: null, createdAt: new Date() }] });
+  expect((await commitGamepassOrder(f.db, { ...BASE, wbCode })).kind).toBe("changed");
+  expect(f.writes).toEqual([]);
+});
+
+it("не меняет прямой заказ другого клиента", async () => {
+  const wbCode = "DIR-OTHER";
+  const f = fakeDb({ orders: [{ id: "o", userId: "other", wbCode, status: "AWAITING_GAMEPASS", amount: 500, gamepassUrl: null, createdAt: new Date() }] });
+  expect((await commitGamepassOrder(f.db, { ...BASE, wbCode })).kind).toBe("changed");
+  expect(f.writes).toEqual([]);
 });

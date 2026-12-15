@@ -182,11 +182,11 @@ export async function paAiMode(): Promise<PaAiMode> {
   return (await loadSettings()).mode;
 }
 
-async function decide(chatId: number, context: string, image?: { data: string; mediaType: "image/jpeg" | "image/png" | "image/webp" }): Promise<PaAiDecision | "out_of_money" | null> {
+async function decide(chatId: number, context: string, writableCodes: string[], image?: { data: string; mediaType: "image/jpeg" | "image/png" | "image/webp" }): Promise<PaAiDecision | "out_of_money" | null> {
   const turns = (history.get(chatId) ?? []).map(({ role, text }) => ({ role, text }));
   // Скриншот покупателя — к последнему сообщению: Haiku читает картинки
   // (Pending 0 или 500, «Managed pricing» включён, цена не та…).
-  return decideSupportDirect({ channel: "tg_pa", context, turns, image });
+  return decideSupportDirect({ channel: "tg_pa", context, turns, image, writableCodes });
 }
 
 export interface PaIncoming {
@@ -314,7 +314,7 @@ export async function handleWithAi(bot: Telegraf, m: PaIncoming): Promise<boolea
   const image = m.photoFileId ? await loadPhoto(bot, m.photoFileId) : undefined;
   // 📷 Распознавание Pending на скрине (27.11.2026) — фактом в данные покупателя.
   const ocrLine = image ? await screenshotFact(image.data, orders[0]?.amount, orders[0]?.robloxUsername) : null;
-  const raw = await decide(m.chatId, ocrLine ? `${context}\n${ocrLine}` : context, image);
+  const raw = await decide(m.chatId, ocrLine ? `${context}\n${ocrLine}` : context, mode === "on" && !handed && text !== CREDENTIALS_MASK ? customer.ownedCodes : [], image);
   if (handed && (raw === "out_of_money" || !raw)) {
     await card(bot, addedHead);
     return true;
@@ -353,7 +353,7 @@ export async function handleWithAi(bot: Telegraf, m: PaIncoming): Promise<boolea
   // ignore на сообщение по делу — переспросить модель; снова ignore — человеку.
   let decision: PaAiDecision = raw;
   if (!handed && raw.action === "ignore" && ignoreNeedsSecondLook(text)) {
-    const again = await decide(m.chatId, `${context}\n\n${IGNORE_RETRY_HINT}`, image);
+    const again = await decide(m.chatId, `${context}\n\n${IGNORE_RETRY_HINT}`, [], image);
     decision = again && again !== "out_of_money" && again.action !== "ignore"
       ? again
       : { ...raw, action: "escalate", category: raw.category === "other" ? "complaint" : raw.category, reply: "", draft: "",
@@ -361,6 +361,7 @@ export async function handleWithAi(bot: Telegraf, m: PaIncoming): Promise<boolea
     console.log(`[pa-ai] ignore на сообщение по делу (чат ${m.chatId}) → ${decision.action}`);
   }
   const guardOpts = {
+    completedOnly: orders.length === 1 && orders[0].status === "COMPLETED" && !orders[0].heldAt,
     greeted: (history.get(m.chatId) ?? []).some((t) => t.role === "assistant"),
     refundViaWb: refundGoesToWb(orders, codeOrders),
     known: `${context}\n${(history.get(m.chatId) ?? []).map((t) => t.text).join("\n")}`,

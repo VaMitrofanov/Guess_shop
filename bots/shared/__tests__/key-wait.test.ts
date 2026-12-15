@@ -23,7 +23,7 @@ describe("о чём бот ждёт на шаге ключа", () => {
     expect(keyAskOf(keyParkedVerdict("no_universe"))).toBe("universe");
   });
 
-  it("нет права на пассы — ждём game-pass → write", () => {
+  it("нет права на пассы — ждём game-passes → write", () => {
     expect(keyAskOf(keyCreateVerdict("bad_scope"))).toBe("gamepass");
   });
 

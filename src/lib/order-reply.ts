@@ -3,11 +3,11 @@
  * импортируется и TWA, и сайтом. Кнопка видна только тем, кто писал в поддержку
  * (`order-contact.ts`).
  */
-import { robuxWaitText } from "../../bots/shared/robux-wait";
+import { KEY_FIRST_HELP } from "../../bots/shared/key-scopes";
+import { robuxDelaySupportText } from "../../bots/shared/robux-wait";
 
 /**
- * Готовый ответ клиенту под текущее состояние заказа. Без сроков: сроки
- * ожидания робуксов в клиентских текстах не называем (AGENTS.md).
+ * Общий ориентир Pending уместен только после выкупа.
  */
 export function replyForOrder(order: {
   status: string;
@@ -18,7 +18,7 @@ export function replyForOrder(order: {
 }): string {
   if (order.status === "COMPLETED") {
     // Про срок — только общий текст (feedback: один текст ожидания Pending).
-    return `Здравствуйте! Ваш заказ выполнен: геймпасс выкуплен.\n\n${robuxWaitText("vy")}`;
+    return robuxDelaySupportText();
   }
   if (order.status === "REJECTED") {
     return "Здравствуйте! Этот заказ закрыт. Если есть вопрос по нему — напишите, разберёмся.";
@@ -26,8 +26,12 @@ export function replyForOrder(order: {
   if (order.heldAt) {
     return "Здравствуйте! Мы видим ваше обращение, заказ сейчас на проверке. Вернёмся с ответом, как только разберёмся.";
   }
-  if (order.status === "AWAITING_GAMEPASS" || (!order.gamepassUrl && !order.robloxUsername)) {
-    return "Здравствуйте! Чтобы мы выкупили робуксы, нужен ваш геймпасс — пришлите, пожалуйста, ссылку на него. Если не получается создать — напишите, поможем.";
+  if (order.status === "AWAITING_PAYMENT" || order.status === "PAYMENT_PENDING") {
+    return "Здравствуйте! Подтверждения оплаты пока нет. Если деньги уже списались, не платите повторно. Напишите нам, проверим платёж.";
   }
-  return "Здравствуйте! Ваш заказ в очереди на выкуп, геймпасс проверен — всё в порядке. Как только выкупим, вам придёт уведомление.";
+  if (order.status === "ERROR") return "Здравствуйте! Выкуп не прошёл. Проверим заказ и подскажем, что делать дальше.";
+  if (order.status === "AWAITING_GAMEPASS" || (!order.gamepassUrl && !order.robloxUsername)) {
+    return "Здравствуйте! " + KEY_FIRST_HELP;
+  }
+  return "Здравствуйте! Ваш заказ в очереди на выкуп. Как только выкупим, вам придёт уведомление.";
 }

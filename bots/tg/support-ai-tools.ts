@@ -133,7 +133,8 @@ export async function runSupportTool(name: string, input: Record<string, unknown
       }
       case "search_passes_by_nick": {
         const { searchGamepassesByNick } = await import("../shared/gamepass-search");
-        const amount = Number(input.amount) || 500;
+        const amount = Number(input.amount);
+        if (!Number.isSafeInteger(amount) || amount <= 0) return "Уточни номинал заказа. Не подставляй цену наугад.";
         const r = await searchGamepassesByNick(String(input.nick ?? "").trim(), passPriceFor(amount));
         if (r.status === "user_not_found") return `Аккаунт Roblox «${r.nick}» не найден — проверь ник (точно как в профиле).`;
         if (r.status === "no_gamepasses") return `У «${r.nick}» нет геймпассов в продаже${r.games?.visibility === "hidden" ? " (игры скрыты)" : ""}. Нужно создать пасс за ${r.expectedPrice} R$.`;
@@ -169,15 +170,15 @@ export async function runSupportTool(name: string, input: Record<string, unknown
         }).catch(() => null);
         if (!o) return "Заказ не найден — find_order.";
         const h = (d: Date | null) => (d ? `${Math.round((Date.now() - d.getTime()) / 3_600_000)} ч` : "—");
-        const stage = o.status === "AWAITING_GAMEPASS" ? "ждём геймпасс от покупателя — без него выкупа не будет"
+        const stage = o.heldAt ? "обработка приостановлена" : o.status === "AWAITING_GAMEPASS" ? "ждём геймпасс от покупателя — без него выкупа не будет"
           : o.status === "PENDING" ? `пасс принят, в очереди на выкуп ${h(o.pendingAt)}`
-          : o.status === "COMPLETED" ? `выкуплен ${o.completedAt?.toISOString().slice(0, 16).replace("T", " ")} — робуксы в Pending у Roblox`
+          : o.status === "COMPLETED" ? `выкуплен ${o.completedAt?.toISOString().slice(0, 16).replace("T", " ")} — проверьте Pending и баланс в Roblox`
           : o.status === "ERROR" ? "выкуп не прошёл — нужна правка пасса (смотри данные покупателя)" : o.status;
         return [
           `Заказ ${c}: ${o.amount} R$, ${stage}.`,
           o.heldAt ? `Заморожен — ${orderProblemRu({ status: o.status, heldAt: o.heldAt, heldReason: o.heldReason }) ?? "на проверке у менеджера"}. Причину покупателю назови и разберись (см. «ЗАМОРОЖЕННЫЙ ЗАКАЗ»).` : "",
-          o.priorityAt ? "Поднят вручную — первым в очереди." : o.isDirectOrder ? "Прямой заказ — в приоритете." : "",
-          o.status === "PENDING" ? "Покупателю: заказ в очереди, выкупаем по порядку, напишем сразу после выкупа. Сроки и место в очереди не называй." : "",
+          o.heldAt ? "" : o.priorityAt ? "Поднят вручную." : o.isDirectOrder ? "Прямой заказ — в приоритете." : "",
+          !o.heldAt && o.status === "PENDING" ? "Покупателю: заказ в очереди, выкупаем по порядку, напишем сразу после выкупа. Сроки и место в очереди не называй." : "",
         ].filter(Boolean).join("\n");
       }
       case "guide_link": {

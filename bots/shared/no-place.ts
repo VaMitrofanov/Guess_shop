@@ -59,7 +59,7 @@ export function placeHelpInfo(verdictCode?: string | null): string {
 
 /**
  * Какое право добавить тому же ключу. С 12.12.2026 (владелец) ключу нужны
- * ровно две строки — `game-pass → write` и `universe → write`; право на
+ * ровно две строки — `game-passes → write` и `universe → write`; право на
  * инвентарь (`user.inventory-item`) больше не просим нигде.
  */
 export type AddedScope = "universe" | "gamepass";
@@ -120,7 +120,7 @@ export function scopeHelp(
     return {
       lead: verdictCode === "bad_scope_write"
         ? `В ключе отмечено только ${GAMEPASS_READ}, а пасс создаёт ${GAMEPASS_WRITE}. ${vy ? "Добавьте" : "Добавь"} её тому же ключу. ${phone}`
-        : `В ключе нет права на геймпассы — нужна строка game-pass → write (часто вместо неё выбирают соседний legacy-game-passes). ${vy ? "Добавьте" : "Добавь"} её тому же ключу. ${phone}`,
+        : `В ключе нет права на геймпассы — нужна строка game-passes → write (часто вместо неё выбирают соседний legacy-game-passes). ${vy ? "Добавьте" : "Добавь"} её тому же ключу. ${phone}`,
       // Только read: блок game-passes в ключе уже есть — выбирать систему
       // второй раз не нужно, достаточно отметить write в его рамке.
       steps: verdictCode === "bad_scope_write"

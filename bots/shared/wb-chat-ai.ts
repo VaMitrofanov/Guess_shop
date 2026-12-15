@@ -394,7 +394,7 @@ export async function runWbChatAiSweep(db: Db, now = Date.now()): Promise<{ seen
       : null;
     const notStartedLine = notStartedFact(ref.code, orders.length);
     const fullContext = [context, notStartedLine, ocrLine, leadLine, hintLine, nickLine].filter(Boolean).join("\n");
-    const raw = await decideSupport({ channel: "wb_chat", context: fullContext, turns: history, ...(image ? { image } : {}) });
+    const raw = await decideSupport({ channel: "wb_chat", context: fullContext, turns: history, writableCodes: mode === "on" && !lead.led ? [ref.code] : [], ...(image ? { image } : {}) });
     const mark = (type: string, payload: Record<string, unknown>) =>
       db.wbMarketplaceEvent.upsert({
         where: { idempotencyKey: key },
@@ -409,6 +409,7 @@ export async function runWbChatAiSweep(db: Db, now = Date.now()): Promise<{ seen
       continue;
     }
     const guardOpts = {
+    completedOnly: orders.length === 1 && orders[0].status === "COMPLETED" && !orders[0].heldAt,
       greeted: history.some((t) => t.role === "assistant"),
       known: `${context}\n${history.map((t) => t.text).join("\n")}`,
     };

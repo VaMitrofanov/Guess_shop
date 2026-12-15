@@ -103,7 +103,7 @@ import { vkUploadMessagePhoto } from "../shared/vk-photo";
 import { readFile } from "node:fs/promises";
 import { checkPendingScreenshot, pendingOkReplyText, isWrongPage, wrongPageReplyText, type PendingCheck } from "../shared/pending-ocr";
 import { PENDING_MENU_BUTTON, PENDING_PAGE_BUTTON, PENDING_PAGE_URL, pendingInfoText } from "../shared/pending-info";
-import { robuxWaitText } from "../shared/robux-wait";
+import { codesRecommendation, pendingTimeSuffix, robuxWaitText } from "../shared/robux-wait";
 import { PASS_ID_IMAGE, PASS_ID_IMAGE_CAPTION, passIdHelpText } from "../shared/passid-help";
 import { tryTgAi } from "./tg-ai";
 import { fetchSupportImage, isConversationalText, SCREENSHOT_OWN_FLOW_RE } from "../shared/support-ai";
@@ -394,7 +394,7 @@ async function getDirectKbParams(tgId: string): Promise<{ bonus: number; rubleDi
 
 const FAQ_ITEMS: { key: string; label: string; answer: string; buttons?: { label: string; cb: string }[][] }[] = [
   { key: "when_buy",  label: "⏳ Когда выкупят?",           answer: "Сейчас у Roblox задержки, поэтому выкуп может занять до нескольких суток — часто получается быстрее. Заказ стоит в очереди и никуда не пропадёт.\nКак только выкупим — бот пришлёт уведомление прямо сюда. Ничего делать не нужно, просто ждите 👌" },
-  { key: "when_rbx",  label: "💎 Когда придут робуксы?",    answer: "После выкупа робуксы сразу на вашем аккаунте — в статусе <b>Pending</b>. Так Roblox делает с каждой покупкой геймпасса.\n\n<b>Если робуксы в Pending — с нашей стороны всё сделано.</b> Дальше всё зависит от Roblox: когда перевести их на баланс, он решает сам, и ускорить это нельзя. " + robuxWaitText("vy") + "\n\nПроверить: <a href=\"https://www.roblox.com/transactions\">roblox.com/transactions</a> → строка <b>Pending Robux (Ожидание робуксов)</b>, там должна быть сумма заказа.\n⚠️ Страница открывается только в браузере — в приложении Roblox её нет." },
+  { key: "when_rbx",  label: "💎 Когда придут робуксы?",    answer: robuxWaitText("vy") + "\n\nПроверить в браузере: https://www.roblox.com/transactions → Pending Robux (Ожидание робуксов).\n\n" + codesRecommendation(true) },
   // Ф6.1 (2026-07-12): механика бонуса — одно место правды review-eligibility.ts.
   { key: "bonus",     label: "🎁 Бонус за отзыв",           answer: `За отзыв на Wildberries дарим <b>+${REVIEW_BONUS_AMOUNT} R$</b> к следующей прямой покупке в RobloxBank.\n\nКак получить:\n1. Оставьте отзыв <b>с текстом и фото</b> (только оценка не подойдёт).\n2. Пришлите скриншот сюда фотографией (не файлом).\n3. После проверки бонус появится на балансе на ${REVIEW_BONUS_EXPIRY_DAYS} дней.\n\nВажно: отдельно ${REVIEW_BONUS_AMOUNT} R$ не выдаются и к покупке на WB не добавляются. Оформите следующий прямой заказ в боте или на robloxbank.ru — бонус автоматически увеличит его номинал.`,
     buttons: [[{ label: "📸 Прислать отзыв", cb: "review_hint" }, { label: "💎 Купить напрямую", cb: "start_direct" }]] },
@@ -2118,7 +2118,8 @@ async function replyRobuxEta(ctx: any, tgId: string, opts: { forceFull?: boolean
   if (!user) return false;
   const orders = await loadRobuxEtaOrders(robuxEtaDb, user.id).catch(() => null);
   if (!orders) return false;
-  const reply = buildRobuxEtaReply(orders, "html");
+  const question = opts.forceFull ? "" : ctx.message?.text ?? "";
+  const reply = buildRobuxEtaReply(orders, "html", new Date(), question);
   if (!reply) return false;
   const repeat = isRepeatEtaQuestion(`tg:${tgId}`) && !opts.forceFull;
   const short = repeat ? buildRobuxEtaShort(orders, "html") : null;
@@ -2129,7 +2130,7 @@ async function replyRobuxEta(ctx: any, tgId: string, opts: { forceFull?: boolean
     [Markup.button.url("🔍 Открыть Transactions", ROBLOX_TRANSACTIONS_URL)],
     [Markup.button.callback(NO_ROBUX_BUTTON, "rbx_chk")],
   ];
-  await ctx.reply(short ?? reply.text, {
+  await ctx.reply(short ? short + pendingTimeSuffix(question) : reply.text, {
     parse_mode: "HTML",
     link_preview_options: { is_disabled: true },
     ...Markup.inlineKeyboard(rows),

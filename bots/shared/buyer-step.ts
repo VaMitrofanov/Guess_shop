@@ -22,7 +22,7 @@
  * Модуль без зависимостей от Roblox и Prisma: его читает и Web (`src/`).
  */
 
-import { UNIVERSE_WRITE } from "./key-scopes";
+import { GAMEPASS_WRITE, UNIVERSE_WRITE } from "./key-scopes";
 import { parseGamepassUrl } from "./gamepass-id";
 import { parseExperienceRef } from "./roblox-owned-games";
 import { PLACE_HELP_EVENT, placeGuideUrl, STUDIO_DOWNLOAD_URL } from "./no-place";
@@ -213,7 +213,7 @@ export function buyerStepMessage(kind: BuyerStepKind, order: BuyerStepOrder, cus
     case "key":
       return {
         html:
-          `${head}🔑 <b>Пришлите сюда ключ из Roblox</b> — одним сообщением. Геймпасс создадим сами, пароль не нужен.\n\n` +
+          `${head}🔑 <b>Пришлите сюда ключ из Roblox</b> — одним сообщением. Игру и геймпасс создадим сами, пароль не нужен. Выберите только два разрешения: <b>${GAMEPASS_WRITE}</b> и <b>${UNIVERSE_WRITE}</b>.\n\n` +
           `Как получить ключ — по кнопке, там каждое нажатие с картинкой. Скопируйте его целиком кнопкой <b>Copy Key To Clipboard</b>.`,
         buttons: [[{ label: "📸 Как получить ключ", url: buyerGuideUrl(order, "key") }]],
       };
@@ -259,13 +259,14 @@ export function buyerStepMessage(kind: BuyerStepKind, order: BuyerStepOrder, cus
       return {
         html:
           `${head}🆕 Скорее всего у вас новый аккаунт, и на нём ещё нет игры — это нормально.\n\n` +
-          `Проще всего — ключ: с правом <b>${UNIVERSE_WRITE}</b> мы сами создадим и игру, и геймпасс. Ключ делается прямо с телефона, в приложении Roblox. Шаги — в инструкции, «Сделайте за меня».\n\n` +
+          `Проще всего — ключ: с правами <b>${GAMEPASS_WRITE}</b> и <b>${UNIVERSE_WRITE}</b> мы сами создадим и игру, и геймпасс. Ключ делается прямо с телефона, в приложении Roblox. Шаги — в инструкции, «Сделайте за меня».\n\n` +
           `Или создайте плейс сами в Roblox Studio:\n` +
           `1️⃣ Скачайте <b>Roblox Studio</b> (только компьютер: Windows или Mac).\n` +
           `2️⃣ Войдите в свой аккаунт и нажмите <b>New Experience</b>.\n` +
           `3️⃣ Сверху <b>File → Publish to Roblox</b>, название любое, <b>Create</b>.\n\n` +
           `Готово — пришлите сюда ключ или ник Roblox, дальше сделаем мы.`,
         buttons: [
+          [{ label: "🔑 Как получить ключ", url: buyerGuideUrl(order, "key") }],
           [{ label: "⬇️ Скачать Roblox Studio", url: STUDIO_DOWNLOAD_URL }],
           [{ label: "📸 Шаги с картинками", url: placeGuideUrl(corridor ? code : null, order.robloxUsername ?? order.probableNick) }],
         ],

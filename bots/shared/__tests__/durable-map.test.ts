@@ -121,3 +121,20 @@ describe("DurableMap — шаг клиента переживает выкат",
     expect(parseUserIdKey("0")).toBeNull();
   });
 });
+
+it("после временного сбоя повторяет запись и удаление", async () => {
+  const { db } = fakeDb();
+  const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    const m = durableKeySteps("tg").attach(db);
+    (db.wbSyncCursor.upsert as jest.Mock).mockRejectedValueOnce(new Error("offline"));
+    m.set(7, step);
+    await m.flush();
+    const restored = durableKeySteps("tg");
+    expect(await restored.hydrate(db)).toBe(1);
+    (db.wbSyncCursor.deleteMany as jest.Mock).mockRejectedValueOnce(new Error("offline"));
+    restored.delete(7);
+    await restored.flush();
+    expect(await durableKeySteps("tg").hydrate(db)).toBe(0);
+  } finally { warn.mockRestore(); }
+});

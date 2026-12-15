@@ -304,8 +304,9 @@ describe("loadSnapshotFocusMany — строки списка одной вол�
 
   it("три запроса на страницу, ключ и исходы раскладываются по заказам", async () => {
     const db = {
-      orderEvent: { findMany: jest.fn(async () => [
-        { orderId: "o1", type: "AUDIT_NICK_ENTERED", payload: { nick: "Kira_Mur", gamesVisibility: "none", robloxKnows: true }, createdAt: at(7, 44) },
+      wbOrder: { findMany: jest.fn(async () => [
+        { id: "o1", events: [{ type: "AUDIT_NICK_ENTERED", payload: { nick: "Kira_Mur", gamesVisibility: "none", robloxKnows: true }, createdAt: at(7, 44) }] },
+        { id: "o2", events: [] },
       ]) },
       robloxApiKey: { findMany: jest.fn(async () => [
         { robloxUsername: "kira_mur", state: "parked", lastResult: "ok", scopes: ["game-pass:write"], introspectedAt: at(8, 5), createdPasses: 0, createdAt: at(7, 52), lastOrderId: null, userId: "u1" },
@@ -318,7 +319,10 @@ describe("loadSnapshotFocusMany — строки списка одной вол�
     const map = await loadSnapshotFocusMany(db, [order(), order({ id: "o2", wbCode: "ZZZ0000", robloxUsername: null, user: { tgId: "9", vkId: null } })] as never, now);
     expect(map.get("o1")).toEqual({ focus: "ключ 1/2 — нет universe:write · пасса нет · игр нет · ВК", problem: true });
     expect(map.get("o2")!.focus).toBe("ключ: ключ не принят · пасса нет · TG");
-    expect(db.orderEvent.findMany).toHaveBeenCalledTimes(1);
+    expect(db.wbOrder.findMany).toHaveBeenCalledTimes(1);
+    expect(db.wbOrder.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      select: expect.objectContaining({ events: expect.objectContaining({ take: 40 }) }),
+    }));
     expect(db.robloxApiKey.findMany).toHaveBeenCalledTimes(1);
     expect(db.robloxKeyOutcome.findMany).toHaveBeenCalledTimes(1);
     // Ник исходов — без регистра: equals + insensitive на каждый ник.

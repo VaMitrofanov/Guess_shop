@@ -80,3 +80,10 @@ describe("roblox-reads", () => {
     expect(site).not.toContain("avatar-headshot");
   });
 });
+
+test("не подтверждаем другой пасс, неизвестную продажу или отсутствующую цену", () => {
+  const pass = { TargetId: 7, PriceInRobux: 715, IsForSale: true };
+  expect(parseGamepassCard(pass, "8")).toBeNull();
+  expect(parseGamepassCard({ ...pass, IsForSale: undefined }, "7")).toBeNull();
+  expect(parseGamepassCard({ ...pass, PriceInRobux: null }, "7")).toBeNull();
+});

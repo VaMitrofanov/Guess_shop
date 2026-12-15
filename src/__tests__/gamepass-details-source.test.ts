@@ -1,3 +1,8 @@
+jest.mock("../lib/roblox-bridge", () => ({
+  bridgeConfigured: jest.fn(() => false),
+  bridgeGamepassDetails: jest.fn(),
+}));
+import { bridgeConfigured, bridgeGamepassDetails } from "../lib/roblox-bridge";
 import { getGamepassDetails } from "../lib/roblox";
 
 /**
@@ -34,6 +39,13 @@ describe("getGamepassDetails", () => {
     return calls;
   }
 
+  it.each([{ id: "2", isActive: true, price: 715 }, { id: "1955617429", price: 715 }, { id: "1955617429", isActive: true, price: 0 }])("сомнительный ответ моста перепроверяется напрямую %j", async card => {
+    (bridgeConfigured as jest.Mock).mockReturnValueOnce(true);
+    (bridgeGamepassDetails as jest.Mock).mockResolvedValueOnce(card);
+    mockFetch(() => ({ ok: true, body: productInfo }));
+    expect((await getGamepassDetails("1955617429"))?.price).toBe(1715);
+  });
+
   test("спрашивает product-info первым и читает цену, продажу и владельца", async () => {
     const calls = mockFetch((url) =>
       url.includes("/product-info") ? { ok: true, body: productInfo } : { ok: false });
@@ -54,7 +66,7 @@ describe("getGamepassDetails", () => {
   test("снятый с продажи пасс: PriceInRobux = null не притворяется бесплатным заказом", async () => {
     mockFetch((url) =>
       url.includes("/product-info")
-        ? { ok: true, body: { ...productInfo, PriceInRobux: null, IsForSale: false } }
+        ? { ok: true, body: { ...productInfo, TargetId: 1954951455, PriceInRobux: null, IsForSale: false } }
         : { ok: false });
 
     const details = await getGamepassDetails("1954951455");

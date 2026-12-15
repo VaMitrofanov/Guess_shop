@@ -46,3 +46,8 @@ describe("экраны админки берут живую проверку п�
     });
   }
 });
+
+it("номинал заказа и части входит в ключ", () => {
+  const key = (amount: number, part: number) => gpLiveKey({ id: "o", amount, splitGamepasses: [{ gamepassId: "1", amount: part }] });
+  expect(new Set([key(500, 500), key(1000, 500), key(1000, 300)]).size).toBe(3);
+});

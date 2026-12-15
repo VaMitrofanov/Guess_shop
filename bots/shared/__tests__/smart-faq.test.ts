@@ -37,9 +37,9 @@ describe("умный FAQ", () => {
 });
 
 describe("текст ожидания Robux", () => {
-  it("ориентир есть, дат и отсчёта нет, виновата механика игры", () => {
+  it("без срока, даты и отсчёта, виновата механика игры", () => {
     const t = robuxWaitText("vy");
-    expect(t).toContain("до 30 дней");
+    expect(t).not.toMatch(/30 дней|5[–-]7/);
     expect(t).toContain("внутренняя механика");
     expect(t).toContain("перевод на проверке");
     expect(t).toContain("вашем аккаунте");

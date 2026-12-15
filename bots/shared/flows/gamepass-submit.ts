@@ -33,9 +33,9 @@ import { resolveWbOrderSource } from "../wb-order-source";
 import type { BuyerStepClient } from "../buyer-step";
 import { FLOW, urlButton, type FlowPlatform, type FlowScreen, type FlowVia } from "./screen";
 
-/** Сноска про сроки выкупа — одна на оба бота (не срок Pending: его не называем). */
+/** Сноска про сроки выкупа — одна на оба бота (отдельно от Pending). */
 export const BUYOUT_ETA_NOTE =
-  "\n\n<i>⏱ Сейчас у Roblox задержки, поэтому выкуп может занять до нескольких суток — часто получается быстрее. Заказ в очереди и никуда не пропадёт: уведомим сразу, как выкупим.</i>";
+  "\n\n<i>Заказ в очереди. Напишем сюда после выкупа.</i>";
 
 export const passLink = (passId: string | number) => `https://www.roblox.com/game-pass/${passId}`;
 
@@ -55,6 +55,7 @@ export type CommitResult =
   | { kind: "accepted"; order: WbOrder; replacedUrl: string | null }
   | { kind: "duplicate"; order: WbOrder }
   | { kind: "claimed" }
+  | { kind: "changed" }
   | { kind: "bad_split"; message: string }
   | { kind: "exists"; completed: boolean }
   | { kind: "error"; error: unknown };
@@ -71,7 +72,7 @@ export interface CommitInput {
   price: number | null;
 }
 
-type TxError = Error & { isClaimed?: boolean; badSplit?: boolean; code?: string };
+type TxError = Error & { isClaimed?: boolean; changed?: boolean; badSplit?: boolean; code?: string };
 
 /**
  * Одна транзакция: занять код (кроме прямых `DIR-`), завести или перевести
@@ -85,14 +86,16 @@ export async function commitGamepassOrder(db: PrismaClient, input: CommitInput):
   const tag = `[${input.platform}]`;
   try {
     const tx = await db.$transaction(async (t) => {
+      const changed = () => Object.assign(new Error("Order changed"), { changed: true });
       // У прямого заказа код синтетический (`DIR-…`), строки WbCode нет.
       if (!wbCode.startsWith("DIR-")) {
         const claimed = await t.wbCode.updateMany({
           where: {
             code: { equals: wbCode, mode: "insensitive" },
             OR: [
-              { status: "RESERVED" },
-              { userId: null },
+              { status: "RESERVED", userId: null },
+              { status: "RESERVED", userId },
+              { status: "AVAILABLE", userId: null },
               { status: "CLAIMED", isUsed: false, userId }, // предварительная активация
             ],
           },
@@ -102,16 +105,22 @@ export async function commitGamepassOrder(db: PrismaClient, input: CommitInput):
         if (claimed.count === 0) {
           // Код уже за этим покупателем (повтор после сбоя) — можно дальше.
           const existingCode = await t.wbCode.findFirst({ where: { code: { equals: wbCode, mode: "insensitive" } } });
+          if (existingCode?.status === "REVOKED") throw changed();
           if (!existingCode || existingCode.userId !== userId) {
             throw Object.assign(new Error("Code already claimed"), { isClaimed: true });
           }
           if (!existingCode.isUsed) {
-            await t.wbCode.update({ where: { id: existingCode.id }, data: { isUsed: true, usedAt: new Date() } });
+            await t.wbCode.update({ where: { id: existingCode.id, userId, status: existingCode.status }, data: { isUsed: true, usedAt: new Date() } });
           }
         }
       }
 
       const existingOrder = await t.wbOrder.findUnique({ where: { wbCode } });
+      if (!existingOrder && wbCode.startsWith("DIR-")) throw changed();
+      if (existingOrder && (existingOrder.amount !== denomination ||
+        (existingOrder.userId && existingOrder.userId !== userId) ||
+        existingOrder.status === "AWAITING_PAYMENT" || existingOrder.status === "PAYMENT_PENDING" ||
+        (existingOrder.isDirectOrder && !existingOrder.paidAt))) throw changed();
       let order: WbOrder;
       let replacedUrl: string | null = null;
       if (existingOrder) {
@@ -126,8 +135,9 @@ export async function commitGamepassOrder(db: PrismaClient, input: CommitInput):
           return { order: existingOrder, duplicate: true as const, replacedUrl: null, prevStatus: null };
         }
         if (isProcessing) replacedUrl = existingOrder.gamepassUrl;
+        if (await t.wbOrderGamepass.count({ where: { orderId: existingOrder.id, purchasedAt: { not: null } } })) throw changed();
         order = await t.wbOrder.update({
-          where: { id: existingOrder.id },
+          where: { id: existingOrder.id, status: existingOrder.status, updatedAt: existingOrder.updatedAt },
           data: {
             gamepassUrl: cleanLink,
             status: "PENDING",
@@ -162,7 +172,8 @@ export async function commitGamepassOrder(db: PrismaClient, input: CommitInput):
         if (sum !== denomination) {
           throw Object.assign(new Error(`Разбивка не сходится: ${sum} ≠ ${denomination}`), { badSplit: true });
         }
-        await t.wbOrderGamepass.deleteMany({ where: { orderId: order.id } });
+        await t.wbOrderGamepass.deleteMany({ where: { orderId: order.id, purchasedAt: null } });
+        if (await t.wbOrderGamepass.count({ where: { orderId: order.id } })) throw changed();
         await t.wbOrderGamepass.createMany({
           data: parts.map((part, index) => ({
             orderId: order.id,
@@ -174,7 +185,8 @@ export async function commitGamepassOrder(db: PrismaClient, input: CommitInput):
         });
       } else if (existingOrder) {
         // Пасс заменили на ОДИН: прежний набор — чужая разбивка для менеджера.
-        await t.wbOrderGamepass.deleteMany({ where: { orderId: order.id } });
+        await t.wbOrderGamepass.deleteMany({ where: { orderId: order.id, purchasedAt: null } });
+        if (await t.wbOrderGamepass.count({ where: { orderId: order.id } })) throw changed();
       }
 
       return { order, duplicate: false as const, replacedUrl, prevStatus: existingOrder?.status ?? null };
@@ -203,6 +215,7 @@ export async function commitGamepassOrder(db: PrismaClient, input: CommitInput):
     return { kind: "accepted", order: tx.order, replacedUrl: tx.replacedUrl };
   } catch (err: unknown) {
     const e = err as TxError;
+    if (e?.changed || e?.code === "P2025") return { kind: "changed" };
     if (e?.isClaimed) return { kind: "claimed" };
     if (e?.badSplit) {
       console.error(`${tag} Разбивка не сошлась:`, e.message);
@@ -227,9 +240,14 @@ export function commitResultScreen(result: Exclude<CommitResult, { kind: "accept
     case "duplicate":
       // Не «застрял»: тот же пасс с сайта и из бота — штатный сценарий.
       return {
-        text: "✅ Этот геймпасс уже принят — заказ в обработке, выкупим, как только дойдёт очередь (сейчас у Roblox задержки — до нескольких суток).",
+        text: "✅ Этот геймпасс уже принят — заказ в обработке, выкупим, как только дойдёт очередь.",
         rows: [[statusButton]],
         support: { label: "💬 Если что-то не так", reason: "order_dupe" },
+      };
+    case "changed":
+      return {
+        text: "Заказ изменился. Новый пасс не привязан. Откройте «Мой заказ» и проверьте статус.",
+        rows: [[statusButton]], support: { label: "💬 Написать в поддержку", reason: "general" },
       };
     case "claimed":
       return {
@@ -492,7 +510,7 @@ export async function submitGamepass(db: PrismaClient, ch: GamepassSubmitChannel
     platform: ch.platform, userId: user.id, wbCode, denomination, passId, parts, creator, price,
   });
   if (result.kind !== "accepted") {
-    if (result.kind === "claimed" || result.kind === "exists" || result.kind === "duplicate") ch.clearStep();
+    if (result.kind === "changed" || result.kind === "claimed" || result.kind === "exists" || result.kind === "duplicate") ch.clearStep();
     await show(commitResultScreen(result));
     return;
   }

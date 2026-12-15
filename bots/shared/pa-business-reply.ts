@@ -8,6 +8,7 @@
    Чистая функция: текст сообщения + заказы покупателя → ответ или `null`.
    ───────────────────────────────────────────────────────────────────────── */
 
+import { KEY_FIRST_HELP } from "./key-scopes";
 import { robuxDelaySupportText } from "./robux-wait";
 
 export interface PaOrder {
@@ -42,29 +43,29 @@ export function isOrderStatusQuestion(text: string): boolean {
 
 const STAGE_TEXT: Record<string, (o: PaOrder) => string> = {
   AWAITING_GAMEPASS: (o) =>
-    `Заказ ${o.wbCode} на ${o.amount} R$ ждёт геймпасс: создайте пасс по инструкции из бота @RobloxBankBot и отправьте его туда — после этого выкупаем в течение дня. Если с пассом что-то не получается — напишите здесь, что именно, поможем.`,
+    `Заказ ${o.wbCode} на ${o.amount} R$ ждёт геймпасс: откройте @RobloxBankBot. ${KEY_FIRST_HELP}`,
   PENDING: (o) =>
-    `Заказ ${o.wbCode} на ${o.amount} R$ в очереди на выкуп — обычно это в течение дня. Как только выкупим, бот @RobloxBankBot пришлёт уведомление.`,
+    `Заказ ${o.wbCode} на ${o.amount} R$ в очереди на выкуп. Как только выкупим, бот @RobloxBankBot пришлёт уведомление.`,
   IN_PROGRESS: (o) =>
     `Заказ ${o.wbCode} на ${o.amount} R$ выкупаем прямо сейчас — бот @RobloxBankBot пришлёт уведомление, как только закончим.`,
 };
 
 const DAY = 86_400_000;
 /** До скольких дней после выкупа «где робуксы» — ожидание (дальше — человеку). */
-const DONE_REPLY_DAYS = 45;
+const DONE_REPLY_DAYS = 30;
 
 /**
  * Ответ на вопрос о заказе или `null` (тогда отвечает человек):
  * • вопрос не про заказ;
  * • заказа нет, он заморожен, с ошибкой или ждёт оплаты — тут нужен человек;
- * • выкуп старше 45 дней — это уже не ожидание, а проблема: человеку.
+ * • выкуп старше 30 дней — это уже не ожидание, а проблема: человеку.
  * Выкупленный — текст `/задержка` (15.11.2026, владелец: «пусть бот сам
  * отправляет это всем, кто пишет где мои робуксы»).
  */
 export function paOrderReply(text: string, orders: PaOrder[], now: Date = new Date()): string | null {
   if (!isOrderStatusQuestion(text)) return null;
   const byNew = [...orders].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-  const active = byNew.filter((o) => ["PAYMENT_PENDING", "AWAITING_GAMEPASS", "PENDING", "IN_PROGRESS", "ERROR"].includes(o.status));
+  const active = byNew.filter((o) => ["AWAITING_PAYMENT", "PAYMENT_PENDING", "AWAITING_GAMEPASS", "PENDING", "IN_PROGRESS", "ERROR"].includes(o.status));
   if (active.length > 1) return null; // несколько живых заказов — пусть разберётся человек
   if (active.length === 1) {
     const o = active[0];
@@ -72,9 +73,9 @@ export function paOrderReply(text: string, orders: PaOrder[], now: Date = new Da
     const stage = STAGE_TEXT[o.status];
     return stage ? stage(o) : null;
   }
-  const done = byNew.find((o) => o.status === "COMPLETED" && o.completedAt
+  const done = byNew.find((o) => o.status === "COMPLETED" && !o.heldAt && o.completedAt
     && now.getTime() - o.completedAt.getTime() < DONE_REPLY_DAYS * DAY);
-  return done ? robuxDelaySupportText() : null;
+  return done ? robuxDelaySupportText(text) : null;
 }
 
 /** Карточка «Мой заказ» в боте одной ссылкой (`/start order`). */
@@ -90,7 +91,7 @@ export function paBotRedirectReply(text: string, orders: PaOrder[], now: Date = 
   const status = paOrderReply(text, orders, now);
   if (!status) return null;
   // Выкупленный — ровно текст «/задержка», без хвоста про бота.
-  if (status === robuxDelaySupportText()) return status;
+  if (status === robuxDelaySupportText(text)) return status;
   return [
     status,
     "",

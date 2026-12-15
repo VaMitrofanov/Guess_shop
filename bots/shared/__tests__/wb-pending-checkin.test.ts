@@ -1,6 +1,6 @@
 /**
  * ⏳ «Робуксы у Roblox в Pending» в чат WB (01.12.2026): одно сообщение через
- * сутки после выкупа. Срок не называем, влезаем в лимит WB, пишем только днём.
+ * сутки после выкупа. Без срока, влезаем в лимит WB, пишем только днём.
  */
 import { pendingCheckinHourOk, wbChatPendingCheckinMessage } from "../wb-chat-notify";
 import { WB_CHAT_MESSAGE_MAX } from "../wb-gate-link";
@@ -8,7 +8,7 @@ import { WB_CHAT_MESSAGE_MAX } from "../wb-gate-link";
 const NO_DEADLINE = /\d\s*(?:[–-]\s*\d+\s*)?(?:дн|дня|дней|сут)|ориентир|осталось|срок (?:прош|вышел)|▰|▱/i;
 
 describe("wbChatPendingCheckinMessage", () => {
-  it("без сроков, с суммой, ником и где смотреть", () => {
+  it("без срока, с суммой, ником и где смотреть", () => {
     const text = wbChatPendingCheckinMessage(800, "TEPAPIYM1");
     expect(text).not.toMatch(NO_DEADLINE);
     expect(text).toContain("800 R$ на ник TEPAPIYM1");

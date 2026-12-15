@@ -60,6 +60,9 @@ function asStored(raw: unknown): Stored | null {
 export class DurableMap<K extends string | number, V> extends Map<K, V> {
   private db: DurableDb | null = null;
   private readonly queue = new Map<string, Promise<void>>();
+  // Повторяем только последнюю операцию по каждому шагу, включая удаление.
+  private readonly failed = new Map<string, (db: DurableDb) => Promise<unknown>>();
+  private retryTimer?: ReturnType<typeof setTimeout>;
   private readonly opts: DurableMapOptions<K, V>;
   /** Что лежит в базе по каждому человеку (JSON) — `sync()` пишет только изменённое. */
   private readonly written = new Map<K, string>();
@@ -81,16 +84,33 @@ export class DurableMap<K extends string | number, V> extends Map<K, V> {
   private enqueue(stream: string, op: (db: DurableDb) => Promise<unknown>): void {
     const db = this.db;
     if (!db) return;
+    this.failed.delete(stream);
     const prev = this.queue.get(stream) ?? Promise.resolve();
     const next = prev
       .then(() => op(db))
       .then(() => undefined, (error: unknown) => {
+        if (this.queue.get(stream) === next) {
+          this.failed.set(stream, op);
+          if (!this.retryTimer) {
+            this.retryTimer = setTimeout(() => {
+              this.retryTimer = undefined;
+              this.retryFailed();
+            }, 5000);
+            this.retryTimer.unref?.();
+          }
+        }
         console.warn(`[durable-map] ${this.opts.prefix}: не записано —`, error instanceof Error ? error.message : error);
       });
     this.queue.set(stream, next);
     void next.finally(() => {
       if (this.queue.get(stream) === next) this.queue.delete(stream);
     });
+  }
+
+  private retryFailed(): number {
+    const count = this.failed.size;
+    for (const [stream, op] of this.failed) this.enqueue(stream, op);
+    return count;
   }
 
   override set(key: K, value: V): this {
@@ -121,7 +141,7 @@ export class DurableMap<K extends string | number, V> extends Map<K, V> {
    */
   sync(): number {
     if (!this.db) return 0;
-    let changed = 0;
+    let changed = this.retryFailed();
     for (const [key, value] of super.entries()) {
       let json: string;
       try {
@@ -197,6 +217,7 @@ export class DurableMap<K extends string | number, V> extends Map<K, V> {
   /** Дождаться фоновых записей (тесты и аккуратная остановка). */
   async flush(): Promise<void> {
     await Promise.all([...this.queue.values()]);
+    if (this.retryFailed()) await Promise.all([...this.queue.values()]);
   }
 }
 

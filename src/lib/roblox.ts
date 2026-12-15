@@ -177,17 +177,22 @@ export async function getRobloxPublicProfileById(userId: string): Promise<Roblox
   return hydrateRobloxPublicProfile(detailed as Record<string, unknown>);
 }
 
+function validBridgeCard(card: { id: string; isActive: boolean; price: number }, expected: string): boolean {
+  return String(card.id) === expected && typeof card.isActive === "boolean"
+    && (!card.isActive || (Number.isSafeInteger(card.price) && card.price > 0));
+}
+
 export async function getGamepassDetails(gamepassId: string) {
   if (bridgeConfigured()) {
     const viaBridge = await bridgeGamepassDetails(gamepassId);
-    if (viaBridge) {
+    if (viaBridge && validBridgeCard(viaBridge, gamepassId)) {
       return {
-        id:          String(viaBridge.id ?? gamepassId),
+        id:          gamepassId,
         name:        viaBridge.name ?? "Gamepass",
         price:       viaBridge.price ?? 0,
         creatorId:   viaBridge.creatorId ?? 0,
         creatorName: viaBridge.creatorName,
-        isActive:    viaBridge.isActive !== false,
+        isActive:    viaBridge.isActive,
       };
     }
   }
@@ -202,7 +207,7 @@ export async function getGamepassById(gamepassId: string) {
     // Владелец и состояние продажи живут в `details`, а картинка и placeId — в
     // `pass`. Без `details` карточку не собрать: сайт обязан показать «снят с
     // продажи» вместо тихого «не подходит», а гард заказа — сверить владельца.
-    if (viaBridge?.details) {
+    if (viaBridge?.details && validBridgeCard(viaBridge.details, gamepassId)) {
       const { pass, details } = viaBridge;
       return {
         id:          gamepassId,
@@ -212,7 +217,7 @@ export async function getGamepassById(gamepassId: string) {
         image:       pass?.image
           ?? `https://www.roblox.com/asset-thumbnail/image?assetId=${gamepassId}&width=150&height=150&format=png`,
         creatorName: details.creatorName ?? pass?.sellerName ?? String(details.creatorId ?? ""),
-        isForSale:   details.isActive !== false,
+        isForSale:   details.isActive,
       };
     }
   }
@@ -242,7 +247,7 @@ export async function getGamepassById(gamepassId: string) {
       // Ручной ввод ссылки должен уметь сказать «пасс снят с продажи» вместо
       // молчаливого «не подходит»: `isActive` — единственный признак продажи,
       // который отдаёт product-info (и мост) в getGamepassDetails.
-      isForSale:   details.isActive !== false,
+      isForSale:   details.isActive,
     };
   } catch (error) {
     console.error("[Roblox] getGamepassById:", error);

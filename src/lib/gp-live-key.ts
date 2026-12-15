@@ -10,15 +10,16 @@
 
 export interface GpLiveKeyed {
   id: string;
+  amount?: number;
   gamepassUrl?: string | null;
   /** Строки «Первым делом» несут пассы списком. */
   gamepassIds?: readonly string[] | null;
-  splitGamepasses?: ReadonlyArray<{ gamepassId: string; purchasedAt?: unknown }> | null;
+  splitGamepasses?: ReadonlyArray<{ gamepassId: string; amount?: number; purchasedAt?: unknown }> | null;
 }
 
 export function gpLiveKey(order: GpLiveKeyed): string {
   const split = (order.splitGamepasses ?? [])
-    .map((part) => `${part.gamepassId}${part.purchasedAt ? "+" : ""}`)
+    .map((part) => `${part.gamepassId}:${part.amount ?? ""}${part.purchasedAt ? "+" : ""}`)
     .join(",");
-  return `${order.id}|${order.gamepassUrl ?? ""}|${split}|${(order.gamepassIds ?? []).join(",")}`;
+  return `${order.id}|${order.amount ?? ""}|${order.gamepassUrl ?? ""}|${split}|${(order.gamepassIds ?? []).join(",")}`;
 }

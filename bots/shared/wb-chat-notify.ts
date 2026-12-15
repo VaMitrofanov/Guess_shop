@@ -1,4 +1,6 @@
-import { PENDING_INFO_URL, PENDING_ROW, ROBLOX_TRANSACTIONS_URL, WB_CODES_ARTICLE } from "./robux-eta";
+import { KEY_FIRST_HELP } from "./key-scopes";
+import { robuxWaitShort } from "./robux-wait";
+import { PENDING_INFO_URL, PENDING_ROW, ROBLOX_TRANSACTIONS_URL, WB_CODES_ARTICLES } from "./robux-eta";
 import type { PrismaClient } from "@prisma/client";
 import { sendBuyerChatMessage } from "./wb-delivery-api";
 import { decryptWbSecret, wbDeliveryCryptoReady } from "./wb-delivery-crypto";
@@ -78,20 +80,16 @@ export async function notifyBuyerViaWbChat(
  * Текст «заказ выкуплен» для чата WB: без HTML, без кнопок, без ссылок на
  * сторонние площадки — WB их не любит, а человеку нужен сам факт.
  *
- * Срок Pending не называем (26.10.2026): Roblox стал держать его дольше 7 дней,
- * и любая дата превращалась в нарушенное обещание. Говорим одно — с нашей
- * стороны всё, дальше решает Roblox.
+ * Срок в уведомлении не называем. В чате WB коды показываем по артикулам.
  */
 export function wbChatCompletedMessage(amount: number, nick: string | null): string {
   const who = nick ? ` на ник ${nick}` : "";
-  const pending =
-    `Robux приходят в Roblox со статусом Pending. С нашей стороны всё сделано — ` +
-    `дальше всё зависит от Roblox: когда перевести их на баланс, он решает сам.`;
+  const pending = robuxWaitShort();
   return (
     `Ваш заказ выполнен: ${amount} R$${who} отправлены через геймпасс.\n\n` +
     `${pending}\n\n` +
     `Проверить можно в Roblox: раздел Transactions, строка Pending.\n\n` +
-    `P.S. Хотите в следующий раз без ожидания — возьмите код пополнения: артикул ${WB_CODES_ARTICLE} на WB. ` +
+    `P.S. Хотите в следующий раз без ожидания — возьмите код пополнения: артикулы ${WB_CODES_ARTICLES} на WB. ` +
     `Код вводится на roblox.com/redeem, Robux сразу на балансе.\n\n` +
     `Если робуксы не появились — напишите сюда, разберёмся.`
   );
@@ -104,7 +102,7 @@ export function wbChatCompletedMessage(amount: number, nick: string | null): str
  * Зачем: «заказ выполнен» уходит в TG/ВК, а отзыв пишут на WB — часто другой
  * человек (родитель платил, ребёнок в TG). 22 заказа получили ★1 «робуксы не
  * пришли» через 1–3 недели ПОСЛЕ выкупа, когда робуксы уже стояли в Pending.
- * Одно сообщение на заказ; срок не называем (26.10.2026), только где смотреть
+ * Одно сообщение на заказ. Показываем, где смотреть
  * и что делать, если там меньше. Скриншоты — на нашей странице /pending.
  */
 /** Пишем днём по Москве (10:00–20:59): это забота, а не будильник. */
@@ -118,7 +116,7 @@ export function wbChatPendingCheckinMessage(amount: number, nick: string | null)
   return (
     `Здравствуйте! По вашему заказу: ${amount} R$${who} мы уже отправили — геймпасс выкуплен.\n\n` +
     `Сейчас робуксы у Roblox в статусе Pending: Roblox сам придерживает каждую покупку геймпасса и потом переводит робуксы на баланс. ` +
-    `Поэтому на балансе их пока не видно — так и должно быть, с нашей стороны всё сделано.\n\n` +
+    `Поэтому на балансе их может быть пока не видно.\n\n` +
     `Как проверить: откройте ${ROBLOX_TRANSACTIONS_URL} в браузере (в приложении Roblox этой страницы нет) → вкладка Summary → строка ${PENDING_ROW}. ` +
     `Там должно быть число не меньше ${amount}.\n\n` +
     `Скриншоты, где это: ${PENDING_INFO_URL}\n\n` +
@@ -143,7 +141,7 @@ export function wbChatGamepassNudgeMessage(amount: number, guideUrl: string, lev
     ? `Ваши ${amount} R$ всё ещё ждут — заказ открыт, но геймпасса для зачисления пока нет.`
     : `Вы начали получение ${amount} R$, остался один шаг: создать геймпасс, на который мы их отправим.`;
   return (
-    `${head}\n\n` +
+    `${head}\n\n${KEY_FIRST_HELP}\n\n` +
     `Пошаговая инструкция (код уже подставлен, вводить не нужно):\n${guideUrl}\n\n` +
     `Если что-то не получается — напишите сюда, поможем прямо здесь.`
   );

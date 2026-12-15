@@ -16,6 +16,7 @@
    ───────────────────────────────────────────────────────────────────────── */
 
 import { BUYER_STEP_OPTIONS, BUYER_STEP_EVENT, DEAD_END_REASONS, type BuyerStepKind } from "../../bots/shared/buyer-step";
+import { priceVerified } from "./order-presentation";
 import { PLACE_HELP_EVENT } from "../../bots/shared/no-place";
 import { AWAITING_CRON_EVERY_H, nextBuyerReminder } from "../../bots/shared/buyer-reminders";
 import { BUYOUT_QUEUE_STATUSES } from "../../bots/shared/order-status";
@@ -357,7 +358,7 @@ export function buyerJourney(
   } else if (status === "ERROR") {
     now = { text: "⚠️ Ошибка выкупа", tone: "bad", since: since(lastAt), detail: order.buyoutErrorCode ?? undefined };
   } else if (hasPass && ["PENDING", "IN_PROGRESS"].includes(status)) {
-    now = { text: status === "IN_PROGRESS" ? "🛒 Выкупается" : "🛒 Готов к выкупу", tone: "us", since: since(lastAt) };
+    now = { text: status === "IN_PROGRESS" ? "🛒 Выкупается" : priceVerified(live) ? "🛒 Готов к выкупу" : "Цена не проверена", tone: "us", since: since(lastAt) };
   } else if (lastEvent?.who === "problem" && lastEvent.text.startsWith("😵")) {
     now = { text: "😵 Бот не понял", tone: "wait", since: lastEvent.at, detail: lastEvent.sub };
   } else {
@@ -389,7 +390,7 @@ export function buyerJourney(
     if (passBad) next = step("sale", "Пасс не продаётся или стоит не столько — дадим ровно этот кусок инструкции.");
     else if (status === "ERROR") next = { kind: "contact", title: "✉ Написать покупателю", reason: "Выкуп упал — уточнить у покупателя, что с пассом." };
     else if (deadEndReason) next = step(STEP_FOR_DEAD_END[deadEndReason] ?? "link", "Бот его не понял — дадим ту часть, на которой он застрял.");
-    else if (lastProblem?.type === PLACE_HELP_EVENT) next = step("place", "На аккаунте нет игры — без плейса ни ключ, ни ссылка не помогут.");
+    else if (lastProblem?.type === PLACE_HELP_EVENT) next = step("key", "Игру и пасс можно создать ключом с двумя правами.");
     else if (sentHoursAgo != null && !buyerActedAfterSent && !openedAfterSent && sentHoursAgo >= 6)
       next = { kind: "contact", title: "✉ Написать лично", reason: `Инструкцию не открыл за ${fmtWait(lastSentAt!, nowMs)} — сообщения бота не читает.` };
     else if (sentHoursAgo != null && !buyerActedAfterSent && openedAfterSent && sentHoursAgo >= 24)
@@ -401,7 +402,7 @@ export function buyerJourney(
   /* Мяч у нас (14.12.2026, карточка с кольцами): что выкупить и сколько ждёт.
      Кнопок здесь нет — «Выкуплено» и копирование ID уже стоят в карточке. */
   const readyForUs = !completed && !order.heldAt && !unpaid && hasPass && !passBad && (BUYOUT_QUEUE_STATUSES as string[]).includes(status);
-  if (!next && readyForUs) {
+  if (!next && readyForUs && (status === "IN_PROGRESS" || priceVerified(live))) {
     const parts = order.splitCount ?? 0;
     const gross = order.amount ? expectedGamepassPrice(order.amount) : null;
     const what = parts > 1 ? `${parts} пасса` : gross ? `пасс ${gross.toLocaleString("ru-RU")} R$` : "пасс";
@@ -426,7 +427,7 @@ export type JourneyTimer =
  * сколько ждёт выкупа. `null` — времени, которое стоит показать, нет.
  */
 export function journeyTimer(order: JourneyOrder, journey: BuyerJourney, nowMs: number = Date.now()): JourneyTimer | null {
-  if (journey.next?.kind === "buyout") {
+  if (journey.next?.kind === "buyout" || (!order.heldAt && order.status === "PENDING" && order.readyAt)) {
     const since = journey.steps.find((s) => s.key === "pass")?.at ?? null;
     return since ? { kind: "span", since, text: `ждёт нас ${fmtWait(ms(since), nowMs)}` } : null;
   }

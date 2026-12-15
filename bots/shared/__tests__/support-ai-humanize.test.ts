@@ -1,7 +1,7 @@
 jest.mock("../db", () => ({ db: {} }));
 
 import { guardDecision, humanizeReply, refundGoesToWb, stripTimingPromises, type PaAiDecision } from "../pa-ai-support";
-import { buyoutDelayText } from "../robux-wait";
+import { buyoutDelayText, PENDING_TIMING } from "../robux-wait";
 
 const reply = (text: string, extra: Partial<PaAiDecision> = {}): PaAiDecision =>
   ({ action: "reply", category: "order_status", reply: text, summary: "", draft: "", ...extra });
@@ -17,9 +17,11 @@ describe("сроки из ответа ИИ вырезаются (27.11.2026)", 
     expect(stripTimingPromises(`Видим ваш заказ. ${s} Как выкупим — напишем.`)).toBe("Видим ваш заказ. Как выкупим — напишем.");
   });
 
-  it("срок Pending у Roblox остаётся", () => {
+  it("сроки Pending убираются, окно проверки кода остаётся", () => {
     const t = "Roblox держит робуксы до 30 дней, у части — 5–7 дней. Roblox снимет заморозку в течение 30 дней.";
-    expect(stripTimingPromises(t)).toBe(t);
+    expect(stripTimingPromises(t)).toBe("");
+    expect(stripTimingPromises(PENDING_TIMING)).toBe(PENDING_TIMING);
+    expect(stripTimingPromises("Проверка кода — 24 часа.")).toBe("Проверка кода — 24 часа.");
   });
 
   it("текст про медленный выкуп без сроков", () => {

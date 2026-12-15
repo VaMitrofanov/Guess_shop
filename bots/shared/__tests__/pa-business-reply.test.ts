@@ -51,7 +51,7 @@ describe("paOrderReply", () => {
 
   it("выкуплен три недели назад — текст /задержка как есть", () => {
     const orders = [o({ status: "COMPLETED", completedAt: new Date("2026-10-22T21:00:00Z") })];
-    expect(paOrderReply("мой заказ выкупили 23 октября а робуксы до сих пор не пришли", orders, NOW)).toBe(robuxDelaySupportText());
+    expect(paOrderReply("мой заказ выкупили 23 октября а робуксы до сих пор не пришли", orders, NOW)).toBe(robuxDelaySupportText("до сих пор"));
     expect(paBotRedirectReply("где мои робуксы", orders, NOW)).toBe(robuxDelaySupportText());
   });
 
@@ -63,7 +63,7 @@ describe("paOrderReply", () => {
     expect(paOrderReply("где заказ?", [], NOW)).toBeNull();
   });
 
-  it("выкуп старше 45 дней — не ожидание, молчим (человеку)", () => {
+  it("выкуп старше 30 дней — не ожидание, молчим (человеку)", () => {
     expect(paOrderReply("робуксы не пришли", [o({ status: "COMPLETED", completedAt: new Date("2026-09-01T10:00:00Z") })], NOW)).toBeNull();
   });
 

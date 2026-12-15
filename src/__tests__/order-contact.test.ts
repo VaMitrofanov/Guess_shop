@@ -59,3 +59,12 @@ describe("главное действие при неверной цене па�
     expect(action?.label).toBe("Выкуплено");
   });
 });
+
+it("подсказка менеджеру разделяет оплату, ключ, ошибку и Pending", () => {
+  for (const status of ["AWAITING_PAYMENT", "PAYMENT_PENDING"]) expect(replyForOrder({ status })).toContain("не платите повторно");
+  const help = replyForOrder({ status: "AWAITING_GAMEPASS" });
+  expect(help).toContain("universe → write");
+  expect(help).toContain("game-passes → write");
+  expect(replyForOrder({ status: "ERROR" })).not.toContain("очереди");
+  expect(replyForOrder({ status: "COMPLETED" })).not.toContain("до 30 дней");
+});

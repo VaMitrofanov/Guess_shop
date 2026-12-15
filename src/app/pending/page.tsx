@@ -1,3 +1,4 @@
+import { robuxWaitShort, CODES_SITE, CODES_BOT, CODES_WB, CODES_INTRO, CODES_REDEEM } from "../../../bots/shared/robux-wait";
 import Link from "next/link";
 import { ArrowRight, Clock3, Gamepad2, Percent, ShoppingCart } from "lucide-react";
 import Navbar from "@/components/navbar";
@@ -62,7 +63,7 @@ const situations = [
   },
   {
     q: "Робуксы давно в Pending и не переходят на баланс",
-    a: "Робуксы уже точно на твоём аккаунте, просто Roblox сам временно их заморозил (Pending) — это его внутренняя механика, как банк держит перевод на проверке. Roblox поменял правила: теперь заморозка длится до 30 дней. У части покупателей она по-прежнему снимается за 5–7 дней, но если за неделю робуксы не пришли — скорее всего, перевод идёт уже по новым правилам, и Roblox снимет заморозку в течение 30 дней. Они никуда не денутся. Проверить транзакцию: roblox.com/transactions → строка Pending Robux (Ожидание робуксов).",
+    a: robuxWaitShort() + " Если сумма пропала из Pending и на балансе её нет, пришли в поддержку скриншот Transactions.",
   },
   {
     q: "Можно ускорить?",
@@ -160,6 +161,12 @@ export default function PendingPage() {
           ))}
         </div>
 
+        <div className={shared.sectionTop}>
+          <h2>В следующий раз без Pending</h2>
+          <p>{CODES_INTRO} {CODES_REDEEM}</p>
+          <p><a href={CODES_BOT}>Telegram-бот</a> · <a href={CODES_SITE}>Наш сайт</a>
+            {CODES_WB.map(c => <span key={c.article}> · <a href={c.url}>Wildberries {c.amount} Robux</a></span>)}</p>
+        </div>
         <section className={shared.cta}>
           <div className={shared.ctaText}>
             <h2>Остались вопросы?</h2>

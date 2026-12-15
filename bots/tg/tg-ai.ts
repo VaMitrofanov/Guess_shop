@@ -73,7 +73,7 @@ export async function tryTgAi(text: string, deps: TgAiDeps, image?: SupportImage
     // ⏳ Склейка сообщений (27.11.2026): ответ — через AI_DEBOUNCE_MS после последнего.
     debouncer.schedule(key, AI_DEBOUNCE_MS, async () => {
       const joined = trailingUserText(memory.get(key)) || text;
-      const r = await answerTgAi(joined, deps, mode, image);
+      const r = await answerTgAi(joined, deps, mode, image).catch(() => "failed" as const);
       if (r === "failed") await deps.escalate(joined);
     });
     return true;
@@ -90,21 +90,23 @@ async function answerTgAi(text: string, deps: TgAiDeps, mode: "on" | "dry", imag
   const ocrLine = image ? await screenshotFact(image.data, customer.orders[0]?.amount, customer.orders[0]?.robloxUsername) : null;
   const context = `${customer.context}${ocrLine ? `\n${ocrLine}` : ""}\n\nГДЕ ЧЕЛОВЕК В БОТЕ: ${deps.step}`;
   const turns = memory.get(key);
-  const raw = await decideSupport({ channel: "tg_bot", context, turns, ...(image ? { image } : {}) });
+  const raw = await decideSupport({ channel: "tg_bot", context, turns, writableCodes: mode === "on" ? customer.ownedCodes : [], ...(image ? { image } : {}) });
   if (!raw || raw === "out_of_money") return "failed";
   const guardOpts = {
+    completedOnly: customer.orders.length === 1 && customer.orders[0].status === "COMPLETED" && !customer.orders[0].heldAt,
     greeted: turns.some((t) => t.role === "assistant"),
     refundViaWb: refundGoesToWb(customer.orders, customer.codeOrders),
     known: `${context}\n${turns.map((t) => t.text).join("\n")}`,
   };
   // 🤖 Воркер отвечает сам вместо передачи (`workerDecides`, 29.11.2026).
   const d = workerDecides(guardDecision(raw, text, "tg_bot", guardOpts), text, "tg_bot", guardOpts);
-  void aiLogRecord(db, {
+  const record = () => aiLogRecord(db, {
     channel: "tg_bot", action: d.action, mode: mode as "on" | "dry", category: d.category,
     peerKey: `tg:${key}`, orderCode: customer.orders[0]?.wbCode ?? null,
     question: text, answer: d.action === "reply" ? plain(d.reply) : d.draft || null, summary: d.summary || null, tone: raw.tone ?? null,
   });
 
+  if (mode === "dry" || d.action !== "reply") void record();
   const order = customer.orders[0];
   const who = deps.username ? `@${escapeHtml(deps.username)}` : `<a href="tg://user?id=${key}">${escapeHtml(name)}</a>`;
   const head = [
@@ -129,6 +131,7 @@ async function answerTgAi(text: string, deps: TgAiDeps, mode: "on" | "dry", imag
   if (d.action === "reply") {
     const answer = plain(d.reply);
     await deps.reply(answer);
+    void record();
     memory.push(key, "assistant", answer, { ai: true });
     // Журнал: каждый ответ ИИ виден админам, без звука (26.11.2026).
     void aiLogCard(db, `🤖 <b>Бот TG: ответил сам</b> · ${CATEGORY_RU[d.category]}\n${head}\n\n🤖 ${escapeHtml(answer)}`, { silent: true });

@@ -79,7 +79,7 @@ describe("повтор пасса внутри очереди", () => {
 
 describe("готовность к выкупу", () => {
   test("пасс есть и годен — «Готов к выкупу», шаг выкупа текущий", () => {
-    const r = readinessFor(base, { isForSale: true });
+    const r = readinessFor(base, { isForSale: true, livePrice: 1429, priceMismatch: false });
     expect(r.ready).toBe(true);
     expect(r.label).toBe("Готов к выкупу");
     expect(r.steps).toEqual(["done", "done", "done", "now"]);

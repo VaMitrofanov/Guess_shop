@@ -10,7 +10,7 @@ import BasketChip from "./basket-chip";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ageBasis, ageTone, canRebuy, fmtAge, grossOf, laneOf, LANE_META, orderBadge, orderFlag, waitSplit,
+  readinessFor, priceVerified, canRebuy, fmtAge, grossOf, laneOf, LANE_META, orderBadge, orderFlag, waitSplit,
   primaryActionFor, nextStepFor, sourceLabel,
 } from "@/lib/order-presentation";
 import { classifyGamepasses, type FitPass, type GamepassFitGroups, type PickerPass } from "@/lib/gamepass-fit";
@@ -22,7 +22,7 @@ import { buyerJourney, journeyTimer, type JourneyEventRow, type JourneyNext, typ
 import { BuyerJourneyPanel, JourneySteps } from "./buyer-journey-panel";
 import { RbxrubyOrderBox } from "@/components/admin/rbxruby/rbxruby-panel";
 import { hasGamepassTool, type GamepassToolId } from "@/lib/gamepass-tools";
-import { WaitCard } from "@/components/wait-ring";
+import { WaitRing } from "@/components/wait-ring";
 import { AdminOrder, LiveCheck, TONE_COLOR, clientLabel, contactHref, copyText, gamepassIdOf, gamepassIdsOf, num, rub } from "./types";
 import styles from "./orders.module.css";
 import { FavoriteIcon, RaiseIcon } from "@/components/icons/order-marks";
@@ -198,8 +198,8 @@ export default function OrderDossier({
     return () => window.removeEventListener("admin:journey-stale", onStale);
   }, [order.id]);
   /* ✅ Готов к выкупу: пасс в продаже, цена сходится, не заморожен. */
-  const readyToBuy = !order.heldAt && ["PENDING", "IN_PROGRESS"].includes(order.status)
-    && live?.isForSale === true && !live?.priceMismatch && !(order.splitGamepasses?.length);
+  const readyToBuy = !rbxBusy && readinessFor(order, live).ready && !order.splitGamepasses?.length;
+  const wait = waitSplit(order);
   /* 👤 История покупателя и рефералы — догружаются один раз на заказ. */
   const [buyerInfo, setBuyerInfo] = useState<BuyerInfo | null>(null);
   useEffect(() => {
@@ -342,7 +342,8 @@ export default function OrderDossier({
           <span className={styles.dossierCode}>{order.wbCode}</span>
           <span className={styles.badge} style={{ color: TONE_COLOR[LANE_META[lane].tone] }}>{LANE_META[lane].label}</span>
           {badge && <span className={styles.badge} style={{ color: TONE_COLOR[badge.tone] }}>{badge.label}</span>}
-          <span className={styles.badge} style={{ color: TONE_COLOR[ageTone(ageBasis(order))] }}>{fmtAge(ageBasis(order))}</span>
+          <strong>{num(order.amount)} R$ клиенту</strong>
+          {wait.state !== "none" && <WaitRing split={wait} size={54} steps={wait.state === "client" ? journey.steps.map(s => s.state) : null} />}
           <button type="button" className={`${styles.btn} ${styles.dossierClose}`} onClick={onClose} aria-label="Закрыть досье">✕ Esc</button>
         </div>
         <div className={styles.dossierSub}>
@@ -351,7 +352,7 @@ export default function OrderDossier({
           {href && <> · <a href={href} target="_blank" rel="noreferrer">написать</a></>}
         </div>
         {/* 🧭 Путь: пять колец-шагов (28.10.2026 — полоса; 14.12.2026 — кольца, как в TWA). */}
-        {order.status !== "REJECTED" && <JourneySteps journey={journey} />}
+
         {/* Сигналы — часть шапки (11.11.2026): заморозка, пометки и решения по
             ним одним блоком, у каждого своё действие справа. */}
         <NowBlock order={order} onUnhold={onHold} onAck={(flag) => onAckFlag?.(flag)} />
@@ -383,9 +384,9 @@ export default function OrderDossier({
             <span className={styles.idHeroText}>
               <small>{idCopied ? "Скопировано" : ids.length > 1 ? `${ids.length} ID пассов · клик — скопировать все` : "ID пасса · клик — скопировать"}</small>
               <strong>{ids.length > 1 ? ids.join(" · ") : ids[0]}</strong>
-              {live && ids.length === 1 && (
-                <em style={{ color: live.isForSale === false ? "var(--o-red)" : live.priceMismatch ? "var(--o-orange)" : "var(--o-green)" }}>
-                  {live.isForSale === false ? "⛔ снят с продажи" : live.priceMismatch ? "⚠ цена не сходится" : `✓ ${num(grossOf(order.amount))} R$ · в продаже, цена сходится`}
+              {ids.length === 1 && !rbxBusy && !order.heldAt && order.status !== "COMPLETED" && order.status !== "REJECTED" && (
+                <em style={{ color: live?.isForSale === false ? "var(--o-red)" : live?.priceMismatch ? "var(--o-orange)" : priceVerified(live) ? "var(--o-green)" : "var(--o-muted)" }}>
+                  {live?.isForSale === false ? "⛔ снят с продажи" : live?.priceMismatch ? "⚠ цена не сходится" : readyToBuy ? `✓ Списать ${num(live!.livePrice!)} R$` : "Цена не проверена"}
                 </em>
               )}
             </span>
@@ -446,10 +447,6 @@ export default function OrderDossier({
         {rbxBusy && (
           <div className={styles.readyLine} role="status" style={{ color: "#9cc7ff", background: "rgba(76,140,255,0.14)" }}><span aria-hidden="true">🤖</span>RBXRUBY выкупает этот заказ — руками не покупать</div>
         )}
-        {readyToBuy && !rbxBusy && (
-          <div className={styles.readyLine}><span aria-hidden="true">✓</span>Всё сходится — можно выкупать</div>
-        )}
-
         {/* 📣 Пишет в поддержку — только тогда блок и «Ответ клиенту». */}
         {order.contact && order.status !== "REJECTED" && (
           <div className={styles.contactBox}>
@@ -467,6 +464,10 @@ export default function OrderDossier({
           </div>
         )}
 
+        <details key={order.id} style={{ margin: "12px 0" }}>
+          <summary style={{ cursor: "pointer", padding: "9px 0", color: "var(--admin-muted)" }}>
+            Путь покупателя и заметки{order.adminNote ? " · есть записи" : ""}
+          </summary>
         {/* Лента заказа (11.11.2026): заметки людей, заморозки, заявки и
             правки одной хроникой. Сырой текст — по «Править текстом». */}
         <OrderFeed
@@ -490,15 +491,16 @@ export default function OrderDossier({
 
         {/* 🧭 Путь покупателя: чего ждём, касания, «Следующий шаг» и вся история. */}
         {order.status !== "REJECTED" && (
-          <BuyerJourneyPanel
+          <div><JourneySteps journey={journey} /><BuyerJourneyPanel
             journey={journey}
             timer={nextTimer}
             nextNote={journey.next?.kind === "buyout" ? rbxNote : null}
             onNext={runJourneyNext}
             onOther={hasGamepassTool(order, "ask") && journey.next?.kind !== "buyout" ? () => openAsk(undefined) : undefined}
-          />
+          /></div>
         )}
 
+        </details>
         {/* 🤖 RBXRUBY: хроника и ручные кнопки (28.11.2026). */}
         {["PENDING", "IN_PROGRESS", "ERROR", "COMPLETED"].includes(order.status) && (
           <RbxrubyOrderBox key={order.id} orderId={order.id} orderStatus={order.status} rebuy={!!order.rebuyAt} onToast={onToast} onChanged={onChanged} onState={setRbxLive} />
@@ -546,7 +548,7 @@ export default function OrderDossier({
             {/* 🧾 У клиента сейчас — тот же снимок, что в TWA и в уведах (13.12.2026);
                 на большом экране сразу подробно, с историей ключа (14.12.2026). */}
             {order.status !== "REJECTED" && (
-              <BuyerSnapshotPanel key={order.wbCode} code={order.wbCode} token="" defaultDetailed steps={stepStates} ready={readyToBuy} />
+              <BuyerSnapshotPanel key={order.id + order.updatedAt} code={order.wbCode} token="" steps={stepStates} />
             )}
             {/* 👤 Покупатель: история и рефералы (16.11.2026). */}
             {buyerInfo && (
@@ -589,7 +591,6 @@ export default function OrderDossier({
             <OrderPlaceBox order={order} post={post} onToast={onToast} onChanged={onChanged} />
 
             {/* ⏱ Кольцо, как в TWA (30.11.2026; 01.12 — выкупленный зелёный, «✓ когда · кто»). */}
-            {waitSplit(order).state !== "none" && <div style={{ margin: "4px 0 14px" }}><WaitCard split={waitSplit(order)} by={order.purchaserUsername ?? order.completedBy ?? null} /></div>}
 
             <div className={styles.kv}>
               <div><div className={styles.kvKey}>Грязные</div><div className={styles.kvValue}>{num(grossOf(order.amount))}<small>R$</small></div></div>
@@ -604,8 +605,8 @@ export default function OrderDossier({
             <div className={styles.box}>
               <div className={styles.boxHead}>
                 Состав заказа
-                {live && <em style={{ color: live.isForSale === false ? "var(--o-red)" : live.priceMismatch ? "var(--o-orange)" : "var(--o-green)" }}>
-                  {live.isForSale === false ? "снят с продажи" : live.priceMismatch ? "цена не сходится" : "продаётся, цена сходится"}
+                {live && <em style={{ color: live?.isForSale === false ? "var(--o-red)" : live?.priceMismatch ? "var(--o-orange)" : priceVerified(live) ? "var(--o-green)" : "var(--o-muted)" }}>
+                  {live?.isForSale === false ? "снят с продажи" : live?.priceMismatch ? "цена не сходится" : priceVerified(live) ? "продаётся, цена сходится" : "Цена не проверена"}
                 </em>}
               </div>
               {/* Повтор с закрытым заказом — справка: выкуп идёт с разных

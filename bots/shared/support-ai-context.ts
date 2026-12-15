@@ -24,6 +24,7 @@ function riskLine(r: { kind: string; wbCode: string | null; stars: number | null
 
 export interface SupportCustomer {
   context: string;
+  ownedCodes: string[];
   orders: Array<PaAiOrder & { heldReason?: string | null }>;
   /** Покупки кодов Robux (18.11.2026) — для строки карточки, когда заказов WB нет. */
   codeOrders: string[];
@@ -71,7 +72,7 @@ export async function loadSupportCustomer(
   }
   // Подключённому по нику или пассу код заказа не называем: ник публичный.
   const orders: SupportCustomer["orders"] = rows.map(({ userId, contacts, ...o }) => {
-    const watchedVia = who.userId && userId !== who.userId ? contacts?.[0]?.via : undefined;
+    const watchedVia = who.userId && userId !== who.userId ? contacts?.[0]?.via ?? "unknown" : undefined;
     const claim = claims.get(o.wbCode)
       ?? (/^Возврат на WB одобрен/.test(o.heldReason ?? "") ? "refunded" as const : null);
     // Внутренние поля (заметка админа, код ошибки, ID пасса) модели не уходят — только перевод.
@@ -86,9 +87,12 @@ export async function loadSupportCustomer(
     };
     return watchedVia && !CODE_VIAS.includes(watchedVia) ? { ...withClaim, wbCode: "скрыт — подключён по нику, код не называть" } : withClaim;
   });
-  const wbNotes = orders.length
+  // Не возвращаем код через историю отзывов, диагностику или снимок.
+  const visible = rows.filter((o, i) => orders[i].wbCode === o.wbCode);
+  const ownedCodes = visible.filter(o => who.userId && o.userId === who.userId).map(o => o.wbCode);
+  const wbNotes = visible.length
     ? (await db.riskEvent.findMany({
-        where: { wbCode: { in: rows.map((o) => o.wbCode) }, ...NOT_FOREIGN_REVIEW, kind: { in: RISK_KINDS } },
+        where: { wbCode: { in: visible.map((o) => o.wbCode) }, ...NOT_FOREIGN_REVIEW, kind: { in: RISK_KINDS } },
         orderBy: { occurredAt: "desc" }, take: 5,
         select: { kind: true, wbCode: true, stars: true, starsBefore: true, text: true, occurredAt: true },
       }).catch(() => [])).map(riskLine)
@@ -109,12 +113,12 @@ export async function loadSupportCustomer(
   // 🔎 Пасс живого заказа — проверка прямо сейчас (27.11.2026). Один заказ, до 7 с.
   const facts: string[] = [];
   // 🔎 Пруф плохого отзыва у замороженных (01.12.2026): «я не оставлял» — отвечаем фактом WB.
-  const heldCodes = rows.filter((o) => o.heldAt).map((o) => o.wbCode);
+  const heldCodes = visible.filter((o) => o.heldAt).map((o) => o.wbCode);
   if (heldCodes.length) {
     const proofs = await loadReviewProofs(db, heldCodes).catch(() => new Map<string, ReviewProof>());
     for (const p of proofs.values()) if (p.exact) facts.push(reviewProofAiLine(p));
   }
-  const live = rows.find((o) => ["AWAITING_GAMEPASS", "PENDING", "ERROR"].includes(o.status) && (o.gamepassUrl || (o as { gamepassId?: string | null }).gamepassId));
+  const live = visible.find((o) => ["AWAITING_GAMEPASS", "PENDING", "ERROR"].includes(o.status) && (o.gamepassUrl || (o as { gamepassId?: string | null }).gamepassId));
   if (live && !who.skipLiveChecks) {
     const expected = passPriceFor(live.amount);
     const line = await gamepassDiagnosis((live as { gamepassId?: string | null }).gamepassId ?? live.gamepassUrl, expected).catch(() => null);
@@ -122,10 +126,10 @@ export async function loadSupportCustomer(
   }
   // 🧾 У клиента сейчас (13.12.2026, `buyer-snapshot.ts`): ник, игра, пасс, ключ —
   // фактами по живому заказу (или последнему), чтобы не переспрашивать то, что знаем.
-  const snapOrder = rows.find((o) => inGroup(o.status, ACTIVE_ORDER_STATUSES) || inGroup(o.status, PROBLEM_ORDER_STATUSES)) ?? rows[0];
+  const snapOrder = visible.find((o) => inGroup(o.status, ACTIVE_ORDER_STATUSES) || inGroup(o.status, PROBLEM_ORDER_STATUSES)) ?? visible[0];
   if (snapOrder) {
     const snap = snapshotForAi(await loadBuyerSnapshot(db, { code: snapOrder.wbCode }).catch(() => null));
     if (snap) facts.push(snap);
   }
-  return { context: customerContext({ name: who.name, known, orders, wbNotes, codeOrders, facts }), orders, codeOrders };
+  return { ownedCodes, context: customerContext({ name: who.name, known, orders, wbNotes, codeOrders, facts }), orders, codeOrders };
 }

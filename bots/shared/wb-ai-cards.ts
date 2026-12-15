@@ -14,7 +14,7 @@
    • «✋ Веду сам» / «🤖 Вернуть воркеру» — ручной режим заказа событиями
      AI_CHAT_MANUAL_ON/OFF: воркер молчит и не подхватывает, только предлагает.
      Сам гаснет через сутки — забытый режим не должен глушить чат навсегда;
-   • «🔐 Взять аккаунт» — готовая просьба прислать логин и пароль + пометка
+   • «Помочь с пассом» — уточнение шага + пометка
      заказа «Делаем за клиента».
    ───────────────────────────────────────────────────────────────────────── */
 
@@ -36,9 +36,7 @@ export const WB_AI_NOOP_CB = "wbai0";
 export const MANUAL_TTL_MS = 24 * 3600_000;
 
 export const ACCOUNT_HANDOFF_TEXT =
-  "Хорошо, сделаем сами. Пришлите, пожалуйста, данные для входа в аккаунт Roblox — логин и пароль. " +
-  "Возможно, Roblox попросит подтвердить вход (код на почту или в приложении) — будьте, пожалуйста, рядом с телефоном. " +
-  "После того как всё настроим, пароль лучше сменить.";
+  "Поможем с геймпассом. Откройте инструкцию выше и напишите, на каком шаге остановились. Пароль и код для входа не присылайте.";
 
 type Btn = { text: string; callback_data: string } | { text: string; url: string };
 export type CardRef = { c: string; m: number };
@@ -54,7 +52,7 @@ export function escalationKeyboard(input: { orderId: string; sendKey?: string; d
   const rows: Btn[][] = [];
   if (input.draft && input.sendKey) rows.push([{ text: "📤 Отправить", callback_data: `${WB_AI_SEND_CB}${input.sendKey}`.slice(0, 64) }]);
   if (input.category === "gamepass_problem" && input.sendKey) {
-    rows.push([{ text: "🔐 Взять аккаунт на себя", callback_data: `${WB_AI_ACCOUNT_CB}${input.sendKey}`.slice(0, 64) }]);
+    rows.push([{ text: "🤝 Помочь с пассом", callback_data: `${WB_AI_ACCOUNT_CB}${input.sendKey}`.slice(0, 64) }]);
   }
   rows.push(manualRow(input.orderId, input.manual));
   const twa = twaStartappUrl(input.code);

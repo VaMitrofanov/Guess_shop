@@ -95,7 +95,7 @@ export async function readAvatarHeadshot(http: RobloxHttp, userId: string | numb
 }
 
 /** Разбор `product-info`; `null` — ответ не про пасс. */
-export function parseGamepassCard(d: unknown): GamepassCard | null {
+export function parseGamepassCard(d: unknown, expectedId?: string): GamepassCard | null {
   const body = d as {
     TargetId?: unknown;
     Name?: string;
@@ -103,14 +103,16 @@ export function parseGamepassCard(d: unknown): GamepassCard | null {
     IsForSale?: boolean;
     Creator?: { Id?: number; CreatorTargetId?: number; Name?: unknown };
   } | null;
-  if (!body?.TargetId) return null;
+  if (!body?.TargetId || (expectedId && String(body.TargetId) !== expectedId)) return null;
+  if (typeof body.IsForSale !== "boolean") return null;
+  if (body.IsForSale && (!Number.isSafeInteger(body.PriceInRobux) || Number(body.PriceInRobux) <= 0)) return null;
   return {
     id: String(body.TargetId),
     name: body.Name ?? "Gamepass",
     price: body.PriceInRobux ?? 0,
     creatorId: body.Creator?.Id ?? body.Creator?.CreatorTargetId ?? 0,
     creatorName: typeof body.Creator?.Name === "string" ? body.Creator.Name : undefined,
-    isActive: body.IsForSale !== false,
+    isActive: body.IsForSale,
   };
 }
 
@@ -123,5 +125,5 @@ export function parseGamepassCard(d: unknown): GamepassCard | null {
 export async function readGamepassCard(http: RobloxHttp, gamepassId: string): Promise<GamepassCard | null> {
   if (!/^\d+$/.test(gamepassId)) return null;
   const res = await http.getJson(`https://apis.roblox.com/game-passes/v1/game-passes/${gamepassId}/product-info`);
-  return res?.ok ? parseGamepassCard(res.body) : null;
+  return res?.ok ? parseGamepassCard(res.body, gamepassId) : null;
 }

@@ -393,7 +393,7 @@ export function orderFlag(
   if (order.status === "ERROR") return { text: "заказ требует исправления", tone: "red" };
   // Зелёная строка — не украшение: она значит «живая проверка прошла», и без
   // самой проверки её быть не должно.
-  if (live && live.isForSale === true && !live.priceMismatch && ["PENDING", "IN_PROGRESS"].includes(order.status))
+  if (priceVerified(live) && ["PENDING", "IN_PROGRESS"].includes(order.status))
     return { text: "✓ пасс продаётся, цена сходится", tone: "green" };
   return null;
 }
@@ -572,6 +572,11 @@ export interface Readiness {
 }
 
 
+export function priceVerified(live?: GpLive | null): boolean {
+  return live?.isForSale === true && live.priceMismatch === false &&
+    typeof live.livePrice === "number" && Number.isFinite(live.livePrice) && live.livePrice > 0;
+}
+
 export function readinessFor(order: PresentableOrder & { probableNick?: string | null }, live?: GpLive | null): Readiness {
   const split = order.splitGamepasses ?? [];
   const hasGamepass = !!order.gamepassUrl || split.length > 0;
@@ -597,6 +602,8 @@ export function readinessFor(order: PresentableOrder & { probableNick?: string |
   }
   if (live?.isForSale === false) return make([paid, nick, "bad", "todo"], "Пасс снят", "red");
   if (pass === "bad") return make([paid, nick, "bad", "todo"], "Цена не та", "orange");
+  if (!priceVerified(live)) return make([paid, nick, "wait", "todo"],
+    split.length && bought ? `Выкуп · ${bought} из ${split.length}` : "Цена не проверена", "muted");
   if (split.length > 0 && bought > 0) return make([paid, nick, pass, "now"], `Выкуп · ${bought} из ${split.length}`, "green", true);
   return make([paid, nick, pass, "now"], "Готов к выкупу", "green", true);
 }

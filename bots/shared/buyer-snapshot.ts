@@ -712,11 +712,13 @@ export async function loadSnapshotFocusMany(db: Db, orders: SnapshotListOrder[],
     const nickOf = (o: SnapshotListOrder) => (o.robloxUsername ?? o.probableNick ?? "").trim().toLowerCase() || null;
     const nicks = [...new Set(orders.map(nickOf).filter(Boolean) as string[])];
     const [events, keys, outcomes] = await Promise.all([
-      db.orderEvent.findMany({
-        where: { orderId: { in: ids }, type: { in: AUDIT_TYPES } },
-        orderBy: { createdAt: "desc" },
-        take: ids.length * 8,
-        select: { orderId: true, type: true, payload: true, createdAt: true },
+      // Лимит для каждого заказа как в досье. Один активный заказ не вытесняет соседей.
+      db.wbOrder.findMany({
+        where: { id: { in: ids } },
+        select: { id: true, events: {
+          where: { type: { in: AUDIT_TYPES } }, orderBy: { createdAt: "desc" }, take: 40,
+          select: { type: true, payload: true, createdAt: true },
+        } },
       }).catch(() => []),
       // Ник ключа хранится в нижнем регистре (0 исключений на 14.12) — `in` годится.
       db.robloxApiKey.findMany({
@@ -734,11 +736,7 @@ export async function loadSnapshotFocusMany(db: Db, orders: SnapshotListOrder[],
       }).catch(() => []),
     ]);
     const eventsBy = new Map<string, AuditRow[]>();
-    for (const e of events as Array<AuditRow & { orderId: string }>) {
-      const list = eventsBy.get(e.orderId) ?? [];
-      list.push(e);
-      eventsBy.set(e.orderId, list);
-    }
+    for (const row of events as Array<{ id: string; events: AuditRow[] }>) eventsBy.set(row.id, row.events);
     type KeyHit = SnapshotKeyRow & { lastOrderId: string | null; userId: string | null };
     for (const o of orders) {
       const nick = nickOf(o);

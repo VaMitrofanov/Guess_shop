@@ -85,10 +85,10 @@ const VERDICTS: Record<string, KeyCreateVerdict> = {
     action: "Показать шаги с начала",
   },
   // Права ключа известны точно (introspect, 12.12.2026). Нужны ровно две строки:
-  // game-pass → write и universe → write.
+  // game-passes → write и universe → write.
   bad_scope: {
     title: "В ключе нет права на геймпассы",
-    text: `Нужна строка game-pass → write. Часто вместо неё выбирают соседний пункт legacy-game-passes — он не умеет ничего. Добавьте ${GAMEPASS_WRITE} тому же ключу (шаги ниже).`,
+    text: `Нужна строка game-passes → write. Часто вместо неё выбирают соседний пункт legacy-game-passes — он не умеет ничего. Добавьте ${GAMEPASS_WRITE} тому же ключу (шаги ниже).`,
     retry: false,
     step: 3,
     action: "Показать шаг с правами",

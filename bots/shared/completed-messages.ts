@@ -22,7 +22,7 @@
 /* Тексты про Pending — в `robux-eta`. `fmtDateRu` реэкспортируется под старым
    именем для остальных модулей ботов. */
 import { fmtDateRu, PENDING_INFO_URL, ROBUX_CONFIRM, confirmHintLine } from "./robux-eta";
-import { robuxWaitText } from "./robux-wait";
+import { codesRecommendation, robuxWaitText } from "./robux-wait";
 export { fmtDateRu };
 
 export type CompletedButton = {
@@ -96,10 +96,8 @@ const BONUS_EXPIRY_DAYS = 30; // = REVIEW_BONUS_EXPIRY_DAYS (review-eligibility.
    вводится на roblox.com/redeem, Robux сразу на балансе. Срок Pending не
    называем (правило 26.10). Кнопка открывает витрину кодов в боте. */
 const BTN_CODES: CompletedButton = { label: "⚡ Коды — без ожидания", command: "codes" };
-export const CODES_UPSELL_TG =
-  `⚡ <b>Не хотите ждать Pending в следующий раз?</b> Возьмите код Roblox: оплатили — код пришёл сюда в чат, ` +
-  `ввели на roblox.com/redeem — и Robux сразу на балансе. Без геймпасса и без заморозки.`;
-export const CODES_UPSELL_PLAIN = CODES_UPSELL_TG.replace(/<\/?b>/g, "");
+export const CODES_UPSELL_TG = codesRecommendation(true);
+export const CODES_UPSELL_PLAIN = codesRecommendation();
 const withUpsell = (m: CompletedMessages): CompletedMessages => ({
   ...m,
   tgMsg2: m.tgMsg2 ? `${m.tgMsg2}\n\n${CODES_UPSELL_TG}` : CODES_UPSELL_TG,
@@ -112,8 +110,7 @@ export function buildCompletedMessages(inp: CompletedMessagesInput): CompletedMe
 }
 
 function buildCompletedMessagesBase(inp: CompletedMessagesInput): CompletedMessages {
-  /* С 26.10.2026 — без срока и даты: Roblox стал держать Pending дольше 7 дней,
-     и названный срок рождал обращения. Мысль одна: с нашей стороны всё. */
+  // Общий ориентир Pending без обещания точной даты.
   const esc = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const amountStr = inp.amount ? `${inp.amount.toLocaleString("ru-RU")} Robux` : "Robux";
   const nickHtml = inp.nick ? ` на ник <code>${esc(inp.nick)}</code>` : "";

@@ -1703,7 +1703,7 @@ async function answerRobuxQuestionInChat(
     select: { status: true, amount: true, completedAt: true },
   });
   if (!buyout || buyout.status !== "COMPLETED" || !buyout.completedAt) return;
-  const reply = buildRobuxEtaWbChat([{ amount: buyout.amount, completedAt: buyout.completedAt }]);
+  const reply = buildRobuxEtaWbChat([{ amount: buyout.amount, completedAt: buyout.completedAt }], new Date(), rawText);
   // Выкуп старше 30 дней — автоответу сказать нечего, а молчать нельзя:
   // сообщения по выкупленному заказу иначе не видит никто (21.11.2026).
   if (!reply) {

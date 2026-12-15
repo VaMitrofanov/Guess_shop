@@ -21,7 +21,7 @@ import {
   type GamesVisibility,
   type JsonGet,
 } from "./roblox-owned-games";
-import { readAvatarHeadshot, readUserById, readUserByName, type RobloxHttp } from "./roblox-reads";
+import { parseGamepassCard, readAvatarHeadshot, readUserById, readUserByName, type RobloxHttp } from "./roblox-reads";
 import { GAMEPASS_READ, GAMEPASS_WRITE } from "./key-scopes";
 
 // Mobile UA + Roblox-origin headers — mirrors what the Roblox Android app sends.
@@ -385,17 +385,7 @@ export async function getGamepassDetailsDirect(
     httpResponses++;
     if (res.ok) {
       const d: any = await res.json().catch(() => null);
-      if (d?.ProductId && (d.TargetId == null || String(d.TargetId) === gamepassId)) {
-        return {
-          id:          String(d.TargetId ?? gamepassId),
-          name:        d.Name ?? "Gamepass",
-          // У снятого с продажи пасса PriceInRobux = null.
-          price:       Number(d.PriceInRobux ?? 0),
-          creatorId:   Number(d.Creator?.Id ?? d.Creator?.CreatorTargetId ?? 0),
-          creatorName: typeof d.Creator?.Name === "string" ? d.Creator.Name : undefined,
-          isActive:    d.IsForSale === true,
-        };
-      }
+      if (d?.ProductId) return parseGamepassCard(d, gamepassId);
     } else {
       console.warn(`[Roblox/bots] endpoint 0 (product-info) failed: HTTP ${res.status} for id=${gamepassId}`);
     }

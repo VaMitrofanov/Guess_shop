@@ -82,7 +82,7 @@ export async function tryVkAi(vkUserId: number, text: string, deps: VkAiDeps, im
     // ⏳ Склейка сообщений (27.11.2026): ответ — через AI_DEBOUNCE_MS после последнего.
     debouncer.schedule(key(vkUserId), AI_DEBOUNCE_MS, async () => {
       const joined = trailingUserText(memory.get(key(vkUserId))) || text;
-      const r = await answerVkAi(vkUserId, joined, deps, mode, image);
+      const r = await answerVkAi(vkUserId, joined, deps, mode, image).catch(() => "failed" as const);
       if (r === "failed") await deps.escalate(joined);
     });
     return true;
@@ -106,26 +106,28 @@ export async function answerVkIntake(vkUserId: number, text: string, deps: VkAiD
 async function answerVkAi(vkUserId: number, text: string, deps: VkAiDeps, mode: "on" | "dry", image?: SupportImage): Promise<"handled" | "ignored" | "failed"> {
   const user = await db.user.findUnique({ where: { vkId: String(vkUserId) }, select: { id: true, name: true } }).catch(() => null);
   const name = user?.name ?? await deps.firstName().catch(() => null);
-  const { context: baseContext, orders, codeOrders } = await loadSupportCustomer(db, { userId: user?.id, name });
+  const { context: baseContext, orders, codeOrders, ownedCodes } = await loadSupportCustomer(db, { userId: user?.id, name });
   // 📷 Скриншот с вопросом (27.11.2026): ВК качает картинку сам (CDN ВК за рубеж не отдаёт), Pending — распознаём здесь же.
   const ocrLine = image ? await screenshotFact(image.data, orders[0]?.amount, orders[0]?.robloxUsername) : null;
   const context = `${ocrLine ? `${baseContext}\n${ocrLine}` : baseContext}${deps.step ? `\n\nГДЕ ЧЕЛОВЕК В БОТЕ: ${deps.step}` : ""}`;
   const turns = memory.get(key(vkUserId));
-  const raw = await decideSupport({ channel: "vk_bot", context, turns, ...(image ? { image } : {}) });
+  const raw = await decideSupport({ channel: "vk_bot", context, turns, writableCodes: mode === "on" ? ownedCodes : [], ...(image ? { image } : {}) });
   if (!raw || raw === "out_of_money") return "failed";
   const guardOpts = {
+    completedOnly: orders.length === 1 && orders[0].status === "COMPLETED" && !orders[0].heldAt,
     greeted: turns.some((t) => t.role === "assistant"),
     refundViaWb: refundGoesToWb(orders, codeOrders),
     known: `${context}\n${turns.map((t) => t.text).join("\n")}`,
   };
   // 🤖 Воркер отвечает сам вместо передачи (`workerDecides`, 29.11.2026, JDDR6UB).
   const d = workerDecides(guardDecision(raw, text, "vk_bot", guardOpts), text, "vk_bot", guardOpts);
-  void aiLogRecord(db, {
+  const record = () => aiLogRecord(db, {
     channel: "vk_bot", action: d.action, mode: mode as "on" | "dry", category: d.category,
     peerKey: `vk:${vkUserId}`, orderCode: orders[0]?.wbCode ?? null,
     question: text, answer: d.action === "reply" ? plain(d.reply) : d.draft || null, summary: d.summary || null, tone: raw.tone ?? null,
   });
 
+  if (mode === "dry" || d.action !== "reply") void record();
   const order = orders[0];
   const head = [
     `👤 ${vkDialogLink(vkUserId, escapeHtml(name ?? `VK ${vkUserId}`))} · ВК`,
@@ -148,6 +150,7 @@ async function answerVkAi(vkUserId: number, text: string, deps: VkAiDeps, mode: 
   if (d.action === "reply") {
     const answer = plain(d.reply);
     await deps.reply(answer);
+    void record();
     memory.push(key(vkUserId), "assistant", answer, { ai: true });
     // Журнал: каждый ответ ИИ виден админам, без звука (26.11.2026).
     void aiLogCard(db, `🤖 <b>ВК: ответил сам</b> · ${CATEGORY_RU[d.category]}\n${head}\n\n🤖 ${escapeHtml(answer)}`, { silent: true });

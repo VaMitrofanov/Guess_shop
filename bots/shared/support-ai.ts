@@ -25,6 +25,8 @@ export interface SupportAiRequest {
   channel: SupportChannel;
   /** Данные покупателя (`customerContext`). */
   context: string;
+  /** Только подтверждённые заказы текущего диалога. Нет списка — только чтение. */
+  writableCodes?: string[];
   /** Последние реплики чата, последняя — покупателя. */
   turns: SupportTurn[];
   image?: SupportImage;
@@ -80,7 +82,10 @@ export function parseSupportAiRequest(raw: unknown): SupportAiRequest | null {
   const image = r.image && typeof r.image.data === "string" && r.image.data.length < 6_500_000
     && ["image/jpeg", "image/png", "image/webp"].includes(r.image.mediaType)
     ? { data: r.image.data, mediaType: r.image.mediaType } : undefined;
-  return { channel: r.channel, context: r.context.slice(0, 6000), turns, image };
+  const writableCodes = Array.isArray(r.writableCodes)
+    ? r.writableCodes.filter((v): v is string => typeof v === "string" && /^[A-Z0-9-]{6,40}$/i.test(v)).slice(0, 5)
+    : [];
+  return { channel: r.channel, writableCodes, context: r.context.slice(0, 6000), turns, image };
 }
 
 // ── Режимы каналов ──────────────────────────────────────────────────────────
@@ -123,6 +128,7 @@ export { asksSomething };
 
 export function isConversationalText(text: string): boolean {
   const t = text.trim();
+  if (/^(?:помогите|не получается|не работает|не пришли|где (?:заказ|робуксы)|что делать|нет робуксов|не могу|ошибка|нужен менеджер)[?!.… ]*$/iu.test(t)) return true;
   if (t.length < 6 || t.length > 1500) return false;
   if (/https?:\/\/|roblox\.com|\S+@\S+\.\S+/i.test(t)) return false;
   const words = t.split(/\s+/).filter((w) => /\p{L}/u.test(w));
@@ -234,3 +240,24 @@ export async function fetchSupportImage(url: string): Promise<SupportImage | und
 
 /** Подпись к фото, у которой свой путь (бонус за отзыв, оплата) — ИИ не трогает. */
 export const SCREENSHOT_OWN_FLOW_RE = /отзыв|оплат|оплачен|чек|перевод|квитанц/i;
+
+/** Один ответ модели — максимум одно изменение подтверждённого заказа, даже при параллельных вызовах. */
+export function supportToolScope(req: Pick<SupportAiRequest, "channel" | "writableCodes">, exam = false) {
+  const readable = new Set(["find_order", "find_by_gamepass", "check_gamepass", "search_passes_by_nick", "order_progress", "guide_link"]);
+  const writes = new Set(["attach_gamepass", "change_nick", "mark_nag"]);
+  const allowed = new Set(exam ? [] : req.writableCodes?.map(code => code.toUpperCase()));
+  let started = false;
+  const visible = (name: string) => req.channel !== "wb_review" &&
+    (readable.has(name) || (writes.has(name) && allowed.size > 0 && !started));
+  return {
+    visible,
+    claim(name: string, input: unknown) {
+      if (!visible(name)) return false;
+      if (readable.has(name)) return true;
+      const code = (input as { code?: unknown } | null)?.code;
+      if (typeof code !== "string" || !allowed.has(code.trim().toUpperCase())) return false;
+      started = true;
+      return true;
+    },
+  };
+}

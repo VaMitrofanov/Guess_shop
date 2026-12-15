@@ -1,21 +1,14 @@
 /**
  * «Где мои робуксы?» — ответ про Pending у Roblox.
  *
- * До 23.10.2026 бот сам напоминал на 5-й и 7-й день, с 23.10 показывал личный
- * таймер «до 7 дней». С 26.10.2026 (решение владельца) срока нет вовсе: Roblox
- * стал держать Pending дольше 7 дней, и любая названная дата превращалась в
- * нарушенное обещание и новое обращение «а где?». Теперь мысль одна: если
- * робуксы в Pending — с нашей стороны всё, дальше решает Roblox. Проверка —
- * ЧИСЛО в строке Pending Robux, а не прошедшие дни.
- *
- * Модуль — единственный источник этих текстов для ботов. Зеркало для
- * Next-роутов — `src/lib/twa-notify.ts` (bots/ и src/ друг друга не импортируют).
+ * Используем общий ориентир из robux-wait без отсчёта до конкретной даты.
+ * Проверяем строку Pending Robux и баланс на аккаунте владельца пасса.
  */
 
 import { reviewPitchLine } from "./robux-got-card";
 import type { WbOrderStatus } from "@prisma/client";
 import { WB_CHAT_MESSAGE_MAX } from "./wb-gate-link";
-import { robuxWaitText } from "./robux-wait";
+import { CODES_WB, codesRecommendation, pendingTimeSuffix, robuxWaitText } from "./robux-wait";
 /** Старше этого вопрос уже не про Pending: карточку не показываем. */
 const ROBUX_ETA_LOOKBACK_DAYS = 30;
 /** Сколько заказов перечисляем в одном ответе. */
@@ -123,6 +116,7 @@ export function buildRobuxEtaReply(
   ordersIn: RobuxEtaOrder[],
   fmt: RobuxEtaFormat,
   now: Date = new Date(),
+  question = "",
 ): RobuxEtaReply | null {
   const orders = etaOrders(ordersIn, now);
   if (orders.length === 0) return null;
@@ -137,7 +131,7 @@ export function buildRobuxEtaReply(
     for (const o of orders) lines.push(`• ${b(fmt, `${o.amount} R$`)} · выкупили ${fmtDateRu(o.completedAt)}`);
   }
   lines.push("");
-  lines.push(ourPartDoneText(fmt));
+  lines.push(ourPartDoneText(fmt) + pendingTimeSuffix(question));
   lines.push("");
   lines.push(checkLine(fmt, orders.length === 1 ? orders[0].amount : null));
   lines.push("");
@@ -145,7 +139,7 @@ export function buildRobuxEtaReply(
   lines.push("");
   lines.push(confirmHintLine(fmt));
   lines.push("");
-  lines.push(infoLine(fmt));
+  lines.push(infoLine(fmt), "", codesRecommendation(fmt === "html"));
   return { text: lines.join("\n") };
 }
 
@@ -234,7 +228,7 @@ export function robuxPendingSeenText(fmt: RobuxEtaFormat, opts: { reviewBonus?: 
     `✅ ${b(fmt, "Значит, всё в порядке — робуксы на вашем аккаунте.")}\n\n` +
     `Число в Pending Robux — это ваши робуксы. С нашей стороны всё сделано, дальше решает Roblox: ` +
     `когда перевести их на баланс, он определяет сам, и ускорить это не может ни наша поддержка, ни мы.\n\n` +
-    `Ничего делать не нужно: как только Roblox их отпустит, робуксы сами появятся на балансе.\n\n` +
+    `Ничего делать не нужно. ${robuxWaitText("vy")}\n\n` +
     // Клиент сам увидел робуксы — теперь можно просить отзыв (13.12.2026).
     (opts.reviewBonus ? `${reviewPitchLine(opts.reviewBonus, fmt)}\n\n` : "") +
     `${confirmHintLine(fmt)}\n\n` +
@@ -309,22 +303,23 @@ export function buildRobuxEtaShort(ordersIn: RobuxEtaOrder[], fmt: RobuxEtaForma
  * `800code` — код пополнения, выдаётся в чат того заказа. Срок Pending не
  * называем. В публичные ответы на отзывы это НЕ ставим.
  */
-export const WB_CODES_ARTICLE = "1447864924";
+export const WB_CODES_ARTICLE = CODES_WB[1].article;
+export const WB_CODES_ARTICLES = CODES_WB.map(c => c.article).join(" и ");
 export const WB_CODES_UPSELL =
-  `⚡ Чтобы не ждать в следующий раз — коды пополнения Roblox: Robux сразу на балансе, без Pending. Артикул на WB: ${WB_CODES_ARTICLE}.`;
+  `⚡ Чтобы не ждать в следующий раз — коды пополнения Roblox: Robux сразу на балансе, без Pending. Артикулы на WB: ${WB_CODES_ARTICLES}.`;
 
 /**
  * С 19 по 21.11.2026 текст с промо был 1255 символов при лимите WB 1000 —
  * каждая отправка падала `MESSAGE_TOO_LONG`, и не ушёл ни один ответ. Теперь
  * текст короче, а промо — только если влезает: ответ про робуксы важнее рекламы.
  */
-export function buildRobuxEtaWbChat(ordersIn: RobuxEtaOrder[], now: Date = new Date()): RobuxEtaReply | null {
+export function buildRobuxEtaWbChat(ordersIn: RobuxEtaOrder[], now: Date = new Date(), question = ""): RobuxEtaReply | null {
   const orders = etaOrders(ordersIn, now);
   if (orders.length === 0) return null;
   const { amount, completedAt } = orders[0];
   const core =
     `Робуксы за заказ на ${amount} R$ уже на вашем аккаунте Roblox — в статусе Pending. Выкупили: ${fmtDateRu(completedAt)}.\n\n` +
-    `С нашей стороны всё сделано. Похоже, ваш аккаунт попал под дополнительную проверку Roblox — тогда он держит покупку дольше обычного. Ускорить это мы не можем. ${robuxWaitText("vy")}\n\n` +
+    `С нашей стороны всё сделано. Ускорить зачисление мы не можем. ${robuxWaitText("vy")}${pendingTimeSuffix(question)}\n\n` +
     // Без добавок: в чате WB лимит 1000 символов, и промо кодов влезает впритык.
     `Проверить: Roblox → Transactions → строка Pending Robux, там должно быть не меньше ${amount}. ` +
     `Если меньше и на балансе тоже нет — пришлите сюда скриншот Transactions, менеджер проверит.`;

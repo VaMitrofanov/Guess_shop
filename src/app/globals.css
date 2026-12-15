@@ -2189,7 +2189,7 @@ html.twa-route-active [contenteditable="true"] {
 /* Подсказка прилипает к низу свёрнутой шторки: иначе она уходила за край,
    и про полный вид никто бы не узнал. */
 .twa-os-more {
-  position: sticky; bottom: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; gap: 9px;
+  position: static; display: flex; flex-direction: column; align-items: center; gap: 9px;
   margin: 0 -16px -14px; padding: 18px 16px 12px;
   background: linear-gradient(180deg, rgba(25,20,37,0), rgba(25,20,37,.96) 34%);
 }

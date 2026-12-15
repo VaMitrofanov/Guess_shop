@@ -4,9 +4,9 @@ import { closedKeyboard, escalationKeyboard, manualRow } from "../wb-ai-cards";
 import { botTextSet, isHumanSellerMsg, lastHumanReply } from "../wb-chat-ai";
 
 describe("карточки воркера", () => {
-  it("эскалация по геймпассу: Отправить, Взять аккаунт, Веду сам", () => {
+  it("эскалация по геймпассу: Отправить, Помочь с пассом, Веду сам", () => {
     const kb = escalationKeyboard({ orderId: "o1", sendKey: "e1", draft: "текст", category: "gamepass_problem", manual: false });
-    expect(kb.map((r) => r[0].text)).toEqual(["📤 Отправить", "🔐 Взять аккаунт на себя", "✋ Веду сам"]);
+    expect(kb.map((r) => r[0].text)).toEqual(["📤 Отправить", "🤝 Помочь с пассом", "✋ Веду сам"]);
   });
   it("в ручном режиме — «Вернуть воркеру»", () => {
     expect(manualRow("o1", true)[0].text).toBe("🤖 Вернуть воркеру");

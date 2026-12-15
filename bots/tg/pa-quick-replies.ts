@@ -41,7 +41,7 @@ export const PA_QUICK_REPLIES: Array<{ shortcut: string; text: string }> = [
   {
     // 15.11.2026, владелец: «заебался писать про задержки» — «выкупили N-го, а робуксов нет».
     shortcut: "задержка",
-    text: robuxDelaySupportText(),
+    text: robuxDelaySupportText("задержка"),
   },
   {
     shortcut: "бот",

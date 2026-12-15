@@ -34,7 +34,7 @@ describe("ключ без заказа", () => {
     expect(wrongRow).toContain("universe.commerce-product");
     // Нет строки game-pass — напоминаем и про вторую, universe.
     const noGamepass = keyNoOrderBuyerText({ nick: "kid", saved: true, check: { kind: "scope", code: "bad_scope" } });
-    expect(noGamepass).toContain("game-pass → write");
+    expect(noGamepass).toContain("game-passes → write");
     expect(noGamepass).toContain("И проверьте вторую строку — universe → write");
     expect(keyNoOrderBuyerText({ nick: "kid", saved: true, check: { kind: "dead", code: "bad_key" } })).toContain("Copy Key To Clipboard");
   });

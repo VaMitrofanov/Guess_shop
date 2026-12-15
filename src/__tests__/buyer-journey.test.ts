@@ -59,7 +59,7 @@ describe("путь покупателя", () => {
   });
 
   it("готов к выкупу — «Выкупить пасс» без кнопок; выкуплен — подсказки нет", () => {
-    const ready = buyerJourney({ ...base, status: "PENDING", robloxUsername: "lox23", gamepassId: "1", amount: 1000 }, [], null, T0);
+    const ready = buyerJourney({ ...base, status: "PENDING", robloxUsername: "lox23", gamepassId: "1", amount: 1000 }, [], { isForSale: true, livePrice: 1429, priceMismatch: false }, T0);
     expect(ready.now.text).toBe("🛒 Готов к выкупу");
     expect(ready.next).toMatchObject({ kind: "buyout", title: "Выкупить пасс 1\u00a0429 R$" });
     const split = buyerJourney({ ...base, status: "IN_PROGRESS", robloxUsername: "lox23", splitCount: 2, amount: 2000 }, [], null, T0);

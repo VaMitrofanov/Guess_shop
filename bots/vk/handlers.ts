@@ -103,7 +103,7 @@ import {
 import { checkPendingScreenshot, pendingOkReplyText, isWrongPage, wrongPageReplyText, type PendingCheck } from "../shared/pending-ocr";
 import { PENDING_PAGE_BUTTON, PENDING_PAGE_URL } from "../shared/pending-info";
 import { GP_HIDDEN_ITEM, STAGE_KEYS, faqContextLines, faqStage, personalFaqAnswer, priceLabelSuffix, type FaqStage } from "../shared/smart-faq";
-import { robuxWaitText } from "../shared/robux-wait";
+import { codesRecommendation, pendingTimeSuffix, robuxWaitText } from "../shared/robux-wait";
 import { answerVkIntake, rememberVkOutbox, tryVkAi, vkStateAllowsAi } from "./vk-ai";
 import { learnFromVkManager } from "./vk-ai-learn";
 import { SUPPORT_CONTEXT_LABELS } from "../shared/support-context-labels";
@@ -872,7 +872,7 @@ async function isVkSubscribed(_ctx: MessageContext, vkUserId: number): Promise<b
 
 const VK_FAQ_ITEMS: { key: string; label: string; answer: string }[] = [
   { key: "when_buy",  label: "⏳ Когда выкупят?",           answer: "Сейчас у Roblox задержки, поэтому выкуп может занять до нескольких суток — часто получается быстрее. Заказ стоит в очереди и никуда не пропадёт.\nКак только выкупим — бот пришлёт уведомление прямо сюда. Ничего делать не нужно, просто ждите 👌" },
-  { key: "when_rbx",  label: "💎 Когда придут робуксы?",    answer: "После выкупа робуксы сразу на вашем аккаунте — в статусе Pending. Так Roblox делает с каждой покупкой геймпасса.\n\nЕсли робуксы в Pending — с нашей стороны всё сделано. Дальше всё зависит от Roblox: когда перевести их на баланс, он решает сам, и ускорить это нельзя. " + robuxWaitText("vy") + "\n\nПроверить: roblox.com/transactions → строка Pending Robux (Ожидание робуксов), там должна быть сумма заказа.\n⚠️ Страница открывается только в браузере — в приложении Roblox её нет." },
+  { key: "when_rbx",  label: "💎 Когда придут робуксы?",    answer: robuxWaitText("vy") + "\n\nПроверить в браузере: https://www.roblox.com/transactions → Pending Robux (Ожидание робуксов).\n\n" + codesRecommendation() },
   // Ф6.1 (2026-07-12): механика бонуса — одно место правды review-eligibility.ts.
   { key: "bonus",     label: "🎁 Бонус за отзыв",           answer: `За отзыв на Wildberries дарим +${REVIEW_BONUS_AMOUNT} R$ к следующей прямой покупке в RobloxBank.\n\nКак получить:\n1. Оставьте отзыв с текстом и фото (только оценка не подойдёт).\n2. Пришлите скриншот сюда фотографией (не файлом).\n3. После проверки бонус появится на балансе на ${REVIEW_BONUS_EXPIRY_DAYS} дней.\n\nВажно: отдельно ${REVIEW_BONUS_AMOUNT} R$ не выдаются и к покупке на WB не добавляются. Оформите следующий прямой заказ в боте или на robloxbank.ru — бонус автоматически увеличит его номинал.` },
   { key: "what_now",  label: "🤔 Что мне делать сейчас?",   answer: "Если заказ оформлен — просто ждите. Бот сам пришлёт уведомление, когда геймпасс будет выкуплен.\n\nЕсли ещё не создал геймпасс — откройте 📖 Инструкцию и пройди все шаги." },
@@ -4885,7 +4885,8 @@ async function replyVkRobuxEta(ctx: MessageContext, vkUserId: number, opts: { fo
   if (!user) return false;
   const orders = await loadRobuxEtaOrders(vkRobuxEtaDb, user.id).catch(() => null);
   if (!orders) return false;
-  const reply = buildRobuxEtaReply(orders, "plain");
+  const question = opts.forceFull ? "" : ctx.text ?? "";
+  const reply = buildRobuxEtaReply(orders, "plain", new Date(), question);
   if (!reply) return false;
   const short = !opts.forceFull && isRepeatEtaQuestion(`vk:${vkUserId}`) ? buildRobuxEtaShort(orders, "plain") : null;
   // Самопроверка доступна сразу (26.10.2026) — срока больше нет.
@@ -4895,7 +4896,7 @@ async function replyVkRobuxEta(ctx: MessageContext, vkUserId: number, opts: { fo
     .urlButton({ label: "🔍 Открыть Transactions", url: ROBLOX_TRANSACTIONS_URL })
     .row()
     .textButton({ label: NO_ROBUX_BUTTON, payload: { command: "rbx_chk" }, color: "secondary" });
-  await ctx.reply({ message: short ?? reply.text, keyboard: kb.inline() });
+  await ctx.reply({ message: short ? short + pendingTimeSuffix(question) : reply.text, keyboard: kb.inline() });
   void recordSupportMetric(db as any, {
     type: SUPPORT_METRIC_EVENT.SELF_SERVED, wbCode: orders[0]?.wbCode, via: "vk-bot",
     payload: { kind: "eta" },

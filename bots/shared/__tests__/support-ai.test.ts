@@ -1,7 +1,9 @@
 jest.mock("../db", () => ({ db: {} }));
 
 import { asPaAiDecision, guardDecision, plain, type PaAiDecision } from "../pa-ai-support";
-import { isConversationalText, parseSupportAiRequest, TurnMemory } from "../support-ai";
+import { SUPPORT_WORKFLOW } from "../support-workflow";
+import { PENDING_TIMING } from "../robux-wait";
+import { supportToolScope, isConversationalText, parseSupportAiRequest, TurnMemory } from "../support-ai";
 import { buyerTailText, chatsAwaitingReply, humanRepliedRecently, isAutoSellerText, wbChatTextForAi } from "../wb-chat-ai";
 
 const reply = (text: string): PaAiDecision => ({ action: "reply", category: "how_to", reply: text, summary: "", draft: "" });
@@ -10,7 +12,7 @@ describe("разговорный текст — для ИИ, ввод флоу �
   it.each([
     "как создать геймпасс?",
     "у меня не получается создать пасс помогите",
-    "где мой заказ?",
+    "где мой заказ?", "не получается", "не пришли", "помогите",
   ])("берём: %s", (t) => expect(isConversationalText(t)).toBe(true));
 
   it.each([
@@ -177,4 +179,27 @@ describe("проверка ника из ответа (27.11.2026)", () => {
     expect(nickFactLine({ status: "no_gamepasses", nick: "Acmvpo", expectedPrice: 1429, userId: 1, games: { visibility: "hidden" as never, count: 0 } }))
       .toMatch(/создать пасс ценой 1429/);
   });
+});
+
+it.each(["attach_gamepass", "change_nick", "mark_nag"])("ограничение записи %s", name => {
+  const req = { channel: "tg_bot" as const, writableCodes: ["AAA1234"] };
+  const scope = supportToolScope(req);
+  expect(supportToolScope(req, true).visible(name)).toBe(false);
+  expect(supportToolScope({ channel: "vk_bot" }).claim(name, { code: "AAA1234" })).toBe(false);
+  expect(supportToolScope({ ...req, channel: "wb_review" }).visible(name)).toBe(false);
+  expect(scope.claim(name, { code: "BBB1234" })).toBe(false);
+  expect(scope.claim(name, { code: "aaa1234" })).toBe(true);
+  expect(scope.claim("change_nick", { code: "AAA1234" })).toBe(false);
+  expect(scope.claim("order_progress", {})).toBe(true);
+  expect(scope.claim("unknown", {})).toBe(false);
+});
+
+it("воркфлоу не учит запрашивать доступ или заменять аккаунт", () => {
+  expect(SUPPORT_WORKFLOW).not.toMatch(/нужен вход|пароль потом|готовый аккаунт|просить только в Telegram/i);
+  expect(guardDecision(reply("Пароль не нужен, пришлите код из почты"), "помогите").action).toBe("escalate");
+});
+it("ориентир Pending только после выкупа", () => {
+  expect(guardDecision(reply(PENDING_TIMING), "как проверить?", "tg_bot", { completedOnly: true }).reply).toBe("");
+  expect(guardDecision(reply(PENDING_TIMING), "сколько ждать").action).toBe("escalate");
+  expect(guardDecision(reply(PENDING_TIMING), "сколько ждать", "tg_bot", { completedOnly: true }).reply).toContain(PENDING_TIMING);
 });

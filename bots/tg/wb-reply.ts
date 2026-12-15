@@ -101,7 +101,7 @@ export function registerWbReply(bot: Telegraf): void {
     }).catch(() => undefined);
   });
 
-  /* 🔐 Взять аккаунт на себя: просим логин и пароль, пометка «Делаем за клиента»,
+  /* 🔐 Помощь с пассом: уточняем шаг, пометка «Делаем за клиента»,
      ручной режим — пока разбираемся с доступом, воркер не вмешивается. */
   bot.action(new RegExp(`^${WB_AI_ACCOUNT_CB}(.+)$`), async (ctx) => {
     if (!isAdmin(ctx.from?.id)) return ctx.answerCbQuery("Только для админов").catch(() => undefined);
@@ -118,8 +118,8 @@ export function registerWbReply(bot: Telegraf): void {
     if (code) await setFlag(db as never, { wbCode: code, kind: "ACCOUNT_HANDOFF", detail: `взял ${actor}` }).catch(() => undefined);
     await setManualMode(db as never, mp.id, true, actor).catch(() => undefined);
     await refreshManualRow(db as never, mp.id, true).catch(() => undefined);
-    await ctx.answerCbQuery("Попросили логин и пароль, заказ помечен 🔐").catch(() => undefined);
-    await ctx.reply(`🔐 ${escapeHtml(actor)} взял аккаунт на себя: покупателю ушла просьба прислать логин и пароль, заказ помечен «Делаем за клиента», воркер молчит.`, {
+    await ctx.answerCbQuery("Уточнили шаг, заказ помечен").catch(() => undefined);
+    await ctx.reply(`🔐 ${escapeHtml(actor)} помогает с пассом. У покупателя уточнили шаг, заказ помечен «Делаем за клиента», воркер молчит.`, {
       parse_mode: "HTML", disable_notification: true,
       reply_parameters: { message_id: (ctx.callbackQuery as { message?: { message_id: number } }).message?.message_id ?? 0, allow_sending_without_reply: true },
     }).catch(() => undefined);

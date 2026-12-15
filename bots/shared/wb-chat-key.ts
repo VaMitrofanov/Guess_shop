@@ -173,7 +173,7 @@ export const wbKeyTexts = {
     `${WB_KEY_MARK}Ключ сработал — геймпасс на аккаунте ${nick} создали и сохранили, заново делать ничего не нужно. Заказ сейчас на ручной проверке у менеджера; как проверим и выкупим — напишем сюда.`,
   partial: () =>
     `${WB_KEY_MARK}Ключ сработал, геймпасс создали. Проверим заказ и напишем сюда.`,
-  // 12.12.2026: ключу нужны ровно две строки — game-pass → write и universe → write.
+  // 12.12.2026: ключу нужны ровно две строки — game-passes → write и universe → write.
   // Обещаний «создадим сами, присылать не нужно» больше нет: как Roblox ведёт
   // себя при правке прав ключа, мы не проверяли — просим прислать ключ ещё раз.
   noGame: (nick: string) =>
@@ -189,7 +189,7 @@ export const wbKeyTexts = {
   keyDisabled: () =>
     `${WB_KEY_MARK}Roblox говорит, что этот ключ выключен или у него закончился срок. Включите его в списке API Keys или сделайте новый и пришлите сюда.`,
   badScope: () =>
-    `${WB_KEY_MARK}В ключе нет права на геймпассы. приложение Roblox → ☰ слева вверху → Create → лупа → api → API Extensions (или create.roblox.com) → в списке API Keys ваш ключ → в поле Select API System выберите game-passes (не legacy-game-passes) → отметьте ${GAMEPASS_WRITE} → сохраните кнопкой внизу. Ключу нужны две строки: game-pass → write и universe → write. Потом пришлите ключ сюда ещё раз (сделали новый — пришлите новый), и мы сразу создадим геймпасс.`,
+    `${WB_KEY_MARK}В ключе нет права на геймпассы. приложение Roblox → ☰ слева вверху → Create → лупа → api → API Extensions (или create.roblox.com) → в списке API Keys ваш ключ → в поле Select API System выберите game-passes (не legacy-game-passes) → отметьте ${GAMEPASS_WRITE} → сохраните кнопкой внизу. Ключу нужны две строки: game-passes → write и universe → write. Потом пришлите ключ сюда ещё раз (сделали новый — пришлите новый), и мы сразу создадим геймпасс.`,
   badScopeWrite: () =>
     `${WB_KEY_MARK}В ключе отмечено только ${GAMEPASS_READ}, а пасс создаёт ${GAMEPASS_WRITE}. приложение Roblox → ☰ слева вверху → Create → лупа → api → API Extensions (или create.roblox.com) → в списке API Keys ваш ключ → в рамке game-passes добавьте ${GAMEPASS_WRITE} → сохраните кнопкой внизу. Потом пришлите ключ сюда ещё раз (сделали новый — пришлите новый), и мы сразу создадим геймпасс.`,
   otherAccount: (nick: string) =>

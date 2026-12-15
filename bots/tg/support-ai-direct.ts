@@ -8,7 +8,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 import { BUYER_TONES, CHANNEL_NOTES, PA_AI_CATEGORIES, PA_AI_MODEL, PA_AI_SYSTEM, type SupportChannel } from "../shared/pa-ai-support";
-import { SUPPORT_SETTINGS_STREAM, type SupportAiRequest, type SupportAiResult } from "../shared/support-ai";
+import { supportToolScope, SUPPORT_SETTINGS_STREAM, type SupportAiRequest, type SupportAiResult } from "../shared/support-ai";
 import { db } from "../shared/db";
 import { examplesBlock, loadExampleLibrary, pickExamples } from "../shared/support-ai-learn";
 import { SUPPORT_TOOLS, runSupportTool } from "./support-ai-tools";
@@ -144,12 +144,12 @@ const TOOLS_NOTE = `
 • прислал ссылку/ID пасса и заказ ждёт пасс — attach_gamepass (система сама проверит цену и ник и отправит в выкуп); пасс есть, но заказ не ясен — find_order / find_by_gamepass;
 • «не получается пасс», «какой пасс прислать» — check_gamepass или search_passes_by_nick и скажи точно, что поправить;
 • просит сменить ник (или присылает другой ник со словами «ник не тот») — change_nick САМ, без человека; дальше по результату: попроси пасс на новом нике через attach_gamepass, если система его не нашла сама; заказ уже выкуплен — скажи прямо, что робуксы у владельца купленного пасса и перенести их нельзя;
-• «когда придут робуксы», «что с заказом» — order_progress, ответ по этапу (без сроков и места в очереди);
+• «когда придут робуксы», «что с заказом» — order_progress, до выкупа без сроков и места в очереди, после выкупа про Pending по основной инструкции;
 • жалобы «долго / когда выкуп», нытьё — order_progress и ответ по этапу; про открытие игры не говори: закрытая игра выкупу не мешает;
 • нужна инструкция — guide_link с нужным шагом;
 • покупатель повторяет одно и то же, давит, грозит, пишет везде — mark_nag (ответить всё равно вежливо);
-• не получается плейс/Studio — веди по шагам из базы знаний сам, со скриншотами; возвраты и заявки WB — только «через Wildberries», сам их не готовь.
-Результаты инструментов — факты: опирайся на них, не выдумывай. Звать человека — только когда инструменты не помогли или нужно решение (деньги, возврат, спор, заморозка).`;
+• нет плейса — сначала предложи ключ с двумя правами, Studio только по выбору покупателя; возвраты и заявки WB — только «через Wildberries», сам их не готовь.
+За ответ можно изменить один подтверждённый заказ один раз. Инструмент недоступен или не подтвердил запись — никогда не говори, что действие выполнено. Результаты инструментов — факты: опирайся на них, не выдумывай. Звать человека — только когда инструменты не помогли или нужно решение (деньги, возврат, спор, заморозка).`;
 
 /** Один ответ модели с циклом инструментов (до 4 кругов). */
 async function runWithTools(
@@ -160,7 +160,8 @@ async function runWithTools(
   opts: { exam?: boolean },
 ): Promise<SupportAiResult> {
   const messages: Anthropic.MessageParam[] = [...base];
-  const tools = req.channel === "wb_review" ? [] : SUPPORT_TOOLS;
+  const scope = supportToolScope(req, opts.exam);
+  const tools = SUPPORT_TOOLS.filter(t => scope.visible(t.name));
   for (let round = 0; round < 5; round++) {
     const res = await anthropic().messages.parse({
       model,
@@ -180,8 +181,11 @@ async function runWithTools(
     const calls = res.content.filter((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
     messages.push({ role: "assistant", content: res.content as Anthropic.ContentBlockParam[] });
     const results = await Promise.all(calls.map(async (c) => {
+      if (!scope.claim(c.name, c.input)) {
+        return { type: "tool_result" as const, tool_use_id: c.id, content: "Изменение не выполнено. Уточни заказ или передай менеджеру. Не подтверждай успех." };
+      }
       const out = await runSupportTool(c.name, (c.input ?? {}) as Record<string, unknown>, { channel: req.channel, exam: opts.exam });
-      console.log(`[support-ai:${req.channel}] 🔧 ${c.name}(${JSON.stringify(c.input).slice(0, 80)}) → ${out.slice(0, 100).replace(/\n/g, " ")}`);
+      console.log(`[support-ai:${req.channel}] 🔧 ${c.name}`);
       return { type: "tool_result" as const, tool_use_id: c.id, content: out };
     }));
     messages.push({ role: "user", content: results });

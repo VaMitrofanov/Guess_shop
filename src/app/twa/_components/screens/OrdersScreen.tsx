@@ -2743,6 +2743,7 @@ function OrderCard({
   const nickIsGuess = !order.robloxUsername && !!order.probableNick;
   const flag = cardFlag(order, live, reminders, packDupIn);
   const readiness = readinessFor(order as never, live);
+  const verified = !rbxBusy && readiness.ready;
   /* 🧭 Путь покупателя (28.10.2026): полоса из 5 шагов + «чего ждём». */
   const journeyOrder = useMemo(() => ({
     id: order.id, status: order.status, wbCode: order.wbCode, createdAt: order.createdAt,
@@ -2786,6 +2787,8 @@ function OrderCard({
       : panel?.querySelector<HTMLElement>(`[data-snap-step="${key}"]`);
     const el = (target ?? panel) as HTMLElement | null;
     if (!el) return;
+    const details = el.closest("details");
+    if (details) details.open = true;
     haptic.select();
     el.scrollIntoView({ behavior: "smooth", block: "center" });
     el.animate?.([{ backgroundColor: "rgba(167,139,250,.24)" }, { backgroundColor: "rgba(167,139,250,0)" }], { duration: 1100 });
@@ -2892,7 +2895,7 @@ function OrderCard({
       });
       const d = await r.json().catch(() => null);
       const info = d?.results?.[order.id];
-      if (!info) return;
+      if (!info) { toast("Цена не проверена", "error"); return; }
       if (info.rbxBusy) {
         haptic.notify("error");
         toast(`⛔ СТОП: ${info.rbxBusy}`, "error");
@@ -2907,6 +2910,10 @@ function OrderCard({
       if (info.priceMismatch && info.livePrice != null) {
         haptic.notify("error");
         toast(`⛔ СТОП: пасс ${info.livePrice} R$ ≠ нужных ${info.expected} R$ — не выкупать`, "error");
+        return;
+      }
+      if (info.isForSale !== true || !(info.livePrice > 0) || info.priceMismatch !== false) {
+        toast("Цена не проверена — проверьте пасс перед выкупом", "error");
         return;
       }
       /* Повтор пасса — не стоп: другой аккаунт его купит. Но аккаунт, которым
@@ -3110,7 +3117,7 @@ function OrderCard({
   return (
     <>
     <article
-      className={`twa-glass-order${exiting ? " twa-card-exit" : ""}${railColor ? " has-rail" : ""}${isDoneState ? " is-done-state" : ""}${order.status === "COMPLETED" ? " is-bought" : ""}${readiness.ready && !railColor ? " is-ready" : ""}${order.rbx?.now ? ` ${RB_BUYNOW}` : ""}`}
+      className={`twa-glass-order${exiting ? " twa-card-exit" : ""}${railColor ? " has-rail" : ""}${isDoneState ? " is-done-state" : ""}${order.status === "COMPLETED" ? " is-bought" : ""}${verified && !railColor ? " is-ready" : ""}${order.rbx?.now ? ` ${RB_BUYNOW}` : ""}`}
       style={{ background: C.card, borderRadius: 16, overflow: "hidden", boxShadow: SHADOW.card, position: "relative" }}
     >
       {railColor && <span className="twa-oc-rail" style={{ background: railColor }} />}
@@ -3389,12 +3396,14 @@ function OrderCard({
                 ? { icon: "⛔", text: "снят с продажи", tone: "is-stop" }
                 : live?.priceMismatch
                   ? { icon: "⚠️", text: "не та цена", tone: "is-warn" }
-                  : live
-                    ? { icon: "✅", text: "всё сходится", tone: "is-ok" }
-                    : { icon: "🎫", text: "пасс привязан", tone: "" };
+                  : isDoneState || rbxBusy || order.heldAt
+                    ? { icon: "", text: "Пасс", tone: "" }
+                    : verified
+                      ? { icon: "✓", text: "Цена подтверждена", tone: "is-ok" }
+                      : { icon: "", text: "Цена не проверена", tone: "is-warn" };
           const next = order.heldAt ? null : sharedNextStep(order as never, live, order.remindersSent ?? 0, { packDupIn });
           return (
-            <div className="twa-blk">
+            <div className="twa-blk" id={journey.next?.kind === "buyout" ? `next-${order.wbCode}` : undefined}>
               <div className="twa-blk-h">
                 <span aria-hidden="true">🛒</span><h4>Выкуп</h4>
                 <em className={`twa-blk-pill ${passState.tone}`}>{passState.icon} {passState.text}</em>
@@ -3459,9 +3468,7 @@ function OrderCard({
               contact={[order.user?.tgId ? "Telegram" : null, order.user?.vkId ? "ВК" : null].filter(Boolean).join(" · ") || null} />
           </div>
         ) : order.status !== "REJECTED" && (
-          <BuyerSnapshotPanel code={order.wbCode} token={token} steps={stepStates}
-            codeLine={journey.steps[0]?.sub ? `${order.wbCode} · ${journey.steps[0].sub}` : order.wbCode}
-            ready={readiness.ready} />
+          <BuyerSnapshotPanel key={order.id + order.updatedAt} code={order.wbCode} token={token} steps={stepStates} />
         )}
 
         {/* 🧭 Путь покупателя: чего ждём, касания, «Следующий шаг». Между
@@ -3470,17 +3477,17 @@ function OrderCard({
             или выкуплен — шаги видны полосой в шапке, текст лишний. */}
         {/* 14.12.2026: готов к выкупу — «Выкупить пасс …» с кольцом «сколько ждёт нас»;
             «чего ждём» уже под кольцом в шапке, здесь не повторяется. */}
-        {!isDoneState && (!readiness.ready || journey.next?.kind === "buyout") && (
+        {!isDoneState && !rbxBusy && journey.next?.kind !== "buyout" && journey.next && (
           <div id={`next-${order.wbCode}`}>
             <JourneyBlock
               compact
               hideNow={showWait}
               journey={journey}
               timer={nextTimer}
-              nextNote={journey.next?.kind === "buyout" ? rbxNote : null}
+              nextNote={rbxNote}
               onHistory={() => setHistoryOpen(true)}
               onNext={runJourneyNext}
-              onOther={canInstruct && journey.next?.kind !== "buyout" ? () => { setInstrKind(undefined); setInstrOpen(true); } : undefined}
+              onOther={canInstruct ? () => { setInstrKind(undefined); setInstrOpen(true); } : undefined}
             />
           </div>
         )}
@@ -3507,7 +3514,6 @@ function OrderCard({
         {/* Вход в полную шторку: потянуть вверх или сразу в раздел. */}
         {!sheetExpanded && (
           <div className="twa-os-more">
-            <span className="twa-os-pull" aria-hidden="true">⌃ Потяни вверх — или сразу в раздел</span>
             <div>
               {SHEET_SECTIONS.map(sec => (
                 <button key={sec.id} type="button" className="twa-os-chip twa-press-sm" onClick={() => jumpTo(sec.id)}>{sec.label}</button>
@@ -4210,10 +4216,21 @@ export default function OrdersScreen({
 
   // Прайс-гард (Ш4): живая цена ГП для карточек выкупных статусов —
   // бейдж «⚠️ цена ≠ номиналу» до нажатия «Выкупить», не блокируя список.
+  const [liveTick, setLiveTick] = useState(0);
   const [liveMap, setLiveMap] = useState<Record<string, GpLiveInfo>>({});
   /** Заказы, по которым запрос живой проверки прямо сейчас в полёте. */
   const liveInFlightRef = useRef<Set<string>>(new Set());
-  const liveRequestedRef = useRef<Set<string>>(new Set());
+  const liveRequestedRef = useRef(new Set<string>());
+
+  useEffect(() => {
+    const refresh = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      liveRequestedRef.current.clear();
+      setLiveMap({});
+      setLiveTick(t => t + 1);
+    }, 90_000);
+    return () => window.clearInterval(refresh);
+  }, []);
 
   const applyCache = useCallback((list: Order[]): Order[] =>
     list.map(o => {
@@ -4474,7 +4491,7 @@ export default function OrdersScreen({
      спрашиваем заново, а не показываем цену старого до перезапуска TWA. */
   useEffect(() => {
     const need = allOrders
-      .filter(o => o.gamepassUrl
+      .filter(o => (o.gamepassUrl || o.splitGamepasses?.length)
         && ["PENDING", "IN_PROGRESS", "ERROR"].includes(o.status)
         && !liveRequestedRef.current.has(gpLiveKey(o))
         && !liveInFlightRef.current.has(gpLiveKey(o)))
@@ -4493,6 +4510,7 @@ export default function OrdersScreen({
         if (!r.ok || !d?.results) return;
         // Успех — только теперь заказ (с этим пассом) считается спрошенным.
         const answered = need.filter(n => d.results[n.id]);
+        if (answered.length === 30) setLiveTick(t => t + 1);
         answered.forEach(n => liveRequestedRef.current.add(n.key));
         setLiveMap(prev => {
           const next = { ...prev };
@@ -4502,7 +4520,7 @@ export default function OrdersScreen({
       } catch { /* следующий проход попробует снова */ }
       finally { need.forEach(n => liveInFlightRef.current.delete(n.key)); }
     })();
-  }, [allOrders, token]);
+  }, [allOrders, token, liveTick]);
 
   const loadMore = useCallback(() => {
     if (!data || page >= data.pages || loadingMore || loading) return;

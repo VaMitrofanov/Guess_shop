@@ -124,3 +124,15 @@ describe("молчать можно только на «спасибо» (14.12.
     expect(PA_AI_SYSTEM).toContain("[автоответ]");
   });
 });
+
+it.each(["Пришлите логин и пароль", "Напишите код подтверждения", "Сообщите данные для входа"])("не просим доступ через ответ и черновик: %s", text => {
+  for (const d of [reply({ reply: text }), reply({ action: "escalate", draft: text })]) {
+    expect(guardDecision(d, "Нет ПК")).toMatchObject({ action: "escalate", guarded: true, reply: "", draft: "" });
+  }
+});
+it("просьбу о помощи нельзя проигнорировать, благодарность можно", () => {
+  const d = reply({ action: "ignore", reply: "" });
+  expect(guardDecision(d, "не получается").action).toBe("escalate");
+  expect(guardDecision(d, "спасибо").action).toBe("ignore");
+  expect(guardDecision(reply({ reply: "Пароль не нужен." }), "нет ПК").action).toBe("reply");
+});

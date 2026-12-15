@@ -1,5 +1,5 @@
 import {
-  ageBasis, ageTone, canComplete, fmtAge, grossOf, isHeld, laneOf,
+  readinessFor, ageBasis, ageTone, canComplete, fmtAge, grossOf, isHeld, laneOf,
   orderBadge, orderFlag, primaryActionFor, type PresentableOrder,
   fmtSpan, waitSplit, spanView, countdownView, fmtLeft,
 } from "@/lib/order-presentation";
@@ -122,7 +122,7 @@ describe("строка-флаг: порядок веток = порядок ср
 
   it("зелёная строка без живой проверки не появляется", () => {
     expect(orderFlag(order())).toBeNull();
-    expect(orderFlag(order(), { isForSale: true, priceMismatch: false })?.tone).toBe("green");
+    expect(orderFlag(order(), { isForSale: true, livePrice: 1429, priceMismatch: false })?.tone).toBe("green");
   });
 
   it("прогресс частей показывается только там, где его попросили", () => {
@@ -216,4 +216,12 @@ describe("«сутки» и «отсчёт» (01.12.2026, «кольца вез�
     expect(late).toMatchObject({ share: 100, tone: "red", over: true });
     expect(fmtLeft(late.leftMs)).toBe("−2ч");
   });
+});
+
+it("без положительной цены нет подтверждения", () => {
+  for (const livePrice of [null, undefined, 0]) {
+    const live = { isForSale: true, livePrice, priceMismatch: false };
+    expect(readinessFor(base, live).ready).toBe(false);
+    expect(orderFlag(base, live)?.tone).not.toBe("green");
+  }
 });
