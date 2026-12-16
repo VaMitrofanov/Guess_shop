@@ -891,6 +891,15 @@ export async function POST(req: NextRequest) {
   if (!body?.action)
     return NextResponse.json({ error: "action required" }, { status: 400 });
 
+  // Поиск для ручного прямого заказа. Никаких покупок и смены статуса.
+  if (body.action === "manual-passes") {
+    const nick = String(body.nick ?? "").trim().replace(/^@/, "");
+    if (!/^[a-zA-Z0-9_]{3,20}$/.test(nick)) return NextResponse.json({error:"Проверьте ник Roblox"}, {status:400});
+    const found = await searchForSalePassesByNick(nick).catch(() => null);
+    if (found?.status !== "ok") return NextResponse.json({error:"Не удалось найти пассы по нику"}, {status:422});
+    return NextResponse.json({passes:found.passes, nick:found.resolvedName});
+  }
+
   // Инвалидация выполняется после mutation-response: команда не ждёт purge,
   // но следующий dashboard/users read не остаётся на старом snapshot.
   after(() => {
@@ -1187,6 +1196,8 @@ export async function POST(req: NextRequest) {
     if (isDirect) {
       if (!gpId) return NextResponse.json({ error: "Выбери геймпасс из результатов поиска" }, { status: 400 });
       const info = await getGpInfoCached(gpId, { fresh: true });
+      if (body.confirmedPassPrice != null && info?.price !== body.confirmedPassPrice)
+        return NextResponse.json({ error: "Цена изменилась. Найдите пасс заново." }, {status:409});
       if (!info?.price || info.isForSale === false)
         return NextResponse.json({ error: "Не удалось подтвердить цену геймпасса или он снят с продажи" }, { status: 400 });
       // Для ручного DIRECT сумма клиенту = цена геймпасса × 70%.

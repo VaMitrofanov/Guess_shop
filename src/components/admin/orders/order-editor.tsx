@@ -163,6 +163,13 @@ export default function OrderEditor({
 
   const save = useCallback(async (force = false) => {
     if (!editable || changed.length === 0 || malformed) return;
+    const diff = [
+      nick.trim() !== (order.robloxUsername ?? "") && "Ник: "+(order.robloxUsername || "—")+" → "+(nick.trim() || "—"),
+      gpDirty && "Пасс: "+(gamepassIdOf(order) || "—")+" → "+(gpId || "—"),
+      !amountLocked && Number(amount)!==order.amount && "Номинал: "+order.amount+" → "+(Number(amount)||order.amount),
+      source!==order.orderSource && "Источник: "+order.orderSource+" → "+source,
+    ].filter(Boolean);
+    if (diff.length && !window.confirm(["Изменить "+order.wbCode+"?",...diff].join("\n"))) return;
     setSaving(true);
     setConflict(null);
     try {
@@ -193,7 +200,7 @@ export default function OrderEditor({
     } finally {
       setSaving(false);
     }
-  }, [editable, changed, malformed, order, nick, gamepass, amount, source, note, onSaved, onToast]);
+  }, [editable, changed, malformed, gpDirty, gpId, amountLocked, order, nick, gamepass, amount, source, note, onSaved, onToast]);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {

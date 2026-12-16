@@ -78,7 +78,16 @@ export interface FirstInLineStop {
   quote: string | null;
 }
 
+export interface ReplySignal {
+  channel: string;
+  kind: "wb" | "ignore" | "escalate";
+  code: string | null;
+  number: string | null;
+  at: string;
+}
+
 export interface FirstInLine {
+  replySignals?: ReplySignal[] | null;
   /**
    * Строки по группам, в порядке групп. В каждой группе — не больше
    * `FIRST_IN_LINE_GROUP_CAP`: «Все» показывает по три, фильтр группы — все

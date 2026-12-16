@@ -99,24 +99,20 @@ export default function HomeV3Twa({
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 11, color: C.textPrimary }}>
-      <Shift first={first} rbx={rbx} queue={queue} balance={balance} done={done}
+      <Shift codes={codes} openGroup={open} toggleGroup={key => setOpen(prev => prev === key ? null : key)} search={onSearch} renderGroup={key => {
+          const strip = todo.find(item => item.id === key);
+          if (!strip || open !== key) return null;
+          return <div><StripTwa strip={strip} open={open === key} onTap={() => tap(strip)} plan={plan} onChanged={onChanged} />
+            {open === key && renderSection(key, strip.group ?? null)}
+          </div>;
+        }} first={first} rbx={rbx} queue={queue} balance={balance} done={done}
         go={target => { if (target === "AUTO") onAuto(); else onQueue(target); }}
         order={(code, id, edit) => edit ? onEdit(code, id) : onSearch(code)} />
-      <details className="rb-tools"><summary>Рабочие разделы · Коды {codes?.toIssueTotal ?? "—"} · Возвраты {wbClaims ?? "—"}</summary>
+      <details className="rb-tools"><summary>Инструменты и избранное · Возвраты {wbClaims ?? "—"}</summary>
       {rbx?.configured && <details>
         <summary style={{ color: "#c8b9ff" }}>Сток и расчёт по курсу</summary>
         <RbxHeroTwa rbx={rbx} auth={auth} onSaved={setRbx} />
       </details>}
-
-      <section aria-label="Сделать" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>Сделать</h2>
-        {todo.map((s) => (
-          <div key={s.id} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            <StripTwa strip={s} open={open === s.id} onTap={() => tap(s)} plan={plan} onChanged={onChanged} />
-            {open === s.id && renderSection(s.id, s.group ?? null)}
-          </div>
-        ))}
-      </section>
 
       <FavoritesTwa auth={auth} onOpen={onSearch} onAll={onOpenFavorites} />
 

@@ -1,11 +1,13 @@
 "use client";
 
-import { ArrowUpRight, Layers, Wallet, ChevronRight, CircleAlert, CircleCheck, CircleX, Clock3, Link2, MessageCircle, Pin, RefreshCw, SlidersHorizontal, Snowflake, Zap } from "lucide-react";
+import { ArrowUpRight, Ticket, Wallet, ChevronRight, CircleAlert, CircleCheck, CircleX, Clock3, Link2, MessageCircle, Pin, RefreshCw, SlidersHorizontal, Snowflake, Zap } from "lucide-react";
 import type { AdminOverview } from "@/types/admin-overview";
 import type { FirstInLine } from "@/types/first-in-line";
-import { firstAgeBasis } from "@/lib/first-in-line-view";
 import { fmtUsd, type RbxrubyOverviewView } from "@/lib/rbxruby-view";
-import { SpanChip } from "@/components/wait-ring";
+import type { ReactNode } from "react";
+import type { PendingCodeOrders } from "@/lib/code-orders-pending";
+import { waitSplit } from "@/lib/order-presentation";
+import { WaitRing } from "@/components/wait-ring";
 import s from "./shift.module.css";
 
 const num = (v: number) => v.toLocaleString("ru-RU");
@@ -28,7 +30,13 @@ export function StatusIcon({ order }: { order: { status: string; heldAt?: unknow
 }
 
 export type Balance = { current:number; forWithdraw:number; currency:string; at:string };
+type Group = "pinned" | "rush" | "direct" | "codes" | "rebuy";
 type Props = {
+  codes?: PendingCodeOrders | null;
+  openGroup: string | null;
+  toggleGroup: (key: Group) => void;
+  renderGroup: (key: Group) => ReactNode;
+  search: (code: string) => void;
   first: FirstInLine | null;
   rbx: RbxrubyOverviewView | null;
   queue: { gross: number; orders: number };
@@ -55,68 +63,96 @@ export function Supplier({ data }: {data:RbxrubyOverviewView}) {
   </section>;
 }
 
-export function Shift({ first, rbx, queue, balance, done, desktop, go, order }: Props) {
+export function Shift({ first, codes, rbx, queue, balance, done, desktop, go, order, openGroup, toggleGroup, renderGroup, search }: Props) {
   const live = rbx?.configured && !rbx.envOff && rbx.mode === "on";
-  const total = done == null ? 0 : done + queue.orders;
-  const percent = total ? Math.round(100 * (done ?? 0) / total) : 0;
   const lanes = desktop?.slices.slices.BUYOUT.lanes ?? [];
-  const auto = <button type="button" className={s.auto} onClick={() => go("AUTO")}>
-    <Zap size={20}/><span>Автовыкуп<small>{!rbx ? "Нет данных" : !rbx.configured ? "Не настроен" : live ? "В работе" : rbx.mode === "dry" ? "Тест" : "Пауза"}{rbx?.configured ? " · "+rbx.active.length+" у поставщика" : ""}</small></span>
-    {desktop ? <b>Подробнее <ArrowUpRight size={16}/></b> : <ChevronRight size={18}/>}
-  </button>;
-  const focus = <section className={s.panel}>
-    <h2>Требуют внимания {first && <span className={s.counter}>{first.total}</span>}<button type="button" onClick={() => go(desktop ? "ALL" : "ATTENTION")}>{desktop ? "Все заказы" : "Все"} <ChevronRight size={14}/></button></h2>
-    {!first ? <small>Нет данных</small> : !first.total ? <small>Приоритетных заказов нет</small> : null}
-    {first?.rows.slice(0,3).map(row => {
-      const [Icon,label,color] = reasons[row.reason];
-      return <div className={s.row} key={row.id}>
-        <button type="button" className={s.open} onClick={() => order(row.wbCode,row.id,false)}>
-          <i style={{color,background:color+"20"}}><Icon size={17}/></i>
-          <span><b>{row.robloxUsername || row.wbCode}</b><small>{desktop ? (row.lane === "DIRECT" ? "Прямой" : row.lane === "WB_DBS" ? "DBS" : "WB")+" · "+row.wbCode : label}</small></span>
-          {desktop && <em style={{color,background:color+"18"}}>{label}</em>}
-          <span>{num(row.amount)} R$<small><SpanChip since={firstAgeBasis(row)}/></small></span>
-        </button>
-        <button type="button" aria-label={`Править заказ ${row.wbCode}`} className={s.edit} onClick={() => order(row.wbCode,row.id,true)}><SlidersHorizontal size={17}/></button>
-      </div>;
-    })}
-  </section>;
-  if (!desktop) return <div className={s.mini}>
-    <section className={s.hero}>
-      <button type="button" className={s.amount} onClick={()=>go("BUYOUT")}>
-        <span>Осталось выкупить<strong>{num(queue.gross)} R$</strong><b>К выкупу <ArrowUpRight size={14}/></b></span>
-        {done != null && <span className={s.ring} style={{background:`conic-gradient(#65f5c0 ${percent}%, #ffffff30 0)`}} title="Выкуплено сегодня из суммы выкупленных сегодня и текущей очереди">
-          <span>{total ? percent+"%" : "—"}<small>{num(done)} из {num(total)}<br/>закрыто</small></span>
-        </span>}
+  const signals = first?.replySignals;
+  const channels: Record<string,string> = { tg_pa:"TG поддержки", tg_bot:"TG", vk_bot:"ВК", wb_chat:"WB" };
+  const group = (key: "pinned" | "rush" | "rebuy") => {
+    const rows = first?.rows.filter(row => row.reason === key) ?? [];
+    const count = first ? first[key] ?? rows.length : null;
+    const [Icon,,color] = reasons[key];
+    return <>
+      <section className={s.panel}>
+        <h2><Icon color={color} size={17}/>{{ pinned:"Подняты вручную", rush:"Ебут мозги", rebuy:"Выкупить снова" }[key]}
+          <span className={s.counter}>{count ?? "—"}</span>
+          {!!count && <button type="button" aria-expanded={openGroup===key} onClick={()=>toggleGroup(key)}>{openGroup===key ? "Свернуть" : "Открыть"} <ChevronRight size={15}/></button>}
+        </h2>
+        {!count && <small>{count == null ? "Нет данных" : "Пока пусто"}</small>}
+        {openGroup!==key && rows.slice(0,2).map(row => {
+          const contact = row.rush;
+          const line = key==="pinned" ? [row.priorityBy,row.note].filter(Boolean).join(" · ")
+            : key==="rebuy" ? row.rebuyReason : contact && [contact.channels.join("/"), "×"+contact.count,contact.quote || (contact.via==="status" ? "Статус" : "Поддержка")].join(" · ");
+          return <div className={s.row} key={row.id}>
+            <button type="button" className={s.open} onClick={()=>order(row.wbCode,row.id,false)}>
+              <WaitRing split={waitSplit({status:row.status,createdAt:row.createdAt,readyAt:row.since,pendingAt:row.since,completedAt:null})} size={44}/>
+              <span><b>{row.robloxUsername || row.wbCode}</b><small title={line || row.wbCode}>{line || row.wbCode}</small></span>
+              <span>{num(row.amount)} R$<small>{row.wbCode}</small></span>
+            </button>
+            <button type="button" aria-label={`Править заказ ${row.wbCode}`} className={s.edit} onClick={()=>order(row.wbCode,row.id,true)}><SlidersHorizontal size={17}/></button>
+          </div>;
+        })}
+      </section>
+      {renderGroup(key)}
+    </>;
+  };
+  const direct = first?.rows.filter(row => row.reason === "direct") ?? [];
+  const total = desktop?.slices.today.done ?? done;
+  return <div className={desktop ? s.desk : s.mini}>
+    <div className={s.dashboard}>
+      <div className={s.metrics}>
+        <button type="button" onClick={()=>go("BUYOUT")}>К выкупу<strong>{num(queue.gross)} R$</strong></button>
+        <button type="button" onClick={()=>go("BUYOUT")}>Заказов<strong>{num(queue.orders)}</strong></button>
+        <button type="button" onClick={()=>go("ALL")}>Выкуплено сегодня<strong>{total == null ? "—" : num(total)}</strong></button>
+      </div>
+      <div className={s.health}>
+        <details>
+          <summary>Ответы · {signals == null ? "нет данных" : "сверить "+signals.length}</summary>
+          <div className={s.checks}>
+            <b>Проверить за 24 часа</b>
+            <p>WB — последнее сообщение покупателя. TG и ВК — передачи и пропуски ИИ. Личные ответы и доставка видны не всегда.</p>
+            {signals?.map((signal,i) => {
+              const ref = signal.code || signal.number;
+              return <div key={i} className={s.event}>
+                {channels[signal.channel] ?? signal.channel} · {{wb:"проверить чат",ignore:"пропуск",escalate:"передано"}[signal.kind]} · {new Date(signal.at).toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit",timeZone:"Europe/Moscow"})}
+                {ref ? <button type="button" onClick={()=>search(ref)}>{ref} ›</button> : " · без заказа"}
+              </div>;
+            })}
+          </div>
+        </details>
+        <button type="button" onClick={()=>go("AUTO")}><Zap size={15}/>Автовыкуп · {!rbx ? "—" : !rbx.configured ? "не настроен" : live ? rbx.active.length+" в работе" : rbx.mode==="dry" ? "тест" : "пауза"}</button>
+      </div>
+    </div>
+    {group("pinned")}
+    <div className={s.pair}>
+      <button type="button" onClick={()=>toggleGroup("codes")} aria-expanded={openGroup==="codes"}>
+        <b><Ticket size={16}/> Коды</b><strong>{codes?.toIssueTotal ?? "—"} к выдаче</strong>
+        <small>{codes?.toIssue[0] ? "Первый · "+num(codes.toIssue[0].denomination)+" R$" : "Ждут оплаты · "+(codes?.awaitingPayment ?? "—")}</small>
       </button>
-      <div className={s.segments}>
-        <button type="button" onClick={()=>go("BUYOUT")}><b>{num(queue.orders)}</b>К выкупу</button>
-        <button type="button" onClick={()=>go("ATTENTION")}><b>{first?.total ?? "—"}</b>На разбор</button>
-        <button type="button" onClick={()=>go("AUTO")}><b>{rbx?.active?.length ?? "—"}</b>Автовыкуп</button>
-      </div>
-    </section>
-    {focus}{auto}<BalancePanel value={balance}/>
-  </div>;
-  return <div className={s.desk}>
-    <div className={s.stats}>
-      <BalancePanel value={balance}/>
-      <button type="button" onClick={()=>go("ALL")}>Поступило сегодня<strong>{num(desktop.slices.today.arrived)}</strong><small>В очередь выкупа</small></button>
-      <button type="button" onClick={()=>go("ALL")}>Выкуплено сегодня<strong>{num(desktop.slices.today.done)}</strong><small>{num(desktop.slices.today.doneSum)} R$ клиентам</small></button>
+      <button type="button" onClick={()=>toggleGroup("direct")} aria-expanded={openGroup==="direct"}>
+        <b><ArrowUpRight size={16}/> Прямые</b><strong>{first?.direct ?? "—"} к выкупу</strong>
+        <small>{direct.length ? (direct.length < (first?.direct ?? 0) ? "от " : "")+num(direct.reduce((n,r)=>n+r.amount,0))+" R$ на руки" : "После оплаты"}</small>
+      </button>
     </div>
-    <div className={s.grid}>
+    {renderGroup("codes")}{renderGroup("direct")}
+    {group("rush")}
+    {!!first?.rebuy && group("rebuy")}
+    <details className={s.panel}><summary>Балансы и сводка · WB {balance ? num(balance.current)+" "+balance.currency : "—"}</summary>
       <div className={s.stack}>
-        <button type="button" className={s.ready} onClick={()=>go("BUYOUT")}><Layers size={21}/><span>К выкупу · {num(queue.orders)}<small>Осталось выкупить</small></span><b>{num(queue.gross)} R$</b><ArrowUpRight size={17}/></button>
-        {focus}
-        <section className={s.panel}><h2>Последние события</h2>
-          {!desktop.feed?.length && <small>Новых событий нет</small>}
-          {desktop.feed?.slice(0,4).map(f=><div key={f.id} className={s.event}><time title="МСК">{new Date(f.at).toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit",timeZone:"Europe/Moscow"})}</time>{f.orderId && f.code ? <button type="button" onClick={()=>order(f.code!,f.orderId!,false)}>{f.text}</button> : f.text}</div>)}
-        </section>
+        <BalancePanel value={balance}/>
+        <button type="button" onClick={()=>go("ATTENTION")}>На разбор <ChevronRight size={15}/></button>
+        {desktop && <>
+          <button type="button" onClick={()=>go("ALL")}>Сегодня поступило {num(desktop.slices.today.arrived)} · выкуплено {num(desktop.slices.today.doneSum)} R$ клиентам</button>
+          <section className={s.panel}><h2>Последние события</h2>
+            {!desktop.feed?.length && <small>Новых событий нет</small>}
+            {desktop.feed?.slice(0,4).map(f=><div key={f.id} className={s.event}><time title="МСК">{new Date(f.at).toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit",timeZone:"Europe/Moscow"})}</time>{f.orderId && f.code ? <button type="button" onClick={()=>order(f.code!,f.orderId!,false)}>{f.text}</button> : f.text}</div>)}
+          </section>
+          <section className={s.panel}><h2>Очередь по каналам</h2>
+            {queue.orders>0 && <div className={s.bar}>{lanes.map(l=><i key={l.id} style={{flex:l.orders}}/>)}</div>}
+            {lanes.map(l=><div key={l.id} className={s.lane}><i/>{{WB:"Wildberries",WB_DBS:"WB DBS",DIRECT:"Прямые"}[l.id]}<b>{num(l.orders)}</b></div>)}
+          </section>
+        </>}
       </div>
-      <div className={s.stack}>{auto}
-        <section className={s.panel}><h2>Очередь по каналам</h2>
-          {queue.orders>0 && <div className={s.bar}>{lanes.map(l=><i key={l.id} style={{flex:l.orders}}/>)}</div>}
-          {lanes.map(l=><div key={l.id} className={s.lane}><i/>{{WB:"Wildberries",WB_DBS:"WB DBS",DIRECT:"Прямые"}[l.id]}<b>{num(l.orders)}</b></div>)}
-        </section>
-      </div>
-    </div>
+    </details>
   </div>;
 }

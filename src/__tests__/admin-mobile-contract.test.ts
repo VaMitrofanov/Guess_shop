@@ -22,7 +22,7 @@ const adminTime = read("lib/admin-time.ts");
 
 describe("мобильный контракт Control Center", () => {
   it("держит четыре стабильных пункта нижней навигации", () => {
-    expect(sidebar).toContain('label: "Обзор"');
+    expect(sidebar).toContain('label: "Главная"');
     expect(sidebar).toContain('label: "Заказы"');
     expect(sidebar).toContain('label: "Выкуп"');
     expect(sidebar).toContain("<span>Ещё</span>");

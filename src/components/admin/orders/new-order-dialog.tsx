@@ -1,37 +1,57 @@
 "use client";
 
-/* ─────────────────────────────────────────────────────────────────────────────
-   Новый заказ по коду ВБ — минимальный путь, который закрывает ежедневный
-   случай: код у покупателя на руках, заказа в базе нет (активация не дошла).
-
-   Номинал берётся из самого кода, поэтому руками его вводить не надо. Прямой
-   заказ здесь не заводится намеренно: ему нужен поиск пассов по нику и выбор
-   клиента — этот лист живёт в TWA, и дублировать его вслепую хуже, чем честно
-   отправить туда.
-   ───────────────────────────────────────────────────────────────────────── */
+import type { RebindUser } from "@/app/twa/_components/OrderSheet";
+type Pass = {gamepassId:number; price:number; name:string};
+const describe = (u:RebindUser) => [u.name, u.username && "@"+u.username, u.tgId && "TG "+u.tgId, u.vkId && "ВК "+u.vkId].filter(Boolean).join(" · ");
 
 import { useState } from "react";
 import styles from "./orders.module.css";
 
 export default function NewOrderDialog({
-  onClose, onCreated, onToast,
+  onClose, onCreated, onToast, initialBuyer, initialNick,
 }: {
+  initialBuyer?: RebindUser; initialNick?: string;
   onClose: () => void;
   onCreated: (wbCode: string) => void;
   onToast: (text: string, error?: boolean) => void;
 }) {
   const [wbCode, setWbCode] = useState("");
   const [wbOrderId, setWbOrderId] = useState("");
-  const [nick, setNick] = useState("");
+  const [nick, setNick] = useState(initialNick ?? "");
+  const [direct,setDirect] = useState(false);
+  const [buyer,setBuyer] = useState(initialBuyer);
+  const [query,setQuery] = useState("");
+  const [users,setUsers] = useState<RebindUser[]>([]);
+  const [passes,setPasses] = useState<Pass[]>([]);
+  const [pass,setPass] = useState<Pass>();
+  async function lookup(kind:"users"|"passes") {
+    setSaving(true);
+    try {
+      const result = await fetch("/api/admin/orders",{method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify(kind==="users" ? {action:"search-users",query} : {action:"manual-passes",nick})});
+      const data = await result.json();
+      if (!result.ok) throw new Error(data.error || "Не удалось загрузить");
+      if (kind==="users") setUsers(data.users);
+      else {setPasses(data.passes);setNick(data.nick);setPass(undefined);}
+      if (!(data.users ?? data.passes).length) onToast("Нет совпадений",true);
+    } catch (e) {onToast((e as Error).message,true);}
+    finally { setSaving(false); }
+  }
   const [gamepass, setGamepass] = useState("");
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState<string | null>(null);
 
   const code = wbCode.trim().toUpperCase();
-  const canSubmit = /^[A-Z0-9]{7}$/.test(code) || /^\d{5,}$/.test(wbOrderId.trim());
+  const canSubmit = direct ? !!buyer && !!pass : /^[A-Z0-9]{7}$/.test(code) || /^\d{5,}$/.test(wbOrderId.trim());
 
   async function submit(force = false) {
+    if (!canSubmit || saving) return;
+    if (direct && buyer && pass && !window.confirm([
+      "Оплата получена? Прямой заказ сразу попадёт в выкуп.",
+      describe(buyer), nick+" · ID "+pass.gamepassId,
+      Math.floor(pass.price*7/10)+" R$ на руки · цена "+pass.price+" R$"
+    ].join("\n"))) return;
     setSaving(true);
     setConflict(null);
     try {
@@ -40,10 +60,12 @@ export default function NewOrderDialog({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "create-manual",
-          wbCode: code || undefined,
-          wbOrderId: wbOrderId.trim() || undefined,
+          direct, clientUserId: buyer?.id,
+          confirmedPassPrice: direct ? pass?.price : undefined,
+          wbCode: direct ? undefined : code || undefined,
+          wbOrderId: direct ? undefined : wbOrderId.trim() || undefined,
           robloxUsername: nick.trim() || undefined,
-          gamepassUrl: gamepass.trim() || undefined,
+          gamepassUrl: direct ? `https://www.roblox.com/game-pass/${pass?.gamepassId}` : gamepass.trim() || undefined,
           note: note.trim() || undefined,
           force,
         }),
@@ -66,11 +88,21 @@ export default function NewOrderDialog({
 
   return (
     <div className={styles.paletteBackdrop} onMouseDown={event => event.target === event.currentTarget && onClose()}>
-      <div className={styles.ask} role="dialog" aria-modal="true" aria-label="Новый заказ">
-        <h3>Новый заказ по коду ВБ</h3>
-        <p>Номинал подставится из кода. Заморозку код тоже проверит — по замороженному заказ не создастся.</p>
+      <div className={styles.ask} style={{maxHeight:"88dvh",overflowY:"auto"}} role="dialog" aria-modal="true" aria-label="Новый заказ">
+        <h3>Новый заказ</h3>
+        <div className={styles.detailTabs}>
+          <button disabled={saving} aria-pressed={!direct} onClick={()=>{setDirect(false);setConflict(null);}}>По коду WB</button>
+          <button disabled={saving} aria-pressed={direct} onClick={()=>{setDirect(true);setConflict(null);}}>Прямой</button>
+        </div>
+        {direct ? <p>Только после оплаты. Сумма определяется выбранным пассом.</p> :
+        <p>Номинал подставится из кода. Заморозку код тоже проверит — по замороженному заказ не создастся.</p>}
 
-        <div style={{ display: "grid", gap: 10 }}>
+        <fieldset disabled={saving} style={{display:"grid",gap:10,minWidth:0,border:0,padding:0}} onChange={()=>setConflict(null)}>
+          {buyer ? <button type="button" className={styles.btn} onClick={()=>{setBuyer(undefined);setUsers([]);setConflict(null);}}>{describe(buyer)} · Сменить</button> :
+            <><input value={query} placeholder="Покупатель · @ник, имя, TG или ВК ID" aria-label="Покупатель" onChange={e=>{setQuery(e.target.value);setUsers([]);}}/>
+            <button type="button" className={styles.btn} disabled={query.trim().length<2} onClick={()=>void lookup("users")}>Найти покупателя</button>
+            {users.map(u=><button type="button" key={u.id} className={styles.btn} onClick={()=>{setBuyer(u);setConflict(null);}}>{describe(u)}</button>)}</>}
+          {!direct && <>
           <label style={{ display: "grid", gap: 5 }}>
             <span className={styles.kvKey}>Код ВБ</span>
             <input
@@ -86,19 +118,24 @@ export default function NewOrderDialog({
             <span className={styles.kvKey}>или номер заказа WB</span>
             <input value={wbOrderId} onChange={event => setWbOrderId(event.target.value.replace(/\D/g, ""))} placeholder="5638591741" />
           </label>
+          </>}
           <label style={{ display: "grid", gap: 5 }}>
-            <span className={styles.kvKey}>Ник Roblox — необязательно</span>
-            <input value={nick} onChange={event => setNick(event.target.value)} placeholder="Anastasia_M" />
+            <span className={styles.kvKey}>Ник Roblox{!direct && " — необязательно"}</span>
+            <input value={nick} onChange={event => {setNick(event.target.value);setPasses([]);setPass(undefined);}} placeholder="Anastasia_M" />
           </label>
-          <label style={{ display: "grid", gap: 5 }}>
+          {direct ? <>
+            <button type="button" className={styles.btn} onClick={()=>void lookup("passes")} disabled={!nick.trim()}>Найти пассы по нику</button>
+            {passes.map(gp=><button type="button" key={gp.gamepassId} className={pass===gp ? styles.btnPrimary+" "+styles.btn : styles.btn}
+              onClick={()=>{setPass(gp);setConflict(null);}}>{gp.name} · {gp.gamepassId} · {gp.price} R$ → {Math.floor(gp.price*7/10)} R$</button>)}
+          </> : <label style={{ display: "grid", gap: 5 }}>
             <span className={styles.kvKey}>Ссылка на геймпасс или ID — необязательно</span>
             <input value={gamepass} onChange={event => setGamepass(event.target.value)} placeholder="roblox.com/game-pass/1907029789" />
-          </label>
+          </label>}
           <label style={{ display: "grid", gap: 5 }}>
             <span className={styles.kvKey}>Заметка</span>
             <input value={note} onChange={event => setNote(event.target.value)} placeholder="Почему заводим руками" />
           </label>
-        </div>
+        </fieldset>
 
         {conflict && (
           <p style={{ marginTop: 12, color: "#ffc0ba" }}>
@@ -110,7 +147,7 @@ export default function NewOrderDialog({
         )}
 
         <p className={styles.hint} style={{ marginTop: 12 }}>
-          Прямой заказ (без кода ВБ) заводится в TWA — там поиск пассов по нику и выбор клиента.
+          Новый заказ не наследует старый пасс или оплату.
         </p>
 
         <div className={styles.askActions}>

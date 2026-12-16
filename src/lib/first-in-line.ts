@@ -1,5 +1,6 @@
 import "server-only";
 
+import { loadReplySignals } from "./reply-review";
 import { prisma } from "@/lib/prisma";
 import { BUYOUT_LANE_SQL, BUYOUT_QUEUE_SQL, FIRST_IN_LINE_ORDER_SQL } from "@/lib/order-queue";
 import type { FirstInLine, FirstInLineOrder } from "@/types/first-in-line";
@@ -81,7 +82,7 @@ export async function loadFirstInLine(): Promise<FirstInLine> {
     AND ("rebuyAt" IS NOT NULL OR "priorityAt" IS NOT NULL OR "isDirectOrder" = true OR ${recentContactExistsSql()})`;
 
   // Всё параллельно: каждый заход в базу из РФ в Сингапур — ~210 мс.
-  const [rows, contacts, queue, stops] = await Promise.all([
+  const [rows, contacts, queue, stops, replySignals] = await Promise.all([
     prisma.$queryRawUnsafe<Array<{
       id: string;
       wbCode: string;
@@ -139,6 +140,7 @@ export async function loadFirstInLine(): Promise<FirstInLine> {
        ORDER BY "heldAt" DESC
        LIMIT ${STOP_LIMIT}
     `, `${problemHoldReason("BUYER_REFUND_REQUEST")}%`),
+    loadReplySignals(prisma).catch(() => null),
   ]);
 
   const rush = summarizeRush(contacts);
@@ -238,6 +240,7 @@ export async function loadFirstInLine(): Promise<FirstInLine> {
   const rbx = await rbxrubyStates(shown.map((entry) => entry.row.id)).catch(() => ({} as Awaited<ReturnType<typeof rbxrubyStates>>));
 
   return {
+    replySignals,
     rows: shown.map(({ row, reason }) => ({
       rbxruby: rbx[row.id] ? { state: rbx[row.id].state, label: rbx[row.id].label, why: "why" in rbx[row.id] ? (rbx[row.id] as { why?: string }).why : undefined } : null,
       id: row.id,

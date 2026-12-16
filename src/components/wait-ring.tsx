@@ -144,7 +144,9 @@ export function WaitRing({ split, size = 56, thick, fontSize, steps }: {
   }
   const k = colorOf(split);
   const grey = 100 - split.oursShare;
-  const text = split.oursMs !== null ? tight(fmtSpan(split.oursMs), size) : "—";
+  const minutes = Math.floor((split.oursMs ?? 0)/60000);
+  const text = split.oursMs === null ? "—" : size >= 42 && minutes >= 60 && minutes < 600
+    ? Math.floor(minutes/60)+":"+String(minutes%60).padStart(2,"0") : tight(fmtSpan(split.oursMs), size);
   return (
     <Ring size={size} thick={thick} fill={`conic-gradient(${CLIENT} 0 ${grey}%, ${k} ${grey}% 100%)`} color={k} fontSize={fontSize}
       text={text} dotTurn={split.oursMs !== null ? grey / 100 : null} label={`${fmtSpan(split.clientMs)} у покупателя, ${text} у нас`} />
@@ -200,6 +202,36 @@ export function WaitHair({ split }: { split: WaitSplit }) {
       {!waiting && <i style={{ display: "block", height: "100%", width: `${ours}%`, background: k }} />}
     </span>
   );
+}
+
+const MSK_TIME = new Intl.DateTimeFormat("ru-RU", { hour:"2-digit", minute:"2-digit", timeZone:"Europe/Moscow" });
+const MSK_DAY = new Intl.DateTimeFormat("ru-RU", { day:"2-digit", month:"2-digit", timeZone:"Europe/Moscow" });
+
+export function OrderTimes({split}: {split: WaitSplit}) {
+  const start = new Date(split.createdAt);
+  const end = split.readyAt ? new Date(split.readyAt) : null;
+  const day = MSK_DAY.format(start);
+  const prefix = day === MSK_DAY.format(new Date()) ? "" : day+" ";
+  const until = end && MSK_DAY.format(end) !== day ? MSK_DAY.format(end)+" " : "";
+  const label = "Активация → готовность к выкупу, МСК";
+  return <small title={label} aria-label={label+" · "+moment(split.createdAt)+" → "+moment(split.readyAt)}>
+    {prefix}{MSK_TIME.format(start)} → {until}{end ? MSK_TIME.format(end) : "—"}
+  </small>;
+}
+
+export function OrderClock({split, lastAt}: {split: WaitSplit; lastAt?: string | null}) {
+  const duration = (ms: number) => {
+    const m = Math.floor(ms/60000);
+    return m < 60 ? fmtSpan(ms) : Math.floor(m/60)+" ч "+m%60+" мин";
+  };
+  return <details style={{fontSize:13, lineHeight:1.65, margin:"8px 0", color:"#c7c4df"}}>
+    <summary style={{cursor:"pointer", color:"#c8b9ff"}}>Все этапы · МСК{split.oursMs != null ? " · у нас "+duration(split.oursMs) : ""}</summary>
+    <div>Активация · {moment(split.createdAt)}</div>
+    {split.readyAt && <div>Готов к выкупу · {moment(split.readyAt)} · до этого {duration(split.clientMs)}</div>}
+    {split.doneAt && <div>Выкуп · {moment(split.doneAt)}</div>}
+    {lastAt && <div>Последнее обращение · {moment(lastAt)}</div>}
+    {(split.oursMs != null || split.state === "client") && <div>Всего · {duration(split.clientMs+(split.oursMs ?? 0))}</div>}
+  </details>;
 }
 
 const MSK_MOMENT = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Moscow" });

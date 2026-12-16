@@ -32,7 +32,7 @@ import styles from "./admin-shell.module.css";
 import { SECTION_COLORS } from "@/lib/section-colors";
 
 const PRIMARY_NAV = [
-  { href: "/admin", icon: LayoutDashboard, label: "Обзор" },
+  { href: "/admin", icon: LayoutDashboard, label: "Главная" },
   { href: "/admin/orders", icon: ShoppingCart, label: "Заказы" },
   { href: "/admin/buyout", icon: ShoppingBasket, label: "Выкуп" },
   { href: "/admin/rbxruby", icon: Zap, label: "Автовыкуп", color: SECTION_COLORS.rbxruby.accent },

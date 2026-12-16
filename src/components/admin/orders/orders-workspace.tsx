@@ -48,7 +48,7 @@ import {
 import styles from "./orders.module.css";
 import { RB_BUYNOW, type RbxrubySplitCounts, type RbxrubyView } from "@/lib/rbxruby-view";
 import { FAVORITE_MARK, FavoriteIcon, RAISE_MARK, RaiseIcon } from "@/components/icons/order-marks";
-import { WaitRelay, WaitRing } from "@/components/wait-ring";
+import { OrderTimes, WaitRelay, WaitRing } from "@/components/wait-ring";
 import { HOLD_KINDS, HOLD_KIND_META, type HoldKind } from "@/lib/hold-kinds-meta";
 import { READY_STATUSES } from "@/lib/order-presentation";
 import { gpLiveKey } from "@/lib/gp-live-key";
@@ -1141,7 +1141,7 @@ export default function OrdersWorkspace({
         </div>
 
         {showDossier && openOrder && (
-          <OrderDossier
+          <OrderDossier key={openOrder.id}
             order={openOrder}
             live={live[gpLiveKey(openOrder)]}
             packDupIn={packDup.get(openOrder.id) ?? null}
@@ -1656,10 +1656,10 @@ function QueueCard({
 
   if (compact) return <article data-order-index={index} className={styles.record} data-open={open}>
     <button type="button" onClick={onOpen}>
-      <i><StatusIcon order={order}/></i>
-      <span><strong>{order.robloxUsername ?? order.probableNick ?? order.wbCode}</strong><small>{LANE_META[lane].label} · {order.wbCode}</small><small className={styles.narrowStatus}>{flag?.text ?? orderStateWord(order)?.text ?? badge?.label ?? "В работе"}</small></span>
+      <WaitRing split={wait} size={44}/>
+      <span><strong><StatusIcon order={order}/> {order.robloxUsername ?? order.probableNick ?? order.wbCode}</strong><small>{LANE_META[lane].label} · {order.wbCode}</small><small className={styles.narrowStatus}>{flag?.text ?? orderStateWord(order)?.text ?? badge?.label ?? "В работе"}</small></span>
       <em style={{color:TONE_COLOR[flag?.tone ?? badge?.tone ?? "accent"]}}>{flag?.text ?? orderStateWord(order)?.text ?? badge?.label ?? (order.rbx?.auto ? "Автовыкуп" : "В работе")}</em>
-      <span><b>{num(order.amount)} R$</b><small>{fmtAge(basis)}</small></span>
+      <span><b>{num(order.amount)} R$</b><OrderTimes split={wait}/></span>
     </button>
     <button type="button" aria-label={`Править заказ ${order.wbCode}`} onClick={onEdit}><SlidersHorizontal size={17}/></button>
   </article>;

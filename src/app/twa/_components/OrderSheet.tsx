@@ -208,11 +208,12 @@ function MatchCard({ found, title, tone, children }: {
 }
 
 export default function OrderSheet({
-  token, onDone, onClose, initialGamepassUrl, initialNick, initialAmount, mode = "manual", initialTarget, initialWbOrderId,
+  token, onDone, onClose, initialClient, initialGamepassUrl, initialNick, initialAmount, mode = "manual", initialTarget, initialWbOrderId,
 }: {
   token: string;
   onDone: () => void;
   onClose: () => void;
+  initialClient?: RebindUser;
   initialGamepassUrl?: string;
   initialNick?: string;
   initialAmount?: number;
@@ -257,7 +258,7 @@ export default function OrderSheet({
   const [noClient, setNoClient] = useState(false);
   /** Кто, скорее всего, клиент — по нику Roblox (профиль, прошлые заказы). */
   const [hintsFor, setHintsFor] = useState<{ nick: string; users: Array<RebindUser & { reason?: string }> }>({ nick: "", users: [] });
-  const [client, setClient] = useState<RebindUser | null>(null);
+  const [client, setClient] = useState<RebindUser | null>(initialClient ?? null);
   const [clientQuery, setClientQuery] = useState("");
   const [clientResults, setClientResults] = useState<RebindUser[]>([]);
   const [searching, setSearching] = useState(false);
@@ -550,7 +551,7 @@ export default function OrderSheet({
         method: "POST", headers,
         body: JSON.stringify({
           action: "create-manual",
-          direct: isDirect,
+          direct: isDirect, confirmedPassPrice: isDirect ? selectedDirectPass?.price : undefined,
           wbCode: wbCode.trim() || undefined,
           wbOrderId: wbOrderId.replace(/\D/g, "") || undefined,
           amount: Number(amount) || undefined,
@@ -592,7 +593,17 @@ export default function OrderSheet({
           Отмена
         </button>
         <button className="twa-press"
-          onClick={() => editing ? void saveEdit(!!dup) : void create(!!dup)}
+          onClick={() => {
+            if (editing && target) {
+              const diff = [
+                nick.trim() !== (target.robloxUsername ?? "") && "Ник: "+(target.robloxUsername || "—")+" → "+(nick.trim() || "—"),
+                gpInput.trim() !== (target.gamepassUrl ?? "") && "Пасс: "+(target.gamepassUrl || "—")+" → "+(gpInput.trim() || "—"),
+                !amountLocked && Number(amount)!==target.amount && "Номинал: "+target.amount+" → "+amount,
+                source!==(target.orderSource ?? "WB") && "Источник: "+target.orderSource+" → "+source,
+              ].filter(Boolean);
+              if (!diff.length || window.confirm(["Изменить "+target.wbCode+"?",...diff].join("\n"))) void saveEdit(!!dup);
+            } else if (!isDirect || window.confirm("Оплата получена? Заказ сразу попадёт в выкуп.\n"+(client?.name || client?.username || client?.tgId || client?.vkId)+" · "+nick+" · "+amount+" R$ · ID "+selectedDirectPass?.gamepassId)) void create(!!dup);
+          }}
           disabled={!canSubmit}
           style={{
             flex: 2, minHeight: 48, borderRadius: 12, border: "none",
@@ -947,6 +958,12 @@ export default function OrderSheet({
           )}
 
           {(editing || (!isDirect && !codeState?.ok && !wbState?.denomination)) && <span className="rb-label">Клиенту, R$</span>}
+          {!editing && !isDirect && !codeState?.ok && !wbState?.denomination &&
+            <div style={{display:"flex",gap:6,flexWrap:"wrap"}}>
+              {[300,500,1000,1500].map(value=><button type="button" key={value}
+                style={{border:0,background:amount===String(value)?C.accent:C.elevated,color:amount===String(value)?C.bg:C.textPrimary,padding:10,borderRadius:10,flex:1}}
+                onClick={()=>setAmount(String(value))}>{value}</button>)}
+            </div>}
           {/* Номинал. У прямого привязан к оплате — сервер откажет, поэтому замок. */}
           {(editing ? !amountLocked : !isDirect && !codeState?.ok && !wbState?.denomination) ? (
             <input

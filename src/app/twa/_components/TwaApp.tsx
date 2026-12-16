@@ -75,7 +75,7 @@ export type OrdersCommand =
 type Screen = "dashboard" | "orders" | "wb" | "delivery" | "account" | "settings" | "system" | "economics" | "risks" | "rbxruby";
 
 const SCREEN_TITLES: Record<Screen, string> = {
-  dashboard:  "Сегодня",
+  dashboard:  "Главная",
   orders:     "Заказы",
   wb:         "Wildberries",
   delivery:   "Доставка WB",
@@ -449,7 +449,7 @@ export default function TwaApp() {
       color: C.textPrimary,
     }}>
       <header className="rb-header">
-        <button type="button" aria-label="Сегодня" onClick={()=>{setMoreOpen(false);setScreen("dashboard");}}><Layers size={19}/>RobloxBank</button>
+        <button type="button" aria-label="Главная" onClick={()=>{setMoreOpen(false);setScreen("dashboard");}}><Layers size={19}/>RobloxBank</button>
         <button type="button" aria-label="Разделы" aria-expanded={moreOpen} onClick={()=>setMoreOpen(v=>!v)}><Ellipsis size={21}/></button>
       </header>
       {/* Title bar — doubles as a context zone: back chevron on drill-down

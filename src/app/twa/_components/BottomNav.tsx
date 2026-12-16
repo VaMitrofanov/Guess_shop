@@ -27,7 +27,7 @@ import { C } from "./theme";
 type Screen = "dashboard" | "orders" | "wb" | "delivery" | "account" | "settings" | "system" | "economics" | "risks" | "rbxruby";
 
 const LEFT_TABS = [
-  { id: "dashboard" as const, label: "Сегодня", Icon: LayoutDashboard },
+  { id: "dashboard" as const, label: "Главная", Icon: LayoutDashboard },
   { id: "orders" as const, label: "Заказы", Icon: Layers },
 ];
 const RIGHT_TABS = [

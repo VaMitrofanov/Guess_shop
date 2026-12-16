@@ -95,7 +95,7 @@ export default function HomeV3({
   return (
     <div className={styles.home}>
       <header className={styles.head}>
-        <div><h1>Обзор смены</h1><small>{new Date(overview.now).toLocaleDateString("ru-RU",{weekday:"long", day:"numeric", month:"long",timeZone:"Europe/Moscow"})} · МСК</small></div>
+        <div><h1>Главная</h1><small>{new Date(overview.now).toLocaleDateString("ru-RU",{weekday:"long", day:"numeric", month:"long",timeZone:"Europe/Moscow"})} · МСК</small></div>
         <form className={styles.search} onSubmit={(e) => { e.preventDefault(); if (q.trim()) router.push(`/admin/orders?slice=ALL&q=${encodeURIComponent(q.trim())}`); }}>
           <Search size={18} aria-hidden="true" />
           <input value={q} onChange={(e) => setQ(e.target.value)} aria-label="Найти заказ" placeholder="Найти заказ: код WB, ник, пасс, DIR-…" />
@@ -105,27 +105,23 @@ export default function HomeV3({
       </header>
       {creating && <div className={orderStyles.paletteScope}><NewOrderDialog onClose={() => setCreating(false)} onToast={onToast}
         onCreated={code => { setCreating(false); onChanged(); router.push("/admin/orders?slice=ALL&q=" + encodeURIComponent(code)); }} /></div>}
-      <Shift desktop={overview} first={first} rbx={rbx} queue={overview.slices.slices.BUYOUT}
+      <Shift codes={codes} openGroup={open} toggleGroup={key => setOpen(prev => prev === key ? null : key)} search={code => router.push("/admin/orders?slice=ALL&q="+encodeURIComponent(code))} renderGroup={key => {
+          const strip = todo.find(item => item.id === key);
+          if (!strip || open !== key) return null;
+          return <div><Strip strip={strip} open={open === key} onToggle={() => toggle(strip)} plan={plan} onToast={onToast} onChanged={onChanged} />
+            {open === key && renderSection(key, strip.group ?? null)}
+          </div>;
+        }} desktop={overview} first={first} rbx={rbx} queue={overview.slices.slices.BUYOUT}
         balance={balance}
         go={target => router.push(target === "AUTO" ? "/admin/rbxruby" : "/admin/orders?slice=" + target)}
         order={(code, id, edit) => router.push(`/admin/orders?slice=ALL&q=${encodeURIComponent(code)}&order=${encodeURIComponent(id)}${edit ? "&edit=1" : ""}`)} />
 
-      <details className={styles.tools}><summary>Рабочие разделы · Коды {codes?.toIssueTotal ?? "—"} · Возвраты {claims ?? "—"}</summary>
+      <details className={styles.tools}><summary>Инструменты и избранное · Возвраты {claims ?? "—"}</summary>
       {rbx?.configured && <button type="button" className={styles.chip} onClick={()=>window.dispatchEvent(new Event("admin:buyout-panel"))}>Пульт автовыкупа</button>}
       {rbx?.configured && <details>
         <summary style={{ cursor: "pointer", color: "#c8b9ff" }}>Сток и расчёт по курсу</summary>
         <RbxHero rbx={rbx} onSaved={setRbx} onToast={onToast} />
       </details>}
-
-      <section className={styles.block} aria-label="Сделать">
-        <h2>Сделать</h2>
-        {todo.map((s) => (
-          <div key={s.id}>
-            <Strip strip={s} open={open === s.id} onToggle={() => toggle(s)} plan={plan} onToast={onToast} onChanged={onChanged} />
-            {open === s.id && <div className={styles.section}>{renderSection(s.id, s.group ?? null)}</div>}
-          </div>
-        ))}
-      </section>
 
       <Favorites onToast={onToast} />
 

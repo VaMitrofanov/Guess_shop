@@ -42,7 +42,7 @@ import {
   waitSplit,
   type Tone,
 } from "@/lib/order-presentation";
-import { WaitHair, WaitMoments, WaitRelay, WaitRing, type StepState } from "@/components/wait-ring";
+import { OrderClock, OrderTimes, WaitHair, WaitMoments, WaitRelay, WaitRing, type StepState } from "@/components/wait-ring";
 import { HOLD_PRESETS, parseAdminNote } from "@/lib/order-hold";
 import { MAX_SPLIT_PARTS } from "@/lib/order-gamepass-split";
 import { canOrderAction, ORDER_ACTION_OFF_LABEL, ORDER_ACTIONS } from "@/lib/order-actions";
@@ -2281,7 +2281,7 @@ function OrderMenuSheet({
 /** Разделы полной шторки заказа — чипы под заметками и вкладки в шапке. */
 type SheetSectionId = "journey" | "gamepass" | "order" | "history";
 const SHEET_SECTIONS: { id: SheetSectionId; label: string }[] = [
-  { id: "journey", label: "🧭 Путь" },
+  { id: "journey", label: "История" },
   { id: "gamepass", label: "🧩 Состав" },
   { id: "order", label: "📍 Где заказ" },
   { id: "history", label: "👤 Покупатель" },
@@ -2293,6 +2293,7 @@ const SHEET_SECTIONS: { id: SheetSectionId; label: string }[] = [
    по нему его находит поиск. */
 interface BuyerHistoryData {
   user: {
+    id: string;
     tgId: string | null; vkId: string | null; name: string | null; username: string | null;
     robloxUsername: string | null; robloxDisplayName: string | null; balance: number;
     bonusExpiresAt: string | null; rubleDiscount: number; createdAt: string;
@@ -2335,7 +2336,8 @@ function fmtDay(iso: string): string {
   return new Date(iso).toLocaleDateString("ru-RU", { day: "numeric", month: "short", year: "2-digit" });
 }
 
-function BuyerHistory({ order, token, active, platform, shortName, onContact }: {
+function BuyerHistory({ order, token, active, platform, shortName, onContact, onRepeat }: {
+  onRepeat: (client:RebindUser) => void;
   order: Order; token: string; active: boolean; platform: "tg" | "vk" | "—"; shortName: string; onContact: () => void;
 }) {
   const [data, setData] = useState<BuyerHistoryData | null>(null);
@@ -2381,6 +2383,8 @@ function BuyerHistory({ order, token, active, platform, shortName, onContact }: 
 
       {data && (
         <>
+          {user?.id && (user.tgId || user.vkId) && <button type="button" className="twa-os-row twa-press-sm"
+            onClick={()=>onRepeat(user)}>＋ Ещё заказ для покупателя</button>}
           <div className="twa-bh-stats">
             <span><b>{data.stats.orders}</b><small>заказов</small></span>
             <span><b style={{ color: C.green }}>{data.stats.completed}</b><small>выкуплено</small></span>
@@ -2486,7 +2490,7 @@ function BuyerHistory({ order, token, active, platform, shortName, onContact }: 
 
 /* ───────────── OrderCard — compact layout ───────────── */
 function OrderCard({
-  compact, openSettings, onSettingsConsumed, order, token, currentTab, exiting, onRunAction, onSaveNote, onPurchaseDone, onToggleFavorite, onTogglePriority, onMoved, live: listPrice, solo, packDupIn,
+  compact, showDetail, openSettings, onSettingsConsumed, order, token, currentTab, exiting, onRunAction, onSaveNote, onPurchaseDone, onToggleFavorite, onTogglePriority, onMoved, live: listPrice, solo, packDupIn,
 }: {
   order: Order;
   /** Тот же пасс стоит в другом заказе этой очереди — код того заказа. */
@@ -2498,6 +2502,7 @@ function OrderCard({
      называет состояние, шапка аккордеона «Готово» — покупателя), здесь обязано
      быть на самой карточке. */
   compact?: boolean;
+  showDetail?: boolean;
   openSettings?: boolean;
   onSettingsConsumed?: () => void;
   solo?: boolean;
@@ -2515,6 +2520,7 @@ function OrderCard({
   const [moveOpen, setMoveOpen] = useState(false);
   const [holdOpen, setHoldOpen] = useState(false);
   const [rebuyOpen, setRebuyOpen] = useState(false);
+  const [repeatBuyer,setRepeatBuyer] = useState<RebindUser | null>(null);
   const [editOpen, setEditOpen] = useState(!!openSettings && canOrderAction(order,"edit"));
   const [splitOpen, setSplitOpen] = useState(false);
   /** Пасс, выбранный в списке пассов ника до открытия разбиения. */
@@ -2522,8 +2528,9 @@ function OrderCard({
   const [rebindOpen, setRebindOpen] = useState(false);
   const [refundOpen, setRefundOpen] = useState(false);
   const [rejectOpen, setRejectOpen] = useState(false);
-  const [expanded, setExpanded] = useState(!!openSettings && canOrderAction(order,"edit"));
+  const [expanded, setExpanded] = useState(!!showDetail || (!!openSettings && canOrderAction(order,"edit")));
   const [sheetExpanded, setSheetExpanded] = useState(false);
+  const [pane, setPane] = useState<"main" | "buyer" | "events">("main");
   const [menuOpen, setMenuOpen] = useState(!!openSettings && !canOrderAction(order,"edit"));
   /* 📨 Инструкция покупателю — своя кнопка карточки (28.10.2026). Раньше
      пряталась в «Инструментах пасса», и о ней не знали. */
@@ -2780,6 +2787,7 @@ function OrderCard({
   /* 👆 Тап по дольке кольца → её строка в «У клиента сейчас» (14.12.2026). Угол
      считается от верха по часовой — как рисуются дольки; с клавиатуры — текущий шаг. */
   function jumpFromRing(e: React.MouseEvent<HTMLElement>) {
+    setPane("main");
     const steps = journey.steps;
     let idx: number;
     if (order.status === "COMPLETED") idx = steps.length - 1;
@@ -2800,7 +2808,7 @@ function OrderCard({
     const details = el.closest("details");
     if (details) details.open = true;
     haptic.select();
-    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    requestAnimationFrame(() => el.scrollIntoView({ behavior: "smooth", block: "center" }));
     el.animate?.([{ backgroundColor: "rgba(167,139,250,.24)" }, { backgroundColor: "rgba(167,139,250,0)" }], { duration: 1100 });
   }
   const waitSince = journeySinceText(journey);
@@ -3053,6 +3061,7 @@ function OrderCard({
     return sheetBodyRef.current?.closest<HTMLElement>(".twa-sheet-scroll") ?? null;
   }
   function jumpTo(id: SheetSectionId) {
+    setPane(id === "history" ? "buyer" : id === "journey" ? "events" : "main");
     haptic.select();
     setSection(id);
     jumpLockRef.current = Date.now() + 900;
@@ -3080,13 +3089,13 @@ function OrderCard({
       let current: SheetSectionId = "gamepass";
       for (const sec of SHEET_SECTIONS) {
         const node = scroller.querySelector<HTMLElement>(`[data-form="${sec.id}"]`);
-        if (node && node.getBoundingClientRect().top <= top) current = sec.id;
+        if (node && node.getClientRects().length && node.getBoundingClientRect().top <= top) current = sec.id;
       }
-      setSection(current);
+      setSection(pane === "events" ? "journey" : pane === "buyer" ? "history" : current);
     };
     scroller.addEventListener("scroll", onScroll, { passive: true });
     return () => scroller.removeEventListener("scroll", onScroll);
-  }, [expanded, sheetExpanded]);
+  }, [expanded, sheetExpanded, pane]);
 
   /* Низ шторки закреплён: те же три цели, что на карточке в ленте. */
   const sheetFooter = (
@@ -3130,11 +3139,12 @@ function OrderCard({
     <>
     {compact ? <article className={`rb-record${exiting ? " twa-card-exit" : ""}`}>
       <button type="button" onClick={() => { haptic.select(); setExpanded(true); }}>
-        <i><StatusIcon order={order}/></i>
-        <span><strong>{nick || order.wbCode}</strong>
+        <WaitRing split={wait} size={44} steps={waitSteps}/>
+
+        <span><strong><StatusIcon order={order}/> {nick || order.wbCode}</strong>
           <small>{order.heldAt ? "Заморожен" : feedFlag?.text ?? orderStateWord(order)?.text ?? (order.rbx?.auto ? "Автовыкуп" : verified ? "Готов" : tabBadge?.label ?? orderTabBadge(order)?.label ?? "В работе")} · {nick ? order.wbCode : sourceMeta?.label}</small>
         </span>
-        <span><b>{order.amount.toLocaleString("ru-RU")} R$</b><small>{fmtAge(timeRef)}</small></span>
+        <span><b>{order.amount.toLocaleString("ru-RU")} R$</b><OrderTimes split={wait}/></span>
       </button>
       <button type="button" aria-label={`Настройка заказа ${order.wbCode}`} onClick={()=>{ haptic.select(); if(isEditable){setExpanded(true);setEditOpen(true);} else setMenuOpen(true); }}><SlidersHorizontal size={18}/></button>
     </article> :
@@ -3245,6 +3255,7 @@ function OrderCard({
           setExpanded(true);
           setSheetExpanded(true);
           fn();
+          setPane(anchor === "history" ? "buyer" : "main");
           if (anchor) setScrollTo(anchor);
         };
         switch (id) {
@@ -3259,7 +3270,7 @@ function OrderCard({
 
     <BottomSheet
       open={expanded}
-      onClose={() => { setExpanded(false); setSheetExpanded(false); }}
+      onClose={() => { setExpanded(false); setSheetExpanded(false); setPane("main"); }}
       ariaLabel="Карточка заказа"
       className="twa-order-sheet"
       expandable
@@ -3293,8 +3304,8 @@ function OrderCard({
 
       <div ref={sheetBodyRef} className="twa-os-head">
         <div className="rb-detail-actions">
-          <button type="button" onClick={()=>{setExpanded(false); setSheetExpanded(false);}}>‹ К списку</button>
-          {isEditable && <button type="button" onClick={()=>setEditOpen(true)}><SlidersHorizontal size={15}/> Редактировать заказ</button>}
+          <button type="button" onClick={()=>{setExpanded(false); setSheetExpanded(false); setPane("main");}}>‹ К списку</button>
+          {isEditable && <button type="button" onClick={()=>{setPane("main");setEditOpen(true);}}><SlidersHorizontal size={15}/> Редактировать заказ</button>}
         </div>
         <span className="twa-oc-top">
           <StatusIcon order={order} />
@@ -3362,7 +3373,14 @@ function OrderCard({
         )}
       </div>
 
+      <nav className="rb-panes" aria-label="Разделы заказа">
+        {(["main","buyer","events"] as const).map((part,index) => <button key={part} type="button"
+          aria-pressed={pane === part} onClick={() => {setPane(part); setSection(part === "events" ? "journey" : part === "buyer" ? "history" : "gamepass"); haptic.select();}}>
+          {["Заказ","Покупатель","История"][index]}
+        </button>)}
+      </nav>
       <div className="twa-os-body">
+      {pane === "main" && <OrderClock split={wait} lastAt={order.contact?.lastAt}/>}
       {/* Сигналы заказа (11.11.2026) — ПЕРЕД всеми полями: заморозка, пометки
           и решения по ним одним блоком, а не россыпью плашек. Действие —
           справа в строке сигнала, там же, где глаз читает причину. */}
@@ -3383,29 +3401,7 @@ function OrderCard({
       {/* «Всё сходится» — одной плашкой в заголовке «Выкупа» (01.12.2026): отдельная
           зелёная строка повторяла её же. */}
 
-      {/* 📣 Покупатель пишет в поддержку — только тогда блок и «Ответ клиенту».
-          Молчит — карточка пустая, только выкуп. */}
-      {order.contact && order.status !== "REJECTED" && (
-        <ContactBlockTwa
-          contact={order.contact}
-          onReply={() => {
-            copyText(replyForOrder(order));
-            haptic.impact("light");
-            const canOpen = (order.contact!.lastChannel === "TG" && order.user.tgId) || (order.contact!.lastChannel === "VK" && order.user.vkId);
-            toast(canOpen ? "Ответ скопирован — вставь в чат" : "Ответ скопирован", "success");
-            if (canOpen) openContact(order.user);
-          }}
-        />
-      )}
-
-      {/* ★ Отзыв покупателя и досье (30.10.2026): рядом с заморозкой — «почему
-          заморожен» и «что написал человек» читаются вместе. */}
-      {order.risk?.review && <ReviewPlaque review={order.risk.review} />}
-      {order.risk?.buyerName && (
-        <BuyerLine risk={order.risk} onOpen={(name) => window.dispatchEvent(new CustomEvent("twa:open-buyer", { detail: name }))} />
-      )}
-
-
+      <div hidden={pane !== "main"} className="rb-pane">
         {/* 0. Выкуплен — первым: когда, кто, сколько, дошло ли до клиента. */}
         {order.status === "COMPLETED" && (
           <BuyoutBlock order={order} by={boughtBy} resendBusy={resendBusy} onResend={() => resendCompletedNotice()} compact={showWait} />
@@ -3492,6 +3488,21 @@ function OrderCard({
           );
         })()}
 
+      {/* 📣 Покупатель пишет в поддержку — только тогда блок и «Ответ клиенту».
+          Молчит — карточка пустая, только выкуп. */}
+      {order.contact && order.status !== "REJECTED" && (
+        <ContactBlockTwa
+          contact={order.contact}
+          onReply={() => {
+            copyText(replyForOrder(order));
+            haptic.impact("light");
+            const canOpen = (order.contact!.lastChannel === "TG" && order.user.tgId) || (order.contact!.lastChannel === "VK" && order.user.vkId);
+            toast(canOpen ? "Ответ скопирован — вставь в чат" : "Ответ скопирован", "success");
+            if (canOpen) openContact(order.user);
+          }}
+        />
+      )}
+
         {/* 🧾 У клиента сейчас: код, ник, игра, пасс, ключ, связь — коротко, точки
             цвета долек кольца; «подробнее ›» — откуда и когда, история ключа
             (13.12.2026; 14.12 — карточка с кольцами). Выкуплен — вместо него
@@ -3531,8 +3542,11 @@ function OrderCard({
           <RbxrubyOrderSection token={token} orderId={order.id} orderStatus={order.status} rebuy={!!order.rebuyAt} onChanged={onMoved} onState={setRbxLive} />
         )}
 
+      </div>
+      <div hidden={pane !== "events"} className="rb-pane">
         {/* 3. Лента заказа (11.11.2026): заметки, заморозки, заявки и правки
             одной хроникой. Сырой текст заметки — по «Править текстом». */}
+        <div data-form="journey" />
         {/* 🕓 Хронология (16.11.2026): путь покупателя и лента заказа одной
             лентой, свежее сверху; заметку пишут прямо здесь. */}
         <div className="twa-blk">
@@ -3545,6 +3559,8 @@ function OrderCard({
           </div>
         </div>
 
+        <AuditTrail order={order} token={token} />
+      </div>
         {/* Вход в полную шторку: потянуть вверх или сразу в раздел. */}
         {!sheetExpanded && (
           <div className="twa-os-more">
@@ -3561,6 +3577,7 @@ function OrderCard({
       <WbClaimPanel code={order.wbCode} token={token} flags={order.flags} onChanged={onMoved} delivered={order.status === "COMPLETED"} />
       {/* 🔎 Пруф отзыва — почему заморожен и что ответить «я не оставлял» (01.12.2026). */}
       {order.heldAt && <ReviewProofPanel code={order.wbCode} token={token} />}
+      <div hidden={pane !== "main"} className="rb-pane">
       {/* 🔑 Ключ: чей, права, где прислан, что создано, попытки (13.12.2026). */}
       <OrderKeyPanel code={order.wbCode} token={token} />
 
@@ -3804,7 +3821,6 @@ function OrderCard({
         />
       )}
 
-      <AuditTrail order={order} token={token} />
 
       {splitOpen && (
         <div data-form="split">
@@ -3844,6 +3860,16 @@ function OrderCard({
       />
       </section>
 
+      </div>
+      <div hidden={pane !== "buyer"} className="rb-pane">
+      {/* ★ Отзыв покупателя и досье (30.10.2026): рядом с заморозкой — «почему
+          заморожен» и «что написал человек» читаются вместе. */}
+      {order.risk?.review && <ReviewPlaque review={order.risk.review} />}
+      {order.risk?.buyerName && (
+        <BuyerLine risk={order.risk} onOpen={(name) => window.dispatchEvent(new CustomEvent("twa:open-buyer", { detail: name }))} />
+      )}
+
+
       {/* История: полноценная карточка покупателя и все его заказы. */}
       <section data-form="history" className="twa-os-sec">
         <h3><span aria-hidden="true">👤</span> Покупатель</h3>
@@ -3859,7 +3885,7 @@ function OrderCard({
             )}
             {canOrderAction(order, "rebind") && !rebindOpen && (
               <button type="button" className="twa-os-row twa-press-sm"
-                onClick={e => { e.stopPropagation(); haptic.select(); setRebindOpen(true); setScrollTo("rebind"); }}>
+                onClick={e => { e.stopPropagation(); haptic.select(); setPane("main"); setRebindOpen(true); setScrollTo("rebind"); }}>
                 <span className="twa-os-ic">{ORDER_ACTIONS.rebind.icon}</span>
                 <span className="twa-os-tx"><b>{ORDER_ACTIONS.rebind.label}</b></span>
                 <span className="twa-os-chev" aria-hidden="true">›</span>
@@ -3900,16 +3926,22 @@ function OrderCard({
         </div>
       )}
 
-        <BuyerHistory
+        <BuyerHistory onRepeat={setRepeatBuyer}
           order={order}
           token={token}
-          active={expanded && sheetExpanded}
+          active={expanded && (sheetExpanded || pane === "buyer")}
           platform={platform}
           shortName={shortName}
           onContact={() => { haptic.impact("light"); openContact(order.user); }}
         />
       </section>
+      </div>
     </BottomSheet>
+
+    {repeatBuyer && <OrderSheet token={token} initialClient={repeatBuyer}
+      mode={order.isDirectOrder ? "direct" : "manual"} initialNick={order.robloxUsername ?? undefined}
+      initialAmount={order.isDirectOrder ? undefined : order.amount}
+      onClose={()=>setRepeatBuyer(null)} onDone={()=>{setRepeatBuyer(null);setExpanded(false);onMoved();}}/>}
 
     {/* 🧭 «Вся история» пути покупателя — тоже поверх карточки. */}
     {historyOpen && (
@@ -4169,6 +4201,7 @@ export default function OrdersScreen({
   }, [token]);
   const [query, setQuery] = useState(initialQuery ?? "");
   const [fullList, setFullList] = useState(false);
+  const [initialCode] = useState(initialQuery?.trim().toUpperCase());
   const [editTarget, setEditTarget] = useState(initialEditId);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
   useEffect(() => { setRecentSearches(loadRecentSearches("twa")); }, []);
@@ -5305,6 +5338,7 @@ export default function OrdersScreen({
             {query && searchMode === "spotlight" && allOrders[0] && (
               <OrderCard
                 onSettingsConsumed={() => setEditTarget(undefined)}
+                showDetail={initialCode === allOrders[0].wbCode}
                 openSettings={editTarget === allOrders[0].id}
                 key={allOrders[0].id}
                 order={allOrders[0]}
@@ -5406,6 +5440,7 @@ export default function OrdersScreen({
                     token={token}
                     onSettingsConsumed={() => setEditTarget(undefined)}
                     compact={!fullList}
+                    showDetail={initialCode === order.wbCode}
                     openSettings={editTarget === order.id}
                     currentTab={query ? orderToTab(order) : isAttentionView ? "ATTENTION" : filter}
                     live={liveMap[gpLiveKey(order)]}

@@ -1,4 +1,5 @@
 "use client";
+import { useRouter } from "next/navigation";
 import BasketChip from "./basket-chip";
 
 /* ─────────────────────────────────────────────────────────────────────────────
@@ -25,7 +26,8 @@ import { hasGamepassTool, type GamepassToolId } from "@/lib/gamepass-tools";
 import { useOrderPrice } from "@/lib/use-order-price";
 import { READY_STATUSES } from "@/lib/order-presentation";
 import { gpLiveKey } from "@/lib/gp-live-key";
-import { WaitRing } from "@/components/wait-ring";
+import NewOrderDialog from "./new-order-dialog";
+import { OrderClock, WaitRing, WaitMoments } from "@/components/wait-ring";
 import { AdminOrder, LiveCheck, TONE_COLOR, clientLabel, contactHref, copyText, gamepassIdOf, gamepassIdsOf, num, rub } from "./types";
 import styles from "./orders.module.css";
 import { FavoriteIcon, RaiseIcon } from "@/components/icons/order-marks";
@@ -44,7 +46,7 @@ const TONE_CLASS: Record<BuyoutTone, string> = {
   green: styles.toneGreen, red: styles.toneRed, orange: styles.toneOrange, neutral: styles.toneNeutral, muted: styles.toneMuted,
 };
 
-type Tab = "overview" | "events" | "payment" | "audit";
+type Tab = "buyer" | "overview" | "events" | "payment" | "audit";
 
 interface EventRow { id: string; type: string; payload: unknown; createdAt: string }
 
@@ -65,7 +67,14 @@ const EVENT_LABELS: Record<string, string> = {
   REVIEW_BONUS_GRANTED: "Начислен бонус за отзыв",
 };
 
+function sourceLabelForHistory(status:string) {
+  const labels:Record<string,string> = { COMPLETED:"Выкуплен", REJECTED:"Отклонён", PENDING:"К выкупу", IN_PROGRESS:"В работе", AWAITING_GAMEPASS:"Ждём пасс", ERROR:"Ошибка", AWAITING_PAYMENT:"Ждём оплату", PAYMENT_PENDING:"Проверка оплаты" };
+  return labels[status] ?? status;
+}
+
 interface BuyerInfo {
+  user: import("@/app/twa/_components/OrderSheet").RebindUser | null;
+  orders: { id:string; wbCode:string; status:string; amount:number; robloxUsername:string|null; createdAt:string }[];
   stats: { orders: number; completed: number; rejected: number };
   referrals?: { invited: number; qualified: number; referredBy: string | null };
   contacts?: OrderContactRow[];
@@ -107,6 +116,8 @@ export default function OrderDossier({
   /** Меняется по клавише `M` в ленте — раскрыть «📨 Инструкцию покупателю». */
   instructSignal?: number;
 }) {
+  const router = useRouter();
+  const [repeat, setRepeat] = useState(false);
   const [tab, setTab] = useState<Tab>("overview");
   const [events, setEvents] = useState<EventRow[] | null>(null);
   const [noteLines, setNoteLines] = useState<string[]>([]);
@@ -137,7 +148,7 @@ export default function OrderDossier({
   const askRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     if (!instructSignal) return;
-    setTool("ask");
+    setTab("overview"); setTool("ask");
     requestAnimationFrame(() => askRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
   }, [instructSignal, order.id]);
 
@@ -237,10 +248,11 @@ export default function OrderDossier({
   const [askKind, setAskKind] = useState<BuyerStepKind | undefined>(undefined);
   function openAsk(kind: BuyerStepKind | undefined) {
     setAskKind(kind);
-    setTool("ask");
+    setTab("overview"); setTool("ask");
     requestAnimationFrame(() => askRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
   }
   function runJourneyNext(nextStep: JourneyNext) {
+    setTab("overview");
     if (nextStep.kind === "nick-passes") {
       setTool("nick");
       if (!picker) void loadPicker();
@@ -361,8 +373,15 @@ export default function OrderDossier({
           {!order.robloxUsername && order.probableNick && " (вероятный)"} · {clientLabel(order)}
           {href && <> · <a href={href} target="_blank" rel="noreferrer">написать</a></>}
         </div>
-        {/* 🧭 Путь: пять колец-шагов (28.10.2026 — полоса; 14.12.2026 — кольца, как в TWA). */}
-
+        <nav className={styles.detailTabs} aria-label="Разделы досье">
+          {(["overview","buyer","events"] as const).map((part,index) => <button type="button" key={part}
+            aria-pressed={tab===part || (tab==="payment" && part==="overview") || (tab==="audit" && part==="events")}
+            onClick={()=>setTab(part)}>{["Заказ","Покупатель","История"][index]}</button>)}
+        </nav>
+        {tab==="overview" && wait.state!=="none" && <>
+          <WaitMoments split={wait} fontSize={13} by={order.purchaserUsername}/>
+          <OrderClock split={wait} lastAt={order.contact?.lastAt}/>
+        </>}
         {/* Сигналы — часть шапки (11.11.2026): заморозка, пометки и решения по
             ним одним блоком, у каждого своё действие справа. */}
         <NowBlock order={order} onUnhold={onHold} onAck={(flag) => onAckFlag?.(flag)} />
@@ -371,6 +390,7 @@ export default function OrderDossier({
         {/* 🔎 Пруф отзыва — тот же блок, что в TWA (01.12.2026). */}
         {order.heldAt && <ReviewProofPanel code={order.wbCode} token="" />}
         {flagShown && <div style={{ marginTop: 9, color: TONE_COLOR[flagShown.tone], fontSize: 13.5 }}>{flagShown.text}</div>}
+        <div hidden={tab !== "overview"}>
         {/* ID пасса — главное в досье: на компьютере выкупают вставкой ID.
             Крупная плашка, клик (или C) копирует. В TWA на этом месте ник. */}
         {ids.length > 0 && (
@@ -431,7 +451,7 @@ export default function OrderDossier({
           {/* 📨 Своя кнопка с 28.10.2026: в «Инструментах пасса» о ней не знали. */}
           {hasGamepassTool(order, "ask") && (
             <button type="button" className={styles.btn} onClick={() => {
-              setTool("ask");
+              setTab("overview"); setTool("ask");
               requestAnimationFrame(() => askRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
             }}>📨 Инструкция <kbd>M</kbd></button>
           )}
@@ -480,10 +500,13 @@ export default function OrderDossier({
           </div>
         )}
 
-        <details key={"history-"+order.id} style={{ margin: "12px 0" }}>
-          <summary style={{ cursor: "pointer", padding: "9px 0", color: "var(--admin-muted)" }}>
-            Путь покупателя и заметки{order.adminNote ? " · есть записи" : ""}
-          </summary>
+          <div className={styles.shortcuts}>
+            <button type="button" onClick={()=>setTab("events")}>Заметки{order.adminNote ? " •" : ""}</button>
+            <button type="button" onClick={()=>setTab("payment")}>Платёж ›</button>
+          </div>
+        </div>
+        <div hidden={tab !== "events"}>
+          <button type="button" className={styles.btn} onClick={()=>setTab("audit")}>След покупателя ›</button>
         {/* Лента заказа (11.11.2026): заметки людей, заморозки, заявки и
             правки одной хроникой. Сырой текст — по «Править текстом». */}
         <OrderFeed
@@ -516,19 +539,16 @@ export default function OrderDossier({
           /></div>
         )}
 
-        </details>
+        </div>
+        <div hidden={tab !== "overview"}>
         {/* 🤖 RBXRUBY: хроника и ручные кнопки (28.11.2026). */}
         {["PENDING", "IN_PROGRESS", "ERROR", "COMPLETED"].includes(order.status) && (
           <RbxrubyOrderBox key={"auto-"+order.id} orderId={order.id} orderStatus={order.status} rebuy={!!order.rebuyAt} onToast={onToast} onChanged={onChanged} onState={setRbxLive} />
         )}
+        </div>
+        {tab === "payment" && <button type="button" className={styles.btn} onClick={()=>setTab("overview")}>‹ К заказу</button>}
+        {tab === "audit" && <button type="button" className={styles.btn} onClick={()=>setTab("events")}>‹ К истории</button>}
       </div>
-
-      <nav className={styles.tabs} aria-label="Разделы досье">
-        <button type="button" className={tab === "overview" ? styles.tabOn : ""} onClick={() => setTab("overview")}>Обзор</button>
-        <button type="button" className={tab === "events" ? styles.tabOn : ""} onClick={() => setTab("events")}>События</button>
-        <button type="button" className={tab === "payment" ? styles.tabOn : ""} onClick={() => setTab("payment")}>Платёж</button>
-        <button type="button" className={tab === "audit" ? styles.tabOn : ""} onClick={() => setTab("audit")}>След покупателя</button>
-      </nav>
 
       <div className={styles.dossierBody}>
         {tab === "overview" && (
@@ -560,33 +580,6 @@ export default function OrderDossier({
             {order.status === "COMPLETED" && (
               <RobuxPanel order={order as unknown as BuyoutOrderInput}
                 contact={[order.user?.tgId ? "Telegram" : null, order.user?.vkId ? "ВК" : null].filter(Boolean).join(" · ") || null} />
-            )}
-            {/* 🧾 У клиента сейчас — тот же снимок, что в TWA и в уведах (13.12.2026);
-                на большом экране сразу подробно, с историей ключа (14.12.2026). */}
-            {order.status !== "REJECTED" && (
-              <BuyerSnapshotPanel key={order.id + order.updatedAt} code={order.wbCode} token="" steps={stepStates} />
-            )}
-            {/* 👤 Покупатель: история и рефералы (16.11.2026). */}
-            {buyerInfo && (
-              <div className={styles.box}>
-                <div className={styles.boxHead}>Покупатель</div>
-                <div>
-                  {buyerInfo.stats.orders} {buyerInfo.stats.orders === 1 ? "заказ" : "заказов"} · выкуплено {buyerInfo.stats.completed}
-                  {buyerInfo.stats.rejected > 0 ? ` · отмен ${buyerInfo.stats.rejected}` : ""}
-                </div>
-                {buyerInfo.referrals && (
-                  <div style={{ marginTop: 4, color: "var(--o-dim, #98989f)" }}>
-                    Рефералы: {buyerInfo.referrals.invited > 0
-                      ? `привёл ${buyerInfo.referrals.invited} · купили ${buyerInfo.referrals.qualified}`
-                      : "никого не привёл"}
-                    {buyerInfo.referrals.referredBy ? ` · сам пришёл от ${buyerInfo.referrals.referredBy}` : ""}
-                  </div>
-                )}
-              </div>
-            )}
-            {/* 🔗 Другие аккаунты заказа (17.11.2026). */}
-            {buyerInfo && (
-              <OrderContactsBlock key={order.id} initial={buyerInfo.contacts ?? []} post={post} onToast={onToast} />
             )}
             {order.priorityAt && (
               <div className={`${styles.box} ${styles.boxPrio}`}>
@@ -727,6 +720,47 @@ export default function OrderDossier({
           </>
         )}
 
+        {tab === "buyer" && <>
+          <div className={styles.box}>
+            <div className={styles.boxHead}>{clientLabel(order)}</div>
+            {href && <a href={href} target="_blank" rel="noreferrer">Написать покупателю ↗</a>}
+            {buyerInfo?.user && <button type="button" className={styles.btn} onClick={()=>setRepeat(true)}>＋ Ещё заказ для покупателя</button>}
+          </div>
+            {/* 🧾 У клиента сейчас — тот же снимок, что в TWA и в уведах (13.12.2026);
+                на большом экране сразу подробно, с историей ключа (14.12.2026). */}
+            {order.status !== "REJECTED" && (
+              <BuyerSnapshotPanel key={order.id + order.updatedAt} code={order.wbCode} token="" steps={stepStates} />
+            )}
+            {/* 👤 Покупатель: история и рефералы (16.11.2026). */}
+            {buyerInfo && (
+              <div className={styles.box}>
+                <div className={styles.boxHead}>Покупатель</div>
+                <div>
+                  {buyerInfo.stats.orders} {buyerInfo.stats.orders === 1 ? "заказ" : "заказов"} · выкуплено {buyerInfo.stats.completed}
+                  {buyerInfo.stats.rejected > 0 ? ` · отмен ${buyerInfo.stats.rejected}` : ""}
+                </div>
+                {buyerInfo.referrals && (
+                  <div style={{ marginTop: 4, color: "var(--o-dim, #98989f)" }}>
+                    Рефералы: {buyerInfo.referrals.invited > 0
+                      ? `привёл ${buyerInfo.referrals.invited} · купили ${buyerInfo.referrals.qualified}`
+                      : "никого не привёл"}
+                    {buyerInfo.referrals.referredBy ? ` · сам пришёл от ${buyerInfo.referrals.referredBy}` : ""}
+                  </div>
+                )}
+              </div>
+            )}
+            {/* 🔗 Другие аккаунты заказа (17.11.2026). */}
+            {buyerInfo && (
+              <OrderContactsBlock key={order.id} initial={buyerInfo.contacts ?? []} post={post} onToast={onToast} />
+            )}
+
+          {buyerInfo?.orders.map(item=><a key={item.id} className={styles.related} href={"/admin/orders?slice=ALL&q="+encodeURIComponent(item.wbCode)+"&order="+encodeURIComponent(item.id)}>
+            <span>{item.robloxUsername || item.wbCode} · {item.amount} R$</span>
+            <small>{item.wbCode} · {sourceLabelForHistory(item.status)} · {new Date(item.createdAt).toLocaleDateString("ru-RU")}</small>
+          </a>)}
+        </>}
+        {repeat && buyerInfo?.user && <NewOrderDialog initialBuyer={buyerInfo.user} initialNick={order.robloxUsername ?? ""}
+          onToast={onToast} onClose={()=>setRepeat(false)} onCreated={code=>{setRepeat(false);onChanged();router.push("/admin/orders?slice=ALL&q="+encodeURIComponent(code));}}/>}
         {tab === "events" && (
           <div className={styles.box}>
             <div className={styles.boxHead}>Лента событий<em style={{ color: "var(--o-muted)" }}>автоматика и люди</em></div>

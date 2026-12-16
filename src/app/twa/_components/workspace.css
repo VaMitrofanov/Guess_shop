@@ -38,8 +38,8 @@
 .rb-record button:first-child{flex:1;min-width:0;text-align:left;min-height:46px;font-size:13px}
 .rb-record i,.rb-record button:last-child{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:11px;background:#2d2848}
 .rb-record button:last-child{width:40px;height:40px;color:#c7c3da;background:#101119}
-.rb-record span:nth-child(2){flex:1;min-width:0}
-.rb-record span:last-child{text-align:right}
+.rb-record button>span:nth-child(2){flex:1;min-width:0}
+.rb-record button>span:last-child{text-align:right}
 .rb-record strong,.rb-record small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rb-record small{font-size:12px;color:#aaaac2;margin-top:3px}
 .rb-detail-actions{justify-content:space-between;margin:4px 0 12px;font-size:14px}
@@ -62,3 +62,12 @@
 .rb-app .twa-orders-toolbar .twa-orders-search-row{margin-bottom:0}
 .rb-app .twa-liquid-titlebar>div:not(.twa-liquid-title){white-space:nowrap}
 @media(max-width:365px){.rb-app .twa-liquid-titlebar .twa-liquid-title{font-size:20px}.rb-app .twa-liquid-titlebar>div:not(.twa-liquid-title){font-size:12px!important}.rb-record{padding:7px}.rb-record button:first-child{gap:6px}}
+
+.rb-record strong svg{vertical-align:middle}
+.rb-record button>span:last-child{max-width:42%;overflow-wrap:anywhere}
+.rb-record button>span:last-child small{white-space:normal;font-size:11px}
+.rb-panes{display:flex;gap:4px;background:#12131e;border-radius:13px;padding:4px;margin:10px 12px}
+.rb-panes button{min-width:0;flex:1;border:none;border-radius:10px;background:none;color:#aaaac2;padding:10px 2px;font-size:13px;font-weight:600}
+.rb-panes button[aria-pressed=true]{color:white;background:#343346}
+.twa-order-sheet .rb-pane[hidden]{display:none!important}
+.twa-order-sheet .rb-pane:not([hidden]){display:contents}

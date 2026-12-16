@@ -36,7 +36,7 @@ button.create {padding:12px 15px;background:#6944e9;color:white;border-radius:12
 .row {gap:7px}
 .row .open {flex:1;padding:10px 0;gap:8px;font-size:13px}
 .open>span:nth-child(2) {flex:1}
-.open i,.row .edit,.auto>svg:first-child {display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:11px}
+.row .edit,.auto>svg:first-child {display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:11px}
 .open b,.open small {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .open>span:last-child {text-align:right;font-weight:650}
 .open em {font-size:11px;font-style:normal;border-radius:8px;padding:5px 7px}
@@ -61,6 +61,32 @@ button.create {padding:12px 15px;background:#6944e9;color:white;border-radius:12
 .supplier dd {font-size:19px;font-weight:700;margin:0}
 @container(max-width:780px){.grid{grid-template-columns:minmax(0,1fr)}.stats{grid-template-columns:1fr 1fr}.stats .balance{grid-column:1/-1}}
 @container(max-width:500px){.panel,.hero,.balance{padding:13px}.open em{display:none}.open small{font-size:11px}.panel h2{font-size:15px}.segments button{font-size:11px}.ready b{font-size:15px}}
-@container(max-width:320px){.row .open{gap:5px}.open i{width:28px;height:30px}.segments button{font-size:10px}.amount strong{font-size:20px}.ring span small{font-size:9px}}
+@container(max-width:320px){.row .open{gap:5px}.segments button{font-size:10px}.amount strong{font-size:20px}.ring span small{font-size:9px}}
 .panel h2 .counter{display:inline-flex;align-items:center;justify-content:center;color:#ffba67;font-size:12px;min-width:22px;padding:3px 6px;border-radius:8px;background:#ffba6719}
-@container(max-width:320px){.panel h2 .counter{display:none}}
+@container(max-width:320px){}
+
+.dashboard{border-radius:17px;background:linear-gradient(117deg,#51398d,#262147);border:1px solid #5c498b;overflow:hidden}
+.metrics,.pair{display:grid;grid-template-columns:1.35fr 1fr 1fr}
+.metrics{padding:14px 0}
+.metrics button,.pair button{display:grid;gap:5px;font-size:13px;padding:0 14px;align-content:start}
+.metrics button+button{border-left:1px solid #ffffff32}
+.metrics strong{font-size:clamp(17px,5.8cqw,26px);letter-spacing:-.04em;overflow-wrap:anywhere}
+.health{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;background:#11121b55;padding:4px 13px;font-size:12px}
+.health>button{color:#73eec7;min-height:36px;gap:4px}
+.dashboard summary,.panel summary{cursor:pointer;padding:10px 0}
+.health summary{color:#ffcf91}
+.health details[open]{width:100%}
+.checks{background:#191a27;border-radius:13px;padding:14px;font-size:14px}
+.checks p{font-size:13px;color:#ccc9df;margin:6px 0}
+.checks .event{flex-wrap:wrap}
+.checks button{color:#c9b6ff;margin-left:auto;min-height:36px}
+.pair{grid-template-columns:1fr 1fr;gap:10px}
+.pair button{background:linear-gradient(120deg,#1e3134,#1c252e);border:1px solid #334d4d;padding:14px;border-radius:16px}
+.pair button+button{background:linear-gradient(120deg,#212839,#1e2030);border-color:#37405a}
+.pair b{display:flex;gap:6px;align-items:center;color:#73eec7;font-size:15px}
+.pair button+button b{color:#9ad9ff}
+.pair strong{font-size:17px}
+.pair button[aria-expanded=true]{border-color:#b6a0ff}
+.dashboard+.panel,.pair~.panel{padding:10px 14px}
+.panel .row{border-top:1px solid var(--edge)}
+@container(max-width:420px){.metrics button{font-size:11px;padding:0 9px}.health{padding:3px 9px;font-size:11px}.pair button{padding:11px}.pair strong{font-size:15px}}

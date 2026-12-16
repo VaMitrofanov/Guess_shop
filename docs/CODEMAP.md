@@ -157,6 +157,8 @@
 
 ## Рабочие экраны владельцев
 
+- Сигналы для сверки ответов — `src/lib/reply-review.ts` → `src/lib/first-in-line.ts` → Shift. Проверять `src/__tests__/reply-review.test.ts`, логи ИИ и события чатов WB.
+- Тайминги заказов — `src/components/wait-ring.tsx`, списки и досье обеих панелей.
 - Общая сводка — `src/components/admin/overview/shift.tsx`. Сверять с `src/app/api/twa/dashboard/route.ts` и обзором админки.
 - Панели админки — `src/components/admin/overview/desk.tsx` и соседний `desk.module.css`. Системная панель также используется в `src/app/admin/(protected)/system/page.tsx`.
 - Общие стили TWA — `src/app/twa/_components/workspace.css`, подключены в TwaApp.
