@@ -626,7 +626,8 @@ export default function OrderSheet({
       className="twa-form-sheet"
       footer={footer}
     >
-      <div style={{ padding: "0 16px 4px", display: "flex", flexDirection: "column", gap: 11 }}>
+      <div className="rb-editor" style={{ padding: "0 16px 4px", display: "flex", flexDirection: "column", gap: 11 }}>
+          <h2>{editing ? "Настройки заказа" : "Новый заказ"}</h2>
           {/* Шапка-цель — единственный заголовок листа. Раньше над ней стоял
               ещё и «＋ Новый заказ», и одно и то же было написано дважды. */}
           <div style={{
@@ -945,10 +946,11 @@ export default function OrderSheet({
             </div>
           )}
 
+          {(editing || (!isDirect && !codeState?.ok && !wbState?.denomination)) && <span className="rb-label">Клиенту, R$</span>}
           {/* Номинал. У прямого привязан к оплате — сервер откажет, поэтому замок. */}
           {(editing ? !amountLocked : !isDirect && !codeState?.ok && !wbState?.denomination) ? (
             <input
-              value={amount}
+              aria-label="Клиенту, R$" value={amount}
               onChange={e => setAmount(e.target.value.replace(/\D/g, ""))}
               placeholder="Номинал R$"
               inputMode="numeric"
@@ -967,6 +969,7 @@ export default function OrderSheet({
             </div>
           )}
 
+          <span className="rb-label">Ник Roblox</span>
           {/* Ник + поиск его for-sale пассов. В правке он теперь тоже есть —
               раньше поиск жил только в создании, и при снятом пассе новую ссылку
               приходилось искать где-то ещё и приносить руками. */}
@@ -974,7 +977,7 @@ export default function OrderSheet({
             <div style={{ display: "flex", gap: 6 }}>
               <input
                 ref={nickRef}
-                value={nick}
+                aria-label="Ник Roblox" value={nick}
                 onChange={e => { setNick(e.target.value); setGpFound([]); setGpSearchMsg(""); setSelectedDirectPass(null); }}
                 placeholder={isDirect ? "Ник Roblox — сначала найди геймпасс" : "Ник Roblox или ссылка на профиль"}
                 autoCapitalize="off" autoCorrect="off" spellCheck={false}
@@ -1086,11 +1089,12 @@ export default function OrderSheet({
             </div>
           )}
 
+          <span className="rb-label">Ссылка или ID геймпасса</span>
           {/* Геймпасс */}
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             <input
               ref={gpRef}
-              value={gpInput}
+              aria-label="Ссылка или ID геймпасса" value={gpInput}
               onChange={e => { setGpInput(e.target.value); if (isDirect) setSelectedDirectPass(null); }}
               readOnly={isDirect && !editing}
               disabled={frozen}
@@ -1123,11 +1127,12 @@ export default function OrderSheet({
             )}
           </div>
 
+          <span className="rb-label">Заметка команды</span>
           {/* Заметка есть и в правке: карточка заказа правится одним окном, а
               не «поля здесь, заметка в другом месте». Машинный аудит при этом
               сохраняется — сервер получает только человеческую часть. */}
           <input
-            value={note}
+            aria-label="Заметка команды" value={note}
             onChange={e => setNote(e.target.value)}
             disabled={frozen}
             placeholder={editing ? "Заметка: зачем правим, что не так" : "Заметка (опц.)"}

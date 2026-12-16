@@ -4,15 +4,15 @@ import { useRef, useState } from "react";
 import {
   Activity,
   CircleUserRound,
-  ClipboardList,
+  Layers,
   Copy,
-  Ellipsis,
+  Grid2x2,
   Plus,
   Search,
   Settings,
   ShieldAlert,
   ShoppingBag,
-  Sun,
+  LayoutDashboard,
   Ticket,
   Truck,
   Wallet,
@@ -22,18 +22,18 @@ import {
 import BottomSheet from "./BottomSheet";
 import { haptic } from "./haptics";
 import { C } from "./theme";
-import { SECTION_COLORS } from "@/lib/section-colors";
+
 
 type Screen = "dashboard" | "orders" | "wb" | "delivery" | "account" | "settings" | "system" | "economics" | "risks" | "rbxruby";
 
 const LEFT_TABS = [
-  { id: "dashboard" as const, label: "Сегодня", Icon: Sun },
-  { id: "orders" as const, label: "Заказы", Icon: ClipboardList },
+  { id: "dashboard" as const, label: "Сегодня", Icon: LayoutDashboard },
+  { id: "orders" as const, label: "Заказы", Icon: Layers },
 ];
 const RIGHT_TABS = [
   // 29.11.2026: «Доставка» WB нужна реже — её место занял «Автовыкуп» (RBXRUBY);
   // доставка открывается с главной.
-  { id: "rbxruby" as const, label: "Автовыкуп", Icon: Zap },
+  { id: "rbxruby" as const, label: "Выкуп", Icon: Zap },
 ];
 
 /** Что умеет центральная «＋». Обработчик — в TwaApp: он знает экраны. */
@@ -56,6 +56,7 @@ export function readRecentOrders(): string[] {
 }
 
 export default function BottomNav({
+  moreOpen, setMoreOpen,
   active,
   onChange,
   ordersBadge = 0,
@@ -63,6 +64,8 @@ export default function BottomNav({
   risksBadge = 0,
   onQuick,
 }: {
+  moreOpen: boolean;
+  setMoreOpen: React.Dispatch<React.SetStateAction<boolean>>;
   active: Screen;
   onChange: (screen: Screen) => void;
   ordersBadge?: number;
@@ -71,10 +74,10 @@ export default function BottomNav({
   risksBadge?: number;
   onQuick: (action: QuickAction) => void;
 }) {
-  const [moreOpen, setMoreOpen] = useState(false);
+
   const [quickOpen, setQuickOpen] = useState(false);
   const [recent, setRecent] = useState<string[]>([]);
-  /* Долгое нажатие на «＋» — сразу новый заказ, без меню: самое частое. */
+  /* Нажатие на «＋» — сразу новый заказ, без меню: самое частое. */
   const pressTimer = useRef<number | null>(null);
   const longPressed = useRef(false);
   function quick(action: QuickAction) {
@@ -83,7 +86,7 @@ export default function BottomNav({
     setMoreOpen(false);
     onQuick(action);
   }
-  const moreActive = active === "account" || active === "wb" || active === "settings" || active === "system" || active === "economics" || active === "risks";
+  const moreActive = active === "delivery" || active === "account" || active === "wb" || active === "settings" || active === "system" || active === "economics" || active === "risks";
 
   function navigate(screen: Screen) {
     if (screen !== active) haptic.select();
@@ -91,7 +94,7 @@ export default function BottomNav({
     onChange(screen);
   }
 
-  function renderTab({ id, label, Icon }: { id: "dashboard" | "orders" | "delivery" | "rbxruby"; label: string; Icon: typeof Sun }) {
+  function renderTab({ id, label, Icon }: { id: "dashboard" | "orders" | "delivery" | "rbxruby"; label: string; Icon: typeof LayoutDashboard }) {
     const selected = active === id;
     /* Счётчик доставок — на «Доставке». До 20.10 он висел на «Ещё». */
     const badge = id === "orders" ? ordersBadge : id === "delivery" ? dbsBadge : 0;
@@ -104,7 +107,7 @@ export default function BottomNav({
         onClick={() => navigate(id)}
       >
         <span className="twa-tab-icon">
-          <Icon size={21} strokeWidth={selected ? 2.2 : 1.8} style={id === "rbxruby" ? { color: SECTION_COLORS.rbxruby.accent } : undefined} />
+          <Icon size={21} strokeWidth={selected ? 2.2 : 1.8} />
           {badge > 0 && <b style={{ background: id === "delivery" ? C.accent : C.red }}>{badge > 99 ? "99+" : badge}</b>}
         </span>
         <span>{label}</span>
@@ -131,7 +134,13 @@ export default function BottomNav({
             </button>
           </div>
           {/* Разделы по смыслу, а не списком: контроль, деньги, магазин, система. */}
+          <button type="button" className="twa-more-row twa-press-sm" onClick={()=>{setMoreOpen(false); setRecent(readRecentOrders()); setQuickOpen(true);}}>
+            <span className="twa-more-icon"><Plus size={19}/></span><span><strong>Быстрые действия</strong><small>Прямой заказ, поиск, экспорт</small></span><span>›</span>
+          </button>
           <div className="twa-more-group">Контроль</div>
+          {active !== "rbxruby" && <button type="button" className="twa-more-row twa-press-sm" onClick={()=>{setMoreOpen(false);window.dispatchEvent(new Event("rbxruby:open"));}}>
+            <span className="twa-more-icon"><Zap size={19}/></span><span><strong>Пульт автовыкупа</strong></span><span>›</span>
+          </button>}
           <button type="button" className="twa-more-row twa-press-sm" onClick={() => navigate("risks")}>
             <span className="twa-more-icon is-red"><ShieldAlert size={19} /></span>
             <span><strong>Разобрать</strong><small>Отзывы, возвраты, просьбы — по заказам, в «Заказах»</small></span>
@@ -139,11 +148,9 @@ export default function BottomNav({
               ? <b className="twa-more-badge">{risksBadge > 99 ? "99+" : risksBadge}</b>
               : <span aria-hidden="true">›</span>}
           </button>
-          <div className="twa-more-group">Деньги</div>
-          <button type="button" className="twa-more-row twa-press-sm" onClick={() => navigate("economics")}>
-            <span className="twa-more-icon is-green"><Wallet size={19} /></span>
-            <span><strong>Экономика</strong><small>Прямые заказы, робуксы и бонусы</small></span>
-            <span aria-hidden="true">›</span>
+          <button type="button" className="twa-more-row twa-press-sm" onClick={() => navigate("delivery")}>
+            <span className="twa-more-icon"><Truck size={19}/></span><span><strong>Доставка WB</strong></span>
+            {dbsBadge>0 ? <b className="twa-more-badge">{dbsBadge}</b> : <span>›</span>}
           </button>
           <button type="button" className="twa-more-row twa-press-sm" onClick={() => navigate("account")}>
             <span className="twa-more-icon is-purple"><CircleUserRound size={19} /></span>
@@ -169,7 +176,7 @@ export default function BottomNav({
           </button>
           <button type="button" className="twa-more-row twa-press-sm" onClick={() => navigate("system")}>
             <span className="twa-more-icon"><Activity size={19} /></span>
-            <span><strong>Мониторинг</strong><small>Боты, мосты, деплой</small></span>
+            <span><strong>Система</strong><small>Боты, мосты, деплой</small></span>
             <span aria-hidden="true">›</span>
           </button>
         </div>
@@ -177,29 +184,27 @@ export default function BottomNav({
 
       <nav className="twa-liquid-tabbar is-five" aria-label="Основная навигация">
         {LEFT_TABS.map(tab => renderTab(tab))}
-        {/* «＋» — быстрые действия: тап открывает меню, долгое нажатие сразу
-            создаёт заказ. */}
+        {/* «＋» открывает новый заказ, удержание — быстрые действия. */}
         <button
           type="button"
           className="twa-fab twa-press"
-          aria-label="Быстрые действия"
+          aria-label="Создать заказ"
           aria-haspopup="dialog"
           onPointerDown={() => {
             longPressed.current = false;
             pressTimer.current = window.setTimeout(() => {
               longPressed.current = true;
               haptic.impact("medium");
-              quick({ kind: "create", mode: "manual" });
+              setMoreOpen(false); setRecent(readRecentOrders()); setQuickOpen(true);
             }, 450);
           }}
           onPointerUp={() => { if (pressTimer.current) window.clearTimeout(pressTimer.current); }}
+          onPointerCancel={() => { if (pressTimer.current) window.clearTimeout(pressTimer.current); }}
           onPointerLeave={() => { if (pressTimer.current) window.clearTimeout(pressTimer.current); }}
           onClick={() => {
             if (longPressed.current) { longPressed.current = false; return; }
             haptic.impact("light");
-            setMoreOpen(false);
-            setRecent(readRecentOrders());
-            setQuickOpen(true);
+            quick({ kind: "create", mode: "manual" });
           }}
         >
           <Plus size={26} strokeWidth={2.4} />
@@ -212,7 +217,7 @@ export default function BottomNav({
           onClick={() => { haptic.select(); setMoreOpen(open => !open); }}
         >
           <span className="twa-tab-icon">
-            <Ellipsis size={22} />
+            <Grid2x2 size={22} />
             {risksBadge > 0 && <b style={{ background: C.red }}>{risksBadge > 99 ? "99+" : risksBadge}</b>}
           </span>
           <span>Ещё</span>
@@ -221,7 +226,7 @@ export default function BottomNav({
 
       <BottomSheet open={quickOpen} onClose={() => setQuickOpen(false)} ariaLabel="Быстрые действия" className="twa-quick-sheet">
         <div className="twa-quick">
-          <div className="twa-quick-head"><b>Быстрые действия</b><small>Долгое нажатие на «＋» — сразу новый заказ</small></div>
+          <div className="twa-quick-head"><b>Быстрые действия</b><small>Нажатие на «＋» — сразу новый заказ</small></div>
           <div className="twa-quick-grid">
             <button type="button" className="twa-quick-tile is-primary twa-press-sm" onClick={() => quick({ kind: "create", mode: "manual" })}>
               <Plus size={22} /><b>Новый заказ</b><small>код ВБ, ник, пасс</small>

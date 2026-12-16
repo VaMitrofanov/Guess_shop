@@ -1,5 +1,6 @@
 "use client";
 
+import { Supplier } from "@/components/admin/overview/shift";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
@@ -71,6 +72,7 @@ export default function RbxrubyBoard() {
 
   return (
     <div className={st.board}>
+      <Supplier data={d} />
       {toast && <div role="status" className={cn(st.toast, toast.error && st.toastBad)}>{toast.text}</div>}
       {b.progress && <div role="status" className={st.toast}>Отправляем {b.progress.done} / {b.progress.total}…</div>}
 

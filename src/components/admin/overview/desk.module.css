@@ -1,0 +1,14 @@
+.system,.aside{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:16px;min-width:0;color:#f7f6ff;padding:clamp(14px,2vw,28px)}
+.system header,.system button,.group h2,.group>div,.auto{display:flex;gap:10px;align-items:center}
+.system h1{font-size:26px;font-weight:720;letter-spacing:-.04em}
+.system button{background:#302651;color:#cbbcff;border-radius:12px;padding:11px 16px;margin-left:auto;cursor:pointer}
+.group,.auto{background:#1b1c29;border:1px solid #303140;border-radius:18px;padding:18px;overflow-wrap:anywhere}
+.group h2,.auto{font-size:17px;font-weight:680}
+.group>div{padding:13px 0;font-size:14px;flex-wrap:wrap;border-bottom:1px solid #303140}
+.group>div:last-child{border:0;padding-bottom:0}
+.group b{margin-left:auto;text-align:right}
+.group b[data-ok=true]{color:#57dcad}
+.group b[data-ok=false]{color:#ffba67}
+.aside small,.aside time{color:#aaaac2;font-size:13px}
+.auto{background:linear-gradient(115deg,#7049ea,#3c218f);color:white;flex-wrap:wrap}
+.auto span{margin-left:auto;font-size:13px;font-weight:500}

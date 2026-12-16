@@ -22,7 +22,7 @@ import {
   Smartphone,
   Truck,
   Users,
-  Wallet,
+  Server,
   X,
   Zap,
 } from "lucide-react";
@@ -40,8 +40,8 @@ const PRIMARY_NAV = [
 
 const SECONDARY_NAV = [
   { href: "/admin/risks", icon: ShieldAlert, label: "Риски" },
-  { href: "/admin/wildberries/delivery", icon: Truck, label: "WB Доставка" },
-  { href: "/admin/economics", icon: Wallet, label: "Экономика" },
+  { href: "/admin/wildberries/delivery", icon: Truck, label: "Доставка WB" },
+  { href: "/admin/system", icon: Server, label: "Система" },
   { href: "/admin/partners/anton", icon: Handshake, label: "Антон" },
   { href: "/admin/activity", icon: Activity, label: "Журнал" },
   { href: "/admin/users", icon: Users, label: "Пользователи" },
@@ -51,7 +51,7 @@ const SECONDARY_NAV = [
   { href: "/admin/faq", icon: HelpCircle, label: "FAQ" },
 ];
 
-const NAV = [...PRIMARY_NAV, ...SECONDARY_NAV];
+const NAV = [PRIMARY_NAV[0], PRIMARY_NAV[1], PRIMARY_NAV[3], SECONDARY_NAV[1], SECONDARY_NAV[2], PRIMARY_NAV[2], SECONDARY_NAV[0], ...SECONDARY_NAV.slice(3)];
 
 function isActive(pathname: string, href: string) {
   return pathname === href || (href !== "/admin" && pathname.startsWith(href));
@@ -59,6 +59,7 @@ function isActive(pathname: string, href: string) {
 
 export default function AdminSidebar({ user }: { user: { name?: string | null; via?: "telegram" | "break-glass" } }) {
   const pathname = usePathname();
+  const [extra, setExtra] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   /* Открытые события «Рисков» (30.10.2026) — счётчик у пункта меню. */
   const [risksOpen, setRisksOpen] = useState(0);
@@ -106,12 +107,13 @@ export default function AdminSidebar({ user }: { user: { name?: string | null; v
       <aside className={styles.sidebar}>
         <div className={styles.brand}>
           <div className={styles.brandMark}><Shield size={18} /></div>
-          <div><strong>RobloxBank</strong><small>Control Center</small></div>
+          <div><strong>RobloxBank</strong></div>
         </div>
         <GlobalOrderSearch className={styles.searchButton} />
-        <div className={styles.sectionLabel}>Управление</div>
+        <div className={styles.sectionLabel}>Рабочее пространство</div>
         <nav className={styles.nav} aria-label="Разделы админки">
-          {NAV.map(({ href, icon: Icon, label, ...rest }) => {
+          {NAV.map(({ href, icon: Icon, label, ...rest }, index) => {
+            if (index >= 5 && !extra && !isActive(pathname,href)) return null;
             const active = isActive(pathname, href);
             return (
               <Link
@@ -128,11 +130,11 @@ export default function AdminSidebar({ user }: { user: { name?: string | null; v
               </Link>
             );
           })}
+          <button type="button" className={styles.navLink} aria-expanded={extra} onClick={()=>setExtra(v=>!v)}><Ellipsis size={17}/>{extra ? "Свернуть" : "Ещё разделы"}{!extra && risksOpen>0 && <span className={styles.navBadge}>{risksOpen}</span>}</button>
         </nav>
         <div className={styles.navSpacer} />
         <section className={styles.ecosystem}>
-          <strong>Единая экосистема</strong>
-          <p>Те же заказы, платежи и возвраты доступны в мобильной TWA.</p>
+
           <Link href="/twa" target="_blank"><Smartphone size={13} /> Открыть TWA <ExternalLink size={11} /></Link>
         </section>
         <div className={styles.profile}>
@@ -171,7 +173,7 @@ export default function AdminSidebar({ user }: { user: { name?: string | null; v
               className={cn(styles.mobileBottomLink, active && styles.mobileBottomLinkActive)}
             >
               <Icon aria-hidden="true" style={"color" in rest && rest.color ? { color: rest.color as string } : undefined} />
-              <span>{label}</span>
+              <span>{href === "/admin/rbxruby" ? "Авто" : label}</span>
             </Link>
           );
         })}

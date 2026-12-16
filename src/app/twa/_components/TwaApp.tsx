@@ -1,4 +1,6 @@
 "use client";
+import "./workspace.css";
+import { Ellipsis, Layers } from "lucide-react";
 import { useState, useEffect, useCallback, useRef } from "react";
 import dynamic from "next/dynamic";
 import BottomNav, { type QuickAction } from "./BottomNav";
@@ -76,7 +78,7 @@ const SCREEN_TITLES: Record<Screen, string> = {
   dashboard:  "Сегодня",
   orders:     "Заказы",
   wb:         "Wildberries",
-  delivery:   "WB Доставка",
+  delivery:   "Доставка WB",
   rbxruby:    "Автовыкуп",
   account:    "Антон",
   settings:   "Настройки",
@@ -118,6 +120,7 @@ export default function TwaApp() {
   const [risksBadge,          setRisksBadge]          = useState(0);
   /* Шапка экрана сжимается, когда лента заказов ушла с верха (событие шлёт
      OrdersScreen): дата и крупный заголовок не съедают экран при работе. */
+  const [moreOpen, setMoreOpen] = useState(false);
   const [compactTitle, setCompactTitle] = useState(false);
   useEffect(() => {
     const onCompact = (event: Event) => setCompactTitle(Boolean((event as CustomEvent<boolean>).detail));
@@ -439,12 +442,16 @@ export default function TwaApp() {
   }
 
   return (
-    <div className="twa-root twa-liquid-root" style={{
+    <div className="twa-root twa-liquid-root rb-app" data-screen={screen} style={{
       display: "flex", flexDirection: "column",
       background: C.bg,
       fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
       color: C.textPrimary,
     }}>
+      <header className="rb-header">
+        <button type="button" aria-label="Сегодня" onClick={()=>{setMoreOpen(false);setScreen("dashboard");}}><Layers size={19}/>RobloxBank</button>
+        <button type="button" aria-label="Разделы" aria-expanded={moreOpen} onClick={()=>setMoreOpen(v=>!v)}><Ellipsis size={21}/></button>
+      </header>
       {/* Title bar — doubles as a context zone: back chevron on drill-down
           screens, date otherwise. */}
       <div className={`twa-liquid-titlebar${compactTitle ? " is-compact" : ""}`}>
@@ -493,6 +500,7 @@ export default function TwaApp() {
       {/* Content */}
       <div className="twa-liquid-content" style={{ flex: 1, overflowY: "auto", WebkitOverflowScrolling: "touch" }}>
         {screen === "dashboard"  && <Dashboard      {...sp}
+          onAuto={() => setScreen("rbxruby")}
           onOpenOrders={(query, tab, editId) => { setOrderEditId(editId); setOrderQueryPreload(query ?? ""); setOrdersTabPreload(tab ?? ""); setScreen("orders"); }}
           onOpenInbox={() => { setWbTabPreload("reviews"); setScreen("wb"); }}
           onOpenDelivery={(focus) => { setDeliveryFocusPreload(focus ?? null); setDeliveryQueryPreload(""); setScreen("delivery"); }}
@@ -509,7 +517,7 @@ export default function TwaApp() {
       </div>
 
       {screen !== "rbxruby" && <RbxrubyDockTwa token={token!} />}
-      <BottomNav active={screen} onChange={(next) => {
+      <BottomNav moreOpen={moreOpen} setMoreOpen={setMoreOpen} active={screen} onChange={(next) => {
         // «Риски» с 19.11.2026 — срез «Разобрать» в «Заказах».
         if (next === "risks") { setOrderQueryPreload(""); setOrdersTabPreload("SIGNALS"); setScreen("orders"); return; }
         setScreen(next);

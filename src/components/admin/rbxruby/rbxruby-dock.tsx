@@ -35,7 +35,7 @@ export default function RbxrubyDock() {
   }, [load]);
   // Высота пульта → `--rbx-dock` на <html>: панель пачки, тосты и панель выкупа
   // поднимаются над ним, а не прячутся под него (29.11.2026).
-  const shown = Boolean(data?.configured) && !path?.startsWith("/admin/rbxruby");
+  const shown = open && Boolean(data?.configured) && !path?.startsWith("/admin/rbxruby");
   useEffect(() => {
     const root = document.documentElement;
     if (!shown) { root.style.removeProperty("--rbx-dock"); return; }
@@ -71,7 +71,12 @@ export default function RbxrubyDock() {
     return () => window.removeEventListener("keydown", onKey);
   }, [open]);
 
-  if (!data || !data.configured || path?.startsWith("/admin/rbxruby")) return null;
+  useEffect(() => {
+    const show = () => { void load(); setOpen(true); };
+    window.addEventListener("admin:buyout-panel", show);
+    return () => window.removeEventListener("admin:buyout-panel", show);
+  }, [load]);
+  if (!shown || !data) return null;
   const live = data.mode === "on" && !data.envOff;
   const left = secondsTo(data.nextTickAt, now);
 

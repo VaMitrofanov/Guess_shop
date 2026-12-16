@@ -1,5 +1,6 @@
 "use client";
 
+import { Supplier } from "@/components/admin/overview/shift";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { C } from "./theme";
 import { haptic } from "./haptics";
@@ -206,6 +207,7 @@ export function RbxrubyBoardTwa({ token }: { token: string }) {
   return (
     <div style={{ padding: "0 12px 96px", display: "flex", flexDirection: "column", gap: 12, color: C.textPrimary }}>
       <style>{CSS}</style>
+      <Supplier data={d} />
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
         <div role="group" aria-label="Режим" style={{ flex: 1, display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 4, padding: 4, borderRadius: 14, background: "rgba(255,255,255,0.06)" }}>
           <button type="button" aria-pressed={live} disabled={d.envOff || b.busy} className={arm === "on" ? "rbx-arm" : undefined}
@@ -226,11 +228,10 @@ export function RbxrubyBoardTwa({ token }: { token: string }) {
 
       {d.blocked && <div role="alert" style={{ padding: "10px 12px", borderRadius: 12, background: "rgba(255,69,58,0.14)", color: "#ff8a80", fontSize: 15, fontWeight: 650 }}>⛔ Автовыкуп стоит: {d.blocked}. {/лимит|потолок/.test(d.blocked) ? "Поднимите «Тратить в сутки до» в правилах." : "Пополните баланс RBXRUBY."}</div>}
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
         <div style={statBox}><span style={statLabel}>Сутки</span><b style={{ fontSize: 18 }}>{num(d.today.robux)} R$</b><span style={{ fontSize: 13, color: C.green }}>−{fmtUsd(d.today.saved)}</span></div>
         <div style={statBox}><span style={statLabel}>Лимит</span><b style={{ fontSize: 18 }}>{fmtUsd(spent)}</b>
           <span style={{ height: 4, borderRadius: 2, background: "rgba(255,255,255,0.1)" }}><span style={{ display: "block", height: 4, borderRadius: 2, background: "#64a8ff", width: `${d.settings.dailyUsd ? Math.min(100, (spent / d.settings.dailyUsd) * 100) : 0}%` }} /></span></div>
-        <div style={statBox}><span style={statLabel}>Баланс</span><b style={{ fontSize: 18 }}>{fmtUsd(d.balance)}</b><span style={{ fontSize: 13, color: C.textSecondary }}>в работе {d.active.length}</span></div>
       </div>
 
       {(board.budget.covers.count + board.budget.short.length) > 0 && (
@@ -689,7 +690,7 @@ export function RbxrubyDirectTwa({ token, orderId, code, onDone }: { token: stri
 /* ── Пульт над нижним меню (вариант C, 29.11.2026) ──────────────────────── */
 
 /**
- * Тонкая полоса над нижним меню на всех экранах: ●, курс, баланс, сегодня, экономия,
+ * Пульт в меню «Ещё»: ●, курс, баланс, сегодня, экономия,
  * «в работе», вкл/пауза. Нажатие — шторка с полной карточкой (раздел «Автовыкуп»).
  */
 export function RbxrubyDockTwa({ token }: { token: string }) {
@@ -734,7 +735,8 @@ export function RbxrubyDockTwa({ token }: { token: string }) {
     lastDone.current = key;
   }, [data]);
 
-  if (!data || !data.configured) return null;
+  if (!open) return null;
+  if (!data || !data.configured) return <BottomSheet open={open} onClose={()=>setOpen(false)} ariaLabel="Автовыкуп"><p style={{padding:20}}>Автовыкуп недоступен</p></BottomSheet>;
   const live = data.mode === "on" && !data.envOff;
   const toggle = async () => {
     const mode = live ? "off" : "on";
@@ -748,8 +750,9 @@ export function RbxrubyDockTwa({ token }: { token: string }) {
   return (
     <div style={{ flex: "0 0 auto", padding: "6px 12px 0", position: "relative", zIndex: 21 }}>
       <style>{CSS}</style>
+      <BottomSheet open={open} onClose={() => setOpen(false)} ariaLabel="Автовыкуп RBXRUBY">
       <div className={flash ? "rbx-flash" : undefined} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 8px 8px 14px", borderRadius: 16, background: "rgba(28,28,30,0.96)", border: "1px solid rgba(255,255,255,0.1)" }}>
-        <button type="button" onClick={() => { haptic.select(); setOpen(true); }} aria-label="Открыть автовыкуп RBXRUBY"
+        <button type="button" onClick={() => { haptic.select(); load(); }} aria-label="Обновить автовыкуп RBXRUBY"
           style={{ display: "flex", alignItems: "center", gap: 10, flex: 1, minWidth: 0, font: "inherit", background: "transparent", border: 0, color: C.textPrimary, textAlign: "left", padding: 0 }}>
           {live ? <span className="rbx-live" aria-hidden="true" /> : <span style={{ width: 9, height: 9, borderRadius: "50%", background: C.textTertiary, flex: "none" }} />}
           <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
@@ -767,7 +770,6 @@ export function RbxrubyDockTwa({ token }: { token: string }) {
           </button>
         )}
       </div>
-      <BottomSheet open={open} onClose={() => setOpen(false)} ariaLabel="Автовыкуп RBXRUBY">
         <RbxrubyBoardTwa token={token} />
       </BottomSheet>
     </div>

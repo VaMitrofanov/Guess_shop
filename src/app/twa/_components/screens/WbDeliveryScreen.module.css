@@ -169,3 +169,11 @@
 .buyoutGo:disabled{opacity:.3}
 .buyoutGo svg{width:15px}
 .buyoutForce{width:100%;min-height:40px;margin-top:7px;border:1px solid rgba(255,69,58,.25);border-radius:12px;color:#ff9a94;background:rgba(255,69,58,.09);font-size:12px;font-weight:750}
+.screen .hero,.screen .searchField,.screen .toolbar,.detailScreen>section{background:#1b1c29;border:1px solid #303140;border-radius:17px}
+.screen .heroNumbers{display:grid;grid-template-columns:minmax(0,1fr);gap:0}
+.screen .heroNumbers>button{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 2px;background:none;border:0;border-bottom:1px solid #303140;border-radius:0}
+.screen .heroNumbers>button strong{order:2;font-size:18px}
+.screen .heroNumbers>button small{font-size:14px;color:#ccc8dc}
+.screen .heroNumbers>button.numberActive,.screen .toolbar .tabActive{background:#342956;color:#c9baff;border-radius:10px}
+.screen .toolbar{padding:4px}
+.screen .heroSafety{font-size:11px;color:#aaaac2}

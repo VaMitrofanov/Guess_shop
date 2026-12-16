@@ -344,13 +344,17 @@ export default function OrderDossier({
   return (
     <aside className={styles.dossier} aria-label={`Досье заказа ${order.wbCode}`}>
       <div className={styles.dossierHead}>
+        <div className={styles.detailNav}>
+          <button type="button" aria-label="Закрыть досье" onClick={onClose}>‹ К списку</button>
+          {canOrderAction(order,"edit") && <button type="button" onClick={onEdit}>Редактировать заказ <kbd>I</kbd></button>}
+        </div>
         <div className={styles.dossierTitle}>
           <span className={styles.dossierCode}>{order.wbCode}</span>
           <span className={styles.badge} style={{ color: TONE_COLOR[LANE_META[lane].tone] }}>{LANE_META[lane].label}</span>
           {badge && <span className={styles.badge} style={{ color: TONE_COLOR[badge.tone] }}>{badge.label}</span>}
           <strong>{num(order.amount)} R$ клиенту</strong>
           {wait.state !== "none" && <WaitRing split={wait} size={54} steps={wait.state === "client" ? journey.steps.map(s => s.state) : null} />}
-          <button type="button" className={`${styles.btn} ${styles.dossierClose}`} onClick={onClose} aria-label="Закрыть досье">✕ Esc</button>
+
         </div>
         <div className={styles.dossierSub}>
           {order.robloxUsername ?? order.probableNick ?? "ник не указан"}
@@ -424,11 +428,6 @@ export default function OrderDossier({
               {action.action === "restore-to-buyout" && <kbd>R</kbd>}
             </button>
           )}
-          {/* Правка — рядом с главным действием: чаще всего в досье приходят
-              именно дописать ник или ID пасса, которого не нашёл поиск. */}
-          {canOrderAction(order, "edit") && (
-            <button type="button" className={styles.btn} onClick={onEdit}>{ORDER_ACTIONS.edit.icon} {ORDER_ACTIONS.edit.label} <kbd>I</kbd></button>
-          )}
           {/* 📨 Своя кнопка с 28.10.2026: в «Инструментах пасса» о ней не знали. */}
           {hasGamepassTool(order, "ask") && (
             <button type="button" className={styles.btn} onClick={() => {
@@ -481,7 +480,7 @@ export default function OrderDossier({
           </div>
         )}
 
-        <details key={order.id} style={{ margin: "12px 0" }}>
+        <details key={"history-"+order.id} style={{ margin: "12px 0" }}>
           <summary style={{ cursor: "pointer", padding: "9px 0", color: "var(--admin-muted)" }}>
             Путь покупателя и заметки{order.adminNote ? " · есть записи" : ""}
           </summary>
@@ -520,7 +519,7 @@ export default function OrderDossier({
         </details>
         {/* 🤖 RBXRUBY: хроника и ручные кнопки (28.11.2026). */}
         {["PENDING", "IN_PROGRESS", "ERROR", "COMPLETED"].includes(order.status) && (
-          <RbxrubyOrderBox key={order.id} orderId={order.id} orderStatus={order.status} rebuy={!!order.rebuyAt} onToast={onToast} onChanged={onChanged} onState={setRbxLive} />
+          <RbxrubyOrderBox key={"auto-"+order.id} orderId={order.id} orderStatus={order.status} rebuy={!!order.rebuyAt} onToast={onToast} onChanged={onChanged} onState={setRbxLive} />
         )}
       </div>
 

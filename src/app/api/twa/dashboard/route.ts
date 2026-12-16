@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { getBrowserSession } from "@/lib/browser-purchase";
 import { BUYOUT_LANE_SQL, BUYOUT_QUEUE_SQL, HELD_LIVE, ATTENTION_BUYOUT_HOURS, NEW_CUTOFF_HOURS, SILENT_REMINDERS } from "@/lib/order-queue";
 import { NOT_HELD_SQL } from "@/lib/order-hold";
+import { moscowDayStartUtc } from "@/lib/order-slices";
 import { loadFirstInLine } from "@/lib/first-in-line";
 import { loadPendingCodeOrders } from "@/lib/code-orders-pending";
 import { loadWbDeliveryQueueSnapshot } from "@/lib/wb-delivery-workflow";
@@ -92,7 +93,8 @@ let coreCache: { data: Awaited<ReturnType<typeof loadCore>>; ts: number } | null
 let coreInflight: Promise<Awaited<ReturnType<typeof loadCore>>> | null = null;
 
 async function loadCore() {
-  const [codes, laneRows, linkRows, errorRows, firstError, heldCount, heldOrders, dbs, firstInLine, codeOrders] = await Promise.all([
+  const dayStart = moscowDayStartUtc();
+  const [codes, laneRows, linkRows, errorRows, firstError, heldCount, heldOrders, dbs, firstInLine, codeOrders, completedToday] = await Promise.all([
     prisma.wbCode.groupBy({ by: ["denomination"], _count: { _all: true }, where: { isUsed: false, isTest: false } }),
 
     // Очередь выкупа по происхождению. `amount` в БД — чистые робуксы (то, что
@@ -159,8 +161,12 @@ async function loadCore() {
     loadFirstInLine().catch(() => null),
     // 🎟 Коды к выдаче — отдельный блок наверху главной (16.11.2026).
     loadPendingCodeOrders().catch(() => null),
+    prisma.wbOrder.count({ where: { isTest: false, status: "COMPLETED", OR: [
+      { completedAt: { gte: dayStart } },
+      { completedAt: null, updatedAt: { gte: dayStart } },
+    ] } }).catch(() => null),
   ]);
-  return { codes, laneRows, linkRows, errorRows, firstError, heldCount, heldOrders, dbs, firstInLine, codeOrders };
+  return { codes, laneRows, linkRows, errorRows, firstError, heldCount, heldOrders, dbs, firstInLine, codeOrders, completedToday };
 }
 
 function loadCoreCached() {
@@ -352,6 +358,7 @@ export async function GET(req: NextRequest) {
     inbox,
     vkNeedsHuman,
     dbs,
+    completedToday: core.completedToday,
     wbBalance,
     openClaims,
     // Пока WB догружается в фоне (холодный кэш), плашку «недоступен» не

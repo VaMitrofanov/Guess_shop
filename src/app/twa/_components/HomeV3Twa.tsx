@@ -6,7 +6,7 @@ import {
   Puzzle, RefreshCw, Search, Ticket, Undo2, Zap,
 } from "lucide-react";
 import { Shift } from "@/components/admin/overview/shift";
-import type { OverviewDiff } from "@/types/admin-overview";
+import type { Balance } from "@/components/admin/overview/shift";
 import { FavoriteIcon, RaiseIcon } from "@/components/icons/order-marks";
 import { favoriteCard, favoritesUrl, FAVORITES_HOME_LIMIT, type FavoriteOrderRow } from "@/lib/favorites-view";
 import type { FirstInLine } from "@/types/first-in-line";
@@ -49,13 +49,14 @@ export function HomeSearch({ onSearch }: { onSearch: (q: string) => void }) {
 }
 
 export default function HomeV3Twa({
-  token, queue, errors, diff, onQueue, onEdit, first, codes, wbClaims, awaitingPass, onSearch, onOpenWbClaims, onOpenAwaiting, onOpenFavorites, onChanged, renderSection,
+  token, queue, balance, done, onAuto, onQueue, onEdit, first, codes, wbClaims, awaitingPass, onSearch, onOpenWbClaims, onOpenAwaiting, onOpenFavorites, onChanged, renderSection,
 }: {
   token: string;
   queue: { orders: number; gross: number };
-  errors: number;
-  diff?: OverviewDiff;
-  onQueue: (target: "BUYOUT" | "ERROR") => void;
+  balance: Balance | null;
+  done?: number | null;
+  onAuto: () => void;
+  onQueue: (target: "BUYOUT" | "ALL" | "ATTENTION") => void;
   onEdit: (code: string, id: string) => void;
   first: FirstInLine | null;
   codes: PendingCodeOrders | null | undefined;
@@ -97,10 +98,11 @@ export default function HomeV3Twa({
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 18, color: C.textPrimary }}>
-      <Shift first={first} rbx={rbx} queue={queue} errors={errors} diff={diff}
-        go={target => { if (target === "AUTO") window.dispatchEvent(new Event("rbxruby:open")); else onQueue(target); }}
+    <div style={{ display: "flex", flexDirection: "column", gap: 11, color: C.textPrimary }}>
+      <Shift first={first} rbx={rbx} queue={queue} balance={balance} done={done}
+        go={target => { if (target === "AUTO") onAuto(); else onQueue(target); }}
         order={(code, id, edit) => edit ? onEdit(code, id) : onSearch(code)} />
+      <details className="rb-tools"><summary>Рабочие разделы · Коды {codes?.toIssueTotal ?? "—"} · Возвраты {wbClaims ?? "—"}</summary>
       {rbx?.configured && <details>
         <summary style={{ color: "#c8b9ff" }}>Сток и расчёт по курсу</summary>
         <RbxHeroTwa rbx={rbx} auth={auth} onSaved={setRbx} />
@@ -144,6 +146,7 @@ export default function HomeV3Twa({
         </div>
         {open && background.some((b) => b.id === open) && renderSection(open, background.find((b) => b.id === open)?.group ?? null)}
       </section>
+      </details>
     </div>
   );
 }

@@ -2486,7 +2486,7 @@ function BuyerHistory({ order, token, active, platform, shortName, onContact }: 
 
 /* ───────────── OrderCard — compact layout ───────────── */
 function OrderCard({
-  openSettings, onSettingsConsumed, order, token, currentTab, exiting, onRunAction, onSaveNote, onPurchaseDone, onToggleFavorite, onTogglePriority, onMoved, live: listPrice, solo, packDupIn,
+  compact, openSettings, onSettingsConsumed, order, token, currentTab, exiting, onRunAction, onSaveNote, onPurchaseDone, onToggleFavorite, onTogglePriority, onMoved, live: listPrice, solo, packDupIn,
 }: {
   order: Order;
   /** Тот же пасс стоит в другом заказе этой очереди — код того заказа. */
@@ -2497,6 +2497,7 @@ function OrderCard({
      рисует поиск по коду. Всё, что в ленте договаривает окружение (вкладка
      называет состояние, шапка аккордеона «Готово» — покупателя), здесь обязано
      быть на самой карточке. */
+  compact?: boolean;
   openSettings?: boolean;
   onSettingsConsumed?: () => void;
   solo?: boolean;
@@ -2514,16 +2515,16 @@ function OrderCard({
   const [moveOpen, setMoveOpen] = useState(false);
   const [holdOpen, setHoldOpen] = useState(false);
   const [rebuyOpen, setRebuyOpen] = useState(false);
-  const [editOpen, setEditOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(!!openSettings && canOrderAction(order,"edit"));
   const [splitOpen, setSplitOpen] = useState(false);
   /** Пасс, выбранный в списке пассов ника до открытия разбиения. */
   const [splitSeed, setSplitSeed] = useState<string | null>(null);
   const [rebindOpen, setRebindOpen] = useState(false);
   const [refundOpen, setRefundOpen] = useState(false);
   const [rejectOpen, setRejectOpen] = useState(false);
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(!!openSettings && canOrderAction(order,"edit"));
   const [sheetExpanded, setSheetExpanded] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(!!openSettings);
+  const [menuOpen, setMenuOpen] = useState(!!openSettings && !canOrderAction(order,"edit"));
   /* 📨 Инструкция покупателю — своя кнопка карточки (28.10.2026). Раньше
      пряталась в «Инструментах пасса», и о ней не знали. */
   const [instrOpen, setInstrOpen] = useState(false);
@@ -3127,6 +3128,16 @@ function OrderCard({
 
   return (
     <>
+    {compact ? <article className={`rb-record${exiting ? " twa-card-exit" : ""}`}>
+      <button type="button" onClick={() => { haptic.select(); setExpanded(true); }}>
+        <i><StatusIcon order={order}/></i>
+        <span><strong>{nick || order.wbCode}</strong>
+          <small>{order.heldAt ? "Заморожен" : feedFlag?.text ?? orderStateWord(order)?.text ?? (order.rbx?.auto ? "Автовыкуп" : verified ? "Готов" : tabBadge?.label ?? orderTabBadge(order)?.label ?? "В работе")} · {nick ? order.wbCode : sourceMeta?.label}</small>
+        </span>
+        <span><b>{order.amount.toLocaleString("ru-RU")} R$</b><small>{fmtAge(timeRef)}</small></span>
+      </button>
+      <button type="button" aria-label={`Настройка заказа ${order.wbCode}`} onClick={()=>{ haptic.select(); if(isEditable){setExpanded(true);setEditOpen(true);} else setMenuOpen(true); }}><SlidersHorizontal size={18}/></button>
+    </article> :
     <article
       className={`twa-glass-order${exiting ? " twa-card-exit" : ""}${railColor ? " has-rail" : ""}${isDoneState ? " is-done-state" : ""}${order.status === "COMPLETED" ? " is-bought" : ""}${verified && !railColor ? " is-ready" : ""}${order.rbx?.now ? ` ${RB_BUYNOW}` : ""}`}
       style={{ background: C.card, borderRadius: 16, overflow: "hidden", boxShadow: SHADOW.card, position: "relative" }}
@@ -3195,7 +3206,7 @@ function OrderCard({
         )}
       </div>
       {showWait && <WaitHair split={wait} />}
-    </article>
+    </article>}
 
     <ConfirmBuyoutSheet
       info={confirmOpen ? {
@@ -3281,6 +3292,10 @@ function OrderCard({
       </div>
 
       <div ref={sheetBodyRef} className="twa-os-head">
+        <div className="rb-detail-actions">
+          <button type="button" onClick={()=>{setExpanded(false); setSheetExpanded(false);}}>‹ К списку</button>
+          {isEditable && <button type="button" onClick={()=>setEditOpen(true)}><SlidersHorizontal size={15}/> Редактировать заказ</button>}
+        </div>
         <span className="twa-oc-top">
           <StatusIcon order={order} />
           {sourceMeta && <b style={{ color: sourceMeta.color }}>{sourceMeta.label}</b>}
@@ -3784,8 +3799,8 @@ function OrderCard({
         <OrderSheet
           token={token}
           initialTarget={orderToTarget(order)}
-          onDone={() => { setEditOpen(false); onMoved(); }}
-          onClose={() => setEditOpen(false)}
+          onDone={() => { setEditOpen(false); onSettingsConsumed?.(); onMoved(); }}
+          onClose={() => {setEditOpen(false); onSettingsConsumed?.();}}
         />
       )}
 
@@ -4153,6 +4168,7 @@ export default function OrdersScreen({
     return () => { alive = false; };
   }, [token]);
   const [query, setQuery] = useState(initialQuery ?? "");
+  const [fullList, setFullList] = useState(false);
   const [editTarget, setEditTarget] = useState(initialEditId);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
   useEffect(() => { setRecentSearches(loadRecentSearches("twa")); }, []);
@@ -5031,13 +5047,21 @@ export default function OrdersScreen({
         {/* «Создать заказ» переехал в центральную «＋» нижней панели (21.10):
             она видна с любого экрана и на любой глубине ленты. */}
 
+        {!query && <div className="rb-list-head"><strong>{data?.total ?? "…"} в списке</strong>
+          <button type="button" aria-pressed={fullList} onClick={()=>setFullList(v=>!v)}>{fullList ? "Компактно" : "Подробно"}</button>
+          <button type="button" onClick={()=>setFiltersOpen(true)}>Фильтры</button></div>}
+        {!query && <div className="rb-switch" role="group" aria-label="Очереди заказов">
+          {(["Все","Разбор","Готовы","Авто"] as const).map((label,i)=><button key={label} type="button"
+            aria-pressed={!signalsOn && [filter==="ALL" && !isAttentionView,isAttentionView || filter==="ATTENTION",filter==="BUYOUT" && rbxView==="manual",filter==="BUYOUT" && rbxView==="auto"][i]}
+            onClick={()=>{selectSlice(i===0 ? "ALL" : i===1 ? "ATTENTION" : "BUYOUT"); setRbxView(i===3?"auto":"manual");}}>{label}</button>)}
+        </div>}
         {/* Один ряд срезов вместо трёх этажей навигации. Срез назван глаголом:
             что вы собираетесь с этими заказами делать. Пустой срез из ряда
             уходит, но остаётся доступен из «Фильтров» — дочищенная очередь не
             должна делать старые заказы недостижимыми. Активный срез не прячем
             даже пустым: иначе экран прыгает под пальцем ровно в тот момент,
             когда работа закончена. */}
-        {!query && (
+        {!query && fullList && (
           <div className="twa-slice-row">
             <div className="twa-slice-scroll twa-no-scrollbar" ref={sliceRowRef}>
             {SLICES.filter(s => s.id === sliceId || (data?.counts?.[s.id] ?? 0) > 0 || !data).map(s => {
@@ -5131,7 +5155,7 @@ export default function OrdersScreen({
         {/* Шапка среза: сводка того среза, в котором вы стоите. Скроллится
             вместе с лентой — высоту тулбара не отбирает; при поиске её нет
             вовсе: ищут конкретный заказ, а не разбирают очередь. */}
-        {activeSlice && slicePayload && !query && !isAttentionView && (
+        {fullList && activeSlice && slicePayload && !query && !isAttentionView && (
           <div style={{ padding: "10px 0 2px" }}>
             <SliceTill
               slice={activeSlice}
@@ -5156,7 +5180,7 @@ export default function OrdersScreen({
         {/* ⚡ «Первым делом» — тот же блок, что на Главной: заказ, поднятый или
             возвращённый на перевыкуп, обязан быть виден и здесь, а не только
             местом в ленте. Перечитывается, когда в ленте меняется статус или ⚡. */}
-        {filter === "BUYOUT" && !query && (
+        {fullList && filter === "BUYOUT" && !query && (
           <div style={{ padding: "10px 16px 0", display: "flex", flexDirection: "column", gap: 10 }}>
             <FirstInLineBlock
               token={token}
@@ -5188,7 +5212,7 @@ export default function OrdersScreen({
         {/* Выкуп пока ручной: список ID геймпассов очереди нужен пачкой, а не по
             одному. У срезов кнопка живёт в подвале шапки; здесь она остаётся
             для вкладок из шторки фильтров, где шапки нет. */}
-        {!query && !activeSlice && EXPORTABLE_TABS.has(filter) && (
+        {fullList && !query && !activeSlice && EXPORTABLE_TABS.has(filter) && (
           <div style={{ padding: "10px 16px 0" }}>
             <button
               type="button"
@@ -5381,6 +5405,7 @@ export default function OrdersScreen({
                     order={order}
                     token={token}
                     onSettingsConsumed={() => setEditTarget(undefined)}
+                    compact={!fullList}
                     openSettings={editTarget === order.id}
                     currentTab={query ? orderToTab(order) : isAttentionView ? "ATTENTION" : filter}
                     live={liveMap[gpLiveKey(order)]}

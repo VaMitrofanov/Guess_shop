@@ -1,0 +1,64 @@
+/* Telegram safe area belongs to the brand bar only. Sheets render into body. */
+.rb-app.twa-liquid-root::before,.rb-app.twa-liquid-root::after{display:none}
+.rb-app{--rb-edge:#303140;--rb-muted:#aaaac2;--rb-panel:#1b1c29;--rb-accent:#b6a0ff}
+.rb-header,.rb-header button,.rb-list-head,.rb-detail-actions,.rb-record,.rb-record button,.rb-detail-actions button{display:flex;align-items:center;gap:9px}
+.rb-header{flex:none;justify-content:space-between;background:var(--rb-panel);border-bottom:1px solid var(--rb-edge);padding:calc(8px + var(--tg-safe-area-inset-top,0px) + var(--tg-content-safe-area-inset-top,0px)) 15px 8px}
+.rb-header button{font-size:16px;font-weight:750;min-height:34px}
+.rb-header button:first-child svg{background:#6944e9;width:30px;height:30px;padding:6px;border-radius:10px}
+.rb-header button:last-child{width:36px;justify-content:center;background:#282938;border-radius:12px}
+.rb-app .twa-liquid-content{width:100%;min-width:0}
+.rb-app .twa-liquid-titlebar,.rb-app .twa-liquid-titlebar.is-compact{display:flex;align-items:center;justify-content:space-between;gap:7px;padding:13px 16px 7px;border:none;background:none;backdrop-filter:none}
+.rb-app .twa-liquid-titlebar .twa-liquid-title{font-size:23px;line-height:1.2;font-weight:700;letter-spacing:-.04em;order:-1}
+.rb-app[data-screen=dashboard] .twa-title-search,.rb-app[data-screen=orders] .twa-title-search{display:none}
+.rb-app .twa-title-search{position:static;order:2;background:var(--rb-panel);color:var(--rb-accent)}
+.rb-app .twa-liquid-dashboard{padding:5px 15px 24px;gap:11px;max-width:640px;margin:auto;width:100%;min-width:0}
+.rb-app .twa-liquid-dashboard>form{flex:none;border:1px solid var(--rb-edge);height:43px!important;background:var(--rb-panel)!important}
+.rb-app .twa-liquid-dashboard>form:focus-within{border-color:var(--rb-accent)}
+.rb-app .twa-nav-zone{padding:0;background:var(--rb-panel);border-top:1px solid var(--rb-edge)}
+.rb-app .twa-liquid-tabbar.is-five{grid-template-columns:repeat(5,minmax(0,1fr));padding:8px 4px calc(10px + max(env(safe-area-inset-bottom,0px),var(--tg-content-safe-area-inset-bottom,0px)));border:0;border-radius:0;background:none;box-shadow:none;backdrop-filter:none}
+.rb-app .twa-tab{font-size:11px;color:var(--rb-muted);gap:4px}
+.rb-app .twa-tab.is-selected{color:var(--rb-accent);font-weight:700}
+.rb-app .twa-fab{width:48px;height:48px;border-radius:16px;margin-top:-8px;background:#6944e9;box-shadow:0 4px 14px #6944e948}
+.rb-app .twa-more-sheet{bottom:calc(100% + 6px);border-radius:20px;background:#101119;padding:14px;max-height:calc(100dvh - 154px);overflow:auto}
+.rb-app .twa-more-row{background:#1b1c29;border:1px solid #303140;padding:12px;border-radius:14px;margin-top:7px}
+.rb-app .twa-more-row small{font-size:12px}
+.rb-app .twa-more-icon{color:#b6a0ff;background:#302651}
+.rb-tools{color:#f7f6ff;font-size:14px;background:#1b1c29;border:1px solid #303140;border-radius:16px;padding:12px}
+.rb-tools[open]{display:flex;flex-direction:column;gap:12px}
+.rb-tools[open]>*+*{margin-top:10px}
+.rb-tools summary{font-weight:600;cursor:pointer;color:#c9baff}
+.rb-app .twa-orders-toolbar{background:#101119;padding:6px 14px;box-shadow:none;border:none}
+.rb-list-head{font-size:13px;margin:8px 0;color:var(--rb-accent)}
+.rb-list-head strong{margin-right:auto;color:white;font-size:15px}
+.rb-list-head button{min-height:34px}
+.rb-switch{display:grid;grid-template-columns:repeat(4,1fr);background:#1b1c29;border:1px solid #303140;gap:3px;border-radius:13px;padding:4px}
+.rb-switch button{border-radius:9px;font-size:13px;min-height:35px;color:var(--rb-muted);font-weight:600}
+.rb-switch button[aria-pressed=true]{background:#392d62;color:#d5caff}
+.rb-record{background:#1b1c29;padding:9px 11px;border:1px solid #303140;border-radius:15px;gap:6px;width:100%;min-width:0}
+.rb-record button:first-child{flex:1;min-width:0;text-align:left;min-height:46px;font-size:13px}
+.rb-record i,.rb-record button:last-child{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:11px;background:#2d2848}
+.rb-record button:last-child{width:40px;height:40px;color:#c7c3da;background:#101119}
+.rb-record span:nth-child(2){flex:1;min-width:0}
+.rb-record span:last-child{text-align:right}
+.rb-record strong,.rb-record small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rb-record small{font-size:12px;color:#aaaac2;margin-top:3px}
+.rb-detail-actions{justify-content:space-between;margin:4px 0 12px;font-size:14px}
+.rb-detail-actions button{color:#c8b9ff;min-height:40px}
+.rb-detail-actions button:last-child{padding:10px;background:#31264e;border-radius:12px}
+.twa-sheet-layer :is(.twa-form-sheet,.twa-order-sheet,.twa-filter-sheet,.twa-quick-sheet){background:#161722;color:#f7f6ff;border-radius:22px 22px 0 0;border:1px solid #303140}
+.twa-order-sheet .twa-os-group,.twa-order-sheet .twa-os-head,.rb-system>div>div:not(:first-child){border-color:#303140;background-color:#1b1c29}
+.rb-editor h2{font-weight:700;font-size:21px;letter-spacing:-.03em}
+.rb-editor :is(input,textarea,select){min-height:44px;background:#101119!important;border:1px solid #393a50!important;border-radius:12px!important;font-size:16px!important;color:#f7f6ff}
+.rb-editor :is(input,textarea,select):focus{outline:2px solid #b6a0ff}
+.rb-system>div{border-radius:18px;border:1px solid #303140}
+.rb-system>div:first-child{padding:16px!important}
+.rb-system>div>div{overflow-wrap:anywhere}
+@media(min-width:650px){.rb-app>.twa-liquid-content,.rb-app>.twa-liquid-titlebar,.rb-header,.rb-app>.twa-nav-zone{margin-inline:auto;width:min(100%,680px)}}
+.rb-editor .rb-label{font-size:13px;font-weight:640;color:#c8c6db;margin:3px 0 -6px}
+.rb-app.twa-liquid-root{background:#101119!important}
+.rb-app.twa-liquid-root::before,.rb-app.twa-liquid-root::after{content:none!important}
+.rb-app .rb-system>div>div:not(:first-child){background:transparent}
+.rb-app .rb-system>div{flex-shrink:0}
+.rb-app .twa-orders-toolbar .twa-orders-search-row{margin-bottom:0}
+.rb-app .twa-liquid-titlebar>div:not(.twa-liquid-title){white-space:nowrap}
+@media(max-width:365px){.rb-app .twa-liquid-titlebar .twa-liquid-title{font-size:20px}.rb-app .twa-liquid-titlebar>div:not(.twa-liquid-title){font-size:12px!important}.rb-record{padding:7px}.rb-record button:first-child{gap:6px}}

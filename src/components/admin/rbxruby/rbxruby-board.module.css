@@ -295,3 +295,10 @@ a.code:hover { text-decoration: underline; }
   .sellerBar { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .liveDot, .spinner, .progress > span, .armed { animation: none !important; } }
+.board{color:#f7f6ff;gap:14px}
+.board .card,.board .head,.board .searchRow{background:#1b1c29;border:1px solid #303140;border-radius:18px;padding:16px}
+.board .segment{background:#101119;border-radius:12px}
+.board .segOn{background:#342956;color:#c8b9ff}
+.board .row{border-color:#303140;border-radius:11px}
+.board .rowSel{background:#30284c}
+.board .card h2{font-size:17px;letter-spacing:-.02em}

@@ -154,3 +154,9 @@
 - Обзор смены и значки статусов — `src/components/admin/overview/shift.tsx` и
   `shift.module.css`. Проверять вместе с Dashboard, HomeV3Twa, OrdersScreen,
   TwaApp, overview-screen, home-v3 и orders-workspace ([описание](blocks/order-core.md#обзор-смены)).
+
+## Рабочие экраны владельцев
+
+- Общая сводка — `src/components/admin/overview/shift.tsx`. Сверять с `src/app/api/twa/dashboard/route.ts` и обзором админки.
+- Панели админки — `src/components/admin/overview/desk.tsx` и соседний `desk.module.css`. Системная панель также используется в `src/app/admin/(protected)/system/page.tsx`.
+- Общие стили TWA — `src/app/twa/_components/workspace.css`, подключены в TwaApp.

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type ComponentType, type ReactNode } from "react";
-import { Shift } from "./shift";
+import { Shift, type Balance } from "./shift";
 import shift from "./shift.module.css";
 import type { AdminOverview } from "@/types/admin-overview";
 import orderStyles from "../orders/orders.module.css";
@@ -59,6 +59,7 @@ export default function HomeV3({
 }) {
   const router = useRouter();
   const [rbx, setRbx] = useState<RbxrubyOverviewView | null>(null);
+  const [balance, setBalance] = useState<Balance | null>();
   const [claims, setClaims] = useState<number | null>(null);
   const [open, setOpen] = useState<HomeOpen>(null);
   const [moreOpen, setMoreOpen] = useState<string | null>(null);
@@ -70,10 +71,11 @@ export default function HomeV3({
     const load = () => fetch("/api/admin/rbxruby", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null)).then((x) => { if (alive && x) setRbx(x); }).catch(() => undefined);
     const loadWb = () => fetch("/api/twa/wb-summary", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null)).then((x) => { if (alive && x?.openClaims) setClaims(x.openClaims.total); }).catch(() => undefined);
+      .then((r) => (r.ok ? r.json() : null)).then((x) => { if (!alive) return; setBalance(x?.wbBalance ?? null); if (x?.openClaims) setClaims(x.openClaims.total); }).catch(() => { if (alive) setBalance(null); });
     void load(); void loadWb();
     const t = window.setInterval(load, 20_000);
-    return () => { alive = false; window.clearInterval(t); };
+    const wbTimer = window.setInterval(loadWb, 300_000);
+    return () => { alive = false; window.clearInterval(t); window.clearInterval(wbTimer); };
   }, []);
 
   const ids = useMemo(() => (first?.rows ?? []).map((r) => r.id), [first]);
@@ -93,7 +95,7 @@ export default function HomeV3({
   return (
     <div className={styles.home}>
       <header className={styles.head}>
-        <h1>Обзор смены</h1>
+        <div><h1>Обзор смены</h1><small>{new Date(overview.now).toLocaleDateString("ru-RU",{weekday:"long", day:"numeric", month:"long",timeZone:"Europe/Moscow"})} · МСК</small></div>
         <form className={styles.search} onSubmit={(e) => { e.preventDefault(); if (q.trim()) router.push(`/admin/orders?slice=ALL&q=${encodeURIComponent(q.trim())}`); }}>
           <Search size={18} aria-hidden="true" />
           <input value={q} onChange={(e) => setQ(e.target.value)} aria-label="Найти заказ" placeholder="Найти заказ: код WB, ник, пасс, DIR-…" />
@@ -104,10 +106,12 @@ export default function HomeV3({
       {creating && <div className={orderStyles.paletteScope}><NewOrderDialog onClose={() => setCreating(false)} onToast={onToast}
         onCreated={code => { setCreating(false); onChanged(); router.push("/admin/orders?slice=ALL&q=" + encodeURIComponent(code)); }} /></div>}
       <Shift desktop={overview} first={first} rbx={rbx} queue={overview.slices.slices.BUYOUT}
-        errors={overview.slices.slices.ERROR.orders} diff={overview.diff}
+        balance={balance}
         go={target => router.push(target === "AUTO" ? "/admin/rbxruby" : "/admin/orders?slice=" + target)}
         order={(code, id, edit) => router.push(`/admin/orders?slice=ALL&q=${encodeURIComponent(code)}&order=${encodeURIComponent(id)}${edit ? "&edit=1" : ""}`)} />
 
+      <details className={styles.tools}><summary>Рабочие разделы · Коды {codes?.toIssueTotal ?? "—"} · Возвраты {claims ?? "—"}</summary>
+      {rbx?.configured && <button type="button" className={styles.chip} onClick={()=>window.dispatchEvent(new Event("admin:buyout-panel"))}>Пульт автовыкупа</button>}
       {rbx?.configured && <details>
         <summary style={{ cursor: "pointer", color: "#c8b9ff" }}>Сток и расчёт по курсу</summary>
         <RbxHero rbx={rbx} onSaved={setRbx} onToast={onToast} />
@@ -142,6 +146,7 @@ export default function HomeV3({
         ))}
       </nav>
       {moreOpen && more.find((m) => m.id === moreOpen)?.node}
+      </details>
     </div>
   );
 }

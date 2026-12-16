@@ -6,7 +6,13 @@
 export {};
 
 const ENV = process.env.ADMIN_IDS;
+const originalQuietHours = process.env.ADMIN_QUIET_HOURS;
+beforeEach(() => {
+  process.env.ADMIN_QUIET_HOURS = "0-8";
+});
 afterEach(() => {
+  if (originalQuietHours === undefined) delete process.env.ADMIN_QUIET_HOURS;
+  else process.env.ADMIN_QUIET_HOURS = originalQuietHours;
   process.env.ADMIN_IDS = ENV;
   jest.resetModules();
 });
@@ -52,7 +58,7 @@ describe("тема по смыслу", () => {
 describe("получатели", () => {
   it("беседа есть — одно сообщение в нужную тему; тихое, если человеку делать нечего", async () => {
     const { adminTargets, adminTargetsForNotice } = await load(GROUP);
-    expect(await adminTargets("direct", { loud: true })).toEqual([
+    expect(await adminTargets("direct", { loud: true, now: new Date("2026-12-16T09:00:00Z") })).toEqual([
       { key: "-1001#12", chatId: "-1001", extra: { message_thread_id: 12 }, group: true },
     ]);
     const [quiet] = await adminTargetsForNotice({ marker: "done", zone: "DBS" });
@@ -80,7 +86,7 @@ describe("копии в личку общего аккаунта (@RobloxBank_PA
 
   it("важное со звуком — в беседу и копией в личку", async () => {
     const { adminTargets } = await load(WITH_DM);
-    const targets = await adminTargets("direct", { loud: true });
+    const targets = await adminTargets("direct", { loud: true, now: new Date("2026-12-16T09:00:00Z") });
     expect(targets.map((x) => x.chatId)).toEqual(["-1001", "555"]);
     expect(targets[1]).toMatchObject({ key: "555", group: false, extra: {} });
   });

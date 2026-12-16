@@ -213,7 +213,7 @@ export default function OrderEditor({
     <div className={styles.paletteBackdrop} onMouseDown={event => event.target === event.currentTarget && onClose()}>
       <div className={styles.ask} role="dialog" aria-modal="true" aria-label={`Правка заказа ${order.wbCode}`} style={{ maxWidth: 560 }}>
         <h3>
-          Правка заказа <span style={{ fontFamily: "ui-monospace, Menlo, monospace" }}>{order.wbCode}</span>
+          Настройки заказа <span style={{ fontFamily: "ui-monospace, Menlo, monospace" }}>{order.wbCode}</span>
         </h3>
         <p>
           {order.isDirectOrder ? "Прямой заказ · номинал привязан к оплате" : `Номинал ${num(order.amount)} R$ · пасс по номиналу ${num(expected)} R$`}

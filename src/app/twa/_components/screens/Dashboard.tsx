@@ -9,11 +9,10 @@ import {
   ExternalLink,
   RefreshCw,
   Ticket,
-  Wallet,
   Zap,
 } from "lucide-react";
 import { C } from "../theme";
-import { fmtAge } from "../age";
+
 import { haptic } from "../haptics";
 import { toast } from "../Toast";
 import type { PendingCodeOrders } from "@/lib/code-orders-pending";
@@ -44,7 +43,7 @@ import type { WbDeliveryFocus } from "./WbDeliveryScreen";
    открывает тот самый поиск.
    ───────────────────────────────────────────────────────────────────────── */
 
-type OrdersTab = "BUYOUT" | "AWAITING_LINK" | "STALE_LINK" | "ERROR" | "HELD" | "NEW" | "FAVORITES";
+type OrdersTab = "ALL" | "ATTENTION" | "BUYOUT" | "AWAITING_LINK" | "STALE_LINK" | "ERROR" | "HELD" | "NEW" | "FAVORITES";
 
 interface Lane {
   id: "WB" | "WB_DBS" | "DIRECT";
@@ -83,6 +82,7 @@ interface DashData {
   apiAvailable: boolean;
   tokenPresent?: boolean;
   /** 💰 Баланс кабинета WB (27.11.2026). `null` — WB не ответил. */
+  completedToday?: number | null;
   wbBalance?: { current: number; forWithdraw: number; currency: string; at: string } | null;
   /** ↩ Заявки на возврат WB, ждущие решения (27.11.2026). */
   openClaims?: { total: number; rows: { code: string; amount: number; status: string; reason: string | null; at: string }[] };
@@ -95,9 +95,6 @@ function robux(value: number) {
   return value.toLocaleString("ru-RU");
 }
 
-function rub(value: number) {
-  return `${value.toLocaleString("ru-RU")} ₽`;
-}
 
 /** Внешняя ссылка из ТВА: внутри Telegram — его браузером, иначе новой вкладкой. */
 function openExternal(url: string) {
@@ -118,11 +115,13 @@ function plural(count: number, one: string, few: string, many: string) {
 export default function Dashboard({
   token,
   onOpenOrders,
+  onAuto,
   onOpenInbox,
   onOpenDelivery,
 }: {
   token: string;
   onOpenOrders?: (query?: string, tab?: OrdersTab, editId?: string) => void;
+  onAuto: () => void;
   onOpenInbox?: () => void;
   onOpenDelivery?: (focus?: WbDeliveryFocus | null) => void;
   onCreateOrder?: (mode: "manual" | "direct") => void;
@@ -252,8 +251,9 @@ export default function Dashboard({
       <HomeV3Twa
         token={token}
         queue={buyout}
-        errors={errors.count}
-        diff={data.shift?.diff}
+        balance={data.wbBalance ?? null}
+        done={data.completedToday}
+        onAuto={onAuto}
         onQueue={openOrders}
         onEdit={(code, id) => onOpenOrders?.(code, undefined, id)}
         first={fil}
@@ -344,6 +344,7 @@ export default function Dashboard({
         ) : null}
       />
 
+      <details className="rb-tools"><summary>Очереди и события смены</summary>
       {/* ⏱ Старейшие в очереди — плитки «кольцо в эстафете» (30.11.2026): в кольце —
           сколько заказ уже у нас, под кодом серым — сколько был у покупателя. */}
       {(data.oldestQueue?.length ?? 0) > 0 && (
@@ -370,32 +371,6 @@ export default function Dashboard({
         </button>
       </div>
       <div className="twa-ori">
-        {/* 💰 Баланс кабинета WB — рубли, фиолетовым, с кошельком; ниже зелёным —
-            робуксы к выкупу. Две разные валюты рядом не должны путаться (владелец 27.11). */}
-        {data.wbBalance && (
-          <div className="twa-wb-balance" style={{
-            gridColumn: "span 2",
-            background: `linear-gradient(160deg, ${C.accent}38, rgba(41,34,57,0.85) 62%)`,
-            border: `1px solid ${C.accent}4d`, borderRadius: 18, padding: "10px 14px",
-            display: "flex", flexDirection: "column", gap: 4,
-          }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 15, fontWeight: 600, color: "#d9ccff" }}>
-                <Wallet size={17} aria-hidden="true" /> Кабинет WB
-              </span>
-              <span style={{ fontSize: 13, color: C.textSecondary }}>{fmtAge(data.wbBalance.at)} назад</span>
-            </div>
-            <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
-              <strong style={{ fontSize: 24, fontWeight: 700, letterSpacing: -0.4, color: C.textPrimary }}>
-                {Math.round(data.wbBalance.current).toLocaleString("ru-RU")}
-              </strong>
-              <span style={{ fontSize: 20, fontWeight: 600, color: C.textSecondary }}>₽</span>
-            </div>
-            <span style={{ fontSize: 14, color: C.textSecondary }}>
-              к выводу <b style={{ color: C.textPrimary }}>{rub(Math.round(data.wbBalance.forWithdraw))}</b>
-            </span>
-          </div>
-        )}
         <div className="twa-ori-till">
           <button type="button" className="twa-ori-till-main twa-press-sm" onClick={() => openOrders("BUYOUT")}>
             <span className="twa-ori-l">К выкупу{buyout.orders > 0 && <> · старейший <SpanChip since={buyout.oldestAt} /></>}</span>
@@ -523,12 +498,13 @@ export default function Dashboard({
               <strong>{robux(data.shift.diff.doneGross)}<small>R$</small></strong>
             </div>
             <div>
-              <span>Пришло</span>
-              <strong>{robux(data.shift.diff.paymentsRubles)}<small>₽</small></strong>
+              <span>Поступило</span>
+              <strong>{robux(data.shift.diff.arrived)}</strong>
             </div>
           </div>
         </section>
       )}
+      </details>
       <BuyoutFocus
         token={token}
         open={focusOpen}
@@ -537,7 +513,7 @@ export default function Dashboard({
         onChanged={() => void load()}
       />
       <div className="twa-home-footer">
-        Неделя · {rub(data.week.sum)} · {data.week.orders} {plural(data.week.orders, "заказ", "заказа", "заказов")} · {totalCodes} WB-{plural(totalCodes, "код", "кода", "кодов")} на складе
+        {totalCodes} WB-{plural(totalCodes, "код", "кода", "кодов")} на складе
       </div>
     </div>
   );

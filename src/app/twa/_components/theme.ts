@@ -9,27 +9,27 @@
 
 export const C = {
   /* Surfaces */
-  bg:         "#120f1c",
-  bgElevated: "rgba(31,25,45,0.90)",
-  card:       "rgba(41,34,57,0.76)",
+  bg:         "#101119",
+  bgElevated: "#212232",
+  card:       "#1b1c29",
   cardTop:    "rgba(255,255,255,0.065)",
   elevated:   "rgba(255,255,255,0.10)",
   hairline:   "rgba(255,255,255,0.09)",
   border:     "rgba(255,255,255,0.12)",
 
   /* Text */
-  textPrimary:   "#f7f5ff",
-  textSecondary: "#aaa4b8",
-  textTertiary:  "#777181",
+  textPrimary:   "#f7f6ff",
+  textSecondary: "#aaaac2",
+  textTertiary:  "#9696b2",
   muted:         "#575161",
 
   /* Accents — iOS system palette */
-  accent: "#a78bfa",
-  green:  "#30d158",
-  red:    "#ff453a",
+  accent: "#b6a0ff",
+  green:  "#57dcad",
+  red:    "#ff8595",
   yellow: "#ffd60a",
-  orange: "#ff9f0a",
-  blue:   "#0a84ff",
+  orange: "#ffba67",
+  blue:   "#83c6ff",
   /* ❄️ Заморозка заказа. iOS systemCyan — единственный незанятый оттенок:
      зелёный уже WB и «К выкупу», синий — прямой, оранжевый — Авито, красный —
      ошибка, жёлтая звезда — избранное. Заморозка обязана читаться с одного
@@ -46,7 +46,7 @@ export const C = {
 export const RADIUS = { sm: 11, md: 14, lg: 17, xl: 22, pill: 999 } as const;
 
 export const SHADOW = {
-  card: "0 1px 0 rgba(255,255,255,0.06) inset, 0 14px 34px rgba(3,0,12,0.18)",
+  card: "inset 0 0 0 1px #303140",
   pop:  "0 18px 50px rgba(3,0,12,0.42)",
 } as const;
 

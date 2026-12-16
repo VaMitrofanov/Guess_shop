@@ -1037,7 +1037,7 @@ function Showcase({ showcase }: { showcase: AdminOverview["showcase"] }) {
       <span>Эквайринг <b>{num(Math.round(showcase.netKopecks30d / 100))} ₽</b> нетто</span>
       <span>Профили <b>{num(showcase.users)}</b> <b className={styles.toneGreen}>+{showcase.users30d}</b></span>
       <span className={styles.spacer} />
-      <Link className={styles.showLink} href="/admin/economics">Экономика <ChevronRight size={13} aria-hidden="true" /></Link>
+
     </section>
   );
 }

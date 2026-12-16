@@ -1,4 +1,5 @@
 "use client";
+import { OrderAside } from "../overview/desk";
 import { StatusIcon } from "@/components/admin/overview/shift";
 import { SlidersHorizontal } from "lucide-react";
 import BasketChip from "./basket-chip";
@@ -95,6 +96,7 @@ export default function OrdersWorkspace({
   const router = useRouter();
 
   const [slice, setSlice] = useState<string>(initialSlice);
+  const [fullList, setFullList] = useState(initialMode === "table");
   const [mode, setMode] = useState<Mode>(initialMode);
   const [density, setDensity] = useState<"cozy" | "compact">("cozy");
   const [query, setQuery] = useState(initialQuery);
@@ -152,11 +154,11 @@ export default function OrdersWorkspace({
     return () => media.removeEventListener("change", sync);
   }, []);
 
-  /* Досье первого заказа — сразу (20.10.2026). В режиме «Список» на широком
-     экране правая половина стояла пустой («Выберите заказ»), пока не кликнешь.
-     Открываем один раз на срез: закрытое досье само не возвращается. */
+  // Компактный список открывает досье только по выбору пользователя.
   const autoOpenedFor = useRef<string | null>(null);
   const modeRef = useRef(mode);
+  const detailedRef = useRef(fullList);
+  useEffect(() => { detailedRef.current = fullList; }, [fullList]);
   useEffect(() => { modeRef.current = mode; }, [mode]);
 
   const undoRef = useRef<null | (() => void)>(null);
@@ -251,7 +253,7 @@ export default function OrdersWorkspace({
       if (!append) setRbxSplit(data.rbxSplit ?? null);
       setLoadedAt(Date.now());
       if (!append) setCursor(0);
-      if (!append && data.orders.length > 0 && modeRef.current === "split" && autoOpenedFor.current !== slice
+      if (!append && data.orders.length > 0 && detailedRef.current && modeRef.current === "split" && autoOpenedFor.current !== slice
           && !window.matchMedia("(max-width: 1050px)").matches) {
         autoOpenedFor.current = slice;
         setOpenId(prev => prev ?? data.orders[0].id);
@@ -890,13 +892,25 @@ export default function OrdersWorkspace({
 
   // Две панели — только там, где для них есть ширина. На телефоне досье
   // открывается поверх ленты, а «Таблицы» просто нет.
-  const twoPane = mode === "split" && !isPhone;
-  const showDossier = !!openOrder && (mode === "split" || isPhone);
+  const twoPane = (!fullList || mode === "split") && !isPhone;
+  const showDossier = !!openOrder && (!fullList || mode === "split" || isPhone);
   const split = twoPane || showDossier;
-  const asCards = isPhone || mode === "split";
+  const asCards = !fullList || isPhone || mode === "split";
 
   return (
     <div className={styles.workspace} data-density={density}>
+      <div className={styles.queueHead}><h1>Заказы <span>{total}</span></h1>
+        <input type="search" aria-label="Найти заказ" placeholder="Код, ник или пасс" value={query} onChange={e=>{setQuery(e.target.value);setOpenId(null);setSlice("ALL");setNarrow({});}}/>
+        <button type="button" className={styles.chip} onClick={()=>setFiltersOpen(true)}>Фильтры</button>
+        <button type="button" className={styles.chip} aria-pressed={fullList} onClick={()=>setFullList(v=>!v)}>{fullList ? "Компактно" : "Подробно"}</button>
+        <button type="button" className={styles.chipPrimary} onClick={()=>setCreateOpen(true)}>＋ Новый заказ</button>
+      </div>
+      <div className={styles.quickTabs} role="group" aria-label="Очереди заказов">
+        {["Все","Разбор","Готовы","Авто"].map((label,i)=><button type="button" key={label}
+          aria-pressed={[slice==="ALL",slice==="ATTENTION",slice==="BUYOUT" && rbxView==="manual",slice==="BUYOUT" && rbxView==="auto"][i]}
+          onClick={()=>{setQuery("");setSlice(i===0?"ALL":i===1?"ATTENTION":"BUYOUT");setNarrow({});setRbxView(i===3?"auto":"manual");setOpenId(null);}}>{label}</button>)}
+      </div>
+      {fullList && <>
       <header className={styles.bar}>
         <div className={styles.slices} role="tablist" aria-label="Срезы заказов">
           {SLICE_META.map(item => (
@@ -939,9 +953,7 @@ export default function OrdersWorkspace({
         >
           {density === "cozy" ? "Просторно" : "Плотно"}
         </button>
-        <button type="button" className={`${styles.chip} ${styles.chipPrimary}`} onClick={() => setCreateOpen(true)}>
-          + Заказ
-        </button>
+
       </header>
 
       {currentSlice && (
@@ -957,6 +969,7 @@ export default function OrdersWorkspace({
         />
       )}
 
+      </>}
       {/* ❄️ Подвкладки «Заморожены» по причине (30.10.2026). */}
       {slice === "HELD" && !query.trim() && (
         <div className={styles.narrowRow} role="group" aria-label="Причина заморозки">
@@ -991,7 +1004,7 @@ export default function OrdersWorkspace({
       {/* ⚡ «Первым делом» — тот же блок, что на «Обзоре»: поднятый или
           возвращённый на перевыкуп заказ обязан быть виден и здесь, а не только
           местом в ленте. При поиске и сужении его нет: там ищут конкретное. */}
-      {slice === "BUYOUT" && !query.trim() && narrowChips.length === 0 && (
+      {fullList && slice === "BUYOUT" && !query.trim() && narrowChips.length === 0 && (
         <div style={{ marginBottom: 12, display: "flex", flexDirection: "column", gap: 12 }}>
           <FirstInLinePanel
             refreshSignal={firstSignal}
@@ -1006,7 +1019,7 @@ export default function OrdersWorkspace({
       )}
 
       {/* ✋/🤖 Кто выкупает (30.11.2026): по умолчанию — только то, что RBXRUBY сам не возьмёт. */}
-      {rbxActive && rbxSplit && (
+      {fullList && rbxActive && rbxSplit && (
         <div className={styles.rbxSplit} role="group" aria-label="Кто выкупает">
           {([
             ["manual", "✋ Руками", rbxSplit.manual, "RBXRUBY их не выкупит — берите эти"],
@@ -1098,7 +1111,7 @@ export default function OrdersWorkspace({
             : (
               <div className={styles.cards}>
                 {orders.map((order, index) => (
-                  <QueueCard
+                  <QueueCard compact={!fullList}
                     key={order.id}
                     order={order}
                     index={index}
@@ -1150,15 +1163,7 @@ export default function OrdersWorkspace({
           />
         )}
 
-        {twoPane && !openOrder && (
-          <div className={styles.dossier}>
-            <div className={styles.dossierEmpty}>
-              <strong>Выберите заказ</strong>
-              <span>Клик по строке или <b>↵</b> откроет досье рядом с очередью — список останется на месте.</span>
-              <span>Разбирать очередь удобнее с клавиатуры: <b>J</b> и <b>K</b> ходят по заказам, <b>?</b> покажет остальное.</span>
-            </div>
-          </div>
-        )}
+        {twoPane && !openOrder && <OrderAside/>}
       </div>
 
       {selected.size > 0 && (
@@ -1625,8 +1630,9 @@ function OrderRow({
 /* ── Карточка очереди ─────────────────────────────────────────────────────── */
 
 function QueueCard({
-  order, index, live, packDupIn, selected, cursor, open, busy, leaving, onOpen, onPrimary, onPriority, onEdit,
+  compact, order, index, live, packDupIn, selected, cursor, open, busy, leaving, onOpen, onPrimary, onPriority, onEdit,
 }: {
+  compact: boolean;
   order: AdminOrder;
   index: number;
   live?: LiveCheck;
@@ -1647,6 +1653,16 @@ function QueueCard({
   const action = primaryActionFor(order, live);
   const basis = ageBasis(order);
   const wait = waitSplit(order);
+
+  if (compact) return <article data-order-index={index} className={styles.record} data-open={open}>
+    <button type="button" onClick={onOpen}>
+      <i><StatusIcon order={order}/></i>
+      <span><strong>{order.robloxUsername ?? order.probableNick ?? order.wbCode}</strong><small>{LANE_META[lane].label} · {order.wbCode}</small><small className={styles.narrowStatus}>{flag?.text ?? orderStateWord(order)?.text ?? badge?.label ?? "В работе"}</small></span>
+      <em style={{color:TONE_COLOR[flag?.tone ?? badge?.tone ?? "accent"]}}>{flag?.text ?? orderStateWord(order)?.text ?? badge?.label ?? (order.rbx?.auto ? "Автовыкуп" : "В работе")}</em>
+      <span><b>{num(order.amount)} R$</b><small>{fmtAge(basis)}</small></span>
+    </button>
+    <button type="button" aria-label={`Править заказ ${order.wbCode}`} onClick={onEdit}><SlidersHorizontal size={17}/></button>
+  </article>;
 
   return (
     <div

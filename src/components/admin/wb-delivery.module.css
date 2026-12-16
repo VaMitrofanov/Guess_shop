@@ -155,3 +155,9 @@
 .buyoutActions svg { width: 14px; }
 .buyoutForce { flex: 0 0 auto!important; padding: 0 12px; color: #ffb3b3!important; background: rgba(255,90,90,.12)!important; }
 @media (max-width:767px){ .buyoutPreview { grid-template-columns: 1fr; } .buyoutInputs { flex-direction: column; } .buyoutActions { flex-direction: column; } }
+.workspace{--line:#303140;--panel:#1b1c29;--muted:#aaaac2;color:#f7f6ff}
+.workspace .commandBar,.workspace .metrics article,.workspace .detail,.workspace .orderCard{border-radius:17px;background:#1b1c29;border-color:#303140}
+.workspace .syncButton,.workspace .orderCardActive{background:#392d62;color:#d9ccff;border-color:#7858de}
+.workspace .metrics strong{font-size:25px;letter-spacing:-.03em}
+.workspace .metrics small{font-size:13px}
+@media(max-width:1050px){.workspace .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}

@@ -1,4 +1,5 @@
 "use client";
+import { CircleCheck, CircleAlert } from "lucide-react";
 import { C } from "../theme";
 import { useEffect, useState, useCallback } from "react";
 import { haptic } from "../haptics";
@@ -57,7 +58,7 @@ function ServiceRow({ svc, last }: { svc: ServiceCheck; last: boolean }) {
       borderBottom: last ? "none" : `1px solid ${C.border}`,
     }}>
       <Pulse ok={svc.ok} />
-      <span style={{ fontSize: 15, color: "#e5e5ea", flex: 1 }}>{svc.name}</span>
+      <span style={{ fontSize: 15, color: "#e5e5ea", flex: 1 }}>{{"Web":"Сайт","Guide":"Гид","VK Bot":"ВКонтакте","TG Bot":"Telegram"}[svc.name] ?? svc.name}</span>
       <span style={{ fontSize: 14, color: svc.ok ? C.green : C.red, fontVariantNumeric: "tabular-nums" }}>
         {svc.ok ? `${svc.ms}ms` : "offline"}
       </span>
@@ -151,7 +152,7 @@ export default function SystemScreen({ token }: { token: string }) {
   const allOk = data.services.every(s => s.ok);
 
   return (
-    <div style={{ padding: "16px 16px 32px", display: "flex", flexDirection: "column", gap: 20, overflowY: "auto", height: "100%" }}>
+    <div className="rb-system" style={{ padding: "16px 16px 32px", display: "flex", flexDirection: "column", gap: 20, overflowY: "auto", height: "100%" }}>
       <style>{`
         @keyframes pulse-green { 0%,100%{opacity:1} 50%{opacity:0.5} }
         @keyframes pulse-red   { 0%,100%{opacity:1} 50%{opacity:0.3} }
@@ -165,7 +166,7 @@ export default function SystemScreen({ token }: { token: string }) {
         borderRadius: 14, padding: "12px 16px",
       }}>
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <span style={{ fontSize: 20 }}>{allOk ? "✅" : "⚠️"}</span>
+          {allOk ? <CircleCheck color={C.green}/> : <CircleAlert color={C.red}/>}
           <div>
             <div style={{ fontSize: 15, fontWeight: 600, color: allOk ? C.green : C.red }}>
               {allOk ? "Все системы работают" : "Есть проблемы"}

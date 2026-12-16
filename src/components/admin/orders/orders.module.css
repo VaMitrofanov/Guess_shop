@@ -931,3 +931,44 @@
 .rbxMark, .rbxMarkAuto { display: block; font-size: 12px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rbxMark { color: var(--o-muted, #8a8a94); }
 .rbxMarkAuto { color: #9db2ff; }
+
+.workspace,.paletteScope{--o-line:#303140;--o-accent:#b6a0ff;--o-muted:#aaaac2;--o-green:#57dcad;--o-red:#ff8595;--o-orange:#ffba67}
+.workspace{background:#101119;color:#f7f6ff}
+.queueHead,.quickTabs,.detailNav,.record,.record button{display:flex;align-items:center;gap:9px}
+.queueHead{padding:20px 18px 12px;flex-wrap:wrap}
+.queueHead h1{font-size:24px;margin-right:auto}
+.queueHead h1 span{font-size:13px;color:#b6a0ff}
+.queueHead input,.queueHead button{background:#1b1c29;border:1px solid #303140;border-radius:12px;min-height:40px;padding:8px 12px;font-size:14px;min-width:0}
+.queueHead .chipPrimary{background:#6944e9;color:white;font-weight:650}
+.quickTabs{padding:4px;background:#1b1c29;border-radius:13px;border:1px solid #303140;margin:0 18px 14px;align-self:flex-start;gap:3px}
+.quickTabs button{padding:9px 17px;border-radius:10px;color:#aaaac2;font-size:13px;font-weight:600;text-align:center;flex:1}
+.quickTabs button[aria-pressed=true],.detailNav button:last-child{background:#342956;color:#d5caff}
+.listPane{container-type:inline-size}
+.cards{gap:0;margin:0 12px 18px;background:#1b1c29;border-radius:18px;padding:4px 10px;border:1px solid #303140}
+.record{min-width:0;padding:10px 4px;gap:7px}
+.record+.record{border-top:1px solid #303140}
+.record[data-open=true]{background:#292240;border-radius:10px}
+.record button:first-child{min-width:0;flex:1;font-size:14px;text-align:left}
+.record i,.record button:last-child{flex:none;display:grid;place-items:center;width:38px;height:38px;border-radius:11px;background:#30284c}
+.record button:last-child{background:#101119;color:#c8bfde;width:40px;height:40px}
+.record button:last-child:hover{background:#493776}
+.record span:nth-child(2){min-width:0;flex:1}
+.record span:last-child{text-align:right}
+.record small,.record strong,.record em{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.record em{max-width:32%;font-size:12px;background:#ffffff09;padding:5px 7px;border-radius:8px;font-style:normal}
+.record small{color:#aaaac2;font-size:12px;margin-top:4px}
+.detailNav{justify-content:space-between;margin-bottom:12px}
+.detailNav button{font-size:14px;font-weight:600;color:#b6a0ff;border-radius:10px;padding:9px}
+.dossier,.ask,.palette{background:#1b1c29;color:#f7f6ff;border-color:#303140}
+.dossierHead{background:#1b1c29}
+.dossierSub{color:#d1cce0;font-size:15px}
+.ask{border-radius:20px;padding:20px}
+.ask h3{font-size:21px;font-weight:700;letter-spacing:-.03em}
+.ask :is(input,textarea,select){background:#101119;min-height:42px;font-size:16px;color:#f7f6ff;border:1px solid #393a50;border-radius:12px;padding:9px}
+.ask .btnPrimary{background:#6944e9;color:white}
+@container(max-width:480px){.record em{display:none}.record button:first-child{font-size:13px}.record i{width:31px}}
+@media(min-width:900px){.workspace .panes[data-split="1"]{grid-template-columns:minmax(360px,1.6fr) minmax(330px,1fr)}.workspace .panes[data-split="1"]:has(.dossier){grid-template-columns:minmax(340px,38%) minmax(0,1fr)}}
+@media(max-width:900px){.queueHead{padding:12px;gap:6px}.queueHead h1{font-size:19px}.queueHead input{order:3;width:100%;font-size:16px}.quickTabs{margin:0 12px 12px;align-self:stretch}.quickTabs button{padding:9px 2px}.queueHead button{font-size:12px;padding:6px}.queueHead .chipPrimary{order:1}.queueHead .chip{order:4}.queueHead input{flex:1 0 100%}}
+.record .narrowStatus{display:none;color:#cbbaff}
+@container(max-width:480px){.record .narrowStatus{display:block}}
+@media(max-width:1050px){.workspace .panes[data-split="1"]{grid-template-columns:minmax(0,1fr)}}
