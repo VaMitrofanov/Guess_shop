@@ -31,6 +31,7 @@ import { reconcileNoticeLine, runWbSalesReconcile } from "../shared/wb-sales-rec
 import { notifyWbReconcile } from "../shared/wb-delivery-admin-notify";
 import { questionsAutoreplyEnabled, runWbQuestionsSweep } from "../shared/wb-questions-sweep";
 import { runSupportHarvest } from "../shared/support-ai-harvest";
+import { queueAdminDigest } from "../shared/admin-digest";
 import { adminTargets, type AdminTopic } from "../shared/admin-route";
 import { flushPaOutbox, paDeskClient, paDeskMode, runPaDeskSweep } from "./pa-desk-worker";
 import { applyPaQuickPlan, dumpPaQuickReplies, syncPaQuickReplies } from "./pa-quick-replies";
@@ -219,9 +220,7 @@ export function startAutoWorkers(bot: Telegraf): void {
   // ищем на аккаунте пасс на сумму или набор из выставленных (`gp-autopickup.ts`).
   const autopickup = () => runGpAutopickup(db, {
     sendBuyer: (user, text, wbCode) => sendBuyerAnywhere(db, user, text, wbCode),
-    feed: async (html) => {
-      await Promise.allSettled((await adminTargets("feed", { loud: false })).map((t) => tgSend(t.chatId, html, { parse_mode: "HTML", ...t.extra })));
-    },
+    feed: (html) => queueAdminDigest(db, html),
   }).then((r) => { if (r.attached || r.sets) console.log("[gp-autopickup]", JSON.stringify(r)); })
     .catch((e) => console.error("[gp-autopickup] tick:", e instanceof Error ? e.message : e));
   setTimeout(autopickup, 240_000);

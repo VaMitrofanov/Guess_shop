@@ -21,7 +21,7 @@ import { botAttachReferral, botCodeOrder, botCodesView, botOrderKey, botRevealCo
 import { storeReviews } from "../shared/wb-reviews-feed";
 import { flushAdminDigest } from "../shared/admin-digest";
 import { adminTargets } from "../shared/admin-route";
-import { tgSend } from "../shared/notify";
+import { tgDeliveryOutcome, tgSend } from "../shared/notify";
 import { fetchGateFeedbacks } from "../shared/wb-delivery-api";
 import { loadKeyOutcomes, recordKeyOutcome, setKeyOutcomeSink, summarizeKeyOutcomes } from "../shared/key-outcomes";
 import { watchKeyRefusals } from "../shared/key-refusal-notice";
@@ -268,7 +268,7 @@ function startCodesWorkers(): void {
     void flushAdminDigest(db as never, async (text) => {
       const targets = await adminTargets("feed", { loud: false });
       const results = await Promise.allSettled(targets.map((t) => tgSend(t.chatId, text, { parse_mode: "HTML", ...t.extra })));
-      return results.some((r) => r.status === "fulfilled");
+      return results.some((r) => r.status === "fulfilled" && tgDeliveryOutcome(r.value) === "delivered");
     }).then((n) => { if (n) console.log(`[admin-digest] отправлено строк: ${n}`); })
       .catch((error) => console.warn("[admin-digest]", (error as Error)?.message));
   }, 60_000);

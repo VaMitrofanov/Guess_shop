@@ -4560,7 +4560,7 @@ async function handleVkDirectSubmit(ctx: MessageContext, vkUserId: number): Prom
   // Цена пасса в карточке заявки обязательна — см. тот же комментарий в TG.
   const gpExpected = expectedGamepassPrice(state.totalAmount);
   const gpOk = Math.abs((state.gamepassRobux ?? gpExpected) - gpExpected) <= 2;
-  await Promise.allSettled((await adminTargets("direct", { loud: true })).map((t) => tgSend(
+  await Promise.allSettled((await adminTargets("direct", { loud: !gpOk || !!accepted.ownerSwitchedFrom })).map((t) => tgSend(
     t.chatId,
     `🔷 <b>Новая заявка · клиент выбирает оплату</b>\n` +
     `Канал: VK · Ник: <b>${escapeHtml(recipient)}</b> · ${state.totalAmount} R$ · ${fmtRub(state.rublePrice)}\n` +

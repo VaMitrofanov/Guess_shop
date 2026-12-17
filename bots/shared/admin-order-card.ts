@@ -68,6 +68,11 @@ export interface AdminOrderCardContext {
 const passIdOf = (url: string) => url.match(/game-pass(?:es)?\/(\d+)/)?.[1] ?? null;
 const grossOf = (amount: number) => Math.ceil(amount / 0.7);
 
+export function orderCardDetails(...rows: (string | null | undefined)[]): string | null {
+  const body = rows.map(row => row?.trim()).filter(Boolean).join("\n");
+  return body ? `<blockquote expandable>${body}</blockquote>` : null;
+}
+
 export function buildAdminOrderCardText(order: AdminOrderCardInput, ctx: AdminOrderCardContext): string {
   const orderSource = ctx.orderSource ?? null;
   const prev = order.previousOrderCount ?? 0;
@@ -130,15 +135,11 @@ export function buildAdminOrderCardText(order: AdminOrderCardInput, ctx: AdminOr
       order.heldReason ? `❄️ <b>ЗАМОРОЖЕН</b> — ${escapeHtml(order.heldReason)}` : null,
       replacedLine,
       viaKeyLine,
-      viaChatLine,
-      oneTapLine,
-      manualLinkLine,
-      loyaltyLine,
       order.isAgeRestricted ? `🔞 <b>Игра 18+ — выкуп вручную</b>` : null,
       order.paidLine || null,
       whoLine,
       passLine,
-      order.snapshotLine || null,
+      orderCardDetails(viaChatLine, oneTapLine, manualLinkLine, loyaltyLine, order.snapshotLine),
     ],
     next: order.heldReason
       ? "проверить причину заморозки; выкуп — только после разморозки"

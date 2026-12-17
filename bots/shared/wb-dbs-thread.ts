@@ -183,6 +183,10 @@ export async function refreshDbsCard(db: Db, orderId: string) {
   const buyout = order.wbCode?.code ? await buyoutStateOf(db, order.wbCode.code) : null;
 
   const hasLiveSecret = wbDeliverySecretIsLive(order.deliverySecret);
+  const existing = cardMessagesOf(order.adminCardMessages);
+  const headline = dbsCardHeadline(order, hasLiveSecret, order.deliverySecret?.receivedAt ?? null, buyout, autoReceiveHeld(order.events));
+  // Штатный путь виден в пульте. Уже открытые ветки обновляем до финала.
+  if (!Object.keys(existing ?? {}).length && headline.marker !== "urgent" && headline.marker !== "action") return;
   // Шкала этапов (15.11.2026): первый непройденный — текущий.
   const passed = [
     order.chatState !== "WAITING_BUYER_CHAT",
@@ -203,7 +207,7 @@ export async function refreshDbsCard(db: Db, orderId: string) {
     denomination: order.denominationSnapshot,
     priceKopecks: order.finalPriceKopecks ?? order.priceKopecks,
     activationCode: order.wbCode?.code ?? null,
-    ...dbsCardHeadline(order, hasLiveSecret, order.deliverySecret?.receivedAt ?? null, buyout, autoReceiveHeld(order.events)),
+    ...headline,
     buyer: cardBuyerOf(order.events),
     // Кто это у нас в TG/VK (12.11.2026): единый профиль покупателя WB ↔ боты.
     related: [
@@ -228,8 +232,6 @@ export async function refreshDbsCard(db: Db, orderId: string) {
       .filter((row, index, all) => all.indexOf(row) === index)
       .slice(-8),
   };
-
-  const existing = cardMessagesOf(order.adminCardMessages);
 
   // Один захваченный код вызывает refresh трижды за секунду — из auto-receive,
   // из auto-gate и из самого захвата. Два последних вызова видят то же самое

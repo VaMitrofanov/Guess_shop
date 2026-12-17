@@ -940,7 +940,7 @@ export async function sendAdminOrderCard(order: OrderCardPayload): Promise<numbe
   // Ответ на живую карточку DBS: Telegram рисует цитату сверху, и карточка
   // выкупа читается как продолжение того же заказа, а не как новое дело.
   // `allow_sending_without_reply` — карточку могли удалить или переслать заново.
-  const targets = await adminTargets(orderSource === "DIRECT" ? "direct" : "buyout", { loud: true });
+  const targets = await adminTargets(orderSource === "DIRECT" ? "direct" : "buyout", { loud: true, groupOnly: true });
   const sent = await Promise.allSettled(
     targets.map((t) => {
       const rootId = wbRef.cardMessages?.[t.key] ?? threadRoots?.[t.key];

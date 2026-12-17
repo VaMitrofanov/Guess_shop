@@ -30,6 +30,8 @@ export const WB_AI_SEND_CB = "wbais:";
 export const WB_AI_MANUAL_CB = "wbaim:";
 export const WB_AI_AUTO_CB = "wbaia:";
 export const WB_AI_ACCOUNT_CB = "wbaik:";
+export const WB_AI_DONE_CB = "wbaid:";
+export const WB_AI_REPLY_CB = "wbair:";
 export const WB_AI_NOOP_CB = "wbai0";
 
 /** Ручной режим живёт не дольше суток. */
@@ -56,7 +58,12 @@ export function escalationKeyboard(input: { orderId: string; sendKey?: string; d
   }
   rows.push(manualRow(input.orderId, input.manual));
   const twa = twaStartappUrl(input.code);
-  if (twa) rows.push([{ text: "📱 Открыть в TWA", url: twa }]);
+  const actions: Btn[] = twa ? [{ text: "Открыть заказ", url: twa }] : [];
+  if (input.sendKey && Buffer.byteLength(WB_AI_DONE_CB + input.sendKey) <= 64) {
+    actions.push({ text: "Ответить", callback_data: WB_AI_REPLY_CB + input.sendKey },
+      { text: "✅ Решено", callback_data: WB_AI_DONE_CB + input.sendKey });
+  }
+  if (actions.length) rows.push(actions);
   return rows;
 }
 

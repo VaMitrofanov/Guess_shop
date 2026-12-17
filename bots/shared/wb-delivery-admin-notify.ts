@@ -879,6 +879,13 @@ export function renderDbsCard(state: DbsCardState): string {
      блоке (раскрывается тапом), сверху — код, номинал, шкала этапов и кто это.
      Закрытый заказ (выкуплен/отменён) — одна строка под шапкой. */
   const terminal = state.marker === "done" || state.marker === "cancelled";
+  if (state.marker === "cancelled" || (state.marker === "done" && state.title === "выкуплен")) {
+    const ref = orderRef({ code: state.activationCode, wbOrderId: state.activationCode ? null : state.wbOrderId, denomination: state.denomination });
+    const head = `${state.marker === "done" ? "✅" : "⚫"} ${ref} · ${state.title}`;
+    const details = [state.buyer ? `👤 ${escapeHtml(state.buyer.display)}` : null,
+      ...(state.related ?? []).map(line => escapeHtml(line)), ...state.timeline.map(line => escapeHtml(line))].filter(Boolean);
+    return details.length ? `${head}\n<blockquote expandable>${details.join("\n")}</blockquote>` : head;
+  }
   const head = formatAdminNotice({
     marker: state.marker,
     zone: "DBS",

@@ -94,6 +94,8 @@ describe("копии в личку общего аккаунта (@RobloxBank_PA
   it("тихое и системное в личку не идут", async () => {
     const { adminTargets } = await load(WITH_DM);
     expect((await adminTargets("feed")).map((x) => x.chatId)).toEqual(["-1001"]);
+    expect((await adminTargets("direct", { loud: true, groupOnly: true })).map(x => x.chatId)).toEqual(["-1001"]);
+    expect((await adminTargets("direct", { loud: true, groupOnly: true, urgent: true })).map(x => x.chatId)).toEqual(["-1001", "555"]);
     expect((await adminTargets("direct", { loud: false })).map((x) => x.chatId)).toEqual(["-1001"]);
     expect((await adminTargets("action", { loud: true })).map(x => x.chatId)).toEqual(["-1001"]);
     expect((await adminTargets("system", { loud: true, urgent: true })).map(x => x.chatId)).toEqual(["-1001", "555"]);

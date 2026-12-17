@@ -30,11 +30,14 @@ export async function queueAdminDigest(db: DigestDb, line: string): Promise<void
 }
 
 export function renderDigest(lines: string[], extra = 0): string {
+  const counts = new Map<string, number>();
+  for (const line of lines) counts.set(line, (counts.get(line) ?? 0) + 1);
+  const details = [...counts].map(([line, n]) => `• ${line}${n > 1 ? " ×" + n : ""}`).join("\n");
   return formatAdminNotice({
     marker: "done",
     zone: "СИСТЕМА",
     title: `лента за сутки · ${lines.length + extra}`,
-    lines: [...lines.map((line) => `• ${line}`), extra > 0 ? `<i>…и ещё ${extra}</i>` : null],
+    lines: [details ? `<blockquote expandable>${details}</blockquote>` : null, extra > 0 ? `<i>…и ещё ${extra}</i>` : null],
   });
 }
 
@@ -62,7 +65,12 @@ export async function flushAdminDigest(db: DigestDb, send: (text: string) => Pro
     shown.unshift(item.line);
     room -= item.line.length + 4;
   }
-  const ok = await send(renderDigest(shown, items.length - shown.length));
+  let ok = false;
+  try {
+    ok = await send(renderDigest(shown, items.length - shown.length));
+  } catch {
+    // Транспорт мог бросить исключение до получения ответа.
+  }
   if (!ok) {
     // Не ушло — вернём строки в очередь до следующего часа.
     await db.adminDigestItem.updateMany({ where: { id: { in: items.map((item) => item.id) } }, data: { sentAt: null } });

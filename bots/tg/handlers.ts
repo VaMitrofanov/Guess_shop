@@ -156,6 +156,7 @@ import {
 } from "../shared/wb-buyer-link";
 import { noteDbsBuyerSignedIn, refreshDbsCardByCode } from "../shared/wb-dbs-thread";
 import { recordOrderCardRoot, orderThreadRoots, replyToRoot } from "../shared/order-thread";
+import { orderCardDetails } from "../shared/admin-order-card";
 import { formatAdminNotice, orderRef } from "../shared/notify-format";
 import { TG_HELP_START } from "../shared/bot-links";
 
@@ -3984,7 +3985,7 @@ async function processGamepassSubmission(
         const fullOrder = await db.wbOrder.findUnique({ where: { id: info.order.id }, include: { user: true } });
         if (fullOrder) {
           const { text: cardText, buildReplyMarkup } = await renderOrderCard(fullOrder, info.creator ?? undefined, info.isAgeRestricted, info.replacedUrl ?? undefined, opts.viaManualLink);
-          for (const t of await adminTargets(fullOrder.isDirectOrder ? "direct" : "buyout", { loud: true })) {
+          for (const t of await adminTargets(fullOrder.isDirectOrder ? "direct" : "buyout", { loud: true, groupOnly: true })) {
             try {
               await bot.telegram.sendMessage(t.chatId, cardText, {
                 ...t.extra,
@@ -4125,10 +4126,7 @@ async function renderOrderCard(order: any, creatorName?: string, isAgeRestricted
       order.heldAt ? `❄️ <b>ЗАМОРОЖЕН</b> — ${escapeHtml(order.heldReason ?? "причина не указана")} · выкуп только после разморозки` : null,
       replacedLine.trim() || null,
       viaKeyLine.trim() || null,
-      webOneTapLine.trim() || null,
-      manualLinkLine.trim() || null,
       directTag.trim() || null,
-      loyaltyLine.trim() || null,
       ageRestrictLine.trim() || null,
       // 17.11.2026 (владелец: «повторяющаяся из раза в раз инфа»): источник и
       // юзер — одной строкой, время оформления ушло (возраст его заменяет),
@@ -4136,11 +4134,10 @@ async function renderOrderCard(order: any, creatorName?: string, isAgeRestricted
       [`${platformEmoji} ${wbOrderSourceLabel(order.platform, order.orderSource)}`, userLabel,
         order.createdAt ? `⏳ ${formatOrderAge(order.createdAt)}` : null].filter(Boolean).join(" · "),
       gpCreatorLine.trim() || null,
-      bonusLine.trim() || null,
-      order.isDirectOrder ? null : (reviewLine.trim() || null),
       waitingBuyout && !reasonLine ? null : `📊 Статус: <b>${statusLabels[order.status] || order.status}</b>${reasonLine}`,
       ...splitLines,
       order.gamepassUrl ? `🔗 <a href="${order.gamepassUrl}">Открыть Gamepass</a>` : null,
+      orderCardDetails(webOneTapLine, manualLinkLine, loyaltyLine, bonusLine, order.isDirectOrder ? null : reviewLine),
     ],
     next: isAgeRestricted ? "игра 18+ — выкупать только вручную"
       : waitingBuyout
@@ -6371,7 +6368,7 @@ export function registerCallbacks(bot: Telegraf): void {
       const passLine = flow.parts && flow.parts.length > 1
         ? `🧩 Набор: <b>${flow.parts.map((p) => p.amount).join(" + ")} R$</b> (${flow.parts.map((p) => `${p.price} R$`).join(", ")}) — каждая часть сверена`
         : `🎫 Пасс: <b>${flow.gamepassRobux ?? "?"} R$</b>` + (gpOk ? ` (норма)` : ` ⚠️ <b>ожидалось ${flow.passPrice} R$</b>`);
-      await Promise.allSettled((await adminTargets("direct", { loud: true })).map((t) => tgSend(
+      await Promise.allSettled((await adminTargets("direct", { loud: !gpOk || !!accepted.ownerSwitchedFrom })).map((t) => tgSend(
         t.chatId,
         `🔷 <b>Новая заявка · клиент выбирает оплату</b>\n` +
         `Канал: TG · Ник: <b>${escapeHtml(recipient)}</b> · ${flow.totalAmount} R$ · ${fmtRub(flow.rublePrice!)}\n` +

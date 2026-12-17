@@ -56,7 +56,7 @@
 | TWA (телефон) | `src/app/twa/_components/screens/OrdersScreen.tsx`, `OrderSheet.tsx` + ещё 13 экранов; блоки «У клиента сейчас» и «Робуксы у клиента» (`BuyerSnapshotPanel`, `RobuxPanel`) — одни и те же в TWA и досье, проверка активного пасса — `src/lib/use-order-price.ts` и `gp-live-key.ts`, кольца — `src/components/wait-ring.tsx` | B D |
 | `/admin` сайта | `src/components/admin/orders/orders-workspace.tsx`, `order-dossier.tsx` | B D |
 | API заказов | `src/app/api/twa/orders/route.ts` (42 действия); `/api/admin/orders` — тот же обработчик | B D |
-| Уведомления в беседы | `bots/shared/notify-format.ts` (единый язык), `admin-route.ts` (кому и в какую тему), `admin.ts`, `admin-order-card.ts` (карточка «ждёт выкупа» — одна на ботов и сайт); строка 🧾 «у клиента сейчас» — `loadSnapshotNoticeLine` из `buyer-snapshot.ts` | B E |
+| Уведомления в беседы | WB — `bots/shared/wb-ai-cards.ts`, `bots/tg/wb-reply.ts`, проверки в `bots/tg/__tests__/wb-reply.test.ts`. `bots/shared/notify-format.ts` (единый язык), `admin-route.ts` (кому и в какую тему), `admin.ts`, `admin-order-card.ts` (карточка «ждёт выкупа» — одна на ботов и сайт); строка 🧾 «у клиента сейчас» — `loadSnapshotNoticeLine` из `buyer-snapshot.ts` | B E |
 
 Бэкенд у TWA и `/admin` общий — это правильно. Интерфейсы остаются своими, но логику экрана
 выносим в `src/lib/*` (как `buyer-journey.ts`), чтобы пара компонентов только рисовала.

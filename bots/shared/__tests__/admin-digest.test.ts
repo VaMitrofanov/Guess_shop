@@ -29,6 +29,12 @@ describe("часовая сводка «Ленты»", () => {
     expect(await flushAdminDigest(db as never, async () => false)).toBe(0);
     expect(db.rows[0].sentAt).toBeNull();
   });
+  it("сворачивает повторы, после сбоя транспорта возвращает очередь", async () => {
+    const db = fakeDb(["один", "один"]);
+    expect(renderDigest(["один", "один"])).toContain("один ×2");
+    expect(await flushAdminDigest(db as never, async () => { throw Error("timeout"); })).toBe(0);
+    expect(db.rows.every(r => r.sentAt === null)).toBe(true);
+  });
   it("больше 40 строк — хвост «…и ещё N»", () => {
     expect(renderDigest(Array(40).fill("a"), 5)).toContain("…и ещё 5");
   });

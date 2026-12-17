@@ -6,7 +6,10 @@ import { botTextSet, isHumanSellerMsg, lastHumanReply } from "../wb-chat-ai";
 describe("карточки воркера", () => {
   it("эскалация по геймпассу: Отправить, Помочь с пассом, Веду сам", () => {
     const kb = escalationKeyboard({ orderId: "o1", sendKey: "e1", draft: "текст", category: "gamepass_problem", manual: false });
-    expect(kb.map((r) => r[0].text)).toEqual(["📤 Отправить", "🤝 Помочь с пассом", "✋ Веду сам"]);
+    expect(kb.map((r) => r[0].text)).toEqual(["📤 Отправить", "🤝 Помочь с пассом", "✋ Веду сам", "Ответить"]);
+    expect(kb.at(-1)?.[1]).toEqual({ text: "✅ Решено", callback_data: "wbaid:e1" });
+    const next = escalationKeyboard({ orderId: "o", code: "ABC123", sendKey: "e2", draft: "", category: "other", manual: false });
+    expect(next.at(-1)?.map(b => b.text)).toEqual(["Открыть заказ", "Ответить", "✅ Решено"]);
   });
   it("в ручном режиме — «Вернуть воркеру»", () => {
     expect(manualRow("o1", true)[0].text).toBe("🤖 Вернуть воркеру");

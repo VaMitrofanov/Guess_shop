@@ -89,6 +89,13 @@ describe("pushDbsCard", () => {
 });
 
 describe("renderDbsCard", () => {
+  it("финал выкупа свёрнут в одну строку, доставка сама по себе не финал", () => {
+    const text = renderDbsCard({ ...state, title: "выкуплен" });
+    expect(text).toContain(state.activationCode);
+    expect(text.split("\n")[0]).toContain("выкуплен");
+    expect(text).toContain("<blockquote expandable>");
+    expect(renderDbsCard(state)).toContain("гейт отправлен");
+  });
   it("рисует маркер, заказ, покупателя, код и историю этапов", () => {
     const text = renderDbsCard(state);
     expect(text).toContain("5536525331");

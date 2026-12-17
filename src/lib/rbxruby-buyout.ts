@@ -14,7 +14,8 @@ import { deliverCompletion, queueCompletion } from "@/lib/order-completion";
 import { sendTelegramMessage } from "@/lib/telegram";
 import { buysByRate, summarizeRate, trackRate, type RateBucket, type RateStats, type RateSummary } from "@/lib/rbxruby-rate-stats";
 import { adminTargets, type AdminTopic } from "../../bots/shared/admin-route";
-import { formatAdminNotice, orderRef } from "../../bots/shared/notify-format";
+import { queueAdminDigest } from "../../bots/shared/admin-digest";
+import { formatAdminNotice, orderRef, type AdminNotice } from "../../bots/shared/notify-format";
 import { loadSnapshotNoticeLine } from "../../bots/shared/buyer-snapshot";
 import { humanNoteLine, prependNote } from "../../bots/shared/order-hold";
 import {
@@ -223,10 +224,13 @@ const dailyRobuxCap = () => num("RBXRUBY_DAILY_ROBUX", 30_000);
 const expectedPassPrice = (amount: number) => Math.ceil(amount / 0.7);
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-async function alert(topic: AdminTopic, html: string): Promise<void> {
+async function alert(topic: AdminTopic, notice: AdminNotice): Promise<void> {
+  if (topic === "feed" && notice.marker === "progress") return queueAdminDigest(prisma, notice.title);
+  const html = formatAdminNotice(notice);
+  const urgent = notice.marker === "urgent";
   const token = process.env.TG_TOKEN;
   if (!token) return;
-  const targets = await adminTargets(topic, { loud: topic === "action" });
+  const targets = await adminTargets(topic, { loud: urgent || notice.marker === "action", urgent });
   await Promise.allSettled(targets.map((t) => sendTelegramMessage(token, t.chatId, html, t.extra)));
 }
 
@@ -681,7 +685,7 @@ async function runTickOnce(): Promise<TickReport> {
         if (caught.length) {
           const best = Math.min(...cheap.map((r) => r.rate));
           // Итог автоматики, делать нечего — в тихую ленту (30.11.2026, «увед = задача»).
-          await alert("feed", formatAdminNotice({
+          await alert("feed", {
             marker: "progress", zone: "ВЫКУП", title: `Ловец курса: курс ${best} — отправил ${caught.length}`,
             lines: [
               caught.slice(0, 10).map((x) => `<code>${esc(x.code)}</code> ${num0(x.amount)} R$`).join(" · ") + (caught.length > 10 ? ` · ещё ${caught.length - 10}` : ""),
@@ -689,7 +693,7 @@ async function runTickOnce(): Promise<TickReport> {
               stopWhy ? `Не на всё хватило: ${esc(stopWhy)}` : null,
             ],
             next: "Выкупленные закроются сами и уйдут покупателям.",
-          })).catch(() => {});
+          }).catch(() => {});
         }
       }
     }
@@ -775,14 +779,14 @@ async function lowBalancePatch(balance: number | null | undefined): Promise<Part
   if (balance >= floor) return meta.lowBalanceAlert ? { lowBalanceAlert: null } : {};
   const last = meta.lowBalanceAlert ? new Date(meta.lowBalanceAlert.at).getTime() : 0;
   if (Date.now() - last < 6 * 3600_000) return {};
-  await alert("action", formatAdminNotice({
+  await alert("action", {
     marker: "action", zone: "ВЫКУП", title: `RBXRUBY: на балансе $${balance}`,
     lines: [
       `Меньше $${floor}: как только появится продавец, автовыкупу будет не на что брать.`,
       "Пополните баланс RBXRUBY.",
     ],
     next: null,
-  }));
+  });
   return { lowBalanceAlert: { at: new Date().toISOString(), balance } };
 }
 
@@ -817,14 +821,14 @@ async function stockHistoryPatch(stock: Stock, now: string): Promise<Partial<Cur
     const best = usable.filter((r) => r.maxInstantOrder >= need).sort((a, b) => a.rate - b.rate)[0];
     const mode = await rbxrubyMode();
     // Автовыкуп включён — заказы уйдут сами, это к сведению (тихая лента); на паузе — задача.
-    await alert(mode === "on" ? "feed" : "buyout", formatAdminNotice({
+    await alert(mode === "on" ? "feed" : "buyout", {
       marker: mode === "on" ? "progress" : "action", zone: "ВЫКУП", title: "RBXRUBY: появился продавец",
       lines: [
         `Один продавец до <b>${num0(point.maxInstant)} R$</b>${best ? ` по курсу <b>${best.rate}</b>` : ""} · всего ≤${maxRate()}: ${num0(point.usable)} R$`,
         mode === "on" ? "Автовыкуп включён — заказы уйдут сами." : `Автовыкуп: ${mode === "dry" ? "тест" : "пауза"} — включите в плашке RBXRUBY.`,
       ],
       next: null,
-    })).catch(() => {});
+    }).catch(() => {});
     patch.sellerAlert = { at: now, maxInstant: point.maxInstant };
   }
   /* ⛔ Продавец есть, а автовыкуп стоит (29.11.2026): 12:14–13:40 UTC продавец брал до
@@ -833,7 +837,7 @@ async function stockHistoryPatch(stock: Stock, now: string): Promise<Partial<Cur
   const stop = stopReasonOf(meta.snapshot?.report);
   const lastStop = meta.stopAlert ? new Date(meta.stopAlert.at).getTime() : 0;
   if (stop && point.maxInstant >= need && Date.now() - lastStop > 3600_000) {
-    await alert("buyout", formatAdminNotice({
+    await alert("buyout", {
       marker: "urgent", zone: "ВЫКУП", title: "RBXRUBY стоит, хотя продавец есть",
       lines: [
         `Причина: <b>${esc(stop)}</b>`,
@@ -841,7 +845,7 @@ async function stockHistoryPatch(stock: Stock, now: string): Promise<Partial<Cur
         /лимит/.test(stop) ? "Поднимите «Тратить в сутки до, $» в пульте RBXRUBY." : "Пополните баланс RBXRUBY.",
       ],
       next: null,
-    })).catch(() => {});
+    }).catch(() => {});
     patch.stopAlert = { at: now, why: stop };
   }
   return patch;
@@ -967,12 +971,12 @@ async function submit(c: Candidate, pass: Extract<PassCheck, { ok: true }>, acto
     if (!(e instanceof RbxrubyError) || !e.status || e.status >= 500 || e.status === 408) return true;
     if (!await releaseReservation(c.id, extId, { status: "Error", error: { message: msg } }, "RBXRUBY не принял заказ")) return false;
     await addNote(c.id, `RBXRUBY не принял заказ: ${msg}`);
-    await alert("buyout", formatAdminNotice({
+    await alert("buyout", {
       marker: "action", zone: "ВЫКУП", title: "RBXRUBY не принял заказ",
       // 🧾 У клиента сейчас (`buyer-snapshot.ts`, 13.12.2026): ник, пасс, ключ — без карточки.
       lines: [orderRef({ code: c.wbCode, denomination: c.amount }, []), esc(msg), "Заказ вернулся в «К выкупу».", await loadSnapshotNoticeLine(prisma, { orderId: c.id })],
       next: null,
-    }));
+    });
     return false;
   }
 }
@@ -1107,11 +1111,11 @@ export async function applyRbxrubyState(orderId: string, info: RbxrubyOrder): Pr
     });
     if (result === "noop") return "noop";
     if (result === "closed") {
-      await alert("action", formatAdminNotice({
+      await alert("action", {
         marker: "urgent", zone: "ВЫКУП", title: "RBXRUBY выкупил закрытый заказ",
         lines: [orderRef({ code: order.wbCode, denomination: order.amount }, []), `У нас статус ${order.status} — проверьте, не двойной ли выкуп.`],
         next: null,
-      }));
+      });
       return "completed";
     }
     await addNote(orderId, note).catch(error => console.warn("[rbxruby] заметка", error));
@@ -1125,11 +1129,11 @@ export async function applyRbxrubyState(orderId: string, info: RbxrubyOrder): Pr
   if (!await releaseReservation(orderId, info.orderId, info, `RBXRUBY: ${info.status} — ${why}`)) return "noop";
   if (info.status === "Error") await rbxrubyCancel(info.orderId).catch(() => {});
   await addNote(orderId, `RBXRUBY: ${info.status} — ${why}`);
-  await alert("buyout", formatAdminNotice({
+  await alert("buyout", {
     marker: "action", zone: "ВЫКУП", title: `RBXRUBY: ${info.status === "Error" ? "ошибка" : "отменён"}`,
     lines: [orderRef({ code: order.wbCode, denomination: order.amount }, []), esc(String(why)), "Заказ вернулся в «К выкупу», автоматом повторно не пойдёт.", await loadSnapshotNoticeLine(prisma, { orderId })],
     next: null,
-  }));
+  });
   return "failed";
 }
 

@@ -223,7 +223,7 @@ function adminIds(): string[] {
  */
 export async function adminTargets(
   topic: AdminTopic,
-  opts: { loud?: boolean; urgent?: boolean; now?: Date } = {},
+  opts: { loud?: boolean; urgent?: boolean; groupOnly?: boolean; now?: Date } = {},
 ): Promise<AdminTarget[]> {
   const cfg = await loadAdminRoute();
   if (cfg.off.includes(topic)) return [];
@@ -241,7 +241,7 @@ export async function adminTargets(
     };
     // Копия в личку общего аккаунта — только важное. Ночная тишина копию не
     // отменяет (владелец 16.11: личку оставить), только убирает звук.
-    const dm = !silent && (opts.urgent || DM_TOPICS.includes(topic))
+    const dm = !silent && (opts.urgent || (!opts.groupOnly && DM_TOPICS.includes(topic)))
       ? cfg.dmIds.map((id) => ({ key: id, chatId: id, extra: hush ? { disable_notification: true } : {}, group: false }))
       : [];
     return [group, ...dm];

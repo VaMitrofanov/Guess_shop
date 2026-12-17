@@ -5,7 +5,8 @@ import { escapeHtml } from "../shared/notify";
 import { recordOperatorExample } from "../shared/support-ai-learn";
 import { isAutoSellerText } from "../shared/wb-chat-ai";
 import { noteDbsAdminReply } from "../shared/wb-delivery-admin-notify";
-import { ACCOUNT_HANDOFF_TEXT, refreshManualRow, setManualMode, WB_AI_ACCOUNT_CB, WB_AI_AUTO_CB, WB_AI_MANUAL_CB, WB_AI_NOOP_CB, WB_AI_SEND_CB } from "../shared/wb-ai-cards";
+import { rememberWbReplyMessage } from "../shared/wb-reply-buttons";
+import { WB_AI_DONE_CB, WB_AI_REPLY_CB, ACCOUNT_HANDOFF_TEXT, refreshManualRow, setManualMode, WB_AI_ACCOUNT_CB, WB_AI_AUTO_CB, WB_AI_MANUAL_CB, WB_AI_NOOP_CB, WB_AI_SEND_CB } from "../shared/wb-ai-cards";
 import { setFlag } from "../shared/order-flags";
 import { parseWbReplyCallback, sendWbChatReply, wbOrderForMessage, wbReplyFailText, wbReplyTemplate } from "../shared/wb-chat-reply";
 
@@ -79,6 +80,40 @@ export function registerWbReply(bot: Telegraf): void {
 
   });
 
+  bot.action(new RegExp(`^(${WB_AI_DONE_CB}|${WB_AI_REPLY_CB})(.+)$`), async (ctx) => {
+    const answer = (s: string) => ctx.answerCbQuery(s, { show_alert: true }).catch(() => undefined);
+    if (!isAdmin(ctx.from?.id)) return answer("Только для админов");
+    const [, action, key] = ctx.match;
+    const message = ctx.callbackQuery.message;
+    const ev = await db.wbMarketplaceEvent.findUnique({
+      where: { idempotencyKey: `ai-chat:${key}` },
+      include: { marketplaceOrder: { select: { wbOrderId: true } } },
+    });
+    const p = ev?.payload as { cards?: { c: string; m: number }[]; closed?: string; sentBy?: string; autoSent?: string; code?: string } | null;
+    if (!message || ev?.type !== "AI_CHAT_ESCALATED" || !p || p.closed || p.sentBy || p.autoSent ||
+        !p.cards?.some(c => c.m === message.message_id && c.c === String(message.chat.id))) return answer("Карточка устарела");
+    const newer = await db.wbMarketplaceEvent.findFirst({
+      where: { marketplaceOrderId: ev.marketplaceOrderId, type: { in: ["AI_CHAT_ESCALATED", "AI_CHAT_REPLIED"] }, createdAt: { gt: ev.createdAt } },
+      select: { id: true },
+    });
+    if (newer) return answer("Откройте последнее обращение");
+    if (action === WB_AI_REPLY_CB) {
+      const wb = ev.marketplaceOrder.wbOrderId;
+      await rememberWbReplyMessage(db, message.chat.id, message.message_id, wb);
+      if (await wbOrderForMessage(db, message.chat.id, message.message_id) !== wb) return answer("Не удалось привязать ответ. Откройте заказ.");
+      return answer("Ответьте на эту карточку свайпом. Текст уйдёт покупателю в чат WB.");
+    }
+    const closed = `✅ Решено · ${actorOf(ctx.from)}`;
+    const saved = await db.wbMarketplaceEvent.updateMany({
+      where: { id: ev.id, payload: { equals: ev.payload as never } },
+      data: { payload: { ...p, closed } },
+    });
+    if (!saved.count) return answer("Карточка уже изменилась");
+    await ctx.answerCbQuery("Решено. Покупателю ничего не отправлено.").catch(() => undefined);
+    await Promise.allSettled(p.cards.map(c => bot.telegram.editMessageText(c.c, c.m, undefined,
+      [p.code || "WB", closed].join(" · "), { reply_markup: { inline_keyboard: [] } })));
+  });
+
   bot.action(WB_AI_NOOP_CB, (ctx) => ctx.answerCbQuery().catch(() => undefined));
 
   /* ✋ Веду сам / 🤖 Вернуть воркеру — ручной режим заказа (сутки максимум). */
@@ -92,10 +127,7 @@ export function registerWbReply(bot: Telegraf): void {
     await setManualMode(db as never, orderId, on, actor);
     await ctx.answerCbQuery(on ? "Ведёте сами — воркер только предлагает (до суток)" : "Воркер снова отвечает сам").catch(() => undefined);
     await refreshManualRow(db as never, orderId, on).catch(() => undefined);
-    await ctx.reply(on ? `✋ ${escapeHtml(actor)} ведёт чат сам — воркер молчит и только предлагает.` : `🤖 ${escapeHtml(actor)} вернул чат воркеру.`, {
-      parse_mode: "HTML", disable_notification: true,
-      reply_parameters: { message_id: (ctx.callbackQuery as { message?: { message_id: number } }).message?.message_id ?? 0, allow_sending_without_reply: true },
-    }).catch(() => undefined);
+
   });
 
   /* 🔐 Помощь с пассом: уточняем шаг, пометка «Делаем за клиента»,
@@ -108,7 +140,9 @@ export function registerWbReply(bot: Telegraf): void {
       ? await db.wbMarketplaceOrder.findUnique({ where: { id: ev.marketplaceOrderId }, select: { id: true, wbOrderId: true } }).catch(() => null)
       : null;
     if (!mp) return ctx.answerCbQuery("Заказ не найден").catch(() => undefined);
-    const code = ((ev!.payload ?? {}) as { code?: string }).code;
+    const state = (ev!.payload ?? {}) as { code?: string; closed?: string; sentBy?: string; autoSent?: string };
+    if (state.closed || state.sentBy || state.autoSent) return ctx.answerCbQuery("Карточка устарела").catch(() => undefined);
+    const code = state.code;
     const actor = actorOf(ctx.from);
     const result = await sendWbChatReply(db as never, mp.wbOrderId, ACCOUNT_HANDOFF_TEXT, actor);
     if (!result.sent) return ctx.answerCbQuery(`Не ушло: ${wbReplyFailText(result.reason)}`, { show_alert: true }).catch(() => undefined);
@@ -116,10 +150,7 @@ export function registerWbReply(bot: Telegraf): void {
     await setManualMode(db as never, mp.id, true, actor).catch(() => undefined);
     await refreshManualRow(db as never, mp.id, true).catch(() => undefined);
     await ctx.answerCbQuery("Уточнили шаг, заказ помечен").catch(() => undefined);
-    await ctx.reply(`🔐 ${escapeHtml(actor)} помогает с пассом. У покупателя уточнили шаг, заказ помечен «Делаем за клиента», воркер молчит.`, {
-      parse_mode: "HTML", disable_notification: true,
-      reply_parameters: { message_id: (ctx.callbackQuery as { message?: { message_id: number } }).message?.message_id ?? 0, allow_sending_without_reply: true },
-    }).catch(() => undefined);
+
   });
 
   bot.action(/^wbr:/, async (ctx) => {
