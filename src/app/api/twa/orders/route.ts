@@ -1488,6 +1488,11 @@ export async function POST(req: NextRequest) {
       // инвариант, и его нарушение показывает блок разбиения, а не этот бейдж.
       const parts: { gamepassId: string; amount: number; purchasedAt: Date | null }[] = o.splitGamepasses ?? [];
       const activePart = parts.find((p) => !p.purchasedAt) ?? null;
+      // После последней отметки остаётся только подтверждение выдачи.
+      if (parts.length && !activePart) {
+        results[o.id] = { key: gpLiveKey(o), splitAllDone: true };
+        continue;
+      }
       const gpId = activePart ? activePart.gamepassId : gpIdOf(o.gamepassUrl);
       if (!gpId) continue;
       checks.push({ order: o, gpId, expected: Math.ceil((activePart ? activePart.amount : o.amount) / 0.7) });
@@ -1526,7 +1531,7 @@ export async function POST(req: NextRequest) {
       };
     }
     // 🖐 Админ скопировал ID, чтобы выкупить руками: бронь от RBXRUBY на 10 мин (29.11.2026).
-    if (body.intent === "buy" && ids.length === 1) {
+    if (body.intent === "buy" && ids.length === 1 && !results[ids[0]]?.splitAllDone) {
       const { lockManualBuy } = await import("@/lib/rbxruby-buyout");
       const busy = await lockManualBuy(ids[0], actor.displayName);
       if (busy) results[ids[0]] = { ...(results[ids[0]] ?? {}), rbxBusy: busy };

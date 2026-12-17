@@ -322,6 +322,10 @@ export function primaryActionFor(order: PresentableOrder, live?: GpLive | null):
   // когда закрыта последняя часть: раньше него оно означало бы «закрыть заказ,
   // купив не всё», и клиент получил бы меньше оплаченного.
   if (split.length > 0 && split.some(part => !part.purchasedAt)) return null;
+  if (split.length) return {
+    kind: "action", action: "complete", icon: "✓", label: "Подтвердить выкуп",
+    labelLong: `Подтвердить выкуп · ${split.length} из ${split.length}`, tone: "green",
+  };
   if (!hasGamepass) return null;
   /* Пасс снят с продажи — купить его нельзя никому, главное действие —
      написать покупателю. «Выкуплено» остаётся в меню.
@@ -361,6 +365,10 @@ export function orderFlag(
   options: { splitProgress?: boolean; packDupIn?: string | null } = {},
 ): { text: string; tone: Tone } | null {
   if (order.heldAt) return { text: `❄️ ${order.heldReason ?? "заморожен — не выкупать"}`, tone: "ice" };
+  if (order.splitGamepasses?.length && order.splitGamepasses.every(p => p.purchasedAt)) {
+    live = null;
+    options = { ...options, packDupIn: null };
+  }
   if (order.buyoutErrorCode === "REGIONAL_PRICE")
     return { text: "🌍 рег. цена на доноре — замена по нику не найдена", tone: "red" };
   if (live?.isForSale === false) return { text: "⛔ геймпасс снят с продажи", tone: "red" };
@@ -507,6 +515,8 @@ export function nextStepFor(
   }
 
   // PENDING / IN_PROGRESS
+  if (split.length && split.every(p => p.purchasedAt))
+    return { text: "все части выкуплены — подтвердить выкуп", tone: "green" };
   if (live?.isForSale === false) return { text: "попросить покупателя вернуть пасс в продажу", tone: "red" };
   if (options.packDupIn) return { text: `выкупить с другого аккаунта — тот же пасс в ${options.packDupIn} из этой очереди`, tone: "orange" };
   if (live?.priceMismatch && live.livePrice != null)
@@ -601,6 +611,8 @@ export function readinessFor(order: PresentableOrder & { probableNick?: string |
     const guess = !order.robloxUsername && !!order.probableNick;
     return make([paid, guess ? "wait" : nick, "wait", "todo"], guess ? "Ник под вопросом" : "Ждём пасс", "orange");
   }
+  if (split.length && bought === split.length)
+    return make([paid, nick, "done", "done"], `Выкуплено · ${bought} из ${split.length}`, "green");
   if (live?.isForSale === false) return make([paid, nick, "bad", "todo"], "Пасс снят", "red");
   if (pass === "bad") return make([paid, nick, "bad", "todo"], "Цена не та", "orange");
   if (!priceVerified(live)) return make([paid, nick, "wait", "todo"],

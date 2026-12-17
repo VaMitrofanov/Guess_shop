@@ -1,6 +1,6 @@
 import {
   readinessFor, ageBasis, ageTone, canComplete, fmtAge, grossOf, isHeld, laneOf,
-  orderBadge, orderFlag, primaryActionFor, type PresentableOrder,
+  orderBadge, orderFlag, nextStepFor, primaryActionFor, type PresentableOrder,
   fmtSpan, waitSplit, spanView, countdownView, fmtLeft,
 } from "@/lib/order-presentation";
 
@@ -99,6 +99,14 @@ describe("главное действие определяется состоя�
     expect(primaryActionFor(partial)).toBeNull();
     const full = order({ splitGamepasses: [{ purchasedAt: new Date().toISOString() }, { purchasedAt: new Date().toISOString() }] });
     expect(primaryActionFor(full)).toMatchObject({ action: "complete" });
+    const stale = { livePrice: 2143, expected: 2858, priceMismatch: true, isForSale: true };
+    const done = { ...full, amount: 2000 };
+    expect(primaryActionFor(done, stale)).toMatchObject({ action: "complete", labelLong: "Подтвердить выкуп · 2 из 2" });
+    expect(orderFlag(done, stale)).toBeNull();
+    expect(nextStepFor(done, stale)?.text).toContain("подтвердить выкуп");
+    expect(readinessFor(done, stale)).toMatchObject({ ready: false, buyoutShare: 1, label: "Выкуплено · 2 из 2" });
+    expect(primaryActionFor({ ...done, heldAt: "x" }, stale)?.action).toBe("unhold");
+    expect(primaryActionFor({ ...done, status: "COMPLETED" }, stale)).toBeNull();
   });
 });
 

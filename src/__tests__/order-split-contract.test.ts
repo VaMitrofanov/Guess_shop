@@ -14,6 +14,12 @@ const deskDossier = readFileSync(path.join(ROOT, "src/components/admin/orders/or
  * контракт денег. Эти проверки держат ровно те места, где ошибка стоит робуксов.
  */
 describe("контракт разбитого выкупа", () => {
+  it("после последней отметки не проверяет первый пасс по полной цене и не бронирует выкуп", () => {
+    const check = route.slice(route.indexOf('if (action === "gp-live-check")'), route.indexOf('if (action === "hold"'));
+    expect(check).toMatch(/if \(parts.length && !activePart\) \{[^]*?splitAllDone: true[^]*?continue;\s*\}\s*const gpId = activePart/);
+    expect(check).toContain("!results[ids[0]]?.splitAllDone");
+  });
+
   it("прайс-гард сверяется с номиналом ЧАСТИ, а не заказа", () => {
     // Сверка с order.amount означала бы, что пасс за 1429 никогда не пройдёт
     // в заказ на 3000 — то есть разбиение не работает вовсе.

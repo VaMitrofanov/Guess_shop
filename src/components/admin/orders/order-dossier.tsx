@@ -403,7 +403,7 @@ export default function OrderDossier({
               copyText(ids.join("\n"));
               onToast(ids.length > 1 ? `⧉ ${ids.length} ID пассов` : `⧉ ${ids[0]}`);
               // 🖐 Бронь от RBXRUBY на 10 мин: на компьютере выкупают вставкой этого ID.
-              if (!["COMPLETED", "REJECTED"].includes(order.status)) {
+              if (checkPrice) {
                 void fetch("/api/admin/orders", { method: "POST", headers: { "Content-Type": "application/json" },
                   body: JSON.stringify({ action: "gp-live-check", orderIds: [order.id], intent: "buy" }) })
                   .then((r) => r.json()).then((d) => { const busy = d?.results?.[order.id]?.rbxBusy; if (busy) { onToast(`⛔ СТОП: ${busy}`, true); setRbxLive("open"); return; }
