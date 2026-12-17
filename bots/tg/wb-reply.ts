@@ -63,7 +63,7 @@ export function registerWbReply(bot: Telegraf): void {
       }).catch(() => null),
     ]);
     if (newer || answeredAfter.some((m: { textRedacted: string | null }) => m.textRedacted && !isAutoSellerText(m.textRedacted))) {
-      await ctx.editMessageReplyMarkup(undefined).catch(() => undefined);
+      // На том же сообщении уже могут быть новые кнопки.
       return ctx.answerCbQuery("Устарело: после этой карточки в чате уже ответили или пришла новая. Черновик не отправлен.", { show_alert: true }).catch(() => undefined);
     }
     const actor = actorOf(ctx.from);
@@ -76,10 +76,7 @@ export function registerWbReply(bot: Telegraf): void {
     const fresh = await db.wbMarketplaceEvent.findUnique({ where: { id: ev.id }, select: { payload: true } }).catch(() => null);
     await db.wbMarketplaceEvent.update({ where: { id: ev.id }, data: { payload: { ...((fresh?.payload ?? payload) as object), sentBy: actor, sentAt: new Date().toISOString() } } }).catch(() => undefined);
     await ctx.answerCbQuery("Отправлено").catch(() => undefined);
-    await ctx.reply(`📤 ${escapeHtml(actor)} отправил ответ воркера в чат WB.`, {
-      parse_mode: "HTML", disable_notification: true,
-      reply_parameters: { message_id: (ctx.callbackQuery as { message?: { message_id: number } }).message?.message_id ?? 0, allow_sending_without_reply: true },
-    }).catch(() => undefined);
+
   });
 
   bot.action(WB_AI_NOOP_CB, (ctx) => ctx.answerCbQuery().catch(() => undefined));

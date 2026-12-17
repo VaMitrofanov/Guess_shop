@@ -1,3 +1,4 @@
+import { splitFact } from "../shared/support-autonomy";
 /* ─────────────────────────────────────────────────────────────────────────────
    Инструменты воркера (28.11.2026). Владелец: «воркер должен сопровождать,
    готовить заказ к выкупу, проверять».
@@ -166,7 +167,7 @@ export async function runSupportTool(name: string, input: Record<string, unknown
         if (!CODE_RE.test(c)) return "Нужен код заказа из 7 символов.";
         const o = await db.wbOrder.findFirst({
           where: { wbCode: { equals: c, mode: "insensitive" } },
-          select: { status: true, amount: true, createdAt: true, pendingAt: true, priorityAt: true, isDirectOrder: true, heldAt: true, heldReason: true, completedAt: true, gamepassId: true, robloxUsername: true },
+          select: { status: true, amount: true, createdAt: true, pendingAt: true, priorityAt: true, isDirectOrder: true, heldAt: true, heldReason: true, completedAt: true, gamepassId: true, robloxUsername: true, splitGamepasses: { select: { amount: true, purchasedAt: true } } },
         }).catch(() => null);
         if (!o) return "Заказ не найден — find_order.";
         const h = (d: Date | null) => (d ? `${Math.round((Date.now() - d.getTime()) / 3_600_000)} ч` : "—");
@@ -176,6 +177,9 @@ export async function runSupportTool(name: string, input: Record<string, unknown
           : o.status === "ERROR" ? "выкуп не прошёл — нужна правка пасса (смотри данные покупателя)" : o.status;
         return [
           `Заказ ${c}: ${o.amount} R$, ${stage}.`,
+          splitFact(o.splitGamepasses ?? []),
+          o.robloxUsername ? "Ник указан." : "",
+          o.gamepassId ? "Есть привязанный пасс." : "",
           o.heldAt ? `Заморожен — ${orderProblemRu({ status: o.status, heldAt: o.heldAt, heldReason: o.heldReason }) ?? "на проверке у менеджера"}. Причину покупателю назови и разберись (см. «ЗАМОРОЖЕННЫЙ ЗАКАЗ»).` : "",
           o.heldAt ? "" : o.priorityAt ? "Поднят вручную." : o.isDirectOrder ? "Прямой заказ — в приоритете." : "",
           !o.heldAt && o.status === "PENDING" ? "Покупателю: заказ в очереди, выкупаем по порядку, напишем сразу после выкупа. Сроки и место в очереди не называй." : "",

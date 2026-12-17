@@ -72,7 +72,7 @@ async function saveAiBudget(patch: Partial<AiBudgetState>): Promise<AiBudgetStat
 }
 
 async function alert(html: string): Promise<void> {
-  const targets = await adminTargets("action", { loud: true }).catch(() => []);
+  const targets = await adminTargets("action", { loud: true, urgent: true }).catch(() => []);
   await Promise.allSettled(targets.map((t) => tgSend(t.chatId, html, { parse_mode: "HTML", ...t.extra })));
 }
 

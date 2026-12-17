@@ -328,7 +328,8 @@ export async function sendAdminSupportAlert(p: SupportAlertPayload): Promise<voi
         `📍 <b>${label}</b>`,
         // Справка по заказу — после слов: сначала «с чем пришли», потом «что на
         // самом деле с заказом». В таком порядке их и читают.
-        ...brief.lines,
+        brief.lines[0] ?? null,
+        brief.lines.length > 1 ? `<blockquote expandable>${brief.lines.slice(1).join("\n")}</blockquote>` : null,
       ],
       next,
     });
@@ -534,7 +535,7 @@ export async function notifyBotError(p: {
       ],
       next: "юзер получил «Произошла ошибка» — написать ему и проверить ветку",
     });
-    const targets = await adminTargets("system", { loud: true });
+    const targets = await adminTargets("system", { loud: true, urgent: true });
     await Promise.allSettled(targets.map((t) => tgSend(t.chatId, text, t.extra)));
   } catch (alertErr) {
     console.error("[admin] notifyBotError failed:", alertErr);

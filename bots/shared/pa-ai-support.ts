@@ -20,9 +20,9 @@ import { passPriceFor } from "./wb-question-templates";
 import { GAMEPASS_READ, GAMEPASS_WRITE, KEY_SCOPES, UNIVERSE_WRITE } from "./key-scopes";
 import { buyoutDelayText, asksPendingTime, PENDING_TIMING, codesRecommendation } from "./robux-wait";
 
-/** Отвечает покупателям и на отзывы — только она (решение владельца 13.12.2026: учит Opus в Claude Code, отвечает дешёвая). */
+/** Основная модель поддержки и ответов на отзывы. */
 export const PA_AI_MODEL = "claude-haiku-5-5";
-/** Только ручные разборы админов (`/ai_judge`) и очередь идей — не ответы покупателям. */
+/** Разборы админов, очередь идей и повторная проверка сложного вопроса без инструментов записи. */
 export const PA_AI_STRONG_MODEL = "claude-sonnet-5-5";
 
 export const PA_AI_CATEGORIES = [

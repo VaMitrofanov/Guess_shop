@@ -1,8 +1,10 @@
+import { queueAdminDigest } from "../shared/admin-digest";
 /**
  * Periodic background jobs for the Telegram bot.
  * Called from bot.ts after bot.launch().
  */
 
+import { reminderHelp } from "../shared/support-autonomy";
 import { Markup, type Telegraf } from "telegraf";
 import { db } from "../shared/db";
 import { CB, ADMIN_IDS, notifyUserHurdle } from "../shared/admin";
@@ -353,14 +355,21 @@ async function processAwaitingReminders(bot: Telegraf): Promise<void> {
     );
     if (!scheduled) continue;
 
+    const recent = await db.aiSupportLog.findMany({
+      where: { orderCode: order.wbCode, mode: "on", createdAt: { gte: new Date(now - 86400000) } },
+      orderBy: { createdAt: "desc" }, take: 6,
+      select: { action: true, question: true, answer: true, createdAt: true, category: true, channel: true },
+    }).catch(() => []);
+    if (recent.some(r => now - +r.createdAt < 2 * 3600000) || recent[0]?.action === "escalate") continue;
     const newLevel = order.remindersSent + 1;
+    const help = reminderHelp({ recent, nick: order.robloxUsername, level: newLevel });
     const guideUrl = `https://robloxbank.ru/guide?source=wb&skip=1&code=${order.wbCode}`;
 
     // Клейм уровня атомарно И со статус-гардом: пока цикл шёл (последовательные
     // await), заказ мог уехать в PENDING через one-tap сайта — «создай геймпасс»
     // после оформленного заказа выглядит как бред бота (кейс 3K1X0AB 06.07).
     const claimed = await db.wbOrder.updateMany({
-      where: { id: order.id, status: "AWAITING_GAMEPASS", remindersSent: order.remindersSent },
+      where: { id: order.id, status: "AWAITING_GAMEPASS", remindersSent: order.remindersSent, ...NOT_HELD },
       data: { remindersSent: newLevel },
     });
     if (claimed.count === 0) continue;
@@ -391,7 +400,7 @@ async function processAwaitingReminders(bot: Telegraf): Promise<void> {
         }
         const sentMsg = await bot.telegram.sendMessage(
           order.user.tgId,
-          buildReminderMsg(newLevel, guideUrl),
+          help ?? buildReminderMsg(newLevel, guideUrl),
           extra,
         );
         delivered = true;
@@ -407,7 +416,7 @@ async function processAwaitingReminders(bot: Telegraf): Promise<void> {
       } catch { }
     } else if (order.user.vkId) {
       try {
-        delivered = await vkSend(order.user.vkId, buildReminderMsgPlain(newLevel, guideUrl));
+        delivered = await vkSend(order.user.vkId, help ? help + "\n" + guideUrl : buildReminderMsgPlain(newLevel, guideUrl));
       } catch { }
     }
 
@@ -419,7 +428,7 @@ async function processAwaitingReminders(bot: Telegraf): Promise<void> {
       const viaChat = await notifyBuyerViaWbChat(
         db as never,
         order.wbCode,
-        wbChatGamepassNudgeMessage(order.amount, guideUrl, newLevel),
+        help ? help + "\nОткройте инструкцию из сообщения о заказе." : wbChatGamepassNudgeMessage(order.amount, guideUrl, newLevel),
         { skipIfClaimOpen: true },
       ).catch(() => ({ sent: false as const, reason: "send_failed" as const }));
       if (viaChat.sent) {
@@ -584,18 +593,7 @@ async function watchQueuedGamepassPricesOnce(): Promise<void> {
         await db.wbOrder.update({ where: { id: order.id }, data: { adminNote: note } }).catch(() => {});
         // Клиенту — ничего (владелец, 13.12.2026: «уведомляем по готовности,
         // не каждый шаг — это путает»). Он узнает о выкупе, а не о починке.
-        const done = formatAdminNotice({
-          marker: "done",
-          zone: "ВЫКУП",
-          title: kind === "off_sale" ? "пасс сняли с продажи — включили сами ключом" : "цену пасса поменяли — вернули сами ключом",
-          lines: [
-            orderRef({ code: order.wbCode, denomination: order.amount }, [order.robloxUsername ?? "—"]),
-            `🎫 Пасс <code>${target.gamepassId}</code>: снова ${expected} R$ и в продаже`,
-          ],
-          next: "ничего — выкупать можно, клиенту не пишем (узнает о выкупе)",
-        });
-        const feed = await adminTargets("feed");
-        await Promise.allSettled(feed.map((t) => tgSend(t.chatId, done, t.extra)));
+        await queueAdminDigest(db, `<code>${order.wbCode}</code> · ${kind === "off_sale" ? "вернули в продажу" : "восстановили цену"} · ${expected} R$`);
         continue;
       }
 
@@ -629,7 +627,7 @@ async function watchQueuedGamepassPricesOnce(): Promise<void> {
           ? `не выкупать — клиенту написали, что поправить${heal === "failed" ? " (ключом починить не вышло)" : ""}`
           : "не выкупать — написать покупателю или отклонить заказ",
       });
-      const targets = await adminTargets("action", { loud: true });
+      const targets = await adminTargets("action", { loud: true, urgent: true });
       await Promise.allSettled(targets.map((t) => tgSend(t.chatId, text, t.extra)));
     }
 

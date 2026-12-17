@@ -24,7 +24,7 @@
 import type { Telegraf } from "telegraf";
 import { db } from "../shared/db";
 import { ADMIN_IDS } from "../shared/admin";
-import { escapeHtml } from "../shared/notify";
+import { escapeHtml, tgEdit } from "../shared/notify";
 import { adminTargets } from "../shared/admin-route";
 import { heldLabel } from "../shared/notify-format";
 import { aiLogRecord, recallTurns } from "../shared/support-ai-log";
@@ -51,6 +51,13 @@ const HANDOFF_QUIET_MS = 6 * 3600_000;
 type Turn = { role: "user" | "assistant"; text: string; at: number };
 const history = new Map<number, Turn[]>();
 /** Чат передан человеку: когда и какой черновик сейчас актуален. */
+const openCards = new Map<number, { chat: string; id: number; at: number }>();
+function closeSupportCard(peer: number, label: string) {
+  const card = openCards.get(peer);
+  openCards.delete(peer);
+  if (card) void tgEdit(card.chat, card.id, "✅ " + escapeHtml(label), { reply_markup: { inline_keyboard: [] } });
+}
+
 const handedOff = new Map<number, { at: number; draftId: string | null }>();
 const drafts = new Map<string, { connId: string; chatId: number; text: string; at: number }>();
 /** Черновики, которые перебил «➕ дописал» со свежим черновиком. */
@@ -109,7 +116,10 @@ export function operatorReplied(chatId: number, text?: string) {
     for (let i = turns.length - 1; i >= 0 && turns[i].role === "user"; i--) q.unshift(turns[i].text);
     if (q.length) void recordOperatorExample(db, { channel: "tg_pa", question: q.join("\n"), answer: text, by: "оператор PA" });
   }
+  const old = handedOff.get(chatId);
+  if (old?.draftId) staleDrafts.add(old.draftId);
   handedOff.delete(chatId);
+  closeSupportCard(chatId, "Поддержка ответила");
 }
 
 /**
@@ -122,7 +132,7 @@ export async function handledDuringHandoff(bot: Telegraf, chatId: number, who: s
   if (!h || Date.now() - h.at >= HANDOFF_QUIET_MS) return;
   if (h.draftId) staleDrafts.add(h.draftId);
   h.draftId = null;
-  await card(bot, `➕ <b>${escapeHtml(who)}</b> дописал:\n💬 «${escapeHtml(text.slice(0, 600))}»\n\n🤖 ${escapeHtml(what)}. Ответ в карточке выше устарел — не отправляется.`).catch(() => undefined);
+  await card(bot, `➕ <b>${escapeHtml(who)}</b> дописал:\n💬 «${escapeHtml(text.slice(0, 600))}»\n\n🤖 ${escapeHtml(what)}. Прежний черновик снят.`, undefined, "support", false, chatId).catch(() => undefined);
 }
 
 const newDraftId = () => Math.random().toString(36).slice(2, 10);
@@ -316,7 +326,9 @@ export async function handleWithAi(bot: Telegraf, m: PaIncoming): Promise<boolea
   const ocrLine = image ? await screenshotFact(image.data, orders[0]?.amount, orders[0]?.robloxUsername) : null;
   const raw = await decide(m.chatId, ocrLine ? `${context}\n${ocrLine}` : context, mode === "on" && !handed && text !== CREDENTIALS_MASK ? customer.ownedCodes : [], image);
   if (handed && (raw === "out_of_money" || !raw)) {
-    await card(bot, addedHead);
+    if (handed.draftId) staleDrafts.add(handed.draftId);
+    handed.draftId = null;
+    await card(bot, addedHead, undefined, "support", false, m.chatId);
     return true;
   }
   if (raw === "out_of_money") {
@@ -395,7 +407,9 @@ export async function handleWithAi(bot: Telegraf, m: PaIncoming): Promise<boolea
     // Ответ, который модель дала бы сама, здесь — тоже лишь черновик: чат у человека.
     const draft = (d.action === "reply" ? d.reply : d.action === "escalate" ? d.draft : "").trim();
     if (!draft) {
-      await card(bot, `${addedHead}\n\n🧾 ${escapeHtml(d.summary || "—")}`);
+      if (handed.draftId) staleDrafts.add(handed.draftId);
+      handed.draftId = null;
+      await card(bot, `${addedHead}\n${orderLine}\n${escapeHtml(d.summary || "—")}`, undefined, "support", false, m.chatId);
       return true;
     }
     const id = newDraftId();
@@ -408,7 +422,7 @@ export async function handleWithAi(bot: Telegraf, m: PaIncoming): Promise<boolea
       "",
       `🧾 ${escapeHtml(d.summary || "—")}`,
       `\n🤖 <b>Ответ</b> (с учётом нового сообщения):\n${escapeHtml(draft)}`,
-    ].join("\n"), draftButtons(id, true));
+    ].join("\n"), draftButtons(id, true), "support", false, m.chatId);
     return true;
   }
 
@@ -460,10 +474,10 @@ export async function handleWithAi(bot: Telegraf, m: PaIncoming): Promise<boolea
     quote,
     "",
     `🧾 ${escapeHtml(d.summary || "—")}`,
-    d.draft.trim() ? `\n🤖 <b>Ответ:</b>\n${escapeHtml(d.draft.trim())}` : "",
+    d.draft.trim() ? `<blockquote expandable>Черновик · ${escapeHtml(d.draft.trim())}</blockquote>` : "",
   ].join("\n");
   const buttons = mode === "on" ? draftButtons(id, Boolean(d.draft.trim())) : undefined;
-  await card(bot, body, buttons, mode === "dry" ? "test" : "support");
+  await card(bot, body, buttons, mode === "dry" ? "test" : "support", false, m.chatId);
   if (mode === "on") {
     handedOff.set(m.chatId, { at: Date.now(), draftId: d.draft.trim() ? id : null });
     // ✨ З7: 👀 на сообщение клиента — «взяли в работу». Ставит сам аккаунт:
@@ -474,7 +488,7 @@ export async function handleWithAi(bot: Telegraf, m: PaIncoming): Promise<boolea
     const told = await deliverReply(api, m, HANDOFF_TEXT);
     if (told.ok) rememberTurn(m.chatId, "assistant", HANDOFF_TEXT);
     // ⏱ Человек молчит 20 минут — воркер отправляет свой ответ сам (владелец 29.11: «да»).
-    if (draftText) scheduleSilentFallback(bot, id, m.chatId);
+    if (draftText && !d.guarded && !creds && !["refund", "direct_purchase", "wrong_account"].includes(d.category)) scheduleSilentFallback(bot, id, m.chatId);
   }
   return true;
 }
@@ -495,7 +509,7 @@ function scheduleSilentFallback(bot: Telegraf, id: string, chatId: number): void
       rememberTurn(chatId, "assistant", draft.text);
       drafts.delete(id);
       handedOff.delete(chatId);
-      await card(bot, `⏱ <b>Никто не ответил за 20 минут — воркер отправил свой ответ сам</b>\n\n🤖 ${escapeHtml(draft.text)}`, undefined, "support", true);
+      closeSupportCard(chatId, "Воркер отправил ответ");
     })().catch((e) => console.warn("[pa-ai] фолбэк 20 мин:", e instanceof Error ? e.message : e));
   }, HUMAN_SILENT_MS);
   (t as { unref?: () => void }).unref?.();
@@ -527,6 +541,7 @@ export async function card(
   inline?: Array<Array<{ text: string; callback_data: string }>>,
   topic: PaTopic = "support",
   silent = false,
+  peer?: number,
 ) {
   const s = await loadSettings();
   // Заказ в карточке — сразу кнопка «открыть в TWA» (сводкам не нужна: там списки).
@@ -540,9 +555,17 @@ export async function card(
   if (topic === "support") {
     const todo = (await adminTargets("action", { loud: !silent }).catch(() => [])).find((t) => t.group);
     if (todo) {
-      await bot.telegram.sendMessage(todo.chatId, html.slice(0, 4000), { ...base, ...todo.extra }).catch((e: unknown) =>
-        console.warn("[pa-ai] карточка в «Сделать»:", e instanceof Error ? e.message : e));
-      return;
+      const previous = peer ? openCards.get(peer) : null;
+      if (previous && previous.chat === String(todo.chatId) && Date.now() - previous.at < HANDOFF_QUIET_MS &&
+        await tgEdit(todo.chatId, previous.id, html.slice(0, 4000), { reply_markup: { inline_keyboard: keyboard } })) return;
+      const sent = await bot.telegram.sendMessage(todo.chatId, html.slice(0, 4000), { ...base, ...todo.extra }).catch(() => null);
+      if (sent) {
+        if (peer) {
+          for (const [id, item] of openCards) if (Date.now() - item.at >= HANDOFF_QUIET_MS) openCards.delete(id);
+          openCards.set(peer, { chat: String(todo.chatId), id: sent.message_id, at: Date.now() });
+        }
+        return;
+      }
     }
   }
   const targets = s.chatId ? [s.chatId] : ADMIN_IDS.map(Number);
@@ -687,8 +710,9 @@ export function registerPaAiAdmin(bot: Telegraf): void {
       // Черновик ушёл — передача закрыта, на следующее сообщение бот отвечает
       // сам (раньше молчал ещё до 6 часов, и покупатель с кодом ждал впустую).
       handedOff.delete(draft.chatId);
+      openCards.delete(draft.chatId);
       await ctx.answerCbQuery("Отправлено").catch(() => undefined);
-      await ctx.editMessageText(`${escapeHtml(original).slice(0, 3500)}\n\n📤 Ответ отправил ${escapeHtml(who)} · дальше бот отвечает в чате сам`, { parse_mode: "HTML" }).catch(() => undefined);
+      await ctx.editMessageText(`✅ Ответ отправил ${escapeHtml(who)} · дальше отвечает воркер`, { parse_mode: "HTML" }).catch(() => undefined);
     } catch (error) {
       await ctx.answerCbQuery(`Не ушло: ${error instanceof Error ? error.message.slice(0, 120) : "ошибка"}`, { show_alert: true }).catch(() => undefined);
     }

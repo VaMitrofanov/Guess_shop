@@ -55,7 +55,13 @@ export async function flushAdminDigest(db: DigestDb, send: (text: string) => Pro
     data: { sentAt: new Date() },
   });
   if (claimed.count === 0) return 0;
-  const shown = items.slice(-MAX_ITEMS).map((item) => item.line);
+  const shown: string[] = [];
+  let room = 3350;
+  for (const item of items.slice(-MAX_ITEMS).reverse()) {
+    if (item.line.length + 4 > room) break;
+    shown.unshift(item.line);
+    room -= item.line.length + 4;
+  }
   const ok = await send(renderDigest(shown, items.length - shown.length));
   if (!ok) {
     // Не ушло — вернём строки в очередь до следующего часа.

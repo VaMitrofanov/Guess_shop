@@ -6,6 +6,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Activity,
+  Bot,
   Ellipsis,
   ExternalLink,
   Handshake,
@@ -41,6 +42,7 @@ const PRIMARY_NAV = [
 const SECONDARY_NAV = [
   { href: "/admin/risks", icon: ShieldAlert, label: "Риски" },
   { href: "/admin/wildberries/delivery", icon: Truck, label: "Доставка WB" },
+  { href: "/admin/support-ai", icon: Bot, label: "ИИ-воркер" },
   { href: "/admin/system", icon: Server, label: "Система" },
   { href: "/admin/partners/anton", icon: Handshake, label: "Антон" },
   { href: "/admin/activity", icon: Activity, label: "Журнал" },

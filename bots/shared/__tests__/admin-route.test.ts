@@ -95,6 +95,8 @@ describe("копии в личку общего аккаунта (@RobloxBank_PA
     const { adminTargets } = await load(WITH_DM);
     expect((await adminTargets("feed")).map((x) => x.chatId)).toEqual(["-1001"]);
     expect((await adminTargets("direct", { loud: false })).map((x) => x.chatId)).toEqual(["-1001"]);
+    expect((await adminTargets("action", { loud: true })).map(x => x.chatId)).toEqual(["-1001"]);
+    expect((await adminTargets("system", { loud: true, urgent: true })).map(x => x.chatId)).toEqual(["-1001", "555"]);
     expect((await adminTargets("system", { loud: true })).map((x) => x.chatId)).toEqual(["-1001"]);
   });
 
@@ -147,13 +149,13 @@ describe("тихие часы (16.11.2026)", () => {
     expect(isQuietHour(at(3), "off")).toBe(false);
   });
 
-  it("ночью 🟠 приходит без звука, но копия в личку остаётся; 🔴 — со звуком", async () => {
+  it("ночью 🟠 только в тему без звука, 🔴 также в личку со звуком", async () => {
     process.env.ADMIN_QUIET_HOURS = "0-8";
     try {
       const mod = await load({ cursor: "-100", metadata: { topics: { action: 5 }, dmIds: ["999"] } });
       const night = at(3);
       const action = await mod.adminTargetsForNotice({ marker: "action", zone: "DBS" }, night);
-      expect(action.map((t) => t.extra.disable_notification)).toEqual([true, true]);
+      expect(action.map((t) => t.extra.disable_notification)).toEqual([true]);
       const urgent = await mod.adminTargetsForNotice({ marker: "urgent", zone: "DBS" }, night);
       expect(urgent.map((t) => t.extra.disable_notification)).toEqual([undefined, undefined]);
     } finally {

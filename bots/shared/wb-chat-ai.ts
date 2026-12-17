@@ -36,7 +36,7 @@ import { notifyBuyerViaWbChat } from "./wb-chat-notify";
 import { aiLogCard, aiLogRecord } from "./support-ai-log";
 import { escapeHtml } from "./notify";
 import { notifyDbsAiEscalation, notifyDbsBuyerMessage } from "./wb-delivery-admin-notify";
-import { closeAiCards, manualMode, manualRow, sendAiEscalationCard } from "./wb-ai-cards";
+import { type CardRef, closeAiCards, manualMode, manualRow, sendAiEscalationCard } from "./wb-ai-cards";
 import { mskTime } from "./notify-format";
 import { searchGamepassesByNick, type GamepassSearchOutcome } from "./gamepass-search";
 import { passPriceFor } from "./wb-question-templates";
@@ -420,11 +420,12 @@ export async function runWbChatAiSweep(db: Db, now = Date.now()): Promise<{ seen
     const d = lead.led && decided.action === "reply"
       ? { ...decided, action: "escalate" as const, draft: decided.reply, summary: decided.summary || "" }
       : decided;
-    void aiLogRecord(db, {
-      channel: "wb_chat", action: d.action, mode: mode as "on" | "dry", category: d.category,
+    const record = (failure?: string) => aiLogRecord(db, {
+      channel: "wb_chat", action: failure ? "escalate" : d.action, mode: mode as "on" | "dry", category: d.category,
       peerKey: `wb:${ref.code}`, orderCode: ref.code,
-      question: asked, answer: d.action === "reply" ? plain(d.reply) : d.draft || null, summary: d.summary || null, tone: raw.tone ?? null,
+      question: asked, answer: failure ? null : d.action === "reply" ? plain(d.reply) : d.draft || null, summary: failure || d.summary || null, tone: raw.tone ?? null,
     });
+    if (mode === "dry" || d.action !== "reply") void record();
 
     if (mode === "dry") {
       if (d.action !== "ignore") {
@@ -443,6 +444,7 @@ export async function runWbChatAiSweep(db: Db, now = Date.now()): Promise<{ seen
     if (d.action === "reply") {
       const sent = await notifyBuyerViaWbChat(db, ref.code, plain(d.reply), { skipIfClaimOpen: false });
       if (sent.sent) {
+        void record();
         out.replied++;
         await closeAiCards(db, order.id, `🤖 ответил воркер ${mskTime(new Date(now))}`);
         void aiLogCard(db, [
@@ -457,14 +459,20 @@ export async function runWbChatAiSweep(db: Db, now = Date.now()): Promise<{ seen
         await mark("AI_CHAT_REPLIED", { category: d.category });
         continue;
       }
+      void record("Ответ ИИ не ушёл в WB");
       notifyDbsAiEscalation(ref, { text: asked, summary: `Ответ не ушёл в чат WB (${sent.reason ?? "ошибка"}) — отправьте сами`, draft: plain(d.reply), category: CATEGORY_RU[d.category] }, who);
       await mark("AI_CHAT_SEND_FAILED", { reason: sent.reason ?? null });
       continue;
     }
     if (d.action === "escalate") {
       const draft = plain(d.draft || "").trim();
-      // Новая карточка — у прежних «Отправить» больше не нажать.
-      await closeAiCards(db, order.id, "⤵️ есть ответ новее");
+      const prior = await db.wbMarketplaceEvent.findFirst({
+        where: { marketplaceOrderId: order.id, type: "AI_CHAT_ESCALATED", createdAt: { gte: new Date(now - 24 * 3600000) } },
+        orderBy: { createdAt: "desc" }, select: { payload: true },
+      }).catch(() => null);
+      const previous = prior?.payload as { closed?: string; sentBy?: string; cards?: CardRef[]; count?: number } | undefined;
+      const reuse = previous && !previous.closed && !previous.sentBy ? previous.cards ?? [] : [];
+      const count = reuse.length ? (previous?.count ?? 1) + 1 : 1;
       const leadText = lead.led
         ? lead.manual
           ? `Ведёт ${lead.manual.by} (✋) — воркер только предлагает`
@@ -473,14 +481,19 @@ export async function runWbChatAiSweep(db: Db, now = Date.now()): Promise<{ seen
       const cards = await sendAiEscalationCard(ref, order.id, {
         text: asked, summary: d.summary, draft, category: d.category, categoryRu: CATEGORY_RU[d.category],
         sendKey: last.wbEventId, manual: !!lead.manual, lead: leadText,
-      }, who);
+      }, who, reuse, count);
+      if (!cards.length) {
+        console.warn("[wb-chat-ai] эскалация не доставлена, повторим на следующем проходе");
+        continue;
+      }
+      await closeAiCards(db, order.id, "⤵️ есть ответ новее", { reused: cards });
       out.escalated++;
       // 🕐 Заглушка — только если разговор ещё никто из людей не ведёт.
       if (!lead.led && !history.some((t) => t.role === "assistant" && isHoldingText(t.text))) {
         await notifyBuyerViaWbChat(db, ref.code, holdingText(), { skipIfClaimOpen: false }).catch(() => undefined);
       }
       await mark("AI_CHAT_ESCALATED", {
-        category: d.category, draft: draft || null, code: ref.code, cards, sendKey: last.wbEventId,
+        category: d.category, draft: draft || null, code: ref.code, cards, count, sendKey: last.wbEventId,
         humanLed: lead.led && !lead.manual && !!draft && decided.action === "reply",
       });
       continue;

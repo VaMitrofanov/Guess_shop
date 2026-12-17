@@ -127,13 +127,8 @@ export type TopicLook = { name?: string; iconId?: string };
 
 interface RouteConfig { chatId: string | null; topics: Partial<Record<string, number>>; off: string[]; dmIds: string[]; looks: Record<string, TopicLook> }
 
-/**
- * Темы, которые дублируются в личку `dmIds` (14.11.2026): общий аккаунт
- * админов @RobloxBank_PA работает из лички, а добавить его в беседу = двойные
- * уведомления у всех. Туда — только то, где нужен человек: тихая лента и
- * системный шум в личку не идут.
- */
-const DM_TOPICS: AdminTopic[] = ["cases", "direct", "action", "buyout", "reviews", "codes"];
+/** В личку дублируем только срочные ситуации и действия с деньгами. */
+const DM_TOPICS: AdminTopic[] = ["direct", "codes"];
 
 type CursorDb = { wbSyncCursor: { findUnique(args: { where: { stream: string } }): Promise<{ cursor: string | null; metadata: unknown } | null> } };
 
@@ -246,7 +241,7 @@ export async function adminTargets(
     };
     // Копия в личку общего аккаунта — только важное. Ночная тишина копию не
     // отменяет (владелец 16.11: личку оставить), только убирает звук.
-    const dm = !silent && DM_TOPICS.includes(topic)
+    const dm = !silent && (opts.urgent || DM_TOPICS.includes(topic))
       ? cfg.dmIds.map((id) => ({ key: id, chatId: id, extra: hush ? { disable_notification: true } : {}, group: false }))
       : [];
     return [group, ...dm];

@@ -119,6 +119,8 @@ export function hiddenCount(c: Pick<ConversationView, "lines" | "total">): numbe
 export function renderConversation(c: Pick<ConversationView, "head" | "who" | "lines" | "total"> & {
   answered?: boolean; status?: string[] | null; marker?: NoticeMarker | null; order?: string | null;
 }): string {
+  if (c.answered && c.lines.at(-1)?.startsWith("↩️"))
+    return `✅ ${c.head} · ответили · ${c.lines.at(-1)}`;
   const hidden = hiddenCount(c);
   const count = c.total > 1 ? ` · ${c.total}` : "";
   const top = formatAdminNotice({
@@ -202,7 +204,9 @@ async function noteBuyerMessageNow(input: Parameters<typeof noteBuyerMessage>[0]
   const current = open.get(input.conversationKey);
 
   if (current) {
-    const quiet = now - current.lastAt <= CONVERSATION_WINDOW_MS && !current.answered;
+    const sameTargets = current.targets.length === input.targets.length &&
+      input.targets.every(t => current.messages.has(t.key));
+    const quiet = sameTargets && now - current.lastAt <= CONVERSATION_WINDOW_MS && !current.answered;
     current.lines = [...current.lines, line].slice(-MAX_LINES);
     current.total += 1;
     current.lastAt = now;
@@ -213,7 +217,7 @@ async function noteBuyerMessageNow(input: Parameters<typeof noteBuyerMessage>[0]
     current.targets = input.targets;
     current.io = input.io;
     if (input.render) current.render = input.render;
-    if (quiet || trivial) {
+    if (quiet || (trivial && sameTargets)) {
       if (await editAll(current) > 0) return "appended";
       // Правку не приняли (увед удалили) — пусть уйдёт новым.
     }

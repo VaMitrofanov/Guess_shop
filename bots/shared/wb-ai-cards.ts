@@ -18,7 +18,7 @@
      заказа «Делаем за клиента».
    ───────────────────────────────────────────────────────────────────────── */
 
-import { escapeHtml, tgSend, tgMessageId } from "./notify";
+import { escapeHtml, tgSend, tgEdit, tgMessageId } from "./notify";
 import { formatAdminNotice, mskTime, orderRef } from "./notify-format";
 import { adminTargetsForNotice, replyToRootFor, twaStartappUrl } from "./admin-route";
 import type { DbsRef } from "./wb-delivery-admin-notify";
@@ -66,18 +66,20 @@ export async function sendAiEscalationCard(
   orderId: string,
   input: { text: string; summary: string; draft: string; category: string; categoryRu: string; sendKey?: string; manual: boolean; lead?: string | null },
   who: string[] = [],
+  previous: CardRef[] = [],
+  count = 1,
 ): Promise<CardRef[]> {
   const notice = {
     marker: "action" as const,
     zone: "DBS" as const,
-    title: `🤖 ИИ передал вам · ${input.categoryRu}`,
+    title: `${input.categoryRu} · WB${count > 1 ? " · " + count + " обращ." : ""}`,
     lines: [
       orderRef(ref),
-      ...who.map((line) => escapeHtml(line)),
+      who[0] ? escapeHtml(who[0]) : null,
       input.lead ? `🥷 ${escapeHtml(input.lead)}` : null,
-      `<i>${escapeHtml(input.text.slice(0, 600))}</i>`,
-      input.summary ? `🧾 ${escapeHtml(input.summary)}` : null,
-      input.draft ? `🤖 Ответ: ${escapeHtml(input.draft.slice(0, 1200))}` : null,
+      `<i>${escapeHtml(input.text.slice(0, 300))}</i>`,
+      input.summary ? `🧾 ${escapeHtml(input.summary.slice(0, 350))}` : null,
+      input.draft ? `<blockquote expandable>Черновик · ${escapeHtml(input.draft.slice(0, 1200))}</blockquote>` : null,
     ],
     next: input.draft && input.sendKey ? "подошёл ответ — «📤 Отправить», нет — ответьте сами" : "ответить из консоли DBS или из кабинета WB",
   };
@@ -86,6 +88,11 @@ export async function sendAiEscalationCard(
   const targets = await adminTargetsForNotice(notice).catch(() => []);
   const out: CardRef[] = [];
   await Promise.allSettled(targets.map(async (t) => {
+    const old = previous.find(c => c.c === String(t.chatId));
+    if (old && await tgEdit(old.c, old.m, text, { reply_markup: { inline_keyboard: keyboard } })) {
+      out.push(old);
+      return;
+    }
     const res = await tgSend(t.chatId, text, { parse_mode: "HTML", reply_markup: { inline_keyboard: keyboard }, ...replyToRootFor(ref.cardMessages, t), ...t.extra });
     const id = tgMessageId(res);
     if (id !== null) out.push({ c: String(t.chatId), m: id });
@@ -125,7 +132,7 @@ export function closedKeyboard(orderId: string, label: string, manual: boolean):
  * Закрыть открытые карточки заказа: «📤 Отправить» больше не нажать.
  * `exceptKey` — карточка, которая остаётся (свежая или та, с которой отправили).
  */
-export async function closeAiCards(db: Db, orderId: string, label: string, opts: { exceptKey?: string; now?: Date } = {}): Promise<number> {
+export async function closeAiCards(db: Db, orderId: string, label: string, opts: { exceptKey?: string; now?: Date; reused?: CardRef[] } = {}): Promise<number> {
   const since = new Date((opts.now ?? new Date()).getTime() - 48 * 3600_000);
   const evs = await db.wbMarketplaceEvent.findMany({
     where: { marketplaceOrderId: orderId, type: "AI_CHAT_ESCALATED", createdAt: { gte: since } },
@@ -137,7 +144,14 @@ export async function closeAiCards(db: Db, orderId: string, label: string, opts:
     if (opts.exceptKey && ev.idempotencyKey === opts.exceptKey) continue;
     const p = (ev.payload ?? {}) as { cards?: CardRef[]; closed?: string; sentBy?: string };
     if (p.closed || p.sentBy) continue;
-    for (const card of p.cards ?? []) await tgEditMarkup(card.c, card.m, closedKeyboard(orderId, label, !!manual));
+    for (const card of p.cards ?? []) {
+      if (opts.reused?.some(r => r.c === card.c && r.m === card.m)) continue;
+      const keyboard = closedKeyboard(orderId, label, !!manual);
+      const code = (p as { code?: string }).code;
+      const text = [code ? `<code>${escapeHtml(code)}</code>` : "WB", escapeHtml(label)].join(" · ");
+      if (!await tgEdit(card.c, card.m, text, { reply_markup: { inline_keyboard: keyboard } }))
+        await tgEditMarkup(card.c, card.m, keyboard);
+    }
     await db.wbMarketplaceEvent.update({ where: { id: ev.id }, data: { payload: { ...p, closed: label } } }).catch(() => undefined);
     closed++;
   }

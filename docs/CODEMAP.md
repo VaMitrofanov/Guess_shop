@@ -7,6 +7,14 @@
 **Перед любой правкой:** `npm run impact -- <файл>` — кто зависит от файла (два уровня, сайт,
 боты, тесты), в какую связанную группу он входит и какие тесты запустить.
 
+## Поддержка и контроль качества
+
+- Память и повторная проверка — `bots/shared/support-autonomy.ts`, `bots/tg/support-ai-direct.ts`.
+- Показатели и обезличенные сценарии — `bots/shared/support-quality.ts`. Ежедневная обработка —
+  `bots/tg/support-daily.ts`, запуск и утренняя сводка — `bots/tg/notice-stats-report.ts`.
+- Экран — `src/app/admin/(protected)/support-ai/page.tsx`. Проверяй вместе с журналом `AiSupportLog`,
+  `support-ai-context.ts`, `support-ai-learn.ts`, карточками WB и PA и правилами `admin-route.ts`.
+
 ## Четыре слоя
 
 Правило: **каналы → ядро → платформа**. Каналы не знают друг о друге, рабочие места читают

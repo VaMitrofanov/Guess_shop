@@ -68,3 +68,23 @@ describe("несколько пассов в одном сообщении (28.1
     expect(t).toMatch(/715 R\$/);
   });
 });
+
+describe("повторная передача WB", () => {
+  afterEach(() => jest.restoreAllMocks());
+  it("обновляет черновик в той же карточке и отправляет новую только при сбое", async () => {
+    const notify = await import("../notify");
+    const route = await import("../admin-route");
+    const { sendAiEscalationCard } = await import("../wb-ai-cards");
+    jest.spyOn(route, "adminTargetsForNotice").mockResolvedValue([{ key: "g#3", chatId: "g", group: true, extra: {} }]);
+    const edit = jest.spyOn(notify, "tgEdit").mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    const send = jest.spyOn(notify, "tgSend").mockResolvedValue({ ok: true, result: { message_id: 44 } } as never);
+    const old = [{ c: "g", m: 33 }];
+    const input = { category: "how_to", categoryRu: "инструкция", manual: false, draft: "Дальше", summary: "Шаг", sendKey: "fresh", text: "Что делать?" };
+    const call = () => sendAiEscalationCard({ code: "ABC1234" } as never, "order", input, [], old, 2);
+    expect(await call()).toEqual(old);
+    expect(send).not.toHaveBeenCalled();
+    expect(JSON.stringify(edit.mock.calls[0])).toContain("wbais:fresh");
+    expect(await call()).toEqual([{ c: "g", m: 44 }]);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+});
