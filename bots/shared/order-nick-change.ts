@@ -1,0 +1,135 @@
+/* ─────────────────────────────────────────────────────────────────────────────
+   ✏️ Смена ника в заказе — одна операция для ИИ и админской кнопки (29.11.2026).
+
+   Кейс JDDR6UB: покупатель нажал «Изменить ник», бот ответил «всё принято»,
+   потом трижды писал «ник не тот» — воркер звал человека, человек не пришёл,
+   заказ выкупили на чужой аккаунт. Владелец: «ИИ должен не звать человека, а
+   менять ник, если этого просит клиент».
+
+   Робуксы уходят ВЛАДЕЛЬЦУ ПАССА, а не нику в карточке. Поэтому сменить ник —
+   это не переписать поле, а:
+   • заказ ждёт пасс — запомнить ник (пасс потом примут только с этого ника);
+   • пасс уже стоит, а ник другой — снять пасс (заказ снова ждёт пасс на новом
+     нике) и, если на новом нике уже есть пасс нужной цены, сразу поставить его;
+   • выкуп идёт (IN_PROGRESS) или прошёл — не трогаем: робуксы не вернуть.
+   Все записи — `updateMany` с условием статуса: выкуп, начавшийся между
+   чтением и записью, побеждает смену ника.
+   ───────────────────────────────────────────────────────────────────────── */
+
+import { searchGamepassesByNick, type GamepassSearchOutcome } from "./gamepass-search";
+import { passPriceFor } from "./wb-question-templates";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Db = any;
+
+export const ROBLOX_NICK_FORMAT = /^[A-Za-z0-9_]{3,20}$/;
+const CHANGEABLE = ["AWAITING_GAMEPASS", "REJECTED", "PENDING", "ERROR"] as const;
+
+export type NickChangeResult =
+  | { kind: "bad_nick" }
+  | { kind: "no_order" }
+  | { kind: "not_found"; nick: string }
+  | { kind: "roblox_down" }
+  | { kind: "same"; nick: string }
+  | { kind: "locked"; status: string; nick: string | null }
+  | { kind: "raced" }
+  /** Ник записан. `detached` — снят пасс старого ника; `attachedPassId` — сразу поставлен пасс нового. */
+  | { kind: "changed"; from: string | null; to: string; detached: string | null; attachedPassId: string | null; expectedPrice: number; gamesHidden: boolean };
+
+function appendNote(note: string | null | undefined, line: string): string {
+  const current = note?.trim() ?? "";
+  const combined = current ? `${current}\n${line}` : line;
+  return combined.length <= 2000 ? combined : combined.slice(combined.length - 2000);
+}
+
+export interface NickChangeDeps {
+  search?: (nick: string, price: number) => Promise<GamepassSearchOutcome>;
+  /** Поставить пасс нового ника (те же защёлки, что у `attach_gamepass`). */
+  attach?: (orderId: string, gamepassId: string) => Promise<boolean>;
+  now?: () => Date;
+}
+
+async function defaultAttach(db: Db, orderId: string, gamepassId: string): Promise<boolean> {
+  const { attachGamepassFromSupport } = await import("./wb-chat-gamepass");
+  const r = await attachGamepassFromSupport(db, { orderIds: [orderId], gamepassId });
+  return r.kind === "attached";
+}
+
+export async function changeOrderNick(
+  db: Db,
+  input: { wbCode: string; nick: string; actor: string },
+  deps: NickChangeDeps = {},
+): Promise<NickChangeResult> {
+  const nick = input.nick.trim().replace(/^@/, "");
+  if (!ROBLOX_NICK_FORMAT.test(nick)) return { kind: "bad_nick" };
+  const order = await db.wbOrder.findFirst({
+    where: { wbCode: { equals: input.wbCode.trim(), mode: "insensitive" } },
+    select: { id: true, wbCode: true, status: true, amount: true, robloxUsername: true, gamepassUrl: true, gamepassId: true, adminNote: true, isDirectOrder: true },
+  });
+  if (!order) return { kind: "no_order" };
+  if (!(CHANGEABLE as readonly string[]).includes(order.status)) return { kind: "locked", status: order.status, nick: order.robloxUsername };
+
+  const expectedPrice = passPriceFor(order.amount);
+  const found = await (deps.search ?? searchGamepassesByNick)(nick, expectedPrice).catch(() => null);
+  if (!found) return { kind: "roblox_down" };
+  if (found.status === "user_not_found") return { kind: "not_found", nick };
+  // Регистр ника — как у Roblox, если он его вернул (поиск отдаёт sellerName).
+  const canonical = (found.status === "ok" ? found.all[0]?.sellerName : null) || nick;
+
+  const hasPass = Boolean(order.gamepassUrl || order.gamepassId);
+  if (order.robloxUsername && order.robloxUsername.toLowerCase() === canonical.toLowerCase()) {
+    return { kind: "same", nick: order.robloxUsername };
+  }
+
+  const now = deps.now?.() ?? new Date();
+  const stamp = now.toISOString().slice(0, 16).replace("T", " ");
+  const detached = hasPass ? (order.gamepassId ?? order.gamepassUrl) : null;
+  const note = `[НИК-СМЕНА ${stamp}] ${order.robloxUsername ?? "—"} → ${canonical} (${input.actor})${detached ? `; снят пасс ${detached} — он был не на этом нике` : ""}`;
+  const data: Record<string, unknown> = {
+    robloxUsername: canonical,
+    probableNick: canonical,
+    probableNickAt: now,
+    adminNote: appendNote(order.adminNote, note),
+    ...(hasPass ? { gamepassUrl: null, gamepassId: null, status: "AWAITING_GAMEPASS", pendingAt: null, buyoutErrorCode: null, adminId: null } : {}),
+  };
+  const ops = [
+    ...(hasPass ? [db.wbOrderGamepass.deleteMany({ where: { orderId: order.id, purchasedAt: null } })] : []),
+    db.wbOrder.updateMany({ where: { id: order.id, status: order.status }, data }),
+  ];
+  const results = await db.$transaction(ops);
+  if (!results[results.length - 1]?.count) return { kind: "raced" };
+
+  // На новом нике уже есть пасс нужной цены — ставим его сразу.
+  let attachedPassId: string | null = null;
+  const match = found.status === "ok" ? found.matches[0] ?? null : null;
+  if (match && !order.isDirectOrder) {
+    const ok = await (deps.attach ?? ((id, gp) => defaultAttach(db, id, gp)))(order.id, String(match.gamepassId)).catch(() => false);
+    if (ok) attachedPassId = String(match.gamepassId);
+  }
+  const gamesHidden = found.games?.visibility === "hidden";
+  return { kind: "changed", from: order.robloxUsername, to: canonical, detached, attachedPassId, expectedPrice, gamesHidden };
+}
+
+/** Что сказать модели (и через неё — покупателю). Без сроков и мест в очереди. */
+export function nickChangeToolText(r: NickChangeResult): string {
+  switch (r.kind) {
+    case "bad_nick": return "Ник Roblox — 3–20 латинских букв, цифр или _. Уточни у покупателя точный ник.";
+    case "no_order": return "Заказ по коду не найден — сначала find_order.";
+    case "not_found": return `Аккаунта «${r.nick}» в Roblox нет. Попроси точный ник из профиля (логин, не отображаемое имя).`;
+    case "roblox_down": return "Roblox сейчас не ответил — ник не меняли. Попроси покупателя подождать минуту и попробуй ещё раз.";
+    case "same": return `В заказе уже стоит ник ${r.nick} — менять нечего. Скажи покупателю, что заказ оформлен на ${r.nick}.`;
+    case "raced": return "Заказ как раз ушёл в выкуп — ник поменять не успели. Скажи честно и эскалируй.";
+    case "locked":
+      return r.status === "COMPLETED"
+        ? `Заказ уже выкуплен на ник ${r.nick ?? "из пасса"}: робуксы отправлены владельцу пасса, который был в заказе, и вернуть или перенести их нельзя. Скажи это прямо, без обещаний «поменяем». Если покупатель настаивает или это ошибка нашей стороны — эскалируй (category wrong_account).`
+        : r.status === "IN_PROGRESS"
+          ? "Заказ прямо сейчас выкупается — ник уже не поменять. Скажи честно и эскалируй, чтобы менеджер проверил."
+          : `Заказ в статусе ${r.status} — ник не меняют, эскалируй.`;
+    case "changed": {
+      const head = `✅ Ник в заказе сменён: ${r.from ?? "—"} → ${r.to}.`;
+      if (r.attachedPassId) return `${head} На аккаунте ${r.to} нашли пасс нужной цены (ID ${r.attachedPassId}) и поставили его — заказ в очереди на выкуп. Скажи покупателю, что ник поменяли и пасс уже принят; сроки не называй.`;
+      const hidden = r.gamesHidden ? " Игры этого аккаунта скрыты — поэтому лучше прислать ссылку или ID пасса." : "";
+      return `${head}${r.detached ? " Прежний пасс был не на этом аккаунте — его сняли, заказ снова ждёт пасс." : ""} Теперь нужен геймпасс ценой ${r.expectedPrice} R$ на аккаунте ${r.to}: попроси создать его (или прислать ссылку/ID, если уже есть) — пасс поставь через attach_gamepass.${hidden}`;
+    }
+  }
+}

@@ -1,0 +1,240 @@
+/* ─────────────────────────────────────────────────────────────────────────────
+   Ключ вне шага и «игры нет» — один сценарий на TG и ВК (волна 2).
+
+   Что защищается:
+     - заказ берётся из базы; несколько — выбор; нет — ключ ложится на клиента;
+     - ник — из заказа, иначе из самого ключа; нет нигде — шаг «ждём ник»;
+     - аккаунта нет — снова ник; Roblox молчит — «пришлите через минуту»;
+     - создавать нечего — план, есть что — обычный приём ключа;
+     - менеджер на связи — клиенту «ключ получили», разбор — менеджеру;
+     - «игры нет» — ждём тот же ключ, не перезаписывая уже идущий шаг.
+   ───────────────────────────────────────────────────────────────────────── */
+
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+jest.mock("../notify", () => ({
+  tgSend: jest.fn(async () => ({ ok: true })),
+  escapeHtml: (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"),
+}));
+jest.mock("../admin-route", () => ({
+  adminTargets: jest.fn(async () => [{ key: "a", chatId: "-100", extra: {}, group: true }]),
+  chronicleInChat: jest.fn(() => true),
+}));
+jest.mock("../roblox", () => ({
+  keyOwnerName: jest.fn(async () => null),
+  verifyGamePassKeyBridgeFirst: jest.fn(async () => ({ ok: true })),
+}));
+jest.mock("../gamepass-search", () => {
+  const actual = jest.requireActual("../gamepass-search");
+  return { ...actual, searchGamepassesByNick: jest.fn() };
+});
+jest.mock("../parked-key", () => ({ parkRobloxKey: jest.fn(async () => true) }));
+jest.mock("../gamepass-autocreate-flag", () => ({ gamepassAutocreateEnabled: jest.fn(() => true) }));
+jest.mock("../no-place-notice", () => ({
+  placeHelpAdminText: jest.fn(() => "card"),
+  recordPlaceHelp: jest.fn(async () => undefined),
+  shouldNotifyPlaceHelp: jest.fn(() => true),
+}));
+
+import { handleStrayKey, type StrayKeyChannel, type StrayKeyOrder } from "../flows/stray-key";
+import { sendPlaceHelp, type PlaceHelpChannel } from "../flows/place-help";
+import { searchGamepassesByNick } from "../gamepass-search";
+import { keyOwnerName } from "../roblox";
+import { parkRobloxKey } from "../parked-key";
+import { tgSend } from "../notify";
+import { recordPlaceHelp } from "../no-place-notice";
+import type { FlowScreen } from "../flows/screen";
+
+const searchMock = searchGamepassesByNick as jest.Mock;
+const ownerMock = keyOwnerName as jest.Mock;
+const parkMock = parkRobloxKey as jest.Mock;
+const tgSendMock = tgSend as jest.Mock;
+
+const KEY = "k".repeat(120);
+
+function order(over: Partial<StrayKeyOrder> = {}): StrayKeyOrder {
+  return { id: "o1", wbCode: "ABC1234", amount: 500, robloxUsername: "Nick1", probableNick: null, ...over };
+}
+
+function fakeDb(input: { user?: { id: string; robloxUsername: string | null } | null; orders?: StrayKeyOrder[] }) {
+  const events: unknown[] = [];
+  return {
+    db: {
+      user: { findUnique: async () => (input.user === undefined ? { id: "u1", robloxUsername: null } : input.user) },
+      wbOrder: {
+        findMany: async () => input.orders ?? [],
+        findFirst: async () => null,
+      },
+      orderEvent: { create: async (args: unknown) => { events.push(args); return {}; } },
+    } as never,
+    events,
+  };
+}
+
+function channel(over: Partial<StrayKeyChannel> = {}) {
+  const log: string[] = [];
+  const shown: FlowScreen[] = [];
+  const ch: StrayKeyChannel = {
+    platform: "TG",
+    via: "tg-bot",
+    id: 42,
+    buyer: "@p (ID: 42)",
+    orderButton: "📦 Мой заказ",
+    show: async (s) => { shown.push(s); },
+    pinnedWbCode: () => undefined,
+    showOrderPicker: async (orders) => { log.push(`picker:${orders.length}`); },
+    awaitNick: (s) => { log.push(`nick:${s.wbCode}`); },
+    progress: async () => { log.push("progress"); return async () => { log.push("progress-done"); }; },
+    rememberPlan: (p) => { log.push(`plan:${p.nick}`); },
+    showPlan: async (p) => { log.push(`show-plan:${p.nick}`); },
+    acceptKey: async (_raw, p) => { log.push(`key:${p.wbCode}:${p.nick}`); },
+    ensureBuyer: async () => { log.push("ensure"); },
+    managerOnLine: async () => false,
+    ...over,
+  };
+  return { ch, log, shown };
+}
+
+beforeEach(() => {
+  searchMock.mockReset();
+  ownerMock.mockReset();
+  ownerMock.mockResolvedValue(null);
+  parkMock.mockClear();
+  tgSendMock.mockClear();
+});
+
+describe("ключ вне шага", () => {
+  it("один заказ, ник из заказа, создавать есть что — обычный приём ключа", async () => {
+    searchMock.mockResolvedValue({ status: "no_gamepasses", nick: "Nick1", expectedPrice: 715, userId: 1 });
+    const { db } = fakeDb({ orders: [order()] });
+    const { ch, log } = channel();
+    await handleStrayKey(db, ch, KEY);
+    expect(searchMock).toHaveBeenCalledWith("Nick1", 715);
+    expect(log).toEqual(["progress", "progress-done", "plan:Nick1", "key:ABC1234:Nick1"]);
+  });
+
+  it("на аккаунте уже есть подходящий пасс — показываем план, ключ не трогаем", async () => {
+    searchMock.mockResolvedValue({
+      status: "ok", nick: "Nick1", expectedPrice: 715, userId: 1,
+      all: [{ gamepassId: 555, name: "P", robux: 715 }], matches: [], nonMatches: [],
+    });
+    const { db } = fakeDb({ orders: [order()] });
+    const { ch, log } = channel();
+    await handleStrayKey(db, ch, KEY);
+    expect(log).toContain("show-plan:Nick1");
+    expect(log.some((l) => l.startsWith("key:"))).toBe(false);
+  });
+
+  it("несколько заказов и шаг не указывает — выбор заказа", async () => {
+    const { db } = fakeDb({ orders: [order(), order({ id: "o2", wbCode: "XYZ9876" })] });
+    const { ch, log, shown } = channel();
+    await handleStrayKey(db, ch, KEY);
+    expect(log).toEqual(["picker:2"]);
+    expect(shown[0].text).toContain("несколько заказов");
+  });
+
+  it("несколько заказов, но человек на шаге одного — берём его", async () => {
+    searchMock.mockResolvedValue({ status: "no_gamepasses", nick: "Nick2", expectedPrice: 715, userId: 1 });
+    const { db } = fakeDb({ orders: [order(), order({ id: "o2", wbCode: "XYZ9876", robloxUsername: "Nick2" })] });
+    const { ch, log } = channel({ pinnedWbCode: () => "XYZ9876", progress: undefined });
+    await handleStrayKey(db, ch, KEY);
+    expect(log).toEqual(["plan:Nick2", "key:XYZ9876:Nick2"]);
+  });
+
+  it("ника нет ни в заказе, ни в ключе — шаг «ждём ник», тупик в ленту заказа", async () => {
+    const { db, events } = fakeDb({ orders: [order({ robloxUsername: null })] });
+    const { ch, log, shown } = channel();
+    await handleStrayKey(db, ch, KEY);
+    expect(log).toEqual(["nick:ABC1234"]);
+    expect(shown[0].text).toContain("ник в Roblox");
+    await new Promise((r) => setImmediate(r));
+    expect(events).toHaveLength(1);
+  });
+
+  it("ник из самого ключа, если в заказе его нет", async () => {
+    ownerMock.mockResolvedValue("KeyOwner");
+    searchMock.mockResolvedValue({ status: "no_gamepasses", nick: "KeyOwner", expectedPrice: 715, userId: 1 });
+    const { db } = fakeDb({ orders: [order({ robloxUsername: null })] });
+    const { ch, log } = channel({ progress: undefined });
+    await handleStrayKey(db, ch, KEY);
+    expect(log).toEqual(["plan:KeyOwner", "key:ABC1234:KeyOwner"]);
+  });
+
+  it("аккаунта нет на Roblox — снова ник; Roblox молчит — «через минуту»", async () => {
+    searchMock.mockResolvedValueOnce({ status: "user_not_found", nick: "Nick1", expectedPrice: 715 });
+    const first = channel();
+    await handleStrayKey(fakeDb({ orders: [order()] }).db, first.ch, KEY);
+    expect(first.log).toEqual(["progress", "nick:ABC1234", "progress-done"]);
+    expect(first.shown[0].text).toContain("нет на Roblox");
+
+    searchMock.mockRejectedValueOnce(new Error("timeout"));
+    const second = channel();
+    await handleStrayKey(fakeDb({ orders: [order()] }).db, second.ch, KEY);
+    expect(second.shown[0].text).toContain("Roblox сейчас не отвечает");
+    expect(second.log).toEqual(["progress", "progress-done"]);
+  });
+
+  it("заказа нет — ключ ложится на клиента, права проверены, под ответом меню", async () => {
+    ownerMock.mockResolvedValue("KeyOwner");
+    const { db } = fakeDb({ user: null });
+    const { ch, log, shown } = channel({ platform: "VK", via: "vk-bot", id: 7 });
+    await handleStrayKey(db, ch, KEY);
+    expect(log).toEqual(["ensure"]);
+    expect(parkMock).toHaveBeenCalledWith(db, expect.objectContaining({ nick: "KeyOwner", vkId: 7 }));
+    expect(shown[0].menu).toBe(true);
+    expect(shown[0].text).toContain("Ключ сохранили");
+  });
+
+  it("заказа нет, менеджер на связи — клиенту «ключ получили», разбор — менеджеру", async () => {
+    ownerMock.mockResolvedValue("KeyOwner");
+    const { db } = fakeDb({ user: null });
+    const { ch, shown } = channel({ managerOnLine: async () => true });
+    await handleStrayKey(db, ch, KEY);
+    await new Promise((r) => setImmediate(r));
+    expect(shown[0].text).toContain("на связи менеджер");
+    expect(tgSendMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("игры нет — помощь по плейсу", () => {
+  function placeChannel(awaiting: boolean) {
+    const awaited: unknown[] = [];
+    const ch: PlaceHelpChannel = {
+      via: "vk-bot",
+      userKey: "vk:7",
+      buyer: "vk.com/id7",
+      awaitingKey: () => awaiting,
+      awaitKey: (p) => { awaited.push(p); },
+    };
+    return { ch, awaited };
+  }
+
+  it("запись в ленту и ожидание того же ключа", async () => {
+    const { ch, awaited } = placeChannel(false);
+    await sendPlaceHelp({} as never, ch, "no_place", { wbCode: "ABC1234", denomination: 500, nick: "Nick1" });
+    expect(recordPlaceHelp).toHaveBeenCalled();
+    expect(awaited).toEqual([{ wbCode: "ABC1234", denomination: 500, nick: "Nick1" }]);
+  });
+
+  it("шаг ключа уже идёт или заказа нет — шаг не трогаем", async () => {
+    const busy = placeChannel(true);
+    await sendPlaceHelp({} as never, busy.ch, "no_place", { wbCode: "ABC1234", denomination: 500, nick: "Nick1" });
+    expect(busy.awaited).toHaveLength(0);
+    const direct = placeChannel(false);
+    await sendPlaceHelp({} as never, direct.ch, "no_place", { wbCode: null, denomination: null, nick: "Nick1" });
+    expect(direct.awaited).toHaveLength(0);
+  });
+});
+
+describe("боты зовут сценарий, своих копий нет", () => {
+  const ROOT = join(__dirname, "../../..");
+  it.each(["bots/tg/handlers.ts", "bots/vk/handlers.ts"])("%s", (file) => {
+    const src = readFileSync(join(ROOT, file), "utf8");
+    expect(src).toContain('from "../shared/flows/stray-key"');
+    expect(src).toContain('from "../shared/flows/place-help"');
+    expect(src).not.toContain("checkKeyWithoutOrder(");
+    expect(src).not.toContain("STRAY_KEY_STATUSES");
+    expect(src).not.toMatch(/function (vk)?[oO]wnedFromSearch/);
+  });
+});

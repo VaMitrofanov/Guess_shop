@@ -1,0 +1,49 @@
+/**
+ * Бот не спорит с менеджером о ключе (12.12.2026, владелец: «покупатель пиздит
+ * с ботом, и бот его убеждает, что он сделал хуёвый ключ»).
+ */
+
+import { MANAGER_WINDOW_MS, operatorWroteRecently, quietKeyAdminText, quietKeyBuyerText } from "../key-quiet";
+import { OPERATOR_MARK, transcriptTurns } from "../pa-desk";
+
+const now = Date.UTC(2026, 11, 12, 10, 0, 0);
+
+describe("писал ли менеджер", () => {
+  it("человек писал час назад — да; три с лишним часа — нет", () => {
+    const turns = [{ role: "assistant" as const, text: `${OPERATOR_MARK} Ключ норм, создаю вручную`, at: now - 3_600_000 }];
+    expect(operatorWroteRecently(turns, now)).toBe(true);
+    expect(operatorWroteRecently(turns, now + MANAGER_WINDOW_MS)).toBe(false);
+  });
+
+  it("ответы ИИ через бизнес-бота и закреп — не менеджер", () => {
+    const turns = transcriptTurns([
+      { out: true, text: "Добавьте право universe:write", viaBot: true, media: false, date: now / 1000 - 60 },
+      { out: true, text: "📌 Ваш заказ: ABC1234", viaBot: false, media: false, date: now / 1000 - 120 },
+      { out: false, text: "вот ключ", viaBot: false, media: false, date: now / 1000 - 30 },
+    ]);
+    expect(operatorWroteRecently(turns, now)).toBe(false);
+  });
+
+  it("нет истории или PA выключен — бот отвечает как обычно", () => {
+    expect(operatorWroteRecently(null, now)).toBe(false);
+    expect(operatorWroteRecently([], now)).toBe(false);
+  });
+});
+
+describe("тексты", () => {
+  it("клиенту — без слова «ошибка» и без вердикта", () => {
+    for (const p of ["tg", "vk"] as const) {
+      const t = quietKeyBuyerText(p);
+      expect(t).toContain("менеджер");
+      expect(t).not.toMatch(/ошибк|не принят|не работает/i);
+    }
+  });
+
+  it("менеджеру — причина и готовый текст, HTML экранирован", () => {
+    const t = quietKeyAdminText({ via: "vk-bot", wbCode: "ABC1234", nick: "a<b>", buyer: "vk.com/id1", code: "scope_wrong_universe", title: "Выбрана не та строка universe", text: "x < y" });
+    expect(t).toContain("ABC1234");
+    expect(t).toContain("a&lt;b&gt;");
+    expect(t).toContain("<blockquote>x &lt; y</blockquote>");
+    expect(t).toContain("scope_wrong_universe");
+  });
+});

@@ -1,0 +1,326 @@
+export {};
+
+/**
+ * Квест «ник → что нашли → как сделаем» в ботах.
+ *
+ * Что здесь нельзя сломать молча:
+ *   • **Экран влезает в клавиатуру VK.** Превышение лимита (10 кнопок / 6 рядов
+ *     / 5 в ряду) отвергает ВСЮ отправку, и покупатель видит «Произошла
+ *     ошибка» вместо сообщения (P0 04.07.2026).
+ *   • **Недостающий пасс не выглядит найденным.** Ровно эту правку владелец
+ *     принял на сайте 06.09.2026 (`c15c5d2`): строка «пасс на 2143 · создать»
+ *     стояла в списке найденного и читалась как найденный.
+ *   • **Дверь ключа не рисуется, когда метод выключен флагом.**
+ *   • **Ветка ключа называет ПРАВИЛЬНЫЙ пункт Roblox.** `legacy-game-passes`
+ *     стоит соседней строкой и не работает вовсе — час отладки 06.09.2026.
+ */
+
+import { createTargetsFor, planFromOwned, targetsToCreate, type OwnedPass } from "../gamepass-plan";
+import {
+  QUEST,
+  plainText,
+  questForkScreen,
+  questKeyScreen,
+  questNoAccountScreen,
+  questResultScreen,
+  type QuestScreen,
+} from "../gamepass-quest";
+
+const pass = (id: string, price: number, name = `Pass ${price}`): OwnedPass => ({
+  gamepassId: id,
+  name,
+  price,
+  isForSale: true,
+});
+
+const screenButtons = (screen: QuestScreen) => screen.rows.flat();
+
+/** Лимиты VK — потолок для КАЖДОГО экрана: он самый тесный из двух ботов. */
+function expectFitsVk(screen: QuestScreen): void {
+  expect(screen.rows.length).toBeLessThanOrEqual(6);
+  expect(screenButtons(screen).length).toBeLessThanOrEqual(10);
+  for (const row of screen.rows) expect(row.length).toBeLessThanOrEqual(5);
+}
+
+describe("экран результата", () => {
+  test("всё готово: подтверждение, итог на руки и ни слова про создание", () => {
+    const plan = planFromOwned(500, [pass("1", 715)]);
+    const screen = questResultScreen({ amount: 500, nick: "Nick", plan, keyEnabled: true, wbCode: "ABC1234" });
+
+    expect(plan.kind).toBe("ready");
+    expect(screen.text).toContain("Создавать ничего не нужно");
+    expect(screen.text).toContain("Итого на руки");
+    expect(screen.text).toContain("Это ваш аккаунт?");
+    expect(screen.text).not.toContain("ЧТО НУЖНО СДЕЛАТЬ");
+    expect(screenButtons(screen).map((b) => b.id)).toContain(QUEST.confirm);
+    expectFitsVk(screen);
+  });
+
+  test("нечего выкупать: что создадим и ключ прямо в карточке, без «подтвердить»", () => {
+    const plan = planFromOwned(1000, []);
+    const screen = questResultScreen({ amount: 1000, nick: "Nick", plan, keyEnabled: true, wbCode: "ABC1234", gamesVisibility: "ok" });
+
+    expect(plan.kind).toBe("empty");
+    expect(screen.text).toContain("Проверили аккаунт Nick");
+    expect(screen.text.replace(/\u00a0/g, " ")).toContain("Нужен геймпасс на 1 000 R$");
+    expect(screen.text).toContain("Геймпассов в продаже нет");
+    // Ключ — одна дверь: шаги прямо здесь, кнопки «сделайте за меня» нет.
+    expect(screen.text).toContain("Пришлите ключ из приложения Roblox");
+    expect(screen.text).toContain("game-pass:write");
+    expect(screen.text).toContain("universe:write");
+    // Список найденного не рисуется вовсе: находить было нечего.
+    expect(screen.text).not.toContain("Берём ваш геймпасс");
+    const ids = screenButtons(screen).map((b) => b.id);
+    expect(ids).not.toContain(QUEST.confirm);
+    expect(ids).not.toContain(QUEST.key);
+    expect(ids).toContain(QUEST.passid);
+    expectFitsVk(screen);
+  });
+
+  test("достраиваем по ключу: свой пасс отмечен, создаём стандартный набор на всю сумму", () => {
+    // 1500 закрывается пассом на 2143; по ключу создаём набор на 2000 — 1500 + 500, состав не расписываем.
+    const plan = planFromOwned(2000, [pass("1", 2143)]);
+    const screen = questResultScreen({ amount: 2000, nick: "Nick", plan, keyEnabled: true, wbCode: "ABC1234", owned: [pass("1", 2143)] });
+
+    expect(plan.kind).toBe("build");
+    expect(screen.text.replace(/\u00a0/g, " ")).toContain("(2 143 R$) — на весь заказ не хватит");
+    expect(screen.text.replace(/\u00a0/g, " ")).toContain("Нужны геймпассы на 2 000 R$");
+    expect(screen.text).toContain("Сделаем их сами");
+    expect(screen.text).not.toContain("2 858");
+    expectFitsVk(screen);
+  });
+
+  test("без ключа (флаг выключен) — по-старому: недостающее задачей и выбор способа", () => {
+    const plan = planFromOwned(2000, [pass("1", 2143)]);
+    const screen = questResultScreen({ amount: 2000, nick: "Nick", plan, keyEnabled: false, wbCode: "ABC1234" });
+    expect(screen.text).toContain("нужен ещё один");
+    expect(screen.text).toContain("ЧТО НУЖНО СДЕЛАТЬ");
+    expect(screenButtons(screen).map((b) => b.id)).toContain(QUEST.fork);
+    expectFitsVk(screen);
+  });
+
+  test("карточка говорит, что проверили сами: год аккаунта, игры, аватар над текстом", () => {
+    const plan = planFromOwned(1000, [pass("1", 100), pass("2", 25)]);
+    const screen = questResultScreen({
+      amount: 1000, nick: "Player_2014", plan, keyEnabled: true, wbCode: "ABC1234", gamesVisibility: "ok",
+      owned: [pass("1", 100), pass("2", 25)],
+      account: { created: "2021-05-01T00:00:00Z", avatarUrl: "https://tr.rbxcdn.com/a.png", gamesCount: 3 },
+    });
+    expect(screen.text).toContain("Аккаунт найден, создан в 2021");
+    expect(screen.text).toContain("Игр на аккаунте: 3");
+    expect(screen.text).toContain("Геймпассы в продаже: 2 (100 и 25 R$) — по цене не подходят");
+    expect(screen.previewUrl).toBe("https://tr.rbxcdn.com/a.png");
+  });
+
+  test("скрытые игры — не помеха, нет игры — создадим сами", () => {
+    const hidden = questResultScreen({ amount: 1000, nick: "N", plan: planFromOwned(1000, []), keyEnabled: true, wbCode: "A", gamesVisibility: "hidden" });
+    expect(hidden.text).toContain("Игры скрыты настройками Roblox — это не помеха");
+    expect(hidden.text).not.toContain("Геймпассов в продаже нет");
+    const none = questResultScreen({ amount: 1000, nick: "N", plan: planFromOwned(1000, []), keyEnabled: true, wbCode: "A", gamesVisibility: "none" });
+    expect(none.text).toContain("Игры пока нет");
+  });
+
+  test("ключ от аккаунта уже у нас — без кнопки «создать», бот делает сам", () => {
+    const screen = questResultScreen({ amount: 1000, nick: "N", plan: planFromOwned(1000, []), keyEnabled: true, wbCode: "A", storedKey: true });
+    expect(screen.text).toContain("Ключ от этого аккаунта уже у нас");
+    expect(screenButtons(screen).map((b) => b.id)).not.toContain(QUEST.keyStored);
+    expectFitsVk(screen);
+  });
+
+  test("уже выставленный пасс засчитывается: 1200 = 500 (есть) + 700 (создать)", () => {
+    // До 11.12.2026 части были кратны 500 (доноры), и пасс на 500 к заказу
+    // 1200 не засчитывался. Выкуп идёт с сайта, огрызков нет — берём что есть.
+    const plan = planFromOwned(1200, [pass("1", 715)]);
+    expect(plan.kind).toBe("build");
+    expect(targetsToCreate(plan).map((t) => t.amount)).toEqual([700]);
+  });
+
+  test("без пассов: до 1500 — один пасс, 2000 — пара 2143 + 715 (часть ≤ 1500)", () => {
+    expect(targetsToCreate(planFromOwned(1000, [])).map((t) => t.price)).toEqual([1429]);
+    expect(targetsToCreate(planFromOwned(2000, [])).map((t) => t.price)).toEqual([2143, 715]);
+    // Больше двух пассов руками не просим — один пасс.
+    expect(targetsToCreate(planFromOwned(5000, [])).map((t) => t.price)).toEqual([7143]);
+  });
+
+  test("два пасса по 1000 на заказ 2000 — набор, ничего не создаём", () => {
+    const plan = planFromOwned(2000, [pass("1", 1429), pass("2", 1429)]);
+    expect(plan.kind === "ready" || plan.kind === "assembled").toBe(true);
+    expect(plan.kind === "empty" ? [] : plan.parts.map((p) => p.amount)).toEqual([1000, 1000]);
+  });
+
+  test("набор из нескольких частей показывается по строкам с суммой на руки", () => {
+    // 2000 = 1500 + 500 по SPLIT_PLANS; оба пасса у покупателя уже есть.
+    const plan = planFromOwned(2000, [pass("1", 2143), pass("2", 715)]);
+    const screen = questResultScreen({ amount: 2000, nick: "Nick", plan, keyEnabled: true, wbCode: "ABC1234" });
+
+    expect(plan.kind === "ready" || plan.kind === "assembled").toBe(true);
+    expect(screen.text).toContain("Заказ соберём так");
+    expect(screen.text).toContain("1.");
+    expect(screen.text).toContain("2.");
+    expectFitsVk(screen);
+  });
+});
+
+describe("экран выбора способа", () => {
+  const targets = [{ price: 1429, amount: 1000 }];
+
+  test("три двери, когда метод по ключу включён", () => {
+    const screen = questForkScreen({ targets, keyEnabled: true, wbCode: "ABC1234", nick: "Nick" });
+    const ids = screenButtons(screen).map((b) => b.id);
+    expect(ids).toContain("url");        // инструкция
+    expect(ids).toContain(QUEST.key);    // сделаем за вас
+    expect(ids).toContain(QUEST.passid); // уже есть
+    expect(screen.text).toContain("тремя способами");
+    expectFitsVk(screen);
+  });
+
+  test("выключенный флаг убирает и кнопку, и обещание в тексте", () => {
+    const screen = questForkScreen({ targets, keyEnabled: false, wbCode: "ABC1234", nick: "Nick" });
+    expect(screenButtons(screen).map((b) => b.id)).not.toContain(QUEST.key);
+    expect(screen.text).toContain("двумя способами");
+    expect(screen.text).not.toContain("Сделайте за меня");
+    expectFitsVk(screen);
+  });
+
+  test("привязанный ключ делает первой дверью «создать за меня»", () => {
+    // Ради этого ключи и хранятся: человеку, который привязал ключ в кабинете,
+    // идти в Roblox больше не нужно ни разу.
+    const screen = questForkScreen({ targets, keyEnabled: true, wbCode: "ABC1234", nick: "Nick", storedKey: true });
+    const ids = screenButtons(screen).map((b) => b.id);
+    expect(ids[0]).toBe(QUEST.keyStored);
+    // Второй кнопки «пришли ключ» при этом нет — он уже прислан.
+    expect(ids).not.toContain(QUEST.key);
+    expect(screen.text).toContain("ключ уже привязан");
+    expectFitsVk(screen);
+  });
+
+  test("ссылка на инструкцию персональная: несёт код заказа и ник", () => {
+    const screen = questForkScreen({ targets, keyEnabled: true, wbCode: "ABC1234", nick: "Nick" });
+    const url = screenButtons(screen).find((b) => b.id === "url")?.url ?? "";
+    expect(url).toContain("code=ABC1234");
+    expect(url).toContain("username=Nick");
+  });
+});
+
+describe("ветка ключа", () => {
+  const screen = questKeyScreen({ targets: [{ price: 1429, amount: 1000 }], wbCode: "ABC1234", nick: "Nick" });
+
+  test("называет рабочий API System и предупреждает про соседний legacy", () => {
+    expect(screen.text).toContain("game-passes");
+    expect(screen.text).toContain("read");
+    expect(screen.text).toContain("write");
+    expect(screen.text).toContain("legacy");
+  });
+
+  test("обещает то, что метод действительно делает: сумму и «в продаже», без состава набора", () => {
+    expect(screen.text.replace(/\u00a0/g, " ")).toContain("1 000 R$");
+    expect(screen.text).toContain("в продажу");
+    expect(screen.text).not.toContain("1429");
+  });
+
+  test("говорит, что пароль Roblox не нужен, и не просит удалять сообщение с ключом", () => {
+    expect(screen.text).toContain("Пароль от Roblox не нужен");
+    expect(screen.text).toContain("к аккаунту и паролю доступа не даёт");
+    expect(screen.text).not.toMatch(/удалим|удалите/);
+  });
+
+  test("про хранение ключа сказано честно: храним, чтобы поправить пасс", () => {
+    expect(screen.text).toContain("Храним его");
+  });
+
+  test("влезает в клавиатуру VK", () => expectFitsVk(screen));
+
+  /**
+   * Кнопка «те же шаги с картинками» вела на `#key` — якоря с таким именем на
+   * странице нет и не было, и человек попадал в начало проверки ника, то есть
+   * ровно в экран, из которого только что ушёл за ключом. Ветку открывает
+   * `?stage=key`; на якорь она больше не опирается.
+   */
+  test("кнопка с картинками открывает ветку ключа, а не начало проверки", () => {
+    const url = screenButtons(screen).find((b) => b.id === "url")?.url ?? "";
+    expect(url).toContain("stage=key");
+    expect(url).not.toContain("#");
+    expect(url).toContain("code=ABC1234");
+  });
+});
+
+describe("ник не найден", () => {
+  const screen = questNoAccountScreen({ nick: "Nope", wbCode: "ABC1234" });
+
+  test("ведёт к повторному вводу и к запасному входу по Pass ID", () => {
+    const ids = screenButtons(screen).map((b) => b.id);
+    expect(ids).toContain(QUEST.nick);
+    expect(ids).toContain(QUEST.passid);
+    expectFitsVk(screen);
+  });
+});
+
+describe("plainText", () => {
+  test("снимает разметку для VK, оставляя текст целым", () => {
+    expect(plainText("<b>Пасс</b> на <code>715</code> R$")).toBe("Пасс на 715 R$");
+  });
+
+  test("ни один экран не оставляет VK видимых тегов", () => {
+    const screens = [
+      questResultScreen({ amount: 1000, nick: "N", plan: planFromOwned(1000, []), keyEnabled: true, wbCode: "ABC1234" }),
+      questForkScreen({ targets: [{ price: 1429, amount: 1000 }], keyEnabled: true, wbCode: "ABC1234" }),
+      questKeyScreen({ targets: [{ price: 1429, amount: 1000 }], wbCode: "ABC1234" }),
+      questNoAccountScreen({ nick: "N", wbCode: "ABC1234" }),
+    ];
+    for (const screen of screens) expect(plainText(screen.text)).not.toMatch(/<\/?[a-z]/i);
+  });
+});
+
+describe("что создаём по ключу", () => {
+  test("мелочь в план не идёт, по ключу — стандартные пассы (1500 + 500)", () => {
+    // Живой случай 07.09.2026 (TST2000): пасс на 20 R$ (14 на руки) засчитывался
+    // и выходила пара «2838 + 20» — отдельный выкуп ради 14 робуксов. Часть
+    // набора — от 100 R$ (MIN_AUTO_PART_ROBUX).
+    const junk = planFromOwned(2000, [pass("junk", 20, "Мелочь")]);
+    expect(targetsToCreate(junk).map((t) => t.price)).toEqual([2143, 715]);
+
+    // Владелец 14.12.2026: по ключу — пассы 200/300/500/1000/1500 на руки.
+    expect(createTargetsFor(2000).map((t) => t.price)).toEqual([2143, 715]);
+    expect(createTargetsFor(2000).map((t) => t.amount)).toEqual([1500, 500]);
+    expect(createTargetsFor(800).map((t) => t.amount)).toEqual([500, 300]);
+  });
+
+  test("созданный набор вытесняет мелочь из плана заказа", () => {
+    const owned = [
+      pass("junk", 20, "Мелочь"),
+      ...createTargetsFor(2000).map((t, i) => pass(`new${i}`, t.price, "RobloxBank")),
+    ];
+    const plan = planFromOwned(2000, owned);
+    expect(plan.kind).toBe("ready");
+    const parts = plan.kind === "empty" ? [] : plan.parts;
+    // Созданный набор собирается целиком, мелочь не берётся вовсе.
+    expect(parts.map((p) => p.amount)).toEqual([1500, 500]);
+    expect(parts.some((p) => p.gamepassId === "junk")).toBe(false);
+  });
+
+});
+
+describe("права ключа галочками", () => {
+  const { keyRightsLines, questKeyFailScreen, UNIVERSE_ROW_PICTURE } = jest.requireActual("../gamepass-quest") as typeof import("../gamepass-quest");
+  const { keyCreateVerdict } = jest.requireActual("../gamepass-create-messages") as typeof import("../gamepass-create-messages");
+
+  test("не та строка universe — ✗ и подсказка, какая выбрана", () => {
+    const lines = keyRightsLines(["game-pass:write", "universe.commerce-product:write"]);
+    expect(lines).toContain("✓ game-passes → write");
+    expect(lines).toContain("✗ universe → write");
+    expect(lines.join("\n")).toContain("universe.commerce-product — нужна просто universe");
+  });
+
+  test("всё на месте или Roblox не ответил — галочек нет", () => {
+    expect(keyRightsLines(["game-pass:write", "universe:write"])).toEqual([]);
+    expect(keyRightsLines(undefined)).toEqual([]);
+  });
+
+  test("экран отказа: галочки, кадр «нужна universe», «Поправил — проверить» сохранённым ключом", () => {
+    const verdict = { ...keyCreateVerdict("scope_wrong_universe"), saved: true };
+    const screen = questKeyFailScreen({ verdict, wbCode: "ABC1234", nick: "N", scopes: ["game-pass:write", "legacy-universes:write"] });
+    expect(screen.text).toContain("✗ universe → write");
+    expect(screen.previewUrl).toBe(UNIVERSE_ROW_PICTURE);
+    expect(screen.rows.flat().map((b) => b.label)).toContain("🔄 Поправил — проверить");
+  });
+});

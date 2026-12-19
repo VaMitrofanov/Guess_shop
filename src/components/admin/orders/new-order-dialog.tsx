@@ -1,0 +1,162 @@
+"use client";
+
+import type { RebindUser } from "@/app/twa/_components/OrderSheet";
+type Pass = {gamepassId:number; price:number; name:string};
+const describe = (u:RebindUser) => [u.name, u.username && "@"+u.username, u.tgId && "TG "+u.tgId, u.vkId && "ВК "+u.vkId].filter(Boolean).join(" · ");
+
+import { useState } from "react";
+import styles from "./orders.module.css";
+
+export default function NewOrderDialog({
+  onClose, onCreated, onToast, initialBuyer, initialNick,
+}: {
+  initialBuyer?: RebindUser; initialNick?: string;
+  onClose: () => void;
+  onCreated: (wbCode: string) => void;
+  onToast: (text: string, error?: boolean) => void;
+}) {
+  const [wbCode, setWbCode] = useState("");
+  const [wbOrderId, setWbOrderId] = useState("");
+  const [nick, setNick] = useState(initialNick ?? "");
+  const [direct,setDirect] = useState(false);
+  const [buyer,setBuyer] = useState(initialBuyer);
+  const [query,setQuery] = useState("");
+  const [users,setUsers] = useState<RebindUser[]>([]);
+  const [passes,setPasses] = useState<Pass[]>([]);
+  const [pass,setPass] = useState<Pass>();
+  async function lookup(kind:"users"|"passes") {
+    setSaving(true);
+    try {
+      const result = await fetch("/api/admin/orders",{method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify(kind==="users" ? {action:"search-users",query} : {action:"manual-passes",nick})});
+      const data = await result.json();
+      if (!result.ok) throw new Error(data.error || "Не удалось загрузить");
+      if (kind==="users") setUsers(data.users);
+      else {setPasses(data.passes);setNick(data.nick);setPass(undefined);}
+      if (!(data.users ?? data.passes).length) onToast("Нет совпадений",true);
+    } catch (e) {onToast((e as Error).message,true);}
+    finally { setSaving(false); }
+  }
+  const [gamepass, setGamepass] = useState("");
+  const [note, setNote] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [conflict, setConflict] = useState<string | null>(null);
+
+  const code = wbCode.trim().toUpperCase();
+  const canSubmit = direct ? !!buyer && !!pass : /^[A-Z0-9]{7}$/.test(code) || /^\d{5,}$/.test(wbOrderId.trim());
+
+  async function submit(force = false) {
+    if (!canSubmit || saving) return;
+    if (direct && buyer && pass && !window.confirm([
+      "Оплата получена? Прямой заказ сразу попадёт в выкуп.",
+      describe(buyer), nick+" · ID "+pass.gamepassId,
+      Math.floor(pass.price*7/10)+" R$ на руки · цена "+pass.price+" R$"
+    ].join("\n"))) return;
+    setSaving(true);
+    setConflict(null);
+    try {
+      const res = await fetch("/api/admin/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "create-manual",
+          direct, clientUserId: buyer?.id,
+          confirmedPassPrice: direct ? pass?.price : undefined,
+          wbCode: direct ? undefined : code || undefined,
+          wbOrderId: direct ? undefined : wbOrderId.trim() || undefined,
+          robloxUsername: nick.trim() || undefined,
+          gamepassUrl: direct ? `https://www.roblox.com/game-pass/${pass?.gamepassId}` : gamepass.trim() || undefined,
+          note: note.trim() || undefined,
+          force,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        // 409 — заказ на этот пасс уже есть: даём осознанный выход, а не тупик.
+        if (res.status === 409 && data?.existing?.wbCode) setConflict(data.error);
+        else onToast(data?.error ?? `Сервер ответил ${res.status}`, true);
+        return;
+      }
+      onToast(`Заказ ${data?.order?.wbCode ?? code} создан`);
+      onCreated(data?.order?.wbCode ?? code);
+    } catch (error) {
+      onToast((error as Error).message, true);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className={styles.paletteBackdrop} onMouseDown={event => event.target === event.currentTarget && onClose()}>
+      <div className={styles.ask} style={{maxHeight:"88dvh",overflowY:"auto"}} role="dialog" aria-modal="true" aria-label="Новый заказ">
+        <h3>Новый заказ</h3>
+        <div className={styles.detailTabs}>
+          <button disabled={saving} aria-pressed={!direct} onClick={()=>{setDirect(false);setConflict(null);}}>По коду WB</button>
+          <button disabled={saving} aria-pressed={direct} onClick={()=>{setDirect(true);setConflict(null);}}>Прямой</button>
+        </div>
+        {direct ? <p>Только после оплаты. Сумма определяется выбранным пассом.</p> :
+        <p>Номинал подставится из кода. Заморозку код тоже проверит — по замороженному заказ не создастся.</p>}
+
+        <fieldset disabled={saving} style={{display:"grid",gap:10,minWidth:0,border:0,padding:0}} onChange={()=>setConflict(null)}>
+          {buyer ? <button type="button" className={styles.btn} onClick={()=>{setBuyer(undefined);setUsers([]);setConflict(null);}}>{describe(buyer)} · Сменить</button> :
+            <><input value={query} placeholder="Покупатель · @ник, имя, TG или ВК ID" aria-label="Покупатель" onChange={e=>{setQuery(e.target.value);setUsers([]);}}/>
+            <button type="button" className={styles.btn} disabled={query.trim().length<2} onClick={()=>void lookup("users")}>Найти покупателя</button>
+            {users.map(u=><button type="button" key={u.id} className={styles.btn} onClick={()=>{setBuyer(u);setConflict(null);}}>{describe(u)}</button>)}</>}
+          {!direct && <>
+          <label style={{ display: "grid", gap: 5 }}>
+            <span className={styles.kvKey}>Код ВБ</span>
+            <input
+              autoFocus
+              value={wbCode}
+              onChange={event => setWbCode(event.target.value.toUpperCase())}
+              placeholder="7 символов, например ZZF7T5B"
+              maxLength={7}
+              style={{ fontFamily: "ui-monospace, Menlo, monospace", letterSpacing: ".08em" }}
+            />
+          </label>
+          <label style={{ display: "grid", gap: 5 }}>
+            <span className={styles.kvKey}>или номер заказа WB</span>
+            <input value={wbOrderId} onChange={event => setWbOrderId(event.target.value.replace(/\D/g, ""))} placeholder="5638591741" />
+          </label>
+          </>}
+          <label style={{ display: "grid", gap: 5 }}>
+            <span className={styles.kvKey}>Ник Roblox{!direct && " — необязательно"}</span>
+            <input value={nick} onChange={event => {setNick(event.target.value);setPasses([]);setPass(undefined);}} placeholder="Anastasia_M" />
+          </label>
+          {direct ? <>
+            <button type="button" className={styles.btn} onClick={()=>void lookup("passes")} disabled={!nick.trim()}>Найти пассы по нику</button>
+            {passes.map(gp=><button type="button" key={gp.gamepassId} className={pass===gp ? styles.btnPrimary+" "+styles.btn : styles.btn}
+              onClick={()=>{setPass(gp);setConflict(null);}}>{gp.name} · {gp.gamepassId} · {gp.price} R$ → {Math.floor(gp.price*7/10)} R$</button>)}
+          </> : <label style={{ display: "grid", gap: 5 }}>
+            <span className={styles.kvKey}>Ссылка на геймпасс или ID — необязательно</span>
+            <input value={gamepass} onChange={event => setGamepass(event.target.value)} placeholder="roblox.com/game-pass/1907029789" />
+          </label>}
+          <label style={{ display: "grid", gap: 5 }}>
+            <span className={styles.kvKey}>Заметка</span>
+            <input value={note} onChange={event => setNote(event.target.value)} placeholder="Почему заводим руками" />
+          </label>
+        </fieldset>
+
+        {conflict && (
+          <p style={{ marginTop: 12, color: "#ffc0ba" }}>
+            {conflict}
+            <button type="button" className={styles.btn} style={{ marginLeft: 10 }} onClick={() => void submit(true)} disabled={saving}>
+              Всё равно создать
+            </button>
+          </p>
+        )}
+
+        <p className={styles.hint} style={{ marginTop: 12 }}>
+          Новый заказ не наследует старый пасс или оплату.
+        </p>
+
+        <div className={styles.askActions}>
+          <button type="button" className={styles.btn} onClick={onClose}>Отмена</button>
+          <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} onClick={() => void submit(false)} disabled={!canSubmit || saving}>
+            {saving ? "Создаём…" : "Создать заказ"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

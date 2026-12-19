@@ -1,0 +1,102 @@
+{
+  "_comment": "Связанные группы из docs/CODEMAP.md. Файл попал под шаблон — npm run impact напомнит, что ещё проверить. Шаблон — подстрока пути. Меняешь группы — поправь и CODEMAP.",
+  "groups": {
+    "A": {
+      "name": "путь клиента",
+      "check": "Сайт (/guide), TG, ВК, чат WB и база ИИ поддержки пересказывают одно правило. Лимиты: кнопка ВК ≤ 40 символов, сообщение WB ≤ 1000, в HTML Telegram — без голых < >. Строки прав ключа — только константы key-scopes.ts (тест key-scopes-source). Расписание напоминаний «создайте геймпасс» — bots/shared/buyer-reminders.ts: его читают крон TG, «Следующий шаг» и счётчик 🔔 N/4.",
+      "patterns": [
+        "src/app/guide/",
+        "src/app/wb/",
+        "src/app/api/wb-code/",
+        "src/app/api/roblox/",
+        "bots/tg/handlers.ts",
+        "bots/tg/session.ts",
+        "bots/vk/handlers.ts",
+        "bots/vk/session.ts",
+        "bots/shared/gamepass-",
+        "bots/shared/key-",
+        "bots/shared/durable-map",
+        "bots/shared/flows/",
+        "bots/shared/quest-steps",
+        "bots/shared/menu-steps",
+        "bots/shared/step-shapes",
+        "bots/shared/no-place",
+        "bots/shared/wb-chat-",
+        "bots/shared/wb-gate-link",
+        "bots/shared/buyer-step",
+        "src/lib/buyer-journey",
+        "bots/shared/buyer-reminders",
+        "bots/shared/pa-ai-support",
+        "bots/shared/support-workflow",
+        "bots/tg/pa-",
+        "bots/shared/robux-wait",
+        "bots/shared/active-order",
+        "src/lib/active-order",
+        "src/components/customer-roblox-key"
+      ]
+    },
+    "B": {
+      "name": "карточка заказа",
+      "check": "TWA и /admin — пары компонентов (BuyerJourney ↔ buyer-journey-panel, GamepassTools ↔ gamepass-tools, OrderSheet ↔ order-editor, NickGamepasses ↔ order-detail-tools …) и один API /api/twa/orders. Карточка «ждёт выкупа» — bots/shared/admin-order-card.ts. «У клиента сейчас» и «Робуксы у клиента» — один компонент на TWA и досье (BuyerSnapshotPanel, RobuxPanel); кольца — src/components/wait-ring.tsx (и ЛК).",
+      "patterns": [
+        "src/app/twa/",
+        "src/components/admin/",
+        "src/app/admin/",
+        "src/app/api/twa/",
+        "src/app/api/admin/",
+        "bots/shared/admin.ts",
+        "bots/shared/admin-order-card",
+        "src/lib/admin-card",
+        "bots/shared/notify-format",
+        "bots/shared/order-thread",
+        "bots/shared/wb-dbs-thread",
+        "src/components/wait-ring"
+      ]
+    },
+    "C": {
+      "name": "Roblox",
+      "check": "Адреса и разбор публичных ответов Roblox — bots/shared/roblox-reads.ts (общий для сайта, ботов и моста). Транспорты разные: сайт 8 с × 3 и мост первым (src/lib/roblox.ts), боты 30 с × 3 (bots/shared/roblox.ts). Новое чтение — в roblox-reads, не в клиент.",
+      "patterns": [
+        "bots/shared/roblox",
+        "src/lib/roblox",
+        "bots/shared/gamepass-autocreate",
+        "bots/shared/key-scopes",
+        "src/lib/rbxruby-buyout",
+        "bots/shared/rbxruby"
+      ]
+    },
+    "D": {
+      "name": "статус заказа",
+      "check": "Переход статуса — только moveOrder()/planOrderMove() из bots/shared/order-status.ts: он пишет статус и событие ORDER_STATUS_CHANGED. Группы статусов — оттуда же; новый литеральный список статусов ловит тест (scripts/status-lists-baseline.json). Проверь: кнопки TWA и сайта, «живой заказ» (active-order.ts), свипы и гейт выкупа, RBXRUBY, счётчики вкладок. readyAt ставит триггер БД.",
+      "patterns": [
+        "bots/shared/order-",
+        "bots/shared/buyout-",
+        "src/lib/order-",
+        "src/lib/buyout-",
+        "bots/shared/wb-delivery-sync",
+        "src/app/api/twa/orders/",
+        "prisma/schema.prisma",
+        "src/app/api/webhooks/tinkoff/",
+        "src/lib/payment-init-retry",
+        "src/app/api/orders/create/",
+        "src/app/api/internal/bot-payments/"
+      ]
+    },
+    "E": {
+      "name": "факты о клиенте",
+      "check": "Ник лежит в пяти местах (WbOrder.robloxUsername, probableNick, WbCode.robloxNick, UserRobloxAccount, RobloxApiKey.robloxUsername) + события AUDIT_NICK_ENTERED. Собирает их одно чтение — bots/shared/buyer-snapshot.ts («У клиента сейчас»: карточка TWA, досье, строка 🧾 в уведах, факты ИИ). Новый факт о клиенте — туда и в его тест; проверь карточки, уведы, ИИ, выкуп, ЛК.",
+      "patterns": [
+        "src/lib/capture-nick",
+        "bots/shared/order-contacts",
+        "bots/shared/account-merge",
+        "src/lib/account-",
+        "bots/shared/buyer-contact",
+        "src/app/api/account/",
+        "bots/shared/buyer-snapshot",
+        "src/app/api/twa/order-snapshot/",
+        "src/app/twa/_components/BuyerSnapshotPanel",
+        "bots/shared/support-ai-context"
+      ]
+    }
+  }
+}
