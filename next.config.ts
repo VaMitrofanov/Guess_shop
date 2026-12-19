@@ -8,6 +8,9 @@ const nextConfig: NextConfig = {
   // Coolify/Docker/PM2 on Ubuntu VPS without changes.
   // ──────────────────────────────────────────────────────────────────────────
   output: "standalone",
+  // Импорт XLSX читает буфер. Пусть Node загружает ExcelJS напрямую, чтобы
+  // Turbopack не требовал опциональный AWS SDK для чтения архивов из S3.
+  serverExternalPackages: ["exceljs"],
   poweredByHeader: false,
   headers: securityHeaders,
 

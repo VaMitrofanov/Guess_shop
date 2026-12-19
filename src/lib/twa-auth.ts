@@ -12,11 +12,13 @@ export const TWA_TOKEN_TTL_SEC = 2 * 60 * 60;
 /** Порог тихого продления: обновляем токен, если ему осталось меньше получаса. */
 export const TWA_TOKEN_RENEW_BEFORE_SEC = 30 * 60;
 
-export function validateInitData(initData: string): { valid: boolean; userId?: number; firstName?: string } {
+export function validateInitData(initData: string): { valid: false } | { valid: true; userId: number; firstName?: string } {
+  const token = process.env.TG_TOKEN?.trim();
+  if (!token || typeof initData !== "string") return { valid: false };
   try {
     const params = new URLSearchParams(initData);
     const hash = params.get("hash");
-    if (!hash) return { valid: false };
+    if (!hash || !/^[a-f0-9]{64}$/.test(hash) || new Set(params.keys()).size !== params.size) return { valid: false };
 
     params.delete("hash");
 
@@ -27,23 +29,25 @@ export function validateInitData(initData: string): { valid: boolean; userId?: n
 
     const secretKey = crypto
       .createHmac("sha256", "WebAppData")
-      .update(process.env.TG_TOKEN ?? "")
+      .update(token)
       .digest();
 
     const computedHash = crypto
       .createHmac("sha256", secretKey)
       .update(checkString)
-      .digest("hex");
+      .digest();
 
-    if (computedHash !== hash) return { valid: false };
+    if (!crypto.timingSafeEqual(computedHash, Buffer.from(hash, "hex"))) return { valid: false };
 
-    // Reject if older than 24h
-    const authDate = parseInt(params.get("auth_date") ?? "0", 10);
-    if (Date.now() / 1000 - authDate > 86400) return { valid: false };
+    const date = params.get("auth_date");
+    if (!date || !/^\d+$/.test(date)) return { valid: false };
+    const age = Math.floor(Date.now() / 1000) - Number(date);
+    if (age < -30 || age > 86400) return { valid: false };
 
     const userStr = params.get("user");
     const user = userStr ? JSON.parse(userStr) : null;
-    return { valid: true, userId: user?.id, firstName: user?.first_name };
+    if (!Number.isSafeInteger(user?.id) || user.id <= 0) return { valid: false };
+    return { valid: true, userId: user.id, firstName: typeof user.first_name === "string" ? user.first_name : undefined };
   } catch {
     return { valid: false };
   }

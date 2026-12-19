@@ -76,6 +76,14 @@
     "seed": "node prisma/seed.js"
   },
   "overrides": {
+    "@prisma/config@7.10.1": {
+      "effect": "3.22.6"
+    },
+    "exceljs": {
+      "unzipper": "0.12.5"
+    },
+    "glob": "14.0.6",
+    "minimatch@10": "11.0.19",
     "nodemailer": "10.5.0",
     "minimatch@3.1.5": {
       "brace-expansion": "1.1.22"

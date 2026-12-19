@@ -39,11 +39,10 @@ import {
   robuxForGamepassPrice,
 } from "@/lib/gamepass-search-view";
 import { parseGamepassRef } from "@/lib/gamepass-id";
-import { MAX_AUTO_PARTS, MAX_PASS_NET, passPricesText, planFromOwned } from "@/lib/gamepass-plan";
+import { expectedGamepassPrice as grossPassPrice, MAX_AUTO_PARTS, MAX_PASS_NET, passPricesText, planFromOwned } from "@/lib/gamepass-plan";
+import { CUSTOM_MIN as MIN_ROBUX, CUSTOM_MAX as MAX_ROBUX, isRetailAmount } from "@/lib/retail-pricing";
 import styles from "./checkout.module.css";
 
-const MIN_ROBUX = 100;
-const MAX_ROBUX = 100_000;
 const AMOUNT_PRESETS = [100, 500, 1_000, 2_000, 5_000];
 
 type PriceQuote = {
@@ -88,7 +87,6 @@ type KnownRobloxAccount = {
 type CustomerRobloxProfileLike = KnownRobloxAccount;
 
 const normalizeAmount = (value: string) => Math.min(MAX_ROBUX, Math.max(MIN_ROBUX, Number.parseInt(value, 10) || 1000));
-const grossPassPrice = (amount: number) => Math.ceil(amount / 0.7);
 /**
  * Цены пассов под сумму: до 1500 — один пасс, больше — части не крупнее 1500
  * на руки («2 143 + 715 R$», решение владельца 14.12.2026). Готовый пасс на всю
@@ -260,7 +258,7 @@ function CheckoutContent() {
     const digits = value.replace(/\D/g, "").slice(0, 6);
     setAmountInput(digits);
     const parsed = Number.parseInt(digits, 10);
-    if (Number.isSafeInteger(parsed) && parsed >= MIN_ROBUX && parsed <= MAX_ROBUX) {
+    if (isRetailAmount(parsed)) {
       setOrderAmount(parsed, false);
     }
   };

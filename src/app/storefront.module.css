@@ -106,12 +106,19 @@ a.codeTeaser:hover { border-color:#7556e8; transform:translateY(-1px); }
 .nicknameFieldReady { border-color:#45b994; }
 .nicknameField input { min-width:0; width:100%; border:0; outline:0; background:transparent; color:#251b3f; font-size:18px; font-weight:800; scroll-margin-block:24px 180px; }
 .nicknameField input::placeholder { color:#9e96aa; }
-.nicknameNote { margin:8px 0 0; color:#7a718b; font-size:15px; line-height:1.45; }
+.fieldError { margin:8px 0 0; color:#a22642; font-size:15px; font-weight:650; line-height:1.45; }
+.amountField:focus-within,.nicknameField:focus-within { outline: 3px solid var(--rb-accent); outline-offset: 3px; }
+.amountField:has([aria-invalid="true"]),.nicknameField:has([aria-invalid="true"]) { box-shadow:inset 0 0 0 2px #d34868; }
+.retryLookup { min-height:44px; color:var(--rb-accent); font-size:15px; font-weight:750; cursor:pointer; text-decoration:underline; text-underline-offset:3px; }
+:global(html[data-theme="dark"]) .fieldError { color:#ff9bb3; }
+:global(html[data-theme="dark"]) .robloxLookup small { color:#c9bfdc; }
 .robloxLookup { min-width:0; margin-top:12px; padding:12px; display:flex; align-items:center; gap:11px; border:1px solid #d8d0ea; border-radius:14px; background:#f8f6fd; color:#665b78; }
 .robloxLookup>div { min-width:0; flex:1; }.robloxLookup strong,.robloxLookup small { display:block; }.robloxLookup strong { overflow:hidden; color:#302746; font-size:15px; text-overflow:ellipsis; white-space:nowrap; }.robloxLookup small { margin-top:3px; font-size:14px; line-height:1.35; }
 .lookupAvatar,.lookupIcon { width:42px; height:42px; flex:0 0 auto; display:grid; place-items:center; overflow:hidden; border-radius:13px; background:#e7e1fb; color:#7556e8; }.lookupAvatar img { width:100%; height:100%; object-fit:cover; }.lookupSpin { animation:lookupSpin .8s linear infinite; }@keyframes lookupSpin{to{transform:rotate(360deg)}}
 .checkoutAction,.checkoutActionDisabled { width:100%; min-height:60px; margin-top:16px; display:flex; align-items:center; justify-content:center; gap:9px; border-radius:13px; background:#7556e8; color:white; font-size:17px; font-weight:900; box-shadow:4px 4px 0 #251b3f; transition:transform .2s ease; }
-.checkoutActionDisabled { background:#d9d4e4; color:#8b8397; box-shadow:none; cursor:not-allowed; }
+.checkoutAction,.checkoutActionDisabled { padding:12px; text-align:center; line-height:1.3; }
+.checkoutActionDisabled { background:#e7e3f0; color:#61586f; box-shadow:none; cursor:not-allowed; }
+:global(html[data-theme="dark"]) .checkoutActionDisabled { background:#302841; color:#d8cdec; }
 .checkoutAction:hover { transform: translateY(-2px); }
 .lookupGuideLink { display:block; margin-top:12px; color:#7556e8; font-size:14px; font-weight:850; line-height:1.4; text-align:center; text-decoration:underline; text-underline-offset:3px; }
 .securityNote { margin: 14px 0 0; display: flex; align-items: center; justify-content: center; gap: 6px; color: #8b8499; font-size: 15px; }
@@ -286,6 +293,7 @@ a.codeTeaser:hover { border-color:#7556e8; transform:translateY(-1px); }
 /* D5: единый видимый фокус для всего кликабельного на витрине — карточка
    геймпасса теперь ссылка, и её обязательно должно быть видно с клавиатуры. */
 .primaryAction:focus-visible,
+.calculator :is(button,a,summary):focus-visible,
 .codeAction:focus-visible,
 .heroTextLink:focus-visible,
 .gamepassHeroCard:focus-visible,
@@ -298,7 +306,7 @@ a.codeTeaser:hover { border-color:#7556e8; transform:translateY(-1px); }
 /* Витрина 2.0 (15.11.2026): карточки пакетов геймпасса в стиле кодов. */
 .packTall { position:relative; padding-top:16px; min-height:72px; flex-direction:column; gap:2px; }
 .packTall b { font-family:var(--font-display),sans-serif; font-size:19px; letter-spacing:-.04em; }
-.packTall small { font-size:13px; font-weight:700; opacity:.8; }
+.packTall small { font-size:14px; font-weight:700; }
 .packTick { position:absolute; top:6px; right:6px; }
 .packHit { position:absolute; top:-12px; left:8px; padding:2px 8px; border-radius:999px; background:#ff8a3d; color:#3d1a02; font-size:12px; font-weight:900; letter-spacing:.06em; box-shadow:2px 2px 0 #45d6aa; }
 .codeBridge { display:block; margin-top:12px; padding:12px 14px; border-radius:13px; background:#ece7ff; color:#5b3fd0; font-size:14.5px; font-weight:850; text-decoration:none; text-align:center; }

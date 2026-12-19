@@ -26,7 +26,10 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const body = await req.json().catch(() => ({}));
+  const body = await req.json().catch(() => null);
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return NextResponse.json({ error: "Invalid request" }, { status: 400 });
+  }
   const { initData, linkToken } = body;
 
   // Path 1: full HMAC validation (most secure)
@@ -34,7 +37,7 @@ export async function POST(req: NextRequest) {
     const result = validateInitData(initData);
     if (!result.valid) return NextResponse.json({ error: "Invalid initData" }, { status: 401 });
     if (!isAdmin(result.userId)) return NextResponse.json({ error: "Not admin" }, { status: 403 });
-    const token = await signTwaToken(result.userId!, result.firstName ?? "Admin");
+    const token = await signTwaToken(result.userId, result.firstName ?? "Admin");
     return NextResponse.json({ token, firstName: result.firstName });
   }
 
@@ -49,6 +52,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ token, firstName: "Admin" });
   }
 
-  console.warn(`[twa-auth] no signed credential ip=${ip} platform=${body.platform ?? "?"}`);
+  console.warn("[twa-auth] no signed credential");
   return NextResponse.json({ error: "No initData" }, { status: 400 });
 }

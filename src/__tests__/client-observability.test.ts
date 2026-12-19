@@ -1,6 +1,21 @@
 import { ClientSignalSchema, formatClientSignal } from "../lib/client-observability";
+import { telemetryRoute } from "../lib/telemetry-route";
 
 describe("client observability contract", () => {
+  test.each([
+    ["/gift/private_token", "/gift/[token]"],
+    ["/pay/private_token/extra", "/pay/[token]"],
+    ["/wb/private_token/item", "/wb/[code]"],
+    ["/admin/orders/private_token", "/admin/orders/[id]"],
+    ["/admin/orders", "/admin/orders"],
+  ])("masks %s before sending and again at ingestion", (route, masked) => {
+    expect(telemetryRoute(route + "?code=private_token#fragment")).toBe(masked);
+    expect(telemetryRoute(masked)).toBe(masked);
+    const signal = ClientSignalSchema.parse({ type: "client-error", route, kind: "Error", fingerprint: "0123abcd" });
+    expect(signal.route).toBe(masked);
+    expect(formatClientSignal(signal)).not.toContain("private_token");
+  });
+
   test("accepts only bounded, PII-free Web Vitals", () => {
     const parsed = ClientSignalSchema.parse({
       type: "web-vital",

@@ -33,6 +33,7 @@
 | Поддержка PA и ИИ | `bots/tg/pa-*.ts`, `bots/shared/pa-ai-support.ts`, `support-workflow.ts` — пересказывают путь словами; клиент GramJS аккаунта PA — только с `gramjs-entity-cache.ts` (кэш сущностей без утечки, OOM раз в ~38 ч до 13.12) | A E |
 | Витрина, касса, ЛК | `src/app/checkout`, `src/app/dashboard`, прямые заказы, коды | D E |
 | Главная витрины | `src/app/page.tsx`, `storefront*.module.css`, `src/components/{codes-store,calculator,corridor-notice}.tsx`, `codes-store.module.css`. Фон — `src/lib/new-year.ts`, `src/components/motion/vault.tsx`, `public/brand/vault-v3.{mp4,webp}` | D E |
+| Аналитика витрины | `src/lib/telemetry-route.ts` маскирует пути в `site-observability.tsx`, `site-track.ts`, `client-observability.ts` и `site-visits.ts`. Отдельно проверить `src/app/api/observability/csp-report/route.ts` | D |
 
 ### 2. Ядро — правила бизнеса
 
@@ -131,6 +132,9 @@
 - `prisma/migrations/*` применённых миграций не править — сломается сверка миграций.
 
 ## Проверки
+
+Калькулятор — `scripts/smoke-calculator.mjs` с локальным Web и Chrome. Сверять
+с `src/lib/price-quote.ts`, `bots/shared/retail-pricing.ts`, `gamepass-search-view.ts` и кассой.
 
 `npm run gates` = `lint` (критичный коридор с нулём предупреждений + гейт старого долга по файлам,
 `scripts/lint-baseline.json`) → `tsc` сайта → `tsc` ботов → `jest` → `jest` ботов. С 12.12.2026

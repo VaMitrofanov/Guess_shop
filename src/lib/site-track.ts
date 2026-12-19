@@ -4,6 +4,8 @@
    localStorage. Пишутся в `PerformanceSample` (surface = "site-event"),
    отчёт — `src/lib/site-visits.ts`, раздел админки «Посетители». */
 
+import { telemetryRoute } from "./telemetry-route";
+
 export type SiteEventName =
   | "pack"        // выбрал номинал кода (value = номинал)
   | "gift_on"     // включил «В подарок»
@@ -39,7 +41,7 @@ export function trackSiteEvent(name: SiteEventName, value?: string | number): vo
   if (sent.has(key)) return;
   try { if (sessionStorage.getItem(key)) return; sessionStorage.setItem(key, "1"); } catch { /* приватный режим */ }
   sent.add(key);
-  const route = window.location.pathname.replace(/^\/pay\/[^/]+/, "/pay/[token]").replace(/[^A-Za-z0-9_\-./[\]]/g, "").slice(0, 160) || "/";
+  const route = telemetryRoute(window.location.pathname);
   const body = JSON.stringify({ type: "event", route, name, value: v || undefined, visitor: visitorId() });
   try {
     if (navigator.sendBeacon?.(ENDPOINT, new Blob([body], { type: "application/json" }))) return;

@@ -4,17 +4,13 @@ import { useEffect } from "react";
 import { useReportWebVitals } from "next/web-vitals";
 import { usePathname } from "next/navigation";
 import { visitorId } from "@/lib/site-track";
+import { telemetryRoute } from "@/lib/telemetry-route";
 
 const ENDPOINT = "/api/observability/client";
 const sentInMemory = new Set<string>();
 
 function route() {
-  // Токен платёжной ссылки кода (`/pay/<токен>`) — доступ к оплате заказа,
-  // в журналы он не уходит (14.11.2026).
-  return window.location.pathname
-    .replace(/^\/pay\/[^/]+/, "/pay/[token]")
-    .replace(/[^A-Za-z0-9_\-./[\]]/g, "")
-    .slice(0, 160) || "/";
+  return telemetryRoute(window.location.pathname);
 }
 
 function fingerprint(value: string) {
