@@ -21,7 +21,7 @@ import {
   Sparkles,
   UserPlus,
 } from "lucide-react";
-import { CODE_DENOMINATIONS, CODE_MAX_DISCOUNT_PERCENT, CODE_REGION_NOTES, CODE_SIGNUP_DISCOUNT_PERCENT, quoteCode } from "@/lib/codes-pricing";
+import { CODE_DENOMINATIONS, CODE_REGION_NOTES, CODE_SIGNUP_DISCOUNT_PERCENT, quoteCode } from "@/lib/codes-pricing";
 import GiftArt from "@/components/gift-art";
 import styles from "./codes-store.module.css";
 import { trackSiteEvent } from "@/lib/site-track";
@@ -45,8 +45,6 @@ type Pack = {
   baseAmountKopecks: number;
   finalAmountKopecks: number;
   signupAmountKopecks: number;
-  /** Цена с максимальной скидкой за друзей (считает сервер — по курсу). */
-  maxDiscountAmountKopecks?: number;
   /** Пояснение под полем почты («199 R$» — почему не 200). */
   note?: string | null;
   available: boolean;
@@ -96,10 +94,6 @@ const THEMES: { id: GiftTheme; label: string }[] = [
 function rub(kopecks: number): string {
   const whole = kopecks % 100 === 0;
   return `${(kopecks / 100).toLocaleString("ru-RU", { minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: 2 })} ₽`;
-}
-
-function perRobux(pack: { finalAmountKopecks: number; denomination: number }): string {
-  return `${(pack.finalAmountKopecks / 100 / pack.denomination).toLocaleString("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ₽`;
 }
 
 function robux(amount: number): string {
@@ -175,13 +169,7 @@ export default function CodesStore({ instant: instantProp = true, festive = fals
   const [giftFrom, setGiftFrom] = useState("");
   const [scheduled, setScheduled] = useState(false);
   const [sendAt, setSendAt] = useState("");
-  const [barVisible, setBarVisible] = useState(false);
-  const [typing, setTyping] = useState(false);
   const keyRef = useRef<string>("");
-  const packsRef = useRef<HTMLFieldSetElement>(null);
-  const actionsRef = useRef<HTMLDivElement>(null);
-  const storeRef = useRef<HTMLElement>(null);
-
   const load = useCallback(() => {
     setLoadError(false);
     fetch("/api/codes/catalog", { cache: "no-store" })
@@ -218,41 +206,6 @@ export default function CodesStore({ instant: instantProp = true, festive = fals
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, [load]);
-
-  // Закреплённая панель на телефоне: видна, когда выбор номинала уехал вверх,
-  // а кнопки покупки ещё не на экране. Прячется, пока открыта клавиатура.
-  useEffect(() => {
-    const packsEl = packsRef.current;
-    const actionsEl = actionsRef.current;
-    if (!packsEl || !actionsEl) return;
-    // По прокрутке, а не IntersectionObserver: резкий прыжок (якорь, «наверх»)
-    // перескакивает через пересечение, и панель не появлялась.
-    let frame = 0;
-    const update = () => {
-      frame = 0;
-      const packs = packsEl.getBoundingClientRect();
-      const actions = actionsEl.getBoundingClientRect();
-      const actionsVisible = actions.top < window.innerHeight && actions.bottom > 0;
-      setBarVisible(packs.bottom < 0 && !actionsVisible);
-    };
-    const onScroll = () => { if (!frame) frame = window.requestAnimationFrame(update); };
-    window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", onScroll);
-    const onFocusIn = (event: FocusEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) setTyping(true);
-    };
-    const onFocusOut = () => setTyping(false);
-    document.addEventListener("focusin", onFocusIn);
-    document.addEventListener("focusout", onFocusOut);
-    return () => {
-      if (frame) window.cancelAnimationFrame(frame);
-      window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", onScroll);
-      document.removeEventListener("focusin", onFocusIn);
-      document.removeEventListener("focusout", onFocusOut);
-    };
-  }, []);
 
   const instant = catalog?.instant ?? instantProp;
   const packs = catalog?.packs ?? fallbackPacks(usdRub);
@@ -408,10 +361,8 @@ export default function CodesStore({ instant: instantProp = true, festive = fals
     return `Ваша скидка ${discountPercent}%. До ${viewer.next.percent}% осталось пригласить ${viewer.next.remaining}.`;
   }, [viewer, discountPercent]);
 
-  const scrollToActions = () => actionsRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-
   return (
-    <article id="codes" ref={storeRef} className={styles.store} aria-labelledby="codes-title">
+    <article id="codes" className={styles.store} aria-labelledby="codes-title">
       <span id="gift" className={styles.anchor} aria-hidden="true" />
       <header className={styles.head}>
         {/* 15.11.2026, владелец: «код» и «геймпасс» — названия товаров, а
@@ -421,7 +372,7 @@ export default function CodesStore({ instant: instantProp = true, festive = fals
           <div>
             <span className={styles.titleTag}>⚡ Сразу на баланс</span>
             <h3 id="codes-title">Код активации</h3>
-            <p>Оплатил — получил — ввёл на roblox.com/redeem</p>
+            <p>Введи код на roblox.com/redeem</p>
           </div>
         </div>
         <div className={styles.segment} role="group" aria-label="Для кого код">
@@ -444,7 +395,7 @@ export default function CodesStore({ instant: instantProp = true, festive = fals
         </div>
       )}
 
-      <fieldset ref={packsRef} className={styles.packs} aria-describedby="codes-summary">
+      <fieldset className={styles.packs} aria-describedby="codes-summary">
         <legend className={styles.srOnly}>Выберите номинал</legend>
         {packs.map((item) => {
           const active = item.denomination === selected;
@@ -470,7 +421,6 @@ export default function CodesStore({ instant: instantProp = true, festive = fals
                 {discounted && <s>{rub(item.baseAmountKopecks)}</s>}
                 <b>{rub(item.finalAmountKopecks)}</b>
               </span>
-              {best && item.available && <small className={styles.packRate}>{perRobux(item)} за 1 R$</small>}
               {catalog && !item.available && <small className={styles.packOutNote}>нет в наличии</small>}
               {active && <i className={styles.packCheck} aria-hidden="true"><Check size={13} strokeWidth={3} /></i>}
             </label>
@@ -498,17 +448,11 @@ export default function CodesStore({ instant: instantProp = true, festive = fals
                 price={rub(pack.signupAmountKopecks)}
                 onChecked={load}
               />
-            ) : registered ? (
-              discountPercent > 0 && (
-                <p className={styles.summaryNote}>
-                  <Sparkles size={15} /> <span>Ваша скидка {discountPercent}%: <s>{rub(pack.baseAmountKopecks)}</s> → {rub(pack.finalAmountKopecks)}</span>
-                </p>
-              )
-            ) : (
-              <p className={styles.summaryGreen}>
-                С регистрацией и подпиской на канал — {rub(pack.signupAmountKopecks)}, до {rub(pack.maxDiscountAmountKopecks ?? quoteCode(pack.denomination, CODE_MAX_DISCOUNT_PERCENT).finalAmountKopecks)} за друзей
+            ) : registered && discountPercent > 0 ? (
+              <p className={styles.summaryNote}>
+                <Sparkles size={15} /> <span>Ваша скидка {discountPercent}%: <s>{rub(pack.baseAmountKopecks)}</s> → {rub(pack.finalAmountKopecks)}</span>
               </p>
-            )}
+            ) : null}
           </>
         ) : (
           <div className={styles.summaryRow}><span>Выберите номинал</span><strong>—</strong></div>
@@ -521,7 +465,7 @@ export default function CodesStore({ instant: instantProp = true, festive = fals
         </p>
       )}
 
-      <div ref={actionsRef}>
+      <div>
         {shared ? (
           <section className={styles.shareCard} aria-label="Ссылка на оплату">
             <div className={styles.shareTop}>
@@ -640,7 +584,7 @@ export default function CodesStore({ instant: instantProp = true, festive = fals
             </button>
             <button type="button" className={styles.parentLink} disabled={blocked || busy !== null} onClick={() => submit("share")}>
               {busy === "share" ? <Loader2 size={14} className={styles.spin} /> : null}
-              Платит родитель? <span>Отправить ему заказ ссылкой</span>
+              <span>Отправить заказ родителю</span>
             </button>
           </section>
         ) : (
@@ -655,7 +599,14 @@ export default function CodesStore({ instant: instantProp = true, festive = fals
                 <small>код придёт на почту</small>
               </button>
             </div>
-            <p className={styles.loginLine}>Уже есть аккаунт? <a href={loginHref}>Войти</a></p>
+            <div className={styles.alternatives}>
+              <p className={styles.loginLine}>Уже есть аккаунт? <a href={loginHref}>Войти</a></p>
+              {path !== "guest" && (
+                <button type="button" className={styles.parentLink} onClick={() => setPath("guest")}>
+                  <span>Отправить заказ родителю</span>
+                </button>
+              )}
+            </div>
 
             {path === "guest" && (
               <div id="codes-guest" className={styles.guest}>
@@ -668,43 +619,22 @@ export default function CodesStore({ instant: instantProp = true, festive = fals
                   {email && !emailValid && <small className={styles.fieldError}>Проверьте адрес — в нём ошибка.</small>}
                 </label>
                 {regionNote}
-            <Consent agreed={agreed} onChange={setAgreed} />
+                <Consent agreed={agreed} onChange={setAgreed} />
                 <button type="button" className={`${styles.primary} ${styles.wide}`} disabled={blocked || !emailValid || !agreed || busy !== null} onClick={() => submit("self")}>
                   {busy === "self" ? <Loader2 size={18} className={styles.spin} /> : <CreditCard size={18} />}
                   Оплатить {pack ? rub(pack.finalAmountKopecks) : ""}
                 </button>
                 <button type="button" className={styles.parentLink} disabled={blocked || !emailValid || busy !== null} onClick={() => submit("share")}>
                   {busy === "share" ? <Loader2 size={14} className={styles.spin} /> : <Send size={14} />}
-                  Платит родитель? <span>Отправить ему заказ ссылкой</span>
+                  <span>Отправить заказ родителю</span>
                 </button>
               </div>
-            )}
-            {path !== "guest" && (
-              <button type="button" className={styles.parentLink} onClick={() => setPath("guest")}>
-                Платит родитель? <span>Отправить ему заказ ссылкой</span>
-              </button>
             )}
           </section>
         )}
       </div>
 
       {error && <p className={styles.error} role="alert"><CircleAlert size={16} /> {error}</p>}
-
-      {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- `?source=wb` — полная загрузка инструкции */}
-      <a className={styles.wbLink} href="/guide?source=wb">
-        <KeyRound size={16} />
-        <span>Купили карточку на Wildberries? Её код вводится не здесь — <b>активировать карточку WB</b></span>
-      </a>
-
-      {pack && (
-        <div className={`${styles.stickyBar} ${barVisible && !typing ? styles.stickyOn : ""}`} aria-hidden={!barVisible || typing}>
-          <span>
-            <b>{robux(pack.denomination)} Robux</b>
-            <small>{mode === "gift" ? "в подарок" : "код"} · {rub(pack.finalAmountKopecks)} · сразу на баланс</small>
-          </span>
-          <button type="button" tabIndex={barVisible && !typing ? 0 : -1} onClick={scrollToActions}>{mode === "gift" ? "Подарить" : "Купить"}</button>
-        </div>
-      )}
     </article>
   );
 }
@@ -767,7 +697,6 @@ function fallbackPacks(usdRub?: number): Pack[] {
       baseAmountKopecks: base.baseAmountKopecks,
       finalAmountKopecks: base.finalAmountKopecks,
       signupAmountKopecks: quoteCode(denomination, CODE_SIGNUP_DISCOUNT_PERCENT, usdRub).finalAmountKopecks,
-      maxDiscountAmountKopecks: quoteCode(denomination, CODE_MAX_DISCOUNT_PERCENT, usdRub).finalAmountKopecks,
       note: CODE_REGION_NOTES[denomination] ?? null,
       available: true,
     };

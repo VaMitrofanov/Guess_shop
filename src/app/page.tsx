@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, Gamepad2, Gift, Headphones, KeyRound, LockKeyhole, Mail, WalletCards } from "lucide-react";
 import Navbar from "@/components/navbar";
+import Vault from "@/components/motion/vault";
+import CorridorNotice from "@/components/corridor-notice";
 import SiteMotion from "@/components/motion/site-motion";
 import Footer from "@/components/footer";
 import Calculator from "@/components/calculator";
@@ -50,7 +52,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ n
   // блок виден сразу вместе со страницей (16.11.2026). `null` — сразу после старта.
   const pulse = storefrontPulseCached();
   // 🎄 Новогоднее оформление: само с 1 декабря по 14 января (МСК), предпросмотр — `/?ny=1`.
-  const ny = isNewYearSeason() || (await searchParams).ny === "1";
+  const preview = (await searchParams).ny;
+  const previewVault = process.env.NODE_ENV === "development" && preview === "0";
+  const ny = !previewVault && (preview === "1" || isNewYearSeason());
   const trust = [
     { icon: LockKeyhole, title: "Без пароля", text: "Пароль от Roblox не нужен" },
     instant
@@ -70,17 +74,10 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ n
       {/* ── Первый экран: код — главный способ ─────────────────────────── */}
       <section className={`${styles.hero} ${ny ? styles.heroNY : ""}`}>
         {ny && <div className={styles.garlandRow}><Garland /></div>}
-        {/* Сейф за первым экраном — как до витрины 2.0 (возвращён 16.11.2026). В
-            новогоднем оформлении его место у новогодней сцены. */}
         {!ny && (
           <>
             <div className={styles.heroGlow} aria-hidden="true" />
-            <div className={styles.vaultBackdrop} aria-hidden="true">
-              <div className={styles.vaultDoor}>
-                <div className={styles.vaultBolts}>{Array.from({ length: 8 }).map((_, index) => <i key={index} />)}</div>
-                <div className={styles.vaultWheel}><span>R$</span></div>
-              </div>
-            </div>
+            <Vault />
           </>
         )}
         <div className={styles.heroCopy}>
@@ -132,7 +129,6 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ n
           <HeroPulse initial={pulse} />
           {/* Код с карточки Wildberries. Обычный `<a>`: `?source=wb` обслуживает
               инструкция, клиентский переход Next туда не нужен. */}
-          {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- намеренно полная загрузка */}
           <a className={styles.wbCard} href="/guide?source=wb">
             <span>
               <b>Купил карточку на Wildberries?</b>
@@ -165,11 +161,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ n
                 <b>Геймпасс</b>
               </div>
             </div>
-            <span>Robux приходят не сразу: Roblox держит их в ожидании</span>
-            <Link href="/guide?source=site&amount=1000" className={styles.passGuide}>Как создать геймпасс — инструкция</Link>
+            <Link href="/guide?source=site&amount=1000" className={styles.passGuide}>Как создать геймпасс →</Link>
           </div>
           <Calculator codePrices={codePrices} />
         </div>
+        <CorridorNotice compact className={styles.wbNotice} />
       </section>
 
       {/* ── Сравнение: код рекомендован ────────────────────────────────── */}

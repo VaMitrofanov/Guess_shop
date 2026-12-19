@@ -174,10 +174,19 @@ describe("аноним у цены", () => {
   });
 
   test.each([
-    ["витрина с калькулятором", "src/components/calculator.tsx"],
+    ["витрина с калькулятором", "src/app/page.tsx"],
     ["экран кассы", "src/app/checkout/page.tsx"],
   ])("%s несёт подсказку", (_label, file) => {
     expect(read(file)).toContain("<CorridorNotice");
+  });
+
+  test("у двух способов покупки общий вход к оплаченному заказу WB", () => {
+    const source = read("src/app/page.tsx");
+    const purchase = source.slice(source.indexOf('data-section="codes"')).split("</section>")[0];
+    expect(purchase).toContain("<CodesStore");
+    expect(purchase).toContain("<Calculator");
+    expect(purchase.match(/<CorridorNotice compact/g)).toHaveLength(1);
+    expect(read("src/components/corridor-notice.tsx")).toContain("Ввести код без доплаты");
   });
 
   test("на кассе подсказка стоит выше кнопки оплаты", () => {

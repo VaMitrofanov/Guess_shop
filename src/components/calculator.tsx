@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Check, Gamepad2, Loader2, LockKeyhole, WalletCards } from "lucide-react";
 import { usePricing } from "@/hooks/usePricing";
-import CorridorNotice from "@/components/corridor-notice";
 import { gamepassPriceMatches } from "@/lib/gamepass-search-view";
 import { codePriceTable } from "@/lib/codes-pricing";
 import styles from "@/app/storefront.module.css";
@@ -99,15 +98,7 @@ export default function Calculator({ codePrices = codePriceTable() }: { codePric
 
   return (
     <div className={styles.calculator}>
-      <div className={styles.calculatorBadge}>Калькулятор</div>
-      <div className={styles.calculatorHead}>
-        <div><span>Твой пакет</span><h2>Сколько Robux нужно?</h2></div>
-        <div className={styles.rateState}><i /> Курс обновлён</div>
-      </div>
-
-      <label className={styles.fieldLabel} htmlFor="robux-amount">
-        <span>Получишь на аккаунт</span><strong>R$</strong>
-      </label>
+      <label className={styles.fieldLabel} htmlFor="robux-amount">Сколько Robux нужно?</label>
       <div className={styles.amountField}>
         <input
           id="robux-amount"
@@ -117,7 +108,6 @@ export default function Calculator({ codePrices = codePriceTable() }: { codePric
           type="number"
           value={robux}
           onChange={(event) => setRobux(event.target.value)}
-          aria-label="Количество Robux"
         />
         <span>R$</span>
       </div>
@@ -139,19 +129,20 @@ export default function Calculator({ codePrices = codePriceTable() }: { codePric
       </div>
 
       <div className={styles.priceSummary}>
-        <div><span>Количество</span><strong>{amount.toLocaleString("ru-RU")} R$</strong></div>
-        <div><span>Комиссия Roblox</span><strong>Учтена в цене пасса</strong></div>
         <div className={styles.total}><span>К оплате</span><strong>{loading ? "…" : `${price.toLocaleString("ru-RU")} ₽`}</strong></div>
+        <details>
+          <summary>Как рассчитана цена?</summary>
+          <div><span>Количество</span><strong>{amount.toLocaleString("ru-RU")} R$</strong></div>
+          <div><span>Комиссия Roblox</span><strong>Учтена в цене пасса</strong></div>
+          {!loading && amount > 0 && (
+            <p className={styles.tierNote}>Твой курс: {formatCustomerRate(breakdown.rubPerRobux)} ₽/R$</p>
+          )}
+          <a href="#codes" className={styles.codeBridge}>
+            {codePrices[amount] ? `Кодом — ${codePrices[amount].toLocaleString("ru-RU")} ₽, зато сразу на баланс →` : "Кодом — сразу на баланс, без геймпасса →"}
+          </a>
+        </details>
       </div>
-      {!loading && amount > 0 && (
-        <p className={styles.tierNote}>Твой курс: {formatCustomerRate(breakdown.rubPerRobux)} ₽/R$</p>
-      )}
-      {/* Мостик в коды (витрина 2.0): без «вы экономите» — только честная альтернатива. */}
-      <a href="#codes" className={styles.codeBridge}>
-        {codePrices[amount] ? `Кодом — ${codePrices[amount].toLocaleString("ru-RU")} ₽, зато сразу на баланс →` : "Кодом — сразу на баланс, без геймпасса →"}
-      </a>
-      <CorridorNotice className={styles.corridorNotice} linkClassName={styles.corridorNoticeLink} />
-      <label className={styles.nicknameLabel} htmlFor="calculator-username">Куда зачислить Robux</label>
+      <label className={styles.nicknameLabel} htmlFor="calculator-username">Ник в Roblox</label>
       <div className={`${styles.nicknameField} ${validUsername ? styles.nicknameFieldReady : ""}`}>
         <Gamepad2 size={20} />
         <input
@@ -160,13 +151,13 @@ export default function Calculator({ codePrices = codePriceTable() }: { codePric
           onChange={(event) => setUsername(event.target.value.replace(/[^A-Za-z0-9_]/g, "").slice(0, 20))}
           placeholder="Введи ник Roblox"
           autoComplete="off"
-          aria-describedby="calculator-username-note"
+          aria-describedby={username && !validUsername ? "calculator-username-note" : undefined}
         />
         {validUsername && <Check size={19} />}
       </div>
-      <p id="calculator-username-note" className={styles.nicknameNote}>
-        {username && !validUsername ? "Нужно 3–20 латинских букв, цифр или _." : "Для зарегистрированных подставим сохранённый ник — его можно изменить."}
-      </p>
+      {username && !validUsername && (
+        <p id="calculator-username-note" className={styles.nicknameNote}>Нужно 3–20 латинских букв, цифр или _.</p>
+      )}
       {validUsername && currentLookup.status !== "idle" && <div className={styles.robloxLookup} aria-live="polite">
         {currentLookup.status === "loading" ? <><span className={styles.lookupIcon}><Loader2 size={20} className={styles.lookupSpin} /></span><div><strong>Проверяем аккаунт и геймпассы…</strong><small>Обычно это занимает несколько секунд.</small></div></> : <>
           <span className={styles.lookupAvatar}>{currentLookup.account?.avatarUrl ? <img src={currentLookup.account.avatarUrl} alt={`Аватар ${normalizedUsername}`} /> : <Gamepad2 size={21} />}</span>

@@ -32,6 +32,7 @@
 | ВК-бот | `bots/vk/handlers.ts` (~5,3 тыс.), своя память шагов (шаг ключа и просьба — с копией в базе, как в TG); лимиты клавиатуры 40 символов / 10 кнопок / 6 рядов | A D E |
 | Поддержка PA и ИИ | `bots/tg/pa-*.ts`, `bots/shared/pa-ai-support.ts`, `support-workflow.ts` — пересказывают путь словами; клиент GramJS аккаунта PA — только с `gramjs-entity-cache.ts` (кэш сущностей без утечки, OOM раз в ~38 ч до 13.12) | A E |
 | Витрина, касса, ЛК | `src/app/checkout`, `src/app/dashboard`, прямые заказы, коды | D E |
+| Главная витрины | `src/app/page.tsx`, `storefront*.module.css`, `src/components/{codes-store,calculator,corridor-notice}.tsx`, `codes-store.module.css`. Фон — `src/lib/new-year.ts`, `src/components/motion/vault.tsx`, `public/brand/vault-v3.{mp4,webp}` | D E |
 
 ### 2. Ядро — правила бизнеса
 

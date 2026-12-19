@@ -84,33 +84,23 @@
 a.codeTeaser { text-decoration:none; transition:border-color .18s, transform .18s; }
 a.codeTeaser:hover { border-color:#7556e8; transform:translateY(-1px); }
 
+.calculator:has(details[open]) { transform:none; }
 .calculator { position: relative; max-width: 100%; padding: 28px; border: 1px solid #cfc6ee; border-radius: 26px; background: rgba(255,255,255,.95); box-shadow: 12px 12px 0 #251b3f, 0 26px 70px rgba(54,35,91,.12); transform: rotate(1deg); }
-.calculatorBadge { position: absolute; right: 24px; top: -15px; padding: 7px 12px; border: 1px solid #251b3f; border-radius: 999px; background: #7556e8; color: white; font-size: 13px; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; }
-.calculatorHead { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; margin-bottom: 24px; }
-.calculatorHead span { color: #7b728e; font-size: 15px; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; }
-.calculatorHead h2 { margin: 4px 0 0; font-size: 22px; line-height: 1.2; letter-spacing: -.035em; }
-.rateState { display: flex; align-items: center; gap: 6px; color: #408f77; font-size: 15px; font-weight: 800; white-space: nowrap; }
-.rateState i { width: 7px; height: 7px; background: #45d6aa; border-radius: 50%; }
-.fieldLabel { display: flex; justify-content: space-between; margin-bottom: 8px; color: #736b85; font-size: 16px; font-weight: 800; }
+.fieldLabel { display: flex; justify-content: space-between; margin-bottom: 8px; color: var(--rb-text); font-size: 16px; font-weight: 750; }
 .amountField { display: flex; align-items: center; gap: 10px; min-height: 66px; padding: 0 14px 0 17px; border: 1.5px solid #bdb1e7; border-radius: 15px; background: #f5f2ff; }
 .amountField input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: #251b3f; font-size: 28px; font-weight: 800; }
 .amountField span { padding: 7px 9px; border-radius: 9px; background: #45d6aa; color: #15382e; font-size: 14px; font-weight: 900; }
-.packGrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; margin-top: 9px; }
+.packGrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px 7px; margin-top: 20px; }
 .pack,.packActive { min-height: 48px; border: 1px solid #ded8f1; border-radius: 10px; background: white; color: #5d5570; font-size: 15px; font-weight: 800; display: flex; align-items: center; justify-content: center; gap: 4px; cursor: pointer; }
 .packActive { background: #251b3f; border-color: #251b3f; color: white; }
-.priceSummary { margin-top: 20px; padding: 15px 16px; border-radius: 15px; background: #f3f0fa; }
-.priceSummary div { display: flex; justify-content: space-between; gap: 16px; margin: 10px 0; color: #746c85; font-size: 16px; }
-.priceSummary strong { color: #3d3551; text-align: right; }
-.priceSummary .total { margin-top: 12px; padding-top: 12px; border-top: 1px solid #dcd5ec; color: #251b3f; font-size: 15px; font-weight: 800; }
-.priceSummary .total strong { color: #7556e8; font-size: 18px; }
-.tierNote { margin: 10px 0 0; color: #8b8499; text-align: center; font-size: 15px; }
-/* Коридор ВБ: у цены обязана быть видимая дверь обратно к оплаченному заказу.
-   Разметка и правило — src/components/corridor-notice.tsx. */
-.corridorNotice { margin-top:14px; padding:13px 15px; border:1px solid #cfc6e9; border-radius:14px; background:#f8f6fd; color:#655b79; }
-.corridorNotice strong { display:block; color:#302746; font-size:15px; font-weight:900; line-height:1.35; }
-.corridorNotice small { display:block; margin-top:4px; font-size:14px; line-height:1.45; }
-.corridorNoticeLink { display:inline-block; margin-top:9px; color:#7556e8; font-size:14px; font-weight:850; text-decoration:underline; text-underline-offset:3px; }
-.nicknameLabel { display:block; margin:18px 0 8px; color:#655b79; font-size:16px; font-weight:900; }
+.priceSummary { margin-top:24px; padding:16px; border-radius:15px; background:#f3f0fa; }
+.priceSummary div { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-top:10px; color:var(--rb-muted); font-size:14px; }
+.priceSummary strong { color:var(--rb-text); text-align:right; }
+.priceSummary .total { margin:0; color:var(--rb-text); font-size:15px; font-weight:800; }
+.priceSummary .total strong { color:var(--rb-accent); font-size:24px; }
+.priceSummary summary { padding-top:8px; color:var(--rb-accent); cursor:pointer; font-weight:700; font-size:14px; }
+.tierNote { margin:10px 0 0; color:var(--rb-muted); text-align:center; font-size:15px; }
+.nicknameLabel { display:block; margin:24px 0 8px; color:var(--rb-text); font-size:16px; font-weight:750; }
 .nicknameField { min-height:60px; display:flex; align-items:center; gap:11px; padding:0 15px; border:2px solid #cfc6e9; border-radius:14px; background:#fff; color:#7556e8; transition:border-color .2s,box-shadow .2s; }
 .nicknameField:focus-within { border-color:#7556e8; box-shadow:0 0 0 4px rgba(117,86,232,.12); }
 .nicknameFieldReady { border-color:#45b994; }
@@ -215,8 +205,8 @@ a.codeTeaser:hover { border-color:#7556e8; transform:translateY(-1px); }
   .methodDeck { transform:none; }
   .gamepassHeroCard { padding:22px; box-shadow:7px 7px 0 #45d6aa; }
   .calculator { padding: 22px; transform: none; box-shadow: 7px 7px 0 #251b3f; }
-  .calculatorHead { flex-direction: column; }
   .packGrid { grid-template-columns: repeat(2,1fr); }
+  .priceSummary,.nicknameLabel { margin-top:16px; }
   .assuranceStrip { width: calc(100% - 28px); grid-template-columns: 1fr; }
   .section,.controlSection,.productsSection { width: calc(100% - 28px); padding: 72px 0; }
   .sectionHeading { align-items: flex-start; flex-direction: column; }
@@ -306,11 +296,11 @@ a.codeTeaser:hover { border-color:#7556e8; transform:translateY(-1px); }
 @media (prefers-reduced-motion: reduce) { .vaultWheel { animation:none; } .gamepassHeroCard,.primaryAction,.codeAction { transition:none; } }
 
 /* Витрина 2.0 (15.11.2026): карточки пакетов геймпасса в стиле кодов. */
-.packTall { position:relative; min-height:72px; flex-direction:column; gap:2px; }
+.packTall { position:relative; padding-top:16px; min-height:72px; flex-direction:column; gap:2px; }
 .packTall b { font-family:var(--font-display),sans-serif; font-size:19px; letter-spacing:-.04em; }
 .packTall small { font-size:13px; font-weight:700; opacity:.8; }
 .packTick { position:absolute; top:6px; right:6px; }
-.packHit { position:absolute; top:-9px; left:8px; padding:2px 8px; border-radius:999px; background:#ff8a3d; color:#3d1a02; font-size:12px; font-weight:900; letter-spacing:.06em; box-shadow:2px 2px 0 #45d6aa; }
+.packHit { position:absolute; top:-12px; left:8px; padding:2px 8px; border-radius:999px; background:#ff8a3d; color:#3d1a02; font-size:12px; font-weight:900; letter-spacing:.06em; box-shadow:2px 2px 0 #45d6aa; }
 .codeBridge { display:block; margin-top:12px; padding:12px 14px; border-radius:13px; background:#ece7ff; color:#5b3fd0; font-size:14.5px; font-weight:850; text-decoration:none; text-align:center; }
 .codeBridge:hover { background:#e1d9ff; }
 :global(html[data-theme="dark"]) .codeBridge { background:#241b3b; color:#cbb9ff; }

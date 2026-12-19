@@ -26,6 +26,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { KeyRound } from "lucide-react";
 
 /** Код с карточки ВБ — семь символов, буквы и цифры (зеркало `isWbCode`). */
 const WB_CODE_RE = /^[A-Z0-9]{7}$/;
@@ -33,9 +34,11 @@ const WB_CODE_RE = /^[A-Z0-9]{7}$/;
 export default function CorridorNotice({
   className,
   linkClassName,
+  compact = false,
 }: {
   className?: string;
   linkClassName?: string;
+  compact?: boolean;
 }) {
   const [code, setCode] = useState<string | null>(null);
 
@@ -54,6 +57,18 @@ export default function CorridorNotice({
   const href = code
     ? `/guide?source=wb&skip=1&code=${encodeURIComponent(code)}`
     : "/guide?source=wb";
+
+  if (compact) {
+    return (
+      <div className={className} role="note">
+        <KeyRound size={16} aria-hidden="true" />
+        <span>{code ? `Заказ Wildberries · ${code} уже оплачен` : "Уже купили карточку на Wildberries?"}</span>
+        <Link href={href} prefetch={false}>
+          {code ? "Вернуться к заказу →" : "Ввести код без доплаты →"}
+        </Link>
+      </div>
+    );
+  }
 
   return (
     <div className={className} role="note">

@@ -87,13 +87,16 @@
 
 /* ── Покупка ──────────────────────────────────────────────────────────── */
 .buy { padding:12px 0 56px; display:grid; grid-template-columns:minmax(0,1.45fr) minmax(320px,1fr); gap:28px; align-items:start; }
+.wbNotice { grid-column:1/-1; display:flex; gap:10px; align-items:center; justify-content:center; text-align:center; color:var(--rb-muted); font-size:15px; }
+.wbNotice svg,.wbNotice a { color:var(--rb-accent); }
+.wbNotice a { font-weight:800; text-decoration:underline; text-underline-offset:3px; }
 .passColumn { min-width:0; scroll-margin-top:88px; display:flex; flex-direction:column; gap:14px; }
 .passHead { display:flex; flex-direction:column; gap:4px; padding:0 4px; }
 .passHead b { display:block; margin-top:2px; font-family:var(--font-display),var(--font-geist-sans),sans-serif; font-size:clamp(26px,3vw,32px); font-weight:800; line-height:1.05; letter-spacing:-.05em; }
 .passTitle { display:flex; align-items:center; gap:14px; margin-bottom:4px; }
 .passIcon { width:56px; height:56px; flex:0 0 auto; display:grid; place-items:center; border-radius:17px; background:var(--rb-text); color:var(--rb-bg); box-shadow:3px 3px 0 #45d6aa; transform:rotate(3deg); }
-.passTag { display:inline-block; padding:3px 9px; border-radius:999px; background:var(--rb-accent-soft); color:var(--rb-accent); font-size:12px; font-weight:900; letter-spacing:.05em; text-transform:uppercase; }
-.passHead span { color:var(--rb-muted); font-size:14.5px; line-height:1.45; }
+.passTag { display:inline-block; padding:3px 9px; border-radius:999px; background:var(--rb-accent-soft); color:var(--rb-muted); font-size:14.5px; line-height:1.45; font-weight:900; letter-spacing:.05em; text-transform:uppercase; }
+
 .passGuide { align-self:flex-start; color:var(--rb-accent); font-size:14.5px; font-weight:850; text-decoration:underline; text-underline-offset:3px; }
 
 /* ── Сравнение ────────────────────────────────────────────────────────── */
@@ -173,7 +176,11 @@
 
 @media (max-width: 1080px) {
   .hero { grid-template-columns:1fr; gap:28px; padding-top:44px; }
-  .buy { grid-template-columns:1fr; }
+  .buy { grid-template-columns:minmax(0,1fr); }
+  .wbNotice { grid-row:1; flex-direction:column; gap:4px; font-size:14px; }
+  .wbNotice svg { display:none; }
+  .buy :global(#codes) { scroll-margin-top:calc(var(--rb-anchor-offset) + 76px); }
+  .passColumn { margin-top:12px; }
   .trust { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .giftPromo { grid-template-columns:1fr; }
   .giftCards { justify-content:center; }
@@ -239,38 +246,30 @@
   .garlandRow { margin:0 -8px; }
 }
 
-/* ── Сейф за первым экраном — возвращён 16.11.2026 (владелец: «старый сейф смотрелся
-   очень приятно»). Убран был вместе с витриной 2.0 (`b31f0a2`); перенесён сюда из
-   storefront.module.css один в один: полупрозрачная дверь, засовы, штурвал «R$»
-   раз в 12 с чуть поворачивается. Новые варианты (кодовый диск, открытое
-   хранилище) — в планах, docs/storefront-2-plan.md. ─────────────────────────── */
+.hero:not(.heroNY) .tgCard { color:var(--rb-text); }
+.hero:not(.heroNY) .tgText small,.hero:not(.heroNY) .vkLink { color:var(--rb-muted); }
+
+/* Сейф виден сквозь фон только вне новогоднего сезона. */
 .hero { position:relative; }
 .heroCopy,.heroSide { position:relative; z-index:1; }
 .heroGlow { position:absolute; inset:1% -9% auto auto; width:560px; height:610px; border-radius:72px; background:radial-gradient(circle at 50% 46%,rgba(117,86,232,.12),rgba(69,214,170,.04) 43%,transparent 70%); pointer-events:none; }
-.vaultBackdrop { position:absolute; z-index:0; right:230px; top:-6px; width:530px; height:530px; opacity:.16; transform:rotate(7deg); pointer-events:none; }
-.vaultDoor { position:absolute; inset:0; border:28px solid #7556e8; border-radius:50%; background:radial-gradient(circle at 50% 50%,rgba(69,214,170,.12),transparent 52%); box-shadow:inset 0 0 0 18px #251b3f,0 0 0 9px rgba(69,214,170,.7),0 28px 80px rgba(117,86,232,.2); }
-.vaultDoor::before { content:""; position:absolute; inset:70px; border:9px solid #7556e8; border-radius:50%; }
-.vaultBolts i { position:absolute; left:50%; top:50%; width:20px; height:20px; margin:-10px; border-radius:50%; background:#251b3f; transform:rotate(calc(var(--i, 0) * 45deg)) translateY(-218px); }
-.vaultBolts i:nth-child(1){--i:0}.vaultBolts i:nth-child(2){--i:1}.vaultBolts i:nth-child(3){--i:2}.vaultBolts i:nth-child(4){--i:3}.vaultBolts i:nth-child(5){--i:4}.vaultBolts i:nth-child(6){--i:5}.vaultBolts i:nth-child(7){--i:6}.vaultBolts i:nth-child(8){--i:7}
-.vaultWheel { position:absolute; left:50%; top:50%; width:144px; height:144px; margin:-72px; display:grid; place-items:center; border:14px solid #251b3f; border-radius:50%; color:#251b3f; font-family:var(--font-display),sans-serif; font-size:44px; font-weight:950; animation:vaultTurn 12s cubic-bezier(.65,0,.35,1) infinite; }
-.vaultWheel::before,.vaultWheel::after { content:""; position:absolute; width:210px; height:14px; border-radius:99px; background:#251b3f; }
-.vaultWheel::after { transform:rotate(90deg); }
-.vaultWheel span { position:relative; z-index:1; padding:8px; background:#fbfaff; border-radius:13px; }
-@keyframes vaultTurn { 0%,22%,100%{transform:rotate(0)} 38%,62%{transform:rotate(28deg)} 78%{transform:rotate(-8deg)} }
-@media (max-width: 720px) { .vaultBackdrop { right:-225px; top:105px; opacity:.12; } }
-:global(html[data-theme="dark"]) .vaultDoor { box-shadow:inset 0 0 0 18px #0b0912,0 0 0 9px rgba(69,214,170,.7),0 28px 80px rgba(117,86,232,.34); }
-:global(html[data-theme="dark"]) .vaultWheel { border-color:#f4f0ff; color:#f4f0ff; }
-:global(html[data-theme="dark"]) .vaultWheel::before,
-:global(html[data-theme="dark"]) .vaultWheel::after { background:#f4f0ff; }
-:global(html[data-theme="dark"]) .vaultWheel span { background:#151120; }
-@media (prefers-color-scheme: dark) {
-  :global(html:not([data-theme])) .vaultDoor { box-shadow:inset 0 0 0 18px #0b0912,0 0 0 9px rgba(69,214,170,.7),0 28px 80px rgba(117,86,232,.34); }
-  :global(html:not([data-theme])) .vaultWheel { border-color:#f4f0ff; color:#f4f0ff; }
-  :global(html:not([data-theme])) .vaultWheel::before,
-  :global(html:not([data-theme])) .vaultWheel::after { background:#f4f0ff; }
-  :global(html:not([data-theme])) .vaultWheel span { background:#151120; }
+/* Белый фон ролика исчезает при умножении, в тёмной теме — при инверсии и screen. */
+.vaultBackdrop { position:absolute; z-index:0; pointer-events:none; width:530px; height:530px; top:-10px; right:150px; opacity:.23; mix-blend-mode:multiply; }
+.vaultBackdrop video { position:absolute; width:772px; height:772px; max-width:none; left:-121px; top:-121px; mask-image:linear-gradient(90deg,transparent 1%,#0005 17%,#000 38%); }
+:global(html[data-theme="dark"]) .vaultBackdrop { mix-blend-mode:screen; }
+:global(html[data-theme="dark"]) .vaultBackdrop video { filter:invert(1) hue-rotate(180deg); }
+@media (prefers-color-scheme:dark) {
+  :global(html:not([data-theme])) .vaultBackdrop { mix-blend-mode:screen; }
+  :global(html:not([data-theme])) .vaultBackdrop video { filter:invert(1) hue-rotate(180deg); }
 }
-@media (prefers-reduced-motion: reduce) { .vaultWheel { animation:none; } }
+@media (max-width:1080px) {
+  .vaultBackdrop { right:-48px; top:-6px; }
+  .vaultBackdrop video { mask-image:linear-gradient(90deg,#0002,#0009 44%,#000 89%); }
+}
+@media (max-width:720px) {
+  .vaultBackdrop { right:-186px; top:54px; opacity:.16; }
+  .vaultBackdrop video { mask-image:linear-gradient(102deg,transparent 14%,#0004 33%,#000 61%); }
+}
 
 /* 🎞 Кнопки главной «вдавливаются» в свою тень (18.11.2026). */
 .buyCode, .bottomPrimary { transition:transform .12s ease, box-shadow .12s ease; }
