@@ -86,6 +86,13 @@ describe("release notes catalogue", () => {
     }
   });
 
+  // Решение владельца 25.12.2026: «посты делать всегда такими нарядными».
+  test("posts since 25.12.2026 are rich messages", () => {
+    for (const note of RELEASE_NOTES) {
+      if (note.public && note.date >= "2026-12-25") expect({ id: note.id, rich: Boolean(note.public.tgRich) }).toEqual({ id: note.id, rich: true });
+    }
+  });
+
   test("covers referenced by notes exist in bots/shared/assets/updates", () => {
     for (const note of RELEASE_NOTES) {
       if (note.public?.cover) expect(existsSync(`${__dirname}/../assets/updates/${note.public.cover}`)).toBe(true);
