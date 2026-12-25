@@ -7,12 +7,12 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
-import { BUYER_TONES, CHANNEL_NOTES, PA_AI_CATEGORIES, PA_AI_MODEL, PA_AI_STRONG_MODEL, PA_AI_SYSTEM, type SupportChannel } from "../shared/pa-ai-support";
+import { BUYER_TONES, CHANNEL_NOTES, PA_AI_CATEGORIES, PA_AI_MODEL, PA_AI_SYSTEM, type SupportChannel } from "../shared/pa-ai-support";
 import { supportToolScope, SUPPORT_SETTINGS_STREAM, type SupportAiRequest, type SupportAiResult } from "../shared/support-ai";
 import { db } from "../shared/db";
 import { examplesBlock, loadExampleLibrary, pickExamples } from "../shared/support-ai-learn";
 import { SUPPORT_TOOLS, runSupportTool } from "./support-ai-tools";
-import { memoryHints, reviewNeeded } from "../shared/support-autonomy";
+import { memoryHints } from "../shared/support-autonomy";
 import { SUPPORT_WORKFLOW } from "../shared/support-workflow";
 import { recordUsage } from "./ai-usage";
 import { aiCanSpend, isCreditError, noteAiError, noteAiOk } from "./ai-budget";
@@ -122,7 +122,6 @@ export async function decideSupportDirect(req: SupportAiRequest, opts: { rules?:
   counter.n++;
   calls.set(req.channel, counter);
   }
-  const started = Date.now();
   const code = !opts.exam && req.channel !== "wb_review" && req.writableCodes?.length === 1 ? req.writableCodes[0] : null;
   const memory = code ? await recallOrder(code).catch(() => "") : "";
   const messages = buildSupportMessages(memory ? { ...req, context: req.context + "\nИстория заказа, могла устареть: " + memory } : req);
@@ -144,19 +143,6 @@ export async function decideSupportDirect(req: SupportAiRequest, opts: { rules?:
     const run = { ...opts, changed: false };
     const d = await runWithTools(PA_AI_MODEL, system, messages, req, run);
     void noteAiOk();
-    const question = req.turns.at(-1)?.text ?? "";
-    if (code && !run.changed && d && d !== "out_of_money" && reviewNeeded(d, question)
-      && Date.now() - started < 30000 && await aiCanSpend().catch(() => false)) {
-      // Независимая сверка, только чтение. Даже при сбое сохраняем первое решение.
-      const progress = await runSupportTool("order_progress", { code }, { channel: req.channel });
-      if (progress.startsWith("Заказ ") && !progress.includes("Заморожен") && !progress.startsWith("Заказ не найден")) {
-        const second = await runWithTools(PA_AI_STRONG_MODEL, [...system, {
-          type: "text", text: "Проверь решение по актуальному этапу. Один следующий шаг, другой способ при повторном сбое. Не обещай сроков. Не утверждай, что сам изменил заказ. Если фактов мало или нужен человек, оставь передачу.",
-        }], [{ role: "user", content: progress }, ...messages], req, { review: true })
-          .catch(() => null);
-        if (second && second !== "out_of_money" && second.action === "reply" && second.reply.trim()) return second;
-      }
-    }
     return d;
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
