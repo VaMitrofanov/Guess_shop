@@ -4,6 +4,7 @@ import {
   findNote,
   formatAdminUpdate,
   tgHtmlProblems,
+  tgRichProblems,
   visibleText,
   TG_CAPTION_LIMIT,
   unsentNotes,
@@ -31,10 +32,17 @@ describe("release notes catalogue", () => {
       if (note.public) {
         expect(visibleText(note.public.tgHtml).length).toBeLessThanOrEqual(TG_CAPTION_LIMIT);
         expect(tgHtmlProblems(note.public.tgHtml)).toEqual([]);
+        if (note.public.tgRich) {
+          expect(tgRichProblems(note.public.tgRich)).toEqual([]);
+          expect(note.public.tgRich).toContain('<img src="tg://photo?id=cover"/>');
+        }
         expect(note.public.vkText).not.toMatch(/<[a-z]/i); // стена ВК без разметки
         expect(note.public.vkText.length).toBeLessThanOrEqual(4000);
         for (const row of note.public.buttons ?? []) {
-          for (const b of row) expect(b.url).toMatch(/^https:\/\//);
+          for (const b of row) {
+            if ("url" in b) expect(b.url).toMatch(/^https:\/\//);
+            else expect(b.copy.length).toBeLessThanOrEqual(256);
+          }
         }
       }
     }
@@ -44,7 +52,7 @@ describe("release notes catalogue", () => {
   test("customer posts never name a Pending deadline (owner rule 26.10.2026)", () => {
     for (const note of RELEASE_NOTES) {
       if (!note.public) continue;
-      const text = `${note.public.tgHtml} ${note.public.vkText}`.replace(/до (<b>)?30 дней|в течение 30 дней|за 5–7 дней/g, "");
+      const text = `${note.public.tgHtml} ${note.public.tgRich ?? ""} ${note.public.vkText}`.replace(/до (<b>)?30 дней|в течение 30 дней|за 5–7 дней/g, "");
       expect(text).not.toMatch(/\d+\s*(дн|дня|дней|час)/i);
     }
   });
@@ -82,6 +90,16 @@ describe("release notes catalogue", () => {
     for (const note of RELEASE_NOTES) {
       if (note.public?.cover) expect(existsSync(`${__dirname}/../assets/updates/${note.public.cover}`)).toBe(true);
     }
+  });
+
+  test("rich message checker catches unknown tags, unclosed tags and bad buttons", () => {
+    expect(tgRichProblems('<h2>A</h2><hr/><ul><li>x</li></ul>')).toEqual([]);
+    expect(tgRichProblems("<div>x</div>").length).toBeGreaterThan(0);
+    // Маркер не читается в тёмной теме.
+    expect(tgRichProblems("<p><mark>x</mark></p>").length).toBeGreaterThan(0);
+    expect(tgRichProblems("<h2>x").length).toBeGreaterThan(0);
+    expect(tgRichProblems('<tg-button type="url" url="http://x">x</tg-button>')).toEqual(["кнопка без https-ссылки"]);
+    expect(tgRichProblems(`<tg-button type="copy_text" text="${"x".repeat(257)}">x</tg-button>`)).toHaveLength(1);
   });
 
   test("Telegram markup checker catches unknown and unclosed tags", () => {

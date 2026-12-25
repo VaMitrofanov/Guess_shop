@@ -18,6 +18,8 @@
    клиент или админ не заметит. Ориентир — 1–4 записи в месяц.
    ───────────────────────────────────────────────────────────────────────── */
 
+import { KEY_FORM_URL } from "./key-steps";
+
 /** Пост для клиентов: Telegram — HTML Bot API, ВК — простой текст (стена форматирования не умеет). */
 export interface PublicPost {
   /**
@@ -26,13 +28,20 @@ export interface PublicPost {
    * Видимый текст ≤ 1024 символов — лимит подписи к фото.
    */
   tgHtml: string;
+  /**
+   * Богатое сообщение Telegram (`sendRichMessage`, Bot API 10.1+): заголовки,
+   * списки, таблица, разделители, раскрывающиеся блоки и кнопки прямо в тексте.
+   * Обложка — `<img src="tg://photo?id=cover"/>`. Отказал Telegram — уходит
+   * `tgHtml` с обложкой. Разметку проверяет `tgRichProblems`.
+   */
+  tgRich?: string;
   /** Тот же смысл для стены ВК — без разметки. */
   vkText: string;
   /** Файл обложки в `bots/shared/assets/updates/` (scripts/render-update-cover.mjs).
    *  Обязателен (20.11.2026): посты в канал и ВК — только с картинкой, тест следит. */
   cover?: string;
-  /** Кнопки-ссылки под постом в Telegram, по рядам. */
-  buttons?: { label: string; url: string }[][];
+  /** Кнопки под постом в Telegram, по рядам. */
+  buttons?: PostButton[][];
   /** Ссылка во вложении поста ВК — ВК покажет карточку сайта с картинкой. */
   link?: string;
   /**
@@ -41,6 +50,9 @@ export interface PublicPost {
    */
   replyToChannelPost?: number;
 }
+
+/** Кнопка поста: ссылка или «скопировать»; цвет — `style` (Bot API 9.4+). */
+export type PostButton = { label: string; style?: "primary" | "success" | "danger" } & ({ url: string } | { copy: string });
 
 export interface ReleaseNote {
   /** Стабильный ключ: `YYYY-MM-DD-slug`. Никогда не менять у отправленной записи. */
@@ -59,6 +71,10 @@ export interface ReleaseNote {
 
 const SITE = "https://robloxbank.ru";
 
+const KEY_BOT = "https://t.me/RobloxBankBot?start=key";
+/** Та же ссылка внутри HTML: `&` в атрибуте экранируем. */
+const KEY_FORM_HREF = KEY_FORM_URL.replace(/&/g, "&amp;");
+
 export const RELEASE_NOTES: readonly ReleaseNote[] = [
   {
     id: "2026-12-25-key-first",
@@ -73,23 +89,38 @@ export const RELEASE_NOTES: readonly ReleaseNote[] = [
     ],
     public: {
       cover: "2026-12-25-key-first.png",
+      tgRich: [
+        `<img src="tg://photo?id=cover"/>`,
+        "<h2>⚡ Ключ Roblox — ещё быстрее и удобнее</h2>",
+        "<p>Раньше нужные права приходилось искать в длинных списках. Теперь <b>форма открывается уже готовой</b>: мы всё отметили за вас 💜</p>",
+        `<tg-button-row align="center"><tg-button type="url" style="primary" url="${KEY_FORM_HREF}">🔑 Открыть готовую форму</tg-button></tg-button-row>`,
+        `<tg-button-row align="center"><tg-button type="copy_text" text="${KEY_FORM_HREF}">📋 Скопировать ссылку</tg-button></tg-button-row>`,
+        "<h3>Три шага</h3>",
+        "<ol><li><b>Откройте форму</b> в том браузере, где вы уже вошли в Roblox</li><li><b>Впишите 1</b> в поле Name и нажмите <b>Create</b></li><li><b>Скопируйте ключ</b> и пришлите его нашему боту</li></ol>",
+        `<tg-button-row align="center"><tg-button type="url" style="success" url="${KEY_BOT}">🤖 Прислать ключ боту</tg-button></tg-button-row>`,
+        "<table striped><tr><th align=\"center\">Было</th><th align=\"center\">Стало</th></tr><tr><td align=\"center\">5 шагов</td><td align=\"center\"><b>3 шага</b></td></tr><tr><td align=\"center\">права искать в списках</td><td align=\"center\"><b>права уже отмечены</b></td></tr></table>",
+        "<blockquote>🎮 Дальше мы сами: создадим игру, если её нет, и геймпасс нужной цены. Следующие заказы соберём по тому же ключу.</blockquote>",
+        "<details><summary>🔒 Пароль и робуксы в безопасности</summary><ul><li>Форма — на сайте самого Roblox, её можно заполнить и вручную</li><li>Пароль мы не видим и никогда не спросим</li><li>Потратить робуксы или войти в аккаунт с ключом нельзя</li><li>Ключ храним зашифрованным, удалить его можно в Roblox в любой момент</li></ul></details>",
+        "<details><summary>📱 Форма не открылась?</summary><p>Ключ можно сделать и в приложении Roblox. Нажмите в боте «📸 В приложении, с картинками» — пришлём шаги с картинками.</p></details>",
+        `<footer>RobloxBank · <a href="${SITE}">robloxbank.ru</a></footer>`,
+      ].join("\n"),
+      // Запасной вид: Telegram не принял богатое сообщение.
       tgHtml: [
-        "<b>⚡ Ключ Roblox — теперь ещё быстрее и удобнее!</b>",
+        "<b>⚡ Ключ Roblox — ещё быстрее и удобнее!</b>",
         "",
-        "Раньше нужные права приходилось искать в длинных списках. Теперь <b>форма открывается уже готовой</b> — мы всё отметили за вас 💜",
+        "Раньше нужные права приходилось искать в длинных списках. Теперь <b>форма открывается уже готовой</b>: мы всё отметили за вас 💜",
         "",
-        "<blockquote>1️⃣ Откройте форму по кнопке в нашем боте\n2️⃣ Впишите имя <code>1</code> и нажмите <b>Create</b>\n3️⃣ Скопируйте ключ и пришлите его боту</blockquote>",
+        `<blockquote>1️⃣ <a href="${KEY_FORM_HREF}">Откройте готовую форму</a> в том браузере, где вы уже вошли в Roblox\n2️⃣ В поле Name впишите <code>1</code> и нажмите <b>Create</b>\n3️⃣ Скопируйте ключ и пришлите его нашему боту</blockquote>`,
         "",
         "🎮 Дальше мы сами: создадим игру, если её нет, и геймпасс нужной цены. <u>Следующие заказы соберём по тому же ключу.</u>",
         "",
         "<blockquote expandable><b>🔒 Пароль и робуксы в безопасности</b>\n• Форма — на сайте самого Roblox, её можно заполнить и вручную\n• Пароль мы не видим и никогда не спросим\n• Потратить робуксы или войти в аккаунт с ключом нельзя\n• Ключ храним зашифрованным, удалить его можно в Roblox в любой момент</blockquote>",
-        "",
-        "💡 <b>Совет:</b> открывайте форму в том браузере, где вы уже вошли в Roblox, — так быстрее всего.",
       ].join("\n"),
-      vkText: "⚡ Ключ Roblox — теперь ещё быстрее и удобнее!\n\nРаньше нужные права приходилось искать в длинных списках. Теперь форма открывается уже готовой — мы всё отметили за вас 💜\n\n1️⃣ Напишите нам в сообщения слово «ключ» и откройте форму\n2️⃣ Впишите имя 1 и нажмите Create\n3️⃣ Скопируйте ключ и пришлите его сюда же, в сообщения\n\n🎮 Дальше мы сами: создадим игру, если её нет, и геймпасс нужной цены. Следующие заказы соберём по тому же ключу.\n\n🔒 Пароль и робуксы в безопасности\n• Форма — на сайте самого Roblox, её можно заполнить и вручную\n• Пароль мы не видим и никогда не спросим\n• Потратить робуксы или войти в аккаунт с ключом нельзя\n• Ключ храним зашифрованным, удалить его можно в Roblox в любой момент\n\n💡 Совет: открывайте форму в том браузере, где вы уже вошли в Roblox, — так быстрее всего.",
+      vkText: `⚡ Ключ Roblox — ещё быстрее и удобнее!\n\nРаньше нужные права приходилось искать в длинных списках. Теперь форма открывается уже готовой: мы всё отметили за вас 💜\n\n🔑 Готовая форма: ${KEY_FORM_URL}\n\n1️⃣ Откройте форму в том браузере, где вы уже вошли в Roblox\n2️⃣ В поле Name впишите 1 и нажмите Create\n3️⃣ Скопируйте ключ и пришлите его нам в сообщения\n\n🎮 Дальше мы сами: создадим игру, если её нет, и геймпасс нужной цены. Следующие заказы соберём по тому же ключу.\n\n🔒 Пароль и робуксы в безопасности\n• Форма — на сайте самого Roblox, её можно заполнить и вручную\n• Пароль мы не видим и никогда не спросим\n• Потратить робуксы или войти в аккаунт с ключом нельзя\n• Ключ храним зашифрованным, удалить его можно в Roblox в любой момент\n\n📱 Форма не открылась — напишите нам в сообщения слово «ключ», пришлём шаги с картинками.`,
       buttons: [
-        [{ label: "🔑 Сделать ключ", url: "https://t.me/RobloxBankBot?start=key" }],
-        [{ label: "🎮 Купить через геймпасс", url: `${SITE}/#calculator` }],
+        [{ label: "🔑 Открыть готовую форму", url: KEY_FORM_URL, style: "primary" }],
+        [{ label: "📋 Скопировать ссылку", copy: KEY_FORM_URL }],
+        [{ label: "🤖 Прислать ключ боту", url: KEY_BOT, style: "success" }],
       ],
     },
   },
@@ -1058,6 +1089,36 @@ export function tgHtmlProblems(html: string): string[] {
     } else stack.push(tag);
   }
   if (stack.length) problems.push(`не закрыт <${stack.join(">, <")}>`);
+  return problems;
+}
+
+/** `mark` нет намеренно: в тёмной теме iPhone белый текст на светло-жёлтом не читается (25.12.2026). */
+const RICH_TAGS = new Set([
+  "b", "i", "u", "s", "code", "a", "tg-spoiler", "h1", "h2", "h3", "h4", "p", "br", "hr", "img", "footer",
+  "ul", "ol", "li", "blockquote", "details", "summary", "table", "tr", "th", "td", "tg-button-row", "tg-button",
+]);
+const RICH_VOID = new Set(["br", "hr", "img"]);
+
+/** Богатое сообщение: теги из списка Bot API, все закрыты, кнопки в своих пределах. */
+export function tgRichProblems(html: string): string[] {
+  const problems: string[] = [];
+  const stack: string[] = [];
+  for (const [whole, name, attrs] of html.matchAll(/<\/?([a-z][a-z0-9-]*)([^>]*)>/gi)) {
+    const tag = name.toLowerCase();
+    if (!RICH_TAGS.has(tag)) problems.push(`тег <${tag}> Telegram не понимает`);
+    if (RICH_VOID.has(tag)) continue;
+    if (whole.startsWith("</")) {
+      if (stack.pop() !== tag) problems.push(`незакрытый или лишний </${tag}>`);
+      continue;
+    }
+    stack.push(tag);
+    if (tag !== "tg-button") continue;
+    const attr = (key: string) => new RegExp(`\\b${key}="([^"]*)"`).exec(attrs)?.[1].replace(/&amp;/g, "&") ?? "";
+    if (attr("type") === "url" && !attr("url").startsWith("https://")) problems.push("кнопка без https-ссылки");
+    if (attr("type") === "copy_text" && !(attr("text").length >= 1 && attr("text").length <= 256)) problems.push("копируемый текст — 1–256 символов");
+  }
+  if (stack.length) problems.push(`не закрыт <${stack.join(">, <")}>`);
+  if (visibleText(html).length > 32_768) problems.push("длиннее 32 768 символов");
   return problems;
 }
 

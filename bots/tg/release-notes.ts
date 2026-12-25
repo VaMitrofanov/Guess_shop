@@ -11,7 +11,7 @@
    ───────────────────────────────────────────────────────────────────────── */
 
 import path from "node:path";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import type { Telegraf } from "telegraf";
 import { db } from "../shared/db";
 import { ADMIN_IDS } from "../shared/admin";
@@ -50,12 +50,44 @@ async function sendRichPost(bot: Telegraf, chatId: string | number, note: Releas
   return sendRichPostRaw(bot, chatId, note, extra);
 }
 
+/**
+ * Богатое сообщение (`sendRichMessage`) — напрямую: Telegraf его не знает, а
+ * обложка едет файлом внутри `rich_message`. `null` — Telegram отказал, и пост
+ * уйдёт простым видом. Обрыв сети — ошибка: сообщение могло выйти, второе
+ * поверх него было бы дублем.
+ */
+async function sendRichMessage(chatId: string | number, html: string, cover: string | null, extra: SendExtra): Promise<number | null> {
+  const hasCover = cover !== null && existsSync(cover);
+  const form = new FormData();
+  form.set("chat_id", String(chatId));
+  form.set("rich_message", JSON.stringify({
+    html: hasCover ? html : html.replace(/<img src="tg:\/\/photo\?id=cover"\/>\n?/, ""),
+    ...(hasCover ? { media: [{ id: "cover", media: { type: "photo", media: "attach://cover" } }] } : {}),
+  }));
+  if (hasCover) form.set("cover", new Blob([new Uint8Array(readFileSync(cover))], { type: "image/png" }), "cover.png");
+  for (const [key, value] of Object.entries(extra)) form.set(key, typeof value === "object" ? JSON.stringify(value) : String(value));
+  const response = await fetch(`https://api.telegram.org/bot${process.env.TG_TOKEN}/sendRichMessage`, { method: "POST", body: form, signal: AbortSignal.timeout(60_000) });
+  const data = await response.json() as { ok: boolean; description?: string; result?: { message_id: number } };
+  if (data.ok && data.result) return data.result.message_id;
+  console.warn("[release-notes] богатое сообщение не принято:", data.description);
+  return null;
+}
+
 async function sendRichPostRaw(bot: Telegraf, chatId: string | number, note: ReleaseNote, extra: SendExtra): Promise<number> {
   const post = note.public!;
-  const markup = post.buttons?.length
-    ? { reply_markup: { inline_keyboard: post.buttons.map((row) => row.map((b) => ({ text: b.label, url: b.url }))) } }
+  // Цвет и «скопировать» типы Telegraf ещё не знают.
+  const markup: SendExtra = post.buttons?.length
+    ? { reply_markup: { inline_keyboard: post.buttons.map((row) => row.map((b) => ({
+        text: b.label,
+        ...(b.style ? { style: b.style } : {}),
+        ...("url" in b ? { url: b.url } : { copy_text: { text: b.copy } }),
+      }))) } }
     : {};
   const cover = post.cover ? path.join(COVERS_DIR, path.basename(post.cover)) : null;
+  if (post.tgRich) {
+    const sentId = await sendRichMessage(chatId, post.tgRich, cover, extra);
+    if (sentId !== null) return sentId;
+  }
   const fits = visibleText(post.tgHtml).length <= TG_CAPTION_LIMIT;
   if (cover && existsSync(cover)) {
     if (fits) {
