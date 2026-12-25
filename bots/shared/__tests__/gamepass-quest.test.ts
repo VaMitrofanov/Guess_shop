@@ -1,3 +1,6 @@
+import { KEY_FORM_URL } from "../key-steps";
+import { existsSync } from "fs";
+import { join } from "path";
 export {};
 
 /**
@@ -24,6 +27,7 @@ import {
   questNoAccountScreen,
   questResultScreen,
   type QuestScreen,
+  withoutCopyButtons,
 } from "../gamepass-quest";
 
 const pass = (id: string, price: number, name = `Pass ${price}`): OwnedPass => ({
@@ -65,7 +69,7 @@ describe("экран результата", () => {
     expect(screen.text.replace(/\u00a0/g, " ")).toContain("Нужен геймпасс на 1 000 R$");
     expect(screen.text).toContain("Геймпассов в продаже нет");
     // Ключ — одна дверь: шаги прямо здесь, кнопки «сделайте за меня» нет.
-    expect(screen.text).toContain("Пришлите ключ из приложения Roblox");
+    expect(screen.text).toContain("Пришлите ключ из Roblox");
     expect(screen.text).toContain("game-pass:write");
     expect(screen.text).toContain("universe:write");
     // Список найденного не рисуется вовсе: находить было нечего.
@@ -205,11 +209,13 @@ describe("экран выбора способа", () => {
 describe("ветка ключа", () => {
   const screen = questKeyScreen({ targets: [{ price: 1429, amount: 1000 }], wbCode: "ABC1234", nick: "Nick" });
 
-  test("называет рабочий API System и предупреждает про соседний legacy", () => {
-    expect(screen.text).toContain("game-passes");
-    expect(screen.text).toContain("read");
-    expect(screen.text).toContain("write");
-    expect(screen.text).toContain("legacy");
+  test("первой — форма с готовыми правами, руками — запасной путь", () => {
+    expect(screen.rows[0][0].url).toBe(KEY_FORM_URL);
+    expect(screen.text).toContain("Права уже стоят");
+    expect(screen.text).toContain("game-pass:write");
+    expect(screen.text).toContain("universe:write");
+    expect(screen.text).toContain("Форма не открылась");
+    expect(screen.text).not.toContain("Select API System");
   });
 
   test("обещает то, что метод действительно делает: сумму и «в продаже», без состава набора", () => {
@@ -219,13 +225,13 @@ describe("ветка ключа", () => {
   });
 
   test("говорит, что пароль Roblox не нужен, и не просит удалять сообщение с ключом", () => {
-    expect(screen.text).toContain("Пароль от Roblox не нужен");
-    expect(screen.text).toContain("к аккаунту и паролю доступа не даёт");
+    expect(screen.text).toContain("мы его не видим и никогда не спросим");
+    expect(screen.text).toContain("войти в аккаунт с ним нельзя");
     expect(screen.text).not.toMatch(/удалим|удалите/);
   });
 
   test("про хранение ключа сказано честно: храним, чтобы поправить пасс", () => {
-    expect(screen.text).toContain("Храним его");
+    expect(screen.text).toContain("Ключ храним зашифрованным");
   });
 
   test("влезает в клавиатуру VK", () => expectFitsVk(screen));
@@ -236,8 +242,24 @@ describe("ветка ключа", () => {
    * ровно в экран, из которого только что ушёл за ключом. Ветку открывает
    * `?stage=key`; на якорь она больше не опирается.
    */
+  test("ссылку можно забрать в свой браузер: TG — кнопкой, ВК — текстом", () => {
+    const copy = screenButtons(screen).find((b) => b.id === "copy");
+    expect(copy?.copy).toBe(KEY_FORM_URL);
+    expect(KEY_FORM_URL.length).toBeLessThanOrEqual(256); // предел `copy_text`
+    const vk = withoutCopyButtons(screen);
+    expect(vk.rows.flat().some((b) => b.copy)).toBe(false);
+    expect(vk.text).toContain(`Ссылка для своего браузера:\n${KEY_FORM_URL}`);
+    expect(plainText(vk.text).length).toBeLessThanOrEqual(4096);
+  });
+
+  test("безопасность — фактами: не пишем, что у нас ничего не остаётся", () => {
+    expect(screen.text).toContain("Форма — на сайте самого Roblox");
+    expect(screen.text).toContain("Потратить робуксы, купить что-то или войти в аккаунт с ним нельзя");
+    expect(screen.text).not.toMatch(/не хран|не оста[её]тся/i);
+  });
+
   test("кнопка с картинками открывает ветку ключа, а не начало проверки", () => {
-    const url = screenButtons(screen).find((b) => b.id === "url")?.url ?? "";
+    const url = screenButtons(screen).find((b) => b.label.includes("с картинками"))?.url ?? "";
     expect(url).toContain("stage=key");
     expect(url).not.toContain("#");
     expect(url).toContain("code=ABC1234");
@@ -301,14 +323,13 @@ describe("что создаём по ключу", () => {
 });
 
 describe("права ключа галочками", () => {
-  const { keyRightsLines, questKeyFailScreen, UNIVERSE_ROW_PICTURE } = jest.requireActual("../gamepass-quest") as typeof import("../gamepass-quest");
+  const { keyRightsLines, questKeyFailScreen, KEY_RIGHTS_PICTURE } = jest.requireActual("../gamepass-quest") as typeof import("../gamepass-quest");
   const { keyCreateVerdict } = jest.requireActual("../gamepass-create-messages") as typeof import("../gamepass-create-messages");
 
-  test("не та строка universe — ✗ и подсказка, какая выбрана", () => {
-    const lines = keyRightsLines(["game-pass:write", "universe.commerce-product:write"]);
-    expect(lines).toContain("✓ game-passes → write");
-    expect(lines).toContain("✗ universe → write");
-    expect(lines.join("\n")).toContain("universe.commerce-product — нужна просто universe");
+  test("соседнее право с точкой — ✗ и что стоит вместо нужного", () => {
+    const lines = keyRightsLines(["game-pass:write", "universe.audience-restriction:write"]);
+    expect(lines).toContain("✓ <code>game-pass:write</code>");
+    expect(lines).toContain("✗ <code>universe:write</code> — стоит <code>universe.audience-restriction:write</code>");
   });
 
   test("всё на месте или Roblox не ответил — галочек нет", () => {
@@ -316,11 +337,13 @@ describe("права ключа галочками", () => {
     expect(keyRightsLines(undefined)).toEqual([]);
   });
 
-  test("экран отказа: галочки, кадр «нужна universe», «Поправил — проверить» сохранённым ключом", () => {
+  test("экран отказа: галочки, схема прав, «Поправил — проверить» сохранённым ключом", () => {
     const verdict = { ...keyCreateVerdict("scope_wrong_universe"), saved: true };
     const screen = questKeyFailScreen({ verdict, wbCode: "ABC1234", nick: "N", scopes: ["game-pass:write", "legacy-universes:write"] });
-    expect(screen.text).toContain("✗ universe → write");
-    expect(screen.previewUrl).toBe(UNIVERSE_ROW_PICTURE);
+    expect(screen.text).toContain("✗ <code>universe:write</code>");
+    expect(screen.previewUrl).toBe(KEY_RIGHTS_PICTURE);
+    // Картинку Telegram берёт по ссылке: файла нет — превью молча пропадёт.
+    expect(existsSync(join(__dirname, "../../../public", new URL(KEY_RIGHTS_PICTURE).pathname))).toBe(true);
     expect(screen.rows.flat().map((b) => b.label)).toContain("🔄 Поправил — проверить");
   });
 });

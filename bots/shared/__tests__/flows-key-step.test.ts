@@ -4,6 +4,8 @@
    Что защищается:
      - не ключ: тупик в заказ, ИИ (если канал его даёт), повтор о последней
        просьбе, второй промах подряд — живой человек;
+     - ключ обрезан или распознан с картинки: говорим это, не спрашивая Roblox и
+       ИИ; слова вокруг целого ключа отрезаем;
      - ключ ждёт ссылку на игру — ссылка уходит с тем же ключом;
      - создаём эталонный набор; создавать нечего — шаг закрыт, «проверим заново»;
      - пасс создан: след в базу до ответа, «Геймпасс готов», план → подтверждение;
@@ -41,6 +43,7 @@ jest.mock("../gamepass-search", () => {
   return { ...actual, searchGamepassesByNick: jest.fn() };
 });
 
+import { KEY_FORM_URL } from "../key-steps";
 import { finishKeyCreated, handleKeyInput, routeOffKey, runStoredKey, switchKeyOwner, type KeyStepChannel } from "../flows/key-step";
 import { createHeldApiKeyStore, createKeyOwnerSwitchStore } from "../held-api-key";
 import { createKeyAskStore, KEY_WAIT_MAX_MISSES } from "../key-wait";
@@ -52,6 +55,7 @@ import { recordBuyerDeadEnd } from "../buyer-step";
 import { searchGamepassesByNick } from "../gamepass-search";
 import { planFromOwned } from "../gamepass-plan";
 import { tgSend } from "../notify";
+import { fakeKey, seenFromPhoto } from "../testing/fake-key";
 import type { FlowBubble, FlowScreen } from "../flows/screen";
 import type { QuestScreen } from "../gamepass-quest";
 import type { StoredQuestPlan } from "../quest-steps";
@@ -68,6 +72,12 @@ const tgSendMock = tgSend as jest.Mock;
 
 const KEY = "k".repeat(120);
 const DB = {} as never;
+/** База с заказом, который этот ключ уже закрыл, и с замком. */
+const dbWith = (opts: { served?: boolean; busy?: boolean }) => ({
+  wbSyncCursor: { upsert: async () => ({}), updateMany: async () => ({ count: opts.busy ? 0 : 1 }), deleteMany: async () => ({ count: 1 }) },
+  wbOrder: { findFirst: async () => (opts.served ? { id: "o1", status: "PENDING", gamepassUrl: "u" } : null) },
+  robloxApiKey: { findFirst: async () => (opts.served ? { id: "k1" } : null) },
+}) as never;
 const PENDING = { wbCode: "ABC1234", denomination: 500, nick: "Nick1" };
 
 function quest(over: Partial<StoredQuestPlan> = {}): StoredQuestPlan {
@@ -132,7 +142,8 @@ describe("ввод ключа: не ключ", () => {
     expect(shown).toHaveLength(1);
     expect(shown[0].text).toContain("Это не похоже на ключ");
     const ids = (shown[0].rows ?? []).flat().map((b) => b.id);
-    expect(ids).toEqual(["url", "quest_fork"]);
+    expect(ids).toEqual(["url", "url", "quest_fork"]);
+    expect(shown[0].rows?.[0][0]).toMatchObject({ url: KEY_FORM_URL });
     expect(log).not.toContain("handOff:привет, а где ключ взять");
   });
 
@@ -140,7 +151,7 @@ describe("ввод ключа: не ключ", () => {
     const { ch, shown } = channel();
     ch.asks.remember(42, { title: "Нет права", placeHelp: "scope_wrong_universe", saved: true });
     await handleKeyInput(DB, ch, "не понял", PENDING);
-    expect(shown[0].text).toContain("universe → write");
+    expect(shown[0].text).toContain("universe:write");
     expect((shown[0].rows ?? [])[0][0].id).toBe("quest_key_saved");
   });
 
@@ -159,6 +170,50 @@ describe("ввод ключа: не ключ", () => {
     expect(shown).toHaveLength(1);
     expect(log).toContain("handOff:два");
     expect(log).toContain("misses:reset");
+  });
+});
+
+describe("ввод ключа: ключ не целый", () => {
+  const REAL = fakeKey();
+  const CUT = `${REAL.slice(0, 255)}…`;
+
+  test.each([
+    ["обрезан", CUT, "не целиком"],
+    ["распознан с картинки", seenFromPhoto(REAL), "с фото или скриншота"],
+  ])("%s — говорим это, с запасными путями; Roblox и ИИ не спрашиваем", async (_label, raw, expected) => {
+    const askAi = jest.fn(async () => true);
+    const { ch, shown } = channel({ askAi });
+    await handleKeyInput(DB, ch, raw, PENDING);
+    expect(shown).toHaveLength(1);
+    expect(shown[0].text).toContain(expected);
+    expect((shown[0].rows ?? []).flat().map((b) => b.id)).toEqual(["url", "url", "quest_fork"]);
+    expect(deadEndMock).toHaveBeenCalledWith(DB, expect.objectContaining({ reason: "key_broken" }));
+    expect(createMock).not.toHaveBeenCalled();
+    expect(askAi).not.toHaveBeenCalled();
+  });
+
+  test("второй раз подряд — живой человек", async () => {
+    const { ch, shown, log } = channel();
+    await handleKeyInput(DB, ch, CUT, PENDING);
+    await handleKeyInput(DB, ch, CUT, PENDING);
+    expect(shown).toHaveLength(1);
+    expect(log).toContain(`handOff:${CUT}`);
+  });
+
+  test("менеджер на связи — клиенту без вердикта, причина — менеджеру", async () => {
+    const { ch, shown, log } = channel({ managerOnLine: async () => true });
+    await handleKeyInput(DB, ch, CUT, PENDING);
+    await new Promise((r) => setImmediate(r));
+    expect(shown).toEqual([{ text: expect.stringContaining("на связи менеджер") }]);
+    expect(tgSendMock.mock.calls[0][1]).toContain("Ключ прислан не целиком");
+    expect(log).toEqual([]);
+  });
+
+  test("слова вокруг ключа — в Roblox уходит ровно ключ", async () => {
+    createMock.mockResolvedValue({ created: [{ gamePassId: 777, name: "P", priceInRobux: 715 }], error: null });
+    const { ch } = channel();
+    await handleKeyInput(DB, ch, `Вот мой ключ: ${REAL} спасибо!`, PENDING);
+    expect(createMock).toHaveBeenCalledWith(expect.objectContaining({ apiKey: REAL }));
   });
 });
 
@@ -351,4 +406,31 @@ test("пасс готов, но плана не хватило — показы�
   await finishKeyCreated(ch, quest({ denomination: 2000 }), [{ gamePassId: 1, priceInRobux: 100 }], bubble);
   expect(log).toContain("showPlan:Nick1");
   expect(log).not.toContain("confirm");
+});
+
+/* 25.12.2026: исправленный ключ раз в минуту ищет воркер (`runFreshKeyWatch`). */
+describe("ключ уже сработал без человека", () => {
+  test("прислал ключ после воркера — «уже создан», шаг снят, второй набор не создаём", async () => {
+    const { ch, shown, log } = channel();
+    await handleKeyInput(dbWith({ served: true }), ch, KEY, PENDING);
+    expect(createMock).not.toHaveBeenCalled();
+    expect(shown[0].text).toContain("уже создан");
+    expect(log).toContain("leaveKey");
+  });
+
+  test("вопрос словами — сначала ИИ, а не «жду ключ»", async () => {
+    const askAi = jest.fn(async () => true);
+    const { ch, shown } = channel({ askAi } as Partial<KeyStepChannel>);
+    await handleKeyInput(dbWith({ served: true }), ch, "а что с заказом?", PENDING);
+    expect(askAi).toHaveBeenCalled();
+    expect(shown).toHaveLength(0);
+  });
+
+  test("нажал «Поправил — проверить» в ту же секунду — ждём одну попытку", async () => {
+    loadKeyMock.mockResolvedValue({ id: "k1", key: KEY });
+    const { ch, bubbles } = channel();
+    await runStoredKey(dbWith({ busy: true }), ch);
+    expect(storedMock).not.toHaveBeenCalled();
+    expect(JSON.stringify(bubbles)).toContain("Прямо сейчас создаём");
+  });
 });

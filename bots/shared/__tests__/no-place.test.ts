@@ -1,8 +1,9 @@
 /**
- * «Нет игры» в ветке ключа → сразу инструкция по плейсу (20.10.2026).
- * Вопроса «аккаунт новый?» нет — решение владельца: только пояснение и шаги.
+ * «Нет игры» в ветке ключа → право universe:write тому же ключу, игру создаём
+ * сами. Studio клиенту не предлагаем (владелец 25.12.2026: ключ — первым всегда).
  */
 
+import { KEY_FORM_URL } from "../key-steps";
 import { readFileSync } from "fs";
 import { join } from "path";
 
@@ -12,13 +13,8 @@ import {
   PLACE_HELP_EVENT,
   PLACE_STEPS,
   STUDIO_DOWNLOAD_URL,
-  placeGuideUrl,
-  addScopeSteps,
-  placeHelpInfo,
-  scopeHelp,
   showsPlaceHelp,
   showsScopeFix,
-  UNIVERSE_SCOPE_STEPS,
 } from "../no-place";
 import { placeHelpAdminText, recordPlaceHelp, shouldNotifyPlaceHelp } from "../no-place-notice";
 import { buyerStepEventText, buyerStepMessage } from "../buyer-step";
@@ -45,67 +41,30 @@ describe("когда показываем инструкцию по плейсу
     expect(keyCreateVerdict("bad_key").placeHelp).toBeUndefined();
   });
 
-  it("пояснение — без вопроса, и первым делом право тому же ключу", () => {
-    expect(placeHelpInfo("no_universe")).toContain("Скорее всего у вас новый аккаунт");
-    expect(placeHelpInfo("no_universe")).toContain("это нормально");
-    expect(placeHelpInfo("no_universe")).toContain("universe → write");
-    // 12.12.2026: инвентарь больше не просим нигде — всегда universe:write.
-    const hidden = scopeHelp("games_hidden", "вы");
-    expect(hidden.lead).not.toContain("inventory");
-    expect(hidden.steps.join(" ")).toContain("universe:write");
-    expect(hidden.steps.join(" ")).not.toContain("inventory");
-    expect(scopeHelp("no_universe", "вы").alt).toBeNull();
-    // Похожие строки называем прямо: их и путают.
-    const wrong = scopeHelp("scope_wrong_universe", "вы");
-    expect(wrong.lead).toContain("universe.commerce-product");
-    expect(wrong.steps.join(" ")).toContain("не legacy-universes и не universe.commerce-product");
-    // Нет записи на пассы — game-pass:write; только read — блок уже есть, систему заново не выбираем.
-    expect(scopeHelp("bad_scope", "вы").steps.join(" ")).toContain("game-pass:write");
-    expect(scopeHelp("bad_scope", "вы").steps.join(" ")).toContain("не legacy-game-passes");
-    const writeOnly = scopeHelp("bad_scope_write", "ты").steps.join(" ");
-    expect(writeOnly).toContain("Найди блок game-passes");
-    expect(writeOnly).not.toContain("Select API System");
-  });
-
-  it("шаги — по справке Roblox: поле Select API System, без выдуманных кнопок", () => {
-    for (const kind of ["universe", "gamepass"] as const) {
-      for (const form of ["вы", "ты"] as const) {
-        const text = addScopeSteps(kind, form).join(" ");
-        expect(text).toContain("Select API System");
-        expect(text).toContain("API Extensions");
-        expect(text).not.toContain("Add API System");
-        expect(text).not.toContain("вкладка");
-      }
-    }
-    // Путь из приложения — по кадрам владельца 11.12.2026: ☰ слева вверху → Create.
-    expect(addScopeSteps("universe", "вы")[0]).toMatch(/^В приложении Roblox: ☰ слева вверху → Create/);
-    expect(addScopeSteps("universe", "ты")[0]).toContain("нажми на свой ключ");
-    expect(addScopeSteps("universe", "вы")[0]).toContain("нажмите на свой ключ");
-    expect(UNIVERSE_SCOPE_STEPS.join(" ")).toContain("universe:write");
-  });
-
-  it("экран отказа «нет игры»: одно сообщение — право, кнопка «добавил», Studio запасным", () => {
+  it("экран отказа «нет игры»: одно сообщение — право, кнопка «поправил», без Studio", () => {
     const saved = questKeyFailScreen({ verdict: keyParkedVerdict("no_universe"), wbCode: "AB12CD3", nick: "lox23" });
-    expect(saved.text).toContain("Скорее всего у вас новый аккаунт");
+    expect(saved.text).toContain("Игры на аккаунте пока нет — у новых аккаунтов так всегда");
     expect(saved.text).toContain("Select API System");
     expect(saved.text).toContain("1. ");
+    expect(saved.text).toContain("просто подождите пару минут");
     const buttons = saved.rows.flat();
-    expect(buttons[0].id).toBe(QUEST.keyStored);
-    expect(buttons.some((b) => b.url?.includes("stage=place"))).toBe(true);
-    expect(buttons.some((b) => b.url === STUDIO_DOWNLOAD_URL)).toBe(false);
+    expect(buttons[0].url).toBe(KEY_FORM_URL);
+    expect(buttons[1].id).toBe(QUEST.keyStored);
+    expect(buttons.some((b) => b.url?.includes("stage=place") || b.url === STUDIO_DOWNLOAD_URL)).toBe(false);
+    expect(saved.text).not.toMatch(/studio/i);
     expect(buttons.some((b) => /Да|Нет/.test(b.label))).toBe(false);
-    expect(saved.rows.length).toBeLessThanOrEqual(4);
-    // Studio — последним из ссылок, после кнопки «добавил».
-    expect(buttons.findIndex((b) => b.url?.includes("stage=place"))).toBeGreaterThan(0);
+    expect(saved.rows.length).toBeLessThanOrEqual(5);
   });
 
-  it("ключ не сохранён или прямой заказ — без кнопки повтора, просим прислать тот же ключ", () => {
+  it("ключ не сохранён — просим прислать ещё раз; прямой заказ не обещает «увидим сами»", () => {
     const notSaved = questKeyFailScreen({ verdict: keyCreateVerdict("no_universe"), wbCode: "AB12CD3", nick: "lox23" });
     expect(notSaved.rows.flat().some((b) => b.id === QUEST.keyStored)).toBe(false);
     expect(notSaved.text).toContain("пришлите ключ сюда ещё раз");
-    expect(notSaved.text).toContain("сделали новый — пришлите новый");
-    const direct = questKeyFailScreen({ verdict: keyParkedVerdict("no_universe"), wbCode: "", nick: "lox23" });
-    expect(direct.rows.flat().some((b) => b.id === QUEST.keyStored)).toBe(false);
+    expect(notSaved.text).toContain("Проще всего — новый ключ");
+    // К неоформленному прямому заказу воркеру нечего привязать.
+    const direct = questKeyFailScreen({ verdict: keyParkedVerdict("no_universe"), wbCode: "", nick: "lox23", direct: { key: "k", retry: "r", back: "b" } });
+    expect(direct.rows.flat()[1].id).toBe("r");
+    expect(direct.text).not.toContain("увидим сами");
   });
 
   it("экран «игры скрыты»: право universe:write, ссылка на игру — запасным", () => {
@@ -124,9 +83,9 @@ describe("когда показываем инструкцию по плейсу
   it("не хватает game-pass:write: шаги этому же ключу, без Studio", () => {
     const screen = questKeyFailScreen({ verdict: keyParkedVerdict("bad_scope_write"), wbCode: "AB12CD3", nick: "lox23" });
     expect(screen.text).toContain("game-pass:write");
-    expect(screen.rows.flat()[0].id).toBe(QUEST.keyStored);
+    expect(screen.rows.flat()[1].id).toBe(QUEST.keyStored);
     expect(screen.rows.flat().some((b) => b.url?.includes("stage=place"))).toBe(false);
-    expect(screen.text).toContain("Сделали новый ключ — просто пришлите его сюда");
+    expect(screen.text).toContain("Проще всего — новый ключ");
   });
 });
 
@@ -141,15 +100,11 @@ describe("шаги и кадры", () => {
     }
   });
 
-  it("ссылка на инструкцию открывает раздел плейса", () => {
-    expect(placeGuideUrl("AB12CD3", "lox23")).toBe("https://robloxbank.ru/guide?source=wb&skip=1&code=AB12CD3&username=lox23&stage=place");
-    expect(placeGuideUrl(null)).toBe("https://robloxbank.ru/guide?source=direct&stage=place");
-  });
-
-  it("админка может попросить этот шаг сама", () => {
+  it("админ просит шаг «Нет игры» — клиенту уходит просьба о ключе, без Studio", () => {
     const msg = buyerStepMessage("place", { wbCode: "AB12CD3", amount: 500 });
-    expect(msg.html).toContain("New Experience");
-    expect(msg.buttons.flat().some((b) => "url" in b && b.url === STUDIO_DOWNLOAD_URL)).toBe(true);
+    expect(msg.html).toContain("создадим её сами");
+    expect(msg.html).not.toMatch(/studio/i);
+    expect(msg.buttons.flat().some((b) => "url" in b && b.url.includes("stage=key"))).toBe(true);
   });
 });
 
@@ -195,9 +150,9 @@ describe("проводка", () => {
     expect(read("bots/vk/handlers.ts").match(/if \(verdict\.placeHelp\) await sendPlaceHelpVk/g)?.length).toBe(1);
   });
 
-  it("сайт: раздел в блоке ключа и по ?stage=place, сигнал админам", () => {
-    expect(read("src/app/guide/KeyCreate.tsx")).toContain("showsPlaceHelp(error) &&");
-    expect(read("src/app/guide/KeyCreate.tsx")).toContain("showsScopeFix(error) &&");
+  it("сайт: шаги правки ключа, сигнал админам; старые ссылки ?stage=place открываются", () => {
+    expect(read("src/app/guide/KeyCreate.tsx")).toContain("(showsPlaceHelp(error) || showsScopeFix(error)) &&");
+    expect(read("src/app/guide/KeyCreate.tsx")).not.toMatch(/PlaceSteps/);
     expect(read("src/app/guide/KeyCreate.tsx")).toContain("/api/wb-code/place-help");
     expect(read("src/app/guide/page.tsx")).toContain('stage === "place"');
     expect(read("src/app/guide/GamepassCheck.tsx")).toContain('initialStage === "place" && <PlaceSteps />');

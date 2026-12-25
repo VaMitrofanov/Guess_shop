@@ -179,6 +179,15 @@ export async function rememberRobloxApiKey(db: RobloxApiKeyClient, input: Rememb
   }
 }
 
+/** Этот самый ключ у нас уже лежит — в любом состоянии. */
+export async function robloxApiKeyKnown(db: RobloxApiKeyClient, key: string): Promise<boolean> {
+  if (!key.trim() || !robloxApiKeyStoreReady()) return false;
+  const row = await db.robloxApiKey
+    .findUnique({ where: { keyHmac: wbSecretHmac(key.trim(), PURPOSE) }, select: { id: true } })
+    .catch(() => null);
+  return Boolean(row);
+}
+
 export interface StoredRobloxApiKey {
   id: string;
   robloxUsername: string;

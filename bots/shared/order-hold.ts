@@ -433,6 +433,16 @@ export type ProblemKind =
 /** Кто ставит автозаморозку — так она подписана в заметке и в карточке. */
 export const PROBLEM_HOLD_ACTOR = "автозащита";
 
+/**
+ * Деньги уже у покупателя (отмена или возврат): выкупа не будет, пасс и ключ
+ * заказу не нужны. Аннулирование кода морозит от имени того, кто его запустил
+ * (`wb-sync`, оператор), поэтому смотрим и на причину, а не только на подпись.
+ */
+export function isMoneyBackHold(order: HeldFields | null | undefined): boolean {
+  if (!order) return false;
+  return order.heldBy === PROBLEM_HOLD_ACTOR || /деньги (?:вернулись|уходят)|Платёж возвращён/i.test(order.heldReason ?? "");
+}
+
 /** Начало причины — по нему видно, что заморозку поставила автоматика. */
 const PROBLEM_REASON_HEAD: Record<ProblemKind, string> = {
   WB_CLAIM: "Возврат на WB: покупатель открыл заявку",

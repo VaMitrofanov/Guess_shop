@@ -184,14 +184,19 @@ describe("проверка ника из ответа (27.11.2026)", () => {
 it.each(["attach_gamepass", "change_nick", "mark_nag"])("ограничение записи %s", name => {
   const req = { channel: "tg_bot" as const, writableCodes: ["AAA1234"] };
   const scope = supportToolScope(req);
-  expect(supportToolScope(req, true).visible(name)).toBe(false);
   expect(supportToolScope({ channel: "vk_bot" }).claim(name, { code: "AAA1234" })).toBe(false);
-  expect(supportToolScope({ ...req, channel: "wb_review" }).visible(name)).toBe(false);
+  expect(supportToolScope({ ...req, channel: "wb_review" }).claim(name, { code: "AAA1234" })).toBe(false);
   expect(scope.claim(name, { code: "BBB1234" })).toBe(false);
   expect(scope.claim(name, { code: "aaa1234" })).toBe(true);
-  expect(scope.claim("change_nick", { code: "AAA1234" })).toBe(false);
+  // Пометка «торопит» заказ не меняет — исправить ник в том же ответе можно.
+  expect(scope.claim("change_nick", { code: "AAA1234" })).toBe(name === "mark_nag");
   expect(scope.claim("order_progress", {})).toBe(true);
   expect(scope.claim("unknown", {})).toBe(false);
+  // Экзамен видит все инструменты, но записи не выполняет сам `runSupportTool`.
+  expect(supportToolScope(req, true).claim(name, { code: "BBB1234" })).toBe(true);
+});
+it("ответу на отзыв не доступно и чтение", () => {
+  expect(supportToolScope({ channel: "wb_review" }).claim("find_order", { code: "AAA1234" })).toBe(false);
 });
 
 it("воркфлоу не учит запрашивать доступ или заменять аккаунт", () => {

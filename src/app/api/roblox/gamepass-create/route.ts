@@ -10,6 +10,7 @@ import {
   sanitizeTargets,
 } from "@/lib/gamepass-key-create";
 import { MAX_KEY_LEN, looksLikeApiKey } from "../../../../../bots/shared/gamepass-autocreate";
+import { pastedKeyOrRaw } from "../../../../../bots/shared/key-extract";
 import { parseExperienceRef } from "../../../../../bots/shared/roblox-owned-games";
 import { apiKeyOwnerId, isOrderNick } from "../../../../../bots/shared/api-key-owner";
 import { getRobloxUserById } from "@/lib/roblox";
@@ -145,7 +146,7 @@ export async function POST(req: NextRequest) {
     if (!stored) return NextResponse.json({ ok: false, error: "no_stored_key" });
     key = stored.key;
   } else {
-    key = typeof body.key === "string" ? body.key.trim() : "";
+    key = typeof body.key === "string" ? pastedKeyOrRaw(body.key) : "";
     if (!key || key.length > MAX_KEY_LEN || !looksLikeApiKey(key)) {
       return NextResponse.json({ ok: false, error: "bad_key" });
     }
@@ -163,6 +164,7 @@ export async function POST(req: NextRequest) {
       ok: false, error: outcome.error, created: outcome.created,
       ...(outcome.parked ? { parked: true } : {}),
       ...(keyOwner ? { keyOwner } : {}),
+      ...(outcome.scopes ? { scopes: outcome.scopes } : {}),
     });
   }
   console.log(`[gamepass-create] создано пассов: ${outcome.created.length}`);

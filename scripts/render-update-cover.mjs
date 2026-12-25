@@ -3,7 +3,7 @@
  *
  *   node scripts/render-update-cover.mjs <id> "<плашка>" "<заголовок, строки через |>" "<подзаголовок>" [тема] [рисунок]
  *   тема:    violet (по умолчанию) | mint | night | party
- *   рисунок: card (по умолчанию) | cabinet | gift | codes | profile | key
+ *   рисунок: card (по умолчанию) | cabinet | gift | codes | profile | key | form
  *
  * Заголовок: слово в *звёздочках* красится акцентом (жёлтым).
  * Рисунок справа — под тему поста: пост в канал без картинки или с одинаковой
@@ -19,7 +19,7 @@ import puppeteer from "puppeteer-core";
 
 const [id, badge, titleRaw, subtitle, theme = "violet", art = "card"] = process.argv.slice(2);
 if (!id || !badge || !titleRaw || !subtitle) {
-  console.error('node scripts/render-update-cover.mjs <id> "<плашка>" "<заголовок|строки>" "<подзаголовок>" [violet|mint|night|party] [card|cabinet|gift|codes|profile|key]');
+  console.error('node scripts/render-update-cover.mjs <id> "<плашка>" "<заголовок|строки>" "<подзаголовок>" [violet|mint|night|party] [card|cabinet|gift|codes|profile|key|form]');
   process.exit(2);
 }
 
@@ -82,6 +82,21 @@ const ART = {
 </div>
 <div class="two">2</div>
 <div class="made"><span>🎮 Игра</span><span>🎟 Геймпасс</span><span>✨ Сами</span></div>`,
+
+  /* Форма ключа, где права уже отмечены: осталось имя и кнопка — пост 25.12.2026. */
+  form: `<div class="ring"></div>
+<div class="confetti">${["#ffd36b", "#45d6aa", "#ff6aa8", "#ffffff", "#2aabee", "#ffd36b", "#ff6aa8", "#45d6aa", "#ffffff", "#ffd36b", "#2aabee", "#ff6aa8"]
+    .map((c, i) => `<i style="background:${c};left:${[8, 78, 190, 330, 470, 566, 588, 30, 560, 250, 410, 590][i]}px;top:${[150, 60, 18, 40, 14, 70, 210, 420, 400, 612, 628, 560][i]}px;transform:rotate(${i * 37}deg)"></i>`).join("")}</div>
+<div class="ph"><div class="ph-in">
+  <div class="kp-h"><span class="kp-dot"></span><b>Ключ Roblox</b></div>
+  <div class="ph-l">Name</div><div class="ph-f">1<u></u></div>
+  <div class="ph-r"><i>✓</i><b>game-passes</b></div>
+  <div class="ph-r"><i>✓</i><b>universe</b></div>
+  <div class="ph-b">Create</div>
+</div></div>
+<svg class="hand" viewBox="0 0 64 80"><path d="M6 4 L6 58 L20 45 L30 70 L41 65 L31 41 L50 41 Z" fill="#fff" stroke="#251b3f" stroke-width="5" stroke-linejoin="round"/></svg>
+<div class="ready">Уже отмечено ✓</div>
+<div class="bolt">⚡</div>`,
 
   profile: `<div class="ring"></div>
 <div class="hub">
@@ -166,6 +181,21 @@ p{position:relative;z-index:2;margin:0;font-size:36px;font-weight:600;color:#ece
 .two{position:absolute;z-index:3;right:500px;top:50px;width:100px;height:100px;border-radius:50%;background:#ffd36b;color:#251b3f;display:grid;place-items:center;font:800 56px Unbounded,sans-serif;box-shadow:6px 6px 0 #251b3f;transform:rotate(-10deg)}
 .made{position:absolute;z-index:2;right:92px;bottom:74px;display:flex;gap:10px}
 .made span{font-size:20px;font-weight:800;padding:10px 18px;border-radius:999px;background:#251b3f;color:#fff;box-shadow:4px 4px 0 #45d6aa}
+
+/* форма с готовыми правами */
+.confetti{position:absolute;right:20px;top:20px;width:640px;height:680px}.confetti i{position:absolute;width:26px;height:14px;border-radius:5px}
+.ph{position:absolute;z-index:1;right:150px;top:62px;width:352px;height:596px;border-radius:52px;background:#251b3f;padding:16px;transform:rotate(5deg);box-shadow:18px 18px 0 rgba(37,27,63,.45)}
+.ph-in{height:100%;border-radius:38px;background:#fff;color:#251b3f;padding:34px 24px 24px;display:flex;flex-direction:column;gap:14px}
+.ph .kp-h b{font-size:25px}
+.ph-l{font-size:20px;font-weight:800;color:#8a83a3;margin:6px 0 -8px}
+.ph-f{height:70px;border-radius:18px;border:4px solid #7556e8;padding:0 20px;display:flex;align-items:center;gap:6px;font:800 34px Unbounded,sans-serif}
+.ph-f u{width:4px;height:36px;border-radius:2px;background:#7556e8}
+.ph-r{display:flex;align-items:center;gap:14px;background:#d9f7ec;border-radius:18px;padding:13px 16px;font-size:26px}
+.ph-r i{flex:none;width:42px;height:42px;border-radius:12px;background:#45d6aa;color:#fff;display:grid;place-items:center;font:800 25px Inter,sans-serif}
+.ph-b{margin-top:auto;height:82px;border-radius:22px;background:#7556e8;color:#fff;display:grid;place-items:center;font:800 32px Unbounded,sans-serif;box-shadow:0 8px 0 #4b36a8}
+.hand{position:absolute;z-index:3;right:150px;bottom:40px;width:78px;height:98px}
+.ready{position:absolute;z-index:2;right:64px;top:446px;background:#ffd36b;color:#251b3f;font-size:26px;font-weight:800;padding:14px 22px;border-radius:999px;box-shadow:6px 6px 0 #251b3f;transform:rotate(-7deg)}
+.bolt{position:absolute;z-index:2;right:470px;top:58px;width:104px;height:104px;border-radius:50%;background:#ff6aa8;display:grid;place-items:center;font-size:56px;box-shadow:7px 7px 0 #251b3f;transform:rotate(-12deg)}
 
 /* профиль */
 .hub{position:absolute;z-index:1;right:80px;top:150px;width:470px;height:420px}

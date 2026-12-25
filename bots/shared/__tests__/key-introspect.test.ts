@@ -3,7 +3,8 @@
  * что 11–12.12 реально присылали покупатели (без ключей и ников).
  */
 
-import { factsOf, introspectApiKey, keyScopeFacts, parseIntrospection, type KeyScope } from "../key-introspect";
+import { factsOf, introspectApiKey, parseIntrospection } from "../key-introspect";
+import { keyScopeFacts, type KeyScope } from "../key-scopes";
 
 const s = (name: string, ...operations: string[]): KeyScope => ({ name, operations });
 
@@ -31,16 +32,30 @@ describe("разбор ответа introspect", () => {
   it("ключ не уходит никуда, кроме Roblox, а сбой не кешируется", async () => {
     const calls: string[] = [];
     let status = 503;
+    const scopes = [{ name: "game-pass", operations: ["write"] }, { name: "universe", operations: ["write"] }];
     const fake = (async (url: string, init: RequestInit) => {
       calls.push(url);
       expect(JSON.parse(String(init.body))).toEqual({ apiKey: "secret-key-1" });
-      return { status, json: async () => ({ scopes: [] }) } as unknown as Response;
+      return { status, json: async () => ({ scopes }) } as unknown as Response;
     }) as unknown as typeof fetch;
     expect((await introspectApiKey(" secret-key-1 ", fake)).status).toBe("network");
     status = 200;
     expect((await introspectApiKey("secret-key-1", fake)).status).toBe("ok");
     expect((await introspectApiKey("secret-key-1", fake)).status).toBe("ok"); // из кеша
     expect(calls).toEqual(Array(2).fill("https://apis.roblox.com/api-keys/v1/introspect"));
+  });
+
+  // Человек правит права и сразу жмёт «проверить»: старый список из кеша
+  // говорил бы ему «не хватает» ещё две минуты (25.12.2026).
+  it("ключ с неполными правами спрашиваем каждый раз", async () => {
+    let calls = 0;
+    const fake = (async () => {
+      calls += 1;
+      return { status: 200, json: async () => ({ scopes: [{ name: "game-pass", operations: ["write"] }] }) } as unknown as Response;
+    }) as unknown as typeof fetch;
+    await introspectApiKey("incomplete-key", fake);
+    await introspectApiKey("incomplete-key", fake);
+    expect(calls).toBe(2);
   });
 });
 

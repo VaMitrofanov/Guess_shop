@@ -189,7 +189,7 @@ describe("проводка в ботах", () => {
     const flows = jest.requireActual<typeof import("fs")>("fs");
     const dir = jest.requireActual<typeof import("path")>("path").join(__dirname, "..", "flows");
     expect(flows.readFileSync(`${dir}/nick-step.ts`, "utf8")).toContain('reason: "nick_format"');
-    expect(flows.readFileSync(`${dir}/key-step.ts`, "utf8")).toContain('reason: "key_format"');
+    expect(flows.readFileSync(`${dir}/key-step.ts`, "utf8")).toContain('reason: broken ? "key_broken" : "key_format"');
     for (const source of [tg, vk]) {
       expect(source).toContain('from "../shared/flows/nick-step"');
       expect(source).toContain('from "../shared/flows/key-step"');
@@ -208,7 +208,7 @@ describe("ключ без ника в заказе", () => {
     const at = src.indexOf('reason: "key_no_nick"');
     expect(at).toBeGreaterThan(0);
     const before = src.slice(Math.max(0, at - 700), at);
-    expect(before).toContain("keyOwnerName(raw)");
+    expect(before).toContain("keyOwnerName(key)");
   });
   for (const rel of ["tg/handlers.ts", "vk/handlers.ts"]) {
     test(`${rel}: ключ вне шага — через общий сценарий`, () => {

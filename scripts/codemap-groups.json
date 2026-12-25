@@ -3,7 +3,7 @@
   "groups": {
     "A": {
       "name": "путь клиента",
-      "check": "Сайт (/guide), TG, ВК, чат WB и база ИИ поддержки пересказывают одно правило. Лимиты: кнопка ВК ≤ 40 символов, сообщение WB ≤ 1000, в HTML Telegram — без голых < >. Строки прав ключа — только константы key-scopes.ts (тест key-scopes-source). Расписание напоминаний «создайте геймпасс» — bots/shared/buyer-reminders.ts: его читают крон TG, «Следующий шаг» и счётчик 🔔 N/4.",
+      "check": "Сайт (/guide), TG, ВК, чат WB и база ИИ поддержки пересказывают одно правило. Лимиты: кнопка ВК ≤ 40 символов, сообщение WB ≤ 1000, в HTML Telegram — без голых < >. Строки прав ключа — только константы key-scopes.ts (тест key-scopes-source), шаги и правка ключа — только key-steps.ts; сменились права — перерисуй схему (scripts/render-key-rights.mjs). Пассы по ключу — внутри withKeyClaim. Расписание напоминаний «создайте геймпасс» — bots/shared/buyer-reminders.ts: его читают крон TG, «Следующий шаг» и счётчик 🔔 N/4.",
       "patterns": [
         "src/app/guide/",
         "src/app/wb/",
@@ -32,7 +32,13 @@
         "bots/shared/robux-wait",
         "bots/shared/active-order",
         "src/lib/active-order",
-        "src/components/customer-roblox-key"
+        "src/components/customer-roblox-key",
+        "bots/shared/parked-key",
+        "bots/shared/support-ai-lessons",
+        "bots/shared/support-ai-decide",
+        "src/components/KeyLine",
+        "src/components/CopyKeyForm",
+        "src/lib/gamepass-key-create"
       ]
     },
     "B": {

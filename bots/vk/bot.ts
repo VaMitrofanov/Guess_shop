@@ -27,6 +27,7 @@
 import "dotenv/config";
 import { VK } from "vk-io";
 import { handleMessage, handleOutboxMessage, handleVkGroupJoin, initVkHandlers } from "./handlers";
+import { flushVkAi } from "./vk-ai";
 import { backfillVkExamples } from "./vk-ai-learn";
 import { notifyBotError } from "../shared/admin";
 import { startBridgeServer } from "../shared/bridge";
@@ -210,6 +211,12 @@ vk.updates
     process.exit(1);
   });
 
-// Перед остановкой — шаги клиентов в базу (не дольше 3 с), потом стоп.
-process.once("SIGINT",  () => { console.log("[VK] Stopping…"); void saveSteps().finally(() => vk.updates.stop()); });
-process.once("SIGTERM", () => { console.log("[VK] Stopping…"); void saveSteps().finally(() => vk.updates.stop()); });
+// Перед остановкой — шаги клиентов в базу (не дольше 3 с), потом стоп. Вопросы,
+// на которые ИИ ещё не ответил, после рестарта пропадут — отвечаем сейчас.
+function stop(): void {
+  console.log("[VK] Stopping…");
+  void flushVkAi();
+  void saveSteps().finally(() => vk.updates.stop());
+}
+process.once("SIGINT", stop);
+process.once("SIGTERM", stop);

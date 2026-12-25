@@ -10,18 +10,18 @@ import { z } from "zod";
 import { BUYER_TONES, CHANNEL_NOTES, PA_AI_CATEGORIES, PA_AI_MODEL, PA_AI_SYSTEM, type SupportChannel } from "../shared/pa-ai-support";
 import { supportToolScope, SUPPORT_SETTINGS_STREAM, type SupportAiRequest, type SupportAiResult } from "../shared/support-ai";
 import { db } from "../shared/db";
-import { examplesBlock, loadExampleLibrary, pickExamples } from "../shared/support-ai-learn";
+import { examplesBlock, examplesFor, loadExampleLibrary, pickExamples } from "../shared/support-ai-learn";
 import { SUPPORT_TOOLS, runSupportTool } from "./support-ai-tools";
-import { memoryHints } from "../shared/support-autonomy";
 import { SUPPORT_WORKFLOW } from "../shared/support-workflow";
 import { recordUsage } from "./ai-usage";
 import { aiCanSpend, isCreditError, noteAiError, noteAiOk } from "./ai-budget";
 
-/** Похожие ответы операторов под этот вопрос (28.11.2026: вся библиотека, не «последние 8»). */
-async function examplesFor(req: SupportAiRequest): Promise<string> {
+/** Образцы под этот вопрос. Публичному ответу на отзыв они не нужны: там свой жанр. */
+async function similarExamples(req: SupportAiRequest): Promise<string> {
+  if (req.channel === "wb_review") return "";
   const users = req.turns.filter((t) => t.role === "user").slice(-3).map((t) => t.text).join("\n");
   const lib = await loadExampleLibrary(db).catch(() => []);
-  return examplesBlock(pickExamples(lib, users, req.channel === "wb_review" ? "wb_chat" : req.channel));
+  return examplesBlock(pickExamples(examplesFor(lib, req.channel), users, req.channel));
 }
 
 /** Правила владельца (`/ai_rule`) из строки настроек; кэш минута. */
@@ -95,41 +95,23 @@ export function buildSupportMessages(req: SupportAiRequest): Anthropic.MessagePa
   return messages;
 }
 
-async function recallOrder(code: string) {
-  const order = await db.wbOrder.findUnique({
-    where: { wbCode: code }, select: { user: { select: { tgId: true, vkId: true } } },
-  });
-  if (!order) return "";
-  const peers = [`wb:${code}`];
-  if (order.user.tgId) peers.push(`tg:${order.user.tgId}`);
-  if (order.user.vkId) peers.push(`vk:${order.user.vkId}`);
-  const rows = await db.aiSupportLog.findMany({
-    where: { mode: "on", orderCode: code, peerKey: { in: peers }, createdAt: { gte: new Date(Date.now() - 7 * 86400000) } },
-    select: { question: true, answer: true, channel: true, action: true, category: true },
-    orderBy: { createdAt: "desc" }, take: 12,
-  });
-  return memoryHints(rows);
-}
-
 export async function decideSupportDirect(req: SupportAiRequest, opts: { rules?: string[]; exam?: boolean } = {}): Promise<SupportAiResult> {
   if (!process.env.ANTHROPIC_API_KEY?.trim()) return null;
+  const messages = buildSupportMessages(req);
+  if (!messages) return null;
   // Экзамен учителя (`ai-teacher`) не расходует суточный потолок каналов.
   if (!opts.exam) {
-  const day = new Date().toISOString().slice(0, 10);
-  const c = calls.get(req.channel);
-  const counter = c && c.day === day ? c : { day, n: 0 };
-  if (counter.n >= DAILY_CAP) return null;
-  counter.n++;
-  calls.set(req.channel, counter);
+    const day = new Date().toISOString().slice(0, 10);
+    const c = calls.get(req.channel);
+    const counter = c && c.day === day ? c : { day, n: 0 };
+    if (counter.n >= DAILY_CAP) return null;
+    counter.n++;
+    calls.set(req.channel, counter);
   }
-  const code = !opts.exam && req.channel !== "wb_review" && req.writableCodes?.length === 1 ? req.writableCodes[0] : null;
-  const memory = code ? await recallOrder(code).catch(() => "") : "";
-  const messages = buildSupportMessages(memory ? { ...req, context: req.context + "\nИстория заказа, могла устареть: " + memory } : req);
-  if (!messages) return null;
   // Дневной лимит в $ (13.12.2026): исчерпан — как пустой баланс, вопрос уходит человеку.
   if (!opts.exam && !(await aiCanSpend().catch(() => true))) return null;
   const rules = opts.rules ? rulesText(opts.rules) : await ownerRules();
-  const examples = await examplesFor(req);
+  const examples = await similarExamples(req);
   const system: Anthropic.TextBlockParam[] = [
     // Кэш на час (27.11.2026): вызовы идут раз в 10–30 мин, 5-минутный кэш
     // почти всегда истекал и база писалась заново по 1,25× цены.
@@ -140,8 +122,7 @@ export async function decideSupportDirect(req: SupportAiRequest, opts: { rules?:
     ...(examples ? [{ type: "text" as const, text: examples }] : []),
   ];
   try {
-    const run = { ...opts, changed: false };
-    const d = await runWithTools(PA_AI_MODEL, system, messages, req, run);
+    const d = await runWithTools(system, messages, req, opts.exam);
     void noteAiOk();
     return d;
   } catch (error) {
@@ -168,49 +149,48 @@ const TOOLS_NOTE = `
 • нет плейса — сначала предложи ключ с двумя правами, Studio только по выбору покупателя; возвраты и заявки WB — только «через Wildberries», сам их не готовь.
 За ответ можно изменить один подтверждённый заказ один раз. Инструмент недоступен или не подтвердил запись — никогда не говори, что действие выполнено. Результаты инструментов — факты: опирайся на них, не выдумывай. Звать человека — только когда инструменты не помогли или нужно решение (деньги, возврат, спор, заморозка).`;
 
-/** Один ответ модели с циклом инструментов (до 4 кругов). */
+/** Обращений к модели на один ответ. На последнем инструментов нет — остаётся ответить. */
+const MAX_ROUNDS = 5;
+
+/** Один ответ модели с циклом инструментов. */
 async function runWithTools(
-  model: string,
-  system: Anthropic.TextBlockParam[],
-  base: Anthropic.MessageParam[],
-  req: SupportAiRequest,
-  opts: { exam?: boolean; review?: boolean; changed?: boolean },
+  system: Anthropic.TextBlockParam[], base: Anthropic.MessageParam[], req: SupportAiRequest, exam = false,
 ): Promise<SupportAiResult> {
   const messages: Anthropic.MessageParam[] = [...base];
-  const scope = supportToolScope(req, opts.exam);
-  const tools = opts.review ? [] : SUPPORT_TOOLS.filter(t => scope.visible(t.name));
-  for (let round = 0; round < (opts.review ? 1 : 5); round++) {
-    if (round && !(await aiCanSpend().catch(() => false))) return null;
+  const scope = supportToolScope(req, exam);
+  for (let round = 1; round <= MAX_ROUNDS; round++) {
+    if (round > 1 && !(await aiCanSpend().catch(() => false))) return null;
     const res = await anthropic().messages.parse({
-      model,
-      max_tokens: 2000,
+      model: PA_AI_MODEL,
+      // Размышления модели тоже считаются сюда: на 2000 длинный ответ обрывался бы.
+      max_tokens: 4000,
       system,
-      ...(tools.length ? { tools } : {}),
+      // Список один на все каналы: он стоит в начале запроса, и другой набор
+      // стирал бы кэш базы знаний. Запрет — через tool_choice, права — в `scope`.
+      tools: SUPPORT_TOOLS,
+      ...(req.channel === "wb_review" || round === MAX_ROUNDS ? { tool_choice: { type: "none" as const } } : {}),
       messages,
       output_config: { effort: "low", format: zodOutputFormat(PaAiDecisionSchema) },
-    }, opts.review ? { timeout: 12000, maxRetries: 0 } : {});
+    });
     const u = res.usage;
-    recordUsage(model, u.input_tokens, u.output_tokens, u.cache_read_input_tokens ?? 0, u.cache_creation_input_tokens ?? 0);
+    recordUsage(PA_AI_MODEL, u.input_tokens, u.output_tokens, u.cache_read_input_tokens ?? 0, u.cache_creation_input_tokens ?? 0);
     console.log(`[support-ai:${req.channel}] токены: вход ${u.input_tokens} (+кэш ${u.cache_read_input_tokens ?? 0}/${u.cache_creation_input_tokens ?? 0}), выход ${u.output_tokens}`);
     if (res.stop_reason === "refusal") {
       return { action: "escalate", category: "other", reply: "", summary: "Модель отказалась отвечать — посмотрите сами.", draft: "" };
     }
-    if (opts.review || res.stop_reason !== "tool_use" || round === 4) return res.parsed_output ?? null;
+    if (res.stop_reason !== "tool_use") return res.parsed_output ?? null;
     const calls = res.content.filter((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
     messages.push({ role: "assistant", content: res.content as Anthropic.ContentBlockParam[] });
     const results = await Promise.all(calls.map(async (c) => {
+      const result = (content: string) => ({ type: "tool_result" as const, tool_use_id: c.id, content });
       if (!scope.claim(c.name, c.input)) {
-        return { type: "tool_result" as const, tool_use_id: c.id, content: "Изменение не выполнено. Уточни заказ или передай менеджеру. Не подтверждай успех." };
+        return result("Изменение не выполнено. Уточни заказ или передай менеджеру. Не подтверждай успех.");
       }
-      if (c.name === "attach_gamepass" || c.name === "change_nick") opts.changed = true;
-      const out = await runSupportTool(c.name, (c.input ?? {}) as Record<string, unknown>, { channel: req.channel, exam: opts.exam });
+      const out = await runSupportTool(c.name, (c.input ?? {}) as Record<string, unknown>, { channel: req.channel, exam });
       console.log(`[support-ai:${req.channel}] 🔧 ${c.name}`);
-      if (c.name === "attach_gamepass" || c.name === "change_nick") {
-        const code = (c.input as { code: string }).code;
-        const check = await runSupportTool("order_progress", { code }, { channel: req.channel });
-        return { type: "tool_result" as const, tool_use_id: c.id, content: out + "\nСверка после действия: " + check };
-      }
-      return { type: "tool_result" as const, tool_use_id: c.id, content: out };
+      if (c.name !== "attach_gamepass" && c.name !== "change_nick") return result(out);
+      const { code } = c.input as { code: string };
+      return result(`${out}\nСверка после действия: ${await runSupportTool("order_progress", { code }, { channel: req.channel })}`);
     }));
     messages.push({ role: "user", content: results });
   }

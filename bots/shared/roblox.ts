@@ -13,7 +13,8 @@
 
 import { getBrowserGamepassPreflight, getBrowserSession, purchaseGamepassInBrowser } from "./browser-purchase";
 import { apiKeyOwnerId, isOrderNick } from "./api-key-owner";
-import { factsOf, introspectApiKey, keyScopeList, type KeyIntrospection, type KeyScopeFacts } from "./key-introspect";
+import { factsOf, introspectApiKey, keyScopeList, type KeyIntrospection } from "./key-introspect";
+import type { KeyScopeFacts } from "./key-scopes";
 import {
   isSellablePass,
   listOwnedUniverses,
@@ -1983,6 +1984,8 @@ async function createGamePassOnce(
  */
 export interface VerifyGamePassKeyResult {
   ok: boolean;
+  /** Права ключа по ответу Roblox — экран показывает, что отмечено и чего не хватает. */
+  keyScopes?: string[];
   /** Опыт, на котором проверяли (он же — первый годный кандидат). */
   universeId?: string;
   /** Ник владельца, по которому резолвили опыт. */
@@ -2041,8 +2044,9 @@ export async function verifyGamePassKeyDirect(
   const intro = await introspectApiKey(params.apiKey);
   const facts = factsOf(intro);
   if (intro.status === "disabled") return { ok: false, error: "key_disabled", detail: "ключ выключен или истёк" };
+  const keyScopes = keyScopeList(intro) ?? undefined;
   const early = scopeFailure(facts);
-  if (early) return { ok: false, error: early, detail: `права: ${facts?.summary ?? "?"}` };
+  if (early) return { ok: false, error: early, keyScopes, detail: `права: ${facts?.summary ?? "?"}` };
 
   // Проверка НЕ создаёт игру: в кабинете заказа ещё нет, и пустая игра на
   // аккаунте покупателя была бы мусором (до 12.12 проверка её создавала).
@@ -2060,7 +2064,7 @@ export async function verifyGamePassKeyDirect(
     }
     const code = missingGame && facts && facts.wrongUniverse.length ? "scope_wrong_universe"
       : gamesError ? "games_hidden" : (failure ?? "no_universe");
-    return { ok: false, error: code, detail: `не удалось определить experience${facts ? `; права: ${facts.summary}` : ""}` };
+    return { ok: false, error: code, keyScopes, detail: `не удалось определить experience${facts ? `; права: ${facts.summary}` : ""}` };
   }
 
   // Права уже известны от Roblox: game-pass:write есть — пробы не нужны.

@@ -12,6 +12,7 @@
    ───────────────────────────────────────────────────────────────────────── */
 
 import { ADMIN_IDS } from "./admin";
+import { maskPastedKey } from "./key-extract";
 import { tgSend } from "./notify";
 import { supportCardTarget, supportChannelMode } from "./support-ai";
 
@@ -86,7 +87,7 @@ export async function aiLogRecord(db: Db, e: AiLogEntry): Promise<void> {
       data: {
         channel: e.channel, action: e.action, mode: e.mode, category: e.category.slice(0, 60),
         peerKey: e.peerKey.slice(0, 80), orderCode: e.orderCode?.slice(0, 40) ?? null,
-        question: e.question.slice(0, 2000), answer: e.answer?.slice(0, 2000) ?? null,
+        question: maskPastedKey(e.question).slice(0, 2000), answer: e.answer?.slice(0, 2000) ?? null,
         summary: e.summary?.slice(0, 1000) ?? null,
         tone: e.tone ?? null,
       },

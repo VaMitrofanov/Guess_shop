@@ -25,9 +25,7 @@ import {
   type OwnedPass,
 } from "./gamepass-plan";
 import type { GamesVisibility } from "./roblox-owned-games";
-import { placeGuideUrl, scopeHelp } from "./no-place";
-import { GAMEPASS_WRITE, UNIVERSE_WRITE } from "./key-scopes";
-import { keyScopeFacts } from "./key-introspect";
+import { KEY_FORM_BUTTON, KEY_FORM_COPY, KEY_FORM_URL, KEY_SAFE_SHORT, KEY_SAFE_TITLE, keyAgreementsNote, keyCreateSteps, keyHtml, keyLinkSteps, keyManualNote, keyNumbered, keyRights, keySafeLines, scopeHelp } from "./key-steps";
 import { GAME_LINK_HOWTO } from "./gamepass-create-messages";
 
 /**
@@ -45,6 +43,8 @@ export const QUEST = {
   keyStored: "quest_key_saved",
   /** Вернуться к полю ключа после отказа. */
   keyRetry: "quest_key_retry",
+  /** Ключ руками: кадры приложения Roblox и пять шагов прямо в чат. */
+  keyAlbum: "quest_key_album",
   /** Ключ с другого аккаунта: робуксы — на владельца ключа (11.12.2026). */
   keyOwner: "quest_key_owner",
   /** Ввести другой ник (существующий callback ботов). */
@@ -58,10 +58,12 @@ export const QUEST = {
 type QuestActionId = typeof QUEST[keyof typeof QUEST];
 
 export interface QuestButton {
-  /** `url` рисуется ссылкой, остальное — кнопкой действия. */
-  id: QuestActionId | "url";
+  /** `url` рисуется ссылкой, `copy` — «скопировать», остальное — кнопкой действия. */
+  id: QuestActionId | "url" | "copy";
   label: string;
   url?: string;
+  /** Что кладём в буфер (TG). В ВК такой кнопки нет — `withoutCopyButtons`. */
+  copy?: string;
   /** Подсказка цвета для VK; TG цвета кнопок не знает. */
   tone?: "primary" | "positive" | "secondary";
 }
@@ -71,10 +73,8 @@ export interface QuestScreen {
   text: string;
   /** Ряды кнопок: внешний массив — ряды, внутренний — кнопки в ряду. */
   rows: QuestButton[][];
-  /** Кадры инструкции (только ветка ключа); VK их не шлёт. */
-  photos?: string[];
   /**
-   * Картинка над текстом (аватар аккаунта, кадр «не та строка»). TG рисует её
+   * Картинка над текстом (аватар аккаунта, схема прав ключа). TG рисует её
    * превью ссылки над текстом — так сообщение остаётся редактируемым на месте;
    * VK — без неё, тем же текстом.
    */
@@ -200,19 +200,27 @@ function pricesList(targets: readonly CreateTarget[]): string {
   return prices.length > 1 ? `${prices.slice(0, -1).join(", ")} и ${prices[prices.length - 1]}` : prices[0] ?? "0";
 }
 
-/**
- * Пять коротких шагов выпуска ключа — прямо в карточке проверки (13.12.2026:
- * одна дверь = ключ, без лишнего нажатия «сделайте за меня»). Подробно, с
- * кадрами — кнопка «📸 Шаги с картинками» (`questKeyScreen` и сайт).
- */
-export function keyStepsShort(platform: "mobile" | "pc" = "mobile"): string[] {
-  return [
-    `1. ${platform === "pc" ? "На roblox.com откройте <b>Create</b>" : "В приложении Roblox: <b>☰</b> слева вверху → в самом низу <b>Create</b>"}`,
-    "2. <b>Лупа</b> → <code>api</code> → <b>API Extensions</b> → <b>Create API Key</b>, имя — просто <code>1</code>",
-    `3. <b>Select API System</b> → <code>pass</code> → <b>game-passes</b> (не legacy) → в рамке ▾ под ним отметьте <code>${GAMEPASS_WRITE}</code>`,
-    `4. Ещё раз <b>Select API System</b> → <code>universe</code> → строка ровно <b>universe</b> → в рамке ▾ отметьте <code>${UNIVERSE_WRITE}</code>`,
-    "5. <b>Save &amp; Generate Key</b> → галочка <b>I understand</b> → <b>Copy Key</b> → пришлите ключ сюда",
-  ];
+/** Ключ по ссылке с готовыми правами (`key-steps.ts`) — разметкой ботов; руками — по кнопке с картинками. */
+const keySteps = (): string[] => [...keyNumbered(keyLinkSteps("вы"), keyHtml), `${keyManualNote("вы")}: «${MANUAL_BUTTON}».`];
+const MANUAL_BUTTON = "📸 В приложении, с картинками";
+/** Сайт сразу открывает шаги руками, а не ссылку на форму (`KeyCreate.tsx`). */
+const IN_APP = "&how=app";
+/** Открыть форму или забрать ссылку в браузер, где вход в Roblox уже выполнен. */
+const keyFormRows = (): QuestButton[][] => [
+  [{ id: "url", label: KEY_FORM_BUTTON, url: KEY_FORM_URL }],
+  [{ id: "copy", label: KEY_FORM_COPY, copy: KEY_FORM_URL }],
+];
+const keySafe = (): string[] => [`<b>${KEY_SAFE_TITLE}</b>`, ...keySafeLines("вы").map((line) => `• ${keyHtml(line)}.`)];
+
+/** ВК не умеет «скопировать» кнопкой: ссылка уходит текстом под сообщение. */
+export function withoutCopyButtons(screen: QuestScreen): QuestScreen {
+  const links = screen.rows.flat().flatMap((b) => (b.copy ? [b.copy] : []));
+  if (links.length === 0) return screen;
+  return {
+    ...screen,
+    text: `${screen.text}\n\n📋 Ссылка для своего браузера:\n${links.join("\n")}`,
+    rows: screen.rows.map((row) => row.filter((b) => !b.copy)).filter((row) => row.length > 0),
+  };
 }
 
 /** Шаги ключа с картинками на сайте (пост 13.12.2026). Сайт сначала спросит ник. */
@@ -229,17 +237,33 @@ export function keyStartScreen(): QuestScreen {
     text: [
       "🔑 <b>Игру и геймпасс сделаем за вас</b>",
       "",
-      "Пришлите сюда ключ из приложения Roblox — бот сам создаст игру (если её нет) и геймпасс нужной цены. Ключ делается прямо с телефона, пароль не нужен.",
+      "Пришлите сюда ключ из Roblox — бот сам создаст игру (если её нет) и геймпасс нужной цены. Это минута, прямо с телефона.",
       "",
-      "<b>Как выпустить ключ:</b>",
-      ...keyStepsShort(),
+      ...keySteps(),
       "",
-      "🔒 Ключ умеет только создать игру и геймпасс — к аккаунту и паролю доступа не даёт.",
-      "Ключ сохраним за вашим аккаунтом Roblox: дальше геймпасс под каждый заказ бот делает сам.",
+      ...keySafe(),
     ].join("\n"),
     rows: [
-      [{ id: "url", label: "📸 Шаги с картинками", url: KEY_GUIDE_URL }],
+      ...keyFormRows(),
+      [{ id: QUEST.keyAlbum, label: MANUAL_BUTTON, tone: "secondary" }],
       [{ id: "url", label: "🎟 Код Robux — проще всего", url: "https://robloxbank.ru/#codes" }],
+    ],
+  };
+}
+
+/** Форма не открылась: пять шагов руками — следом за альбомом кадров (`key-album.ts`). */
+export function keyManualScreen(): QuestScreen {
+  return {
+    text: [
+      "📸 <b>Ключ в приложении Roblox</b>",
+      "",
+      ...keyNumbered(keyCreateSteps("вы"), keyHtml),
+      "",
+      KEY_SAFE_SHORT,
+    ].join("\n"),
+    rows: [
+      [{ id: "url", label: "🔑 Всё-таки открыть форму", url: KEY_FORM_URL }],
+      [{ id: "url", label: "🌐 Те же шаги на сайте", url: `${KEY_GUIDE_URL}${IN_APP}` }],
     ],
   };
 }
@@ -324,15 +348,16 @@ export function questResultScreen(opts: {
       };
     }
     lines.push(
-      `<b>Сделаем ${many ? "их" : "его"} сами.</b> Пришлите ключ из приложения Roblox — минута, пароль не нужен:`,
-      ...keyStepsShort(),
+      `<b>Сделаем ${many ? "их" : "его"} сами.</b> Пришлите ключ из Roblox — это минута, пароль нам не нужен:`,
+      ...keySteps(),
       "",
-      "🔒 Ключ умеет только создать игру и геймпасс — к аккаунту и паролю доступа не даёт.",
+      KEY_SAFE_SHORT,
     );
     return {
       text: lines.join("\n"),
       rows: [
-        [{ id: "url", label: "📸 Шаги с картинками", url: guideUrlFor(wbCode, nick, "key") }],
+        ...keyFormRows(),
+        [{ id: "url", label: MANUAL_BUTTON, url: `${guideUrlFor(wbCode, nick, "key")}${IN_APP}` }],
         [{ id: "url", label: "📖 Создам пасс сам", url: guideUrlFor(wbCode, nick) }],
         [{ id: QUEST.passid, label: "🔢 У меня уже есть пасс", tone: "secondary" }],
         [{ id: QUEST.nick, label: "✏️ Другой ник", tone: "secondary" }],
@@ -490,86 +515,46 @@ export function questForkScreen(opts: {
 
 /* ── 3. Ветка ключа ────────────────────────────────────────────────────── */
 
-/** Кадры выпуска ключа под устройство — те же, что в инструкции на сайте. */
-const KEY_FRAMES: Record<"mobile" | "pc", string[]> = {
-  mobile: [
-    "https://robloxbank.ru/guide/wb-key-m-app-home.jpg",
-    "https://robloxbank.ru/guide/wb-key-m-app-menu.jpg",
-    "https://robloxbank.ru/guide/wb-key-m-app-search.jpg",
-    "https://robloxbank.ru/guide/wb-key-m-createkey.jpg",
-    "https://robloxbank.ru/guide/wb-key-m-system.jpg",
-    "https://robloxbank.ru/guide/wb-key-m-ops.jpg",
-    "https://robloxbank.ru/guide/wb-key-m-warning.jpg",
-  ],
-  pc: [
-    "https://robloxbank.ru/guide/wb-key-pc-open.jpg",
-    "https://robloxbank.ru/guide/wb-key-pc-search.jpg",
-    "https://robloxbank.ru/guide/wb-key-pc-createkey.jpg",
-    "https://robloxbank.ru/guide/wb-key-pc-system.jpg",
-    "https://robloxbank.ru/guide/wb-key-pc-ops.jpg",
-    "https://robloxbank.ru/guide/wb-key-pc-save.jpg",
-  ],
-};
-
-/**
- * Пять шагов выпуска ключа — слово в слово с разделом инструкции на сайте
- * (`src/app/guide/KeyCreate.tsx`). Здесь они текстом: чат — не место для
- * пролистывания кадров, поэтому картинки идут альбомом, а шаги списком.
- */
+/** Экран «Сделайте за меня»: шаги ключа, что он умеет и где чаще спотыкаются. */
 export function questKeyScreen(opts: {
   targets: CreateTarget[];
   wbCode: string;
   nick?: string;
-  withPhotos?: boolean;
-  platform?: "mobile" | "pc";
   /** Куда ведёт «другой способ». По умолчанию — развилка квеста WB; прямой
    *  заказ подставляет свою кнопку, иначе человек уходит в чужой флоу. */
   backTo?: string;
   /** Что показала проверка ника — от неё зависит второе право ключа (`key-scopes.ts`). */
   gamesVisibility?: GamesVisibility | null;
 }): QuestScreen {
-  const { targets, wbCode, nick, withPhotos = false, platform = "mobile", backTo } = opts;
+  const { targets, wbCode, nick, backTo } = opts;
   const total = targets.reduce((acc, t) => acc + t.amount, 0);
 
   const text = [
     "🔑 СДЕЛАЕМ ЗА ВАС",
     "",
     "<b>Пришлите ключ — остальное на нас</b>",
-    platform === "pc"
-      ? "Нужен один ключ из Roblox, это <b>минута</b> (можно и с телефона — прямо в приложении Roblox). <b>Пароль от Roblox не нужен</b> и никогда не понадобится."
-      : "Нужен один ключ из Roblox — он делается <b>прямо с телефона, в приложении Roblox</b>, за минуту, компьютер не нужен. <b>Пароль от Roblox не нужен</b> и никогда не понадобится.",
+    "Мы подготовили форму, где всё нужное уже отмечено. Останется вписать имя и нажать кнопку — это минута, прямо с телефона.",
     "",
-    "<b>Что такое ключ?</b> Длинный код из Roblox, как пропуск только в одну комнату: с ним можно увидеть список ваших игр и создать в них геймпасс. Зайти в аккаунт, потратить робуксы или сменить пароль с ним <b>нельзя</b>.",
+    ...keySteps(),
     "",
-    "<b>Как его выпустить:</b>",
-    `1. ${platform === "pc" ? "Откройте <b>Create</b> в верхнем меню roblox.com" : "В приложении Roblox нажмите <b>☰</b> слева вверху → в самом низу меню <b>Create</b>"}`,
-    "2. Нажмите <b>лупу</b> и напишите <code>api</code> → первый пункт <b>API Extensions</b>",
-    "3. Синяя кнопка <b>Create API Key</b> → имя — просто <code>1</code> (другие слова фильтр Roblox иногда не пропускает)",
-    // 12.12.2026 (владелец): ровно две строки прав для всех — game-pass → write
-    // и universe → write (`key-scopes.ts`). Права НЕ появляются сами: под
-    // названием системы — пустая рамка ▾, в неё и отмечают (приёмка 07.09.2026).
-    "4. <b>Права — ровно две строки, больше ничего не добавляйте:</b>",
-    `   а) в поле <b>Select API System</b> напишите <code>pass</code> → выберите <b>game-passes</b> (не legacy-game-passes) → ${platform === "pc" ? "справа от названия" : "под названием, ниже ползунка,"} пустая рамка ▾ → отметьте <code>${GAMEPASS_WRITE}</code>`,
-    `   б) снова нажмите <b>Select API System</b> → напишите <code>universe</code> → выберите строку ровно <b>universe</b> (не legacy-universes и не universe.commerce-product) → в его рамке ▾ отметьте <code>${UNIVERSE_WRITE}</code>`,
-    "   ✅ <b>Проверьте себя:</b> два блока — <b>game-passes</b> с плашкой write и <b>universe</b> с плашкой write. Пустая рамка = права нет. Если рядом есть и read — не страшно",
-    "5. <b>Save &amp; Generate Key</b> → галочка <b>I understand the security risks</b> → <b>Copy Key To Clipboard</b>",
+    ...keySafe(),
+    "",
+    "<b>Если что-то не так:</b>",
+    "• Roblox пишет <b>inappropriate content</b> — ему не понравилось имя: оставьте просто <code>1</code>;",
+    `• ${keyHtml(keyAgreementsNote("вы"))}`,
     "",
     `Пришлите ключ следующим сообщением — создадим ${passWord(targets.length)} на <b>${nf(total)} R$</b> сами и сразу поставим в продажу.`,
-    "",
-    // Владелец 12.12.2026: ключ не секрет — без «удалите сообщение». Одна строка
-    // для родителя: что ключ умеет и чего не умеет.
-    "🔒 Ключ умеет только создать игру и геймпасс — к аккаунту и паролю доступа не даёт. Храним его, чтобы поправить геймпасс без вас.",
   ].join("\n");
 
   return {
     text,
     rows: [
-      [{ id: "url", label: "📸 Те же шаги с картинками", url: guideUrlFor(wbCode, nick, "key") }],
+      ...keyFormRows(),
+      [{ id: "url", label: MANUAL_BUTTON, url: `${guideUrlFor(wbCode, nick, "key")}${IN_APP}` }],
       // Идентификатор кнопки — это просто callback_data; прямой заказ живёт вне
       // словаря квеста, поэтому здесь он приходит строкой.
       [{ id: (backTo ?? QUEST.fork) as QuestActionId, label: "↩️ Другой способ", tone: "secondary" }],
     ],
-    photos: withPhotos ? KEY_FRAMES[platform] : undefined,
   };
 }
 
@@ -591,43 +576,17 @@ export function questKeyWorkingText(prices: number[]): string {
   return `🔑 Ключ принят. Создаём ${passWord(prices.length)}…`;
 }
 
-/** Кадр «нужна строка ровно universe» — пометки нарисованы на самой картинке. */
-export const UNIVERSE_ROW_PICTURE = "https://robloxbank.ru/guide/wb-key-m-app-universe-right.jpg";
+/** Схема «должно получиться так»: две плашки прав и похожие, которые не подойдут. */
+export const KEY_RIGHTS_PICTURE = "https://robloxbank.ru/guide/wb-key-rights.jpg";
 
-/**
- * Права ключа галочками (13.12.2026, стр. 2 ревью): что Roblox сказал про
- * ключ — ✓/✗ по двум нужным строкам и какая соседняя строка выбрана по ошибке.
- * Пусто — Roblox списком не ответил или с правами всё в порядке.
- */
+/** Права ключа галочками. Пусто — Roblox списком не ответил или всё на месте. */
 export function keyRightsLines(scopes: string[] | null | undefined): string[] {
-  if (!scopes || scopes.length === 0) return [];
-  const byName = new Map<string, string[]>();
-  for (const item of scopes) {
-    const i = item.lastIndexOf(":");
-    if (i <= 0) continue;
-    const name = item.slice(0, i);
-    const op = item.slice(i + 1);
-    byName.set(name, [...(byName.get(name) ?? []), ...(op && op !== "—" ? [op] : [])]);
-  }
-  const facts = keyScopeFacts([...byName].map(([name, operations]) => ({ name, operations })));
-  if (facts.gpWrite && facts.universeWrite) return [];
-  const lines = [
+  const rights = keyRights(scopes);
+  if (rights.length === 0) return [];
+  return [
     "<b>Права ключа сейчас:</b>",
-    `${facts.gpWrite ? "✓" : "✗"} game-passes → write`,
-    `${facts.universeWrite ? "✓" : "✗"} universe → write`,
+    ...rights.map((r) => `${r.ok ? "✓" : "✗"} <code>${r.right}</code>${r.instead ? ` — стоит <code>${r.instead}</code>` : ""}`),
   ];
-  if (!facts.gpWrite && facts.gpLegacy) lines.push("Выбрана строка legacy-game-passes — нужна game-passes.");
-  else if (!facts.gpWrite && facts.gpRead) lines.push("У game-passes отмечено только read — нужно write.");
-  if (!facts.universeWrite && facts.wrongUniverse.length > 0) {
-    lines.push(`Выбрана строка ${facts.wrongUniverse.join(", ")} — нужна просто universe.`);
-  }
-  return lines;
-}
-
-/** Не хватает права universe → write (или выбрана соседняя строка). */
-function universeMissing(scopes: string[] | null | undefined): boolean {
-  if (!scopes || scopes.length === 0) return false;
-  return !scopes.some((s) => /^universes?:write$/i.test(s));
 }
 
 /**
@@ -640,8 +599,15 @@ export function questKeyFailScreen(opts: {
   nick?: string;
   /** Права ключа по introspect (`AutocreateOutcome.keyScopes`) — для галочек. */
   scopes?: string[] | null;
+  /** Прямой заказ: кода нет, поэтому кнопки «другой ключ», «проверить» и «назад» — свои. */
+  direct?: { key: string; retry: string; back: string };
 }): QuestScreen {
-  const { verdict, wbCode, nick, scopes } = opts;
+  const { verdict, wbCode, nick, scopes, direct } = opts;
+  const storedId = (direct?.retry ?? QUEST.keyStored) as QuestActionId;
+  const newKeyId = (direct?.key ?? QUEST.keyRetry) as QuestActionId;
+  const back: QuestButton[] = [{ id: (direct?.back ?? QUEST.fork) as QuestActionId, label: "↩️ Другой способ", tone: "secondary" }];
+  // Повторить можно только сохранённый ключ, и кнопке нужен заказ — с кодом или прямой.
+  const canRetry = Boolean(verdict.saved && (wbCode || direct));
   const rows: QuestButton[][] = [];
   // Ключ принят и отложен, сбой на стороне Roblox (11.12.2026): клиенту делать
   // нечего — ни «ещё раз», ни «другой ключ», ни инструкции.
@@ -652,29 +618,17 @@ export function questKeyFailScreen(opts: {
   if (verdict.switchTo) {
     rows.push([{ id: QUEST.keyOwner, label: `✅ Да, робуксы на ${verdict.switchTo}`, tone: "positive" }]);
   }
-  // Игры нет / не видно / не те права (11–12.12.2026): одно сообщение.
-  // Главное — одна строка прав тому же ключу (можно с телефона); ключ сохранён —
-  // кнопка «добавил» повторяет ИМЕННО его. Сделал новый ключ — просто присылает.
+  // Не хватает прав: одно сообщение про всё сразу. Ключ сохранён — его проверит
+  // и воркер (`runFreshKeyWatch`), и кнопка; сделал новый — просто присылает.
   const fix = verdict.placeHelp ?? verdict.fixScope;
   if (fix) {
     const game = Boolean(verdict.placeHelp);
     const hidden = verdict.placeHelp === "games_hidden";
-    const help = scopeHelp(fix, "вы");
-    // Кнопка повтора — только по сохранённому ключу заказа: без кода заказа
-    // (прямой заказ) её обработчику не на что опереться.
-    const canRetry = Boolean(verdict.saved && wbCode);
-    const placeRows: QuestButton[][] = [];
-    // «Поправил — проверить» (13.12.2026): ключ остаётся тем же, присылать заново не нужно.
-    if (canRetry) placeRows.push([{ id: QUEST.keyStored, label: "🔄 Поправил — проверить", tone: "positive" }]);
-    if (game && !hidden) {
-      // Подпись ≤ 40 символов: длиннее VK отвергает всю клавиатуру (12.12.2026,
-      // 11.12 — «🖥 Создам игру сам в Studio (нужен компьютер)», 45 символов,
-      // уронила экран целиком, клиент остался без ответа).
-      placeRows.push([{ id: "url", label: "🖥 Создам игру сам (нужен ПК)", url: placeGuideUrl(wbCode, nick) }]);
-    } else {
-      placeRows.push([{ id: "url", label: "📖 Создам пасс сам (инструкция)", url: guideUrlFor(wbCode, nick) }]);
-    }
-    placeRows.push([{ id: QUEST.fork, label: "↩️ Другой способ", tone: "secondary" }]);
+    const help = scopeHelp(fix, "вы", scopes);
+    rows.push([{ id: "url", label: "🔑 Новый ключ — права уже стоят", url: KEY_FORM_URL }]);
+    if (canRetry) rows.push([{ id: storedId, label: "🔄 Поправил — проверить", tone: "positive" }]);
+    rows.push([{ id: "url", label: "📸 Шаги с картинками", url: guideUrlFor(wbCode, nick, "key") }]);
+    rows.push(back);
     const emoji = !game ? "🔧" : hidden ? "🙈" : verdict.placeHelp === "scope_wrong_universe" ? "🔧" : "🆕";
     const title = verdict.placeHelp === "no_universe" ? "У аккаунта ещё нет игры" : verdict.title;
     const rights = keyRightsLines(scopes);
@@ -682,35 +636,41 @@ export function questKeyFailScreen(opts: {
       `${emoji} <b>${title}</b>`,
       ...(rights.length ? ["", ...rights] : []),
       "",
-      help.lead,
-      ...help.steps.map((step, i) => `${i + 1}. ${step}`),
-      ...(help.alt ? ["", help.alt] : []),
+      keyHtml(`${help.what} ${help.missing}`),
       "",
-      canRetry
-        ? "Поправили — жмите «🔄 Поправил — проверить»: ключ останется тем же, присылать его не нужно. Сделали новый ключ — просто пришлите его сюда."
-        : "Поправили — пришлите ключ сюда ещё раз (сделали новый — пришлите новый).",
+      "<b>Проще всего — новый ключ</b> кнопкой ниже: права там уже стоят.",
+      ...keyNumbered(keyLinkSteps("вы").slice(1), keyHtml),
+      "",
+      "<b>Или поправьте этот же:</b>",
+      ...keyNumbered(help.steps, keyHtml),
+      "",
+      `Сохранили — ${
+        !canRetry ? "пришлите ключ сюда ещё раз"
+          // Прямой заказ ещё не оформлен: воркеру нечего к нему привязать.
+          : direct ? "жмите «🔄 Поправил — проверить»"
+          : "жмите «🔄 Поправил — проверить» или просто подождите пару минут: увидим сами и напишем"
+      }.`,
       ...(game
         ? ["", hidden ? `Или пришлите ссылку на свою игру: ${GAME_LINK_HOWTO}` : "Игра всё-таки есть? Пришлите ссылку на неё сюда."]
         : []),
     ];
-    // Не та строка universe — кадр с пометками над текстом (TG; VK — текстом).
-    const needUniverse = fix === "scope_wrong_universe" || universeMissing(scopes) || (game && !hidden);
-    return { text: text.join("\n"), rows: placeRows, ...(needUniverse ? { previewUrl: UNIVERSE_ROW_PICTURE } : {}) };
+    // Как должно получиться — картинкой над текстом (TG; ВК — текстом).
+    return { text: text.join("\n"), rows, previewUrl: KEY_RIGHTS_PICTURE };
   }
   // Ключ годный, нужна только ссылка на игру: кнопка «другой ключ» спорила бы
   // с текстом, который прямо говорит «ключ вводить заново не нужно».
   if (!verdict.needsGameLink) {
-    if (verdict.retry && verdict.saved && wbCode) {
-      // Ключ у нас (сбой Roblox, 12.12.2026): повтор — им же, присылать не нужно.
-      rows.push([{ id: QUEST.keyStored, label: "🔁 Попробовать ещё раз", tone: "positive" }]);
+    if (verdict.retry && canRetry) {
+      // Ключ у нас (сбой Roblox): повтор — им же, присылать не нужно.
+      rows.push([{ id: storedId, label: "🔁 Попробовать ещё раз", tone: "positive" }]);
     } else if (verdict.retry) {
-      rows.push([{ id: QUEST.keyRetry, label: "🔁 Попробовать ещё раз", tone: "positive" }]);
+      rows.push([{ id: newKeyId, label: "🔁 Попробовать ещё раз", tone: "positive" }]);
     } else {
-      rows.push([{ id: QUEST.keyRetry, label: "🔑 Прислать другой ключ", tone: "positive" }]);
+      rows.push([{ id: newKeyId, label: "🔑 Прислать другой ключ", tone: "positive" }]);
     }
   }
-  rows.push([{ id: "url", label: "📖 Создам сам (инструкция)", url: guideUrlFor(wbCode, nick) }]);
-  rows.push([{ id: QUEST.fork, label: "↩️ Другой способ", tone: "secondary" }]);
+  rows.push([{ id: "url", label: "📸 Шаги с картинками", url: guideUrlFor(wbCode, nick, "key") }]);
+  rows.push(back);
 
   // Ключ с другого аккаунта — вопрос, а не ошибка.
   const text = [`${verdict.switchTo ? "🔁" : "❌"} <b>${verdict.title}</b>`, "", verdict.text];

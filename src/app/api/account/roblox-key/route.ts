@@ -15,6 +15,7 @@ import { sendTelegramMessageId } from "@/lib/telegram";
 import { adminTargets } from "../../../../../bots/shared/admin-route";
 import { formatAdminNotice } from "../../../../../bots/shared/notify-format";
 import { MAX_KEY_LEN, looksLikeApiKey } from "../../../../../bots/shared/gamepass-autocreate";
+import { pastedKeyOrRaw } from "../../../../../bots/shared/key-extract";
 import { vkDialogLink } from "../../../../../bots/shared/vk-links";
 
 /**
@@ -82,7 +83,7 @@ export async function POST(req: NextRequest) {
   }
 
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-  const key = typeof body.key === "string" ? body.key.trim() : "";
+  const key = typeof body.key === "string" ? pastedKeyOrRaw(body.key) : "";
   const nick = typeof body.username === "string" ? body.username.trim().replace(/^@/, "") : "";
   // Ссылка на игру — когда по нику игры не видны (закрытый инвентарь).
   const rawGameRef = typeof body.gameRef === "string" ? body.gameRef.slice(0, 500) : "";
@@ -105,7 +106,10 @@ export async function POST(req: NextRequest) {
     // Неудачную попытку не храним: строка с чужим/протухшим ключом в базе
     // ничего не даёт, а удалять её потом некому.
     console.warn(`[account-key] ключ не принят: ${verdict.error}`);
-    return NextResponse.json({ ok: false, error: verdict.error ?? "roblox_error" }, { headers: PRIVATE });
+    return NextResponse.json(
+      { ok: false, error: verdict.error ?? "roblox_error", ...(verdict.keyScopes ? { scopes: verdict.keyScopes } : {}) },
+      { headers: PRIVATE },
+    );
   }
 
   // Ник сохраняем КАНОНИЧЕСКИЙ — тот, которым его пишет сам Roblox. Введённый
@@ -156,6 +160,8 @@ interface AppliedToOrder {
   created: number[];
   /** Машинный отказ Roblox, если создать не вышло. */
   error?: string;
+  /** Права ключа — экран покажет, чего не хватает. */
+  scopes?: string[];
 }
 
 /**
@@ -213,6 +219,7 @@ async function applyToLiveOrder(opts: {
     href,
     created: outcome.created.map((pass) => pass.priceInRobux),
     ...(outcome.error ? { error: outcome.error } : {}),
+    ...(outcome.scopes ? { scopes: outcome.scopes } : {}),
   };
 }
 

@@ -6,6 +6,7 @@ import { C } from "./theme";
 import { copyText } from "./clipboard";
 import { haptic } from "./haptics";
 import { toast } from "./Toast";
+import { GAMEPASS_WRITE, UNIVERSE_WRITE } from "../../../../bots/shared/key-scopes";
 import type { OrderKeyView } from "../../../../bots/shared/order-key-view";
 
 /* ─────────────────────────────────────────────────────────────────────────────
@@ -104,8 +105,8 @@ export default function OrderKeyPanel({ code, token }: { code: string; token: st
       </Row>
       {view.rights && (
         <Row label="Права">
-          <Tick ok={view.rights.gamePass} text="game-passes → write" />
-          <Tick ok={view.rights.universe} text="universe → write" />
+          <Tick ok={view.rights.gamePass} text={GAMEPASS_WRITE} />
+          <Tick ok={view.rights.universe} text={UNIVERSE_WRITE} />
           {view.rights.other.length > 0 && <span style={{ fontSize: 14, color: C.textSecondary }}>ещё: {view.rights.other.join(", ")}</span>}
           <span style={{ fontSize: 14, color: C.textTertiary }}>Roblox, {mskShort(view.rights.checkedAt)}</span>
         </Row>

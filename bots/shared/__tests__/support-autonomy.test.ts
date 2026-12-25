@@ -1,7 +1,6 @@
-import { memoryHints, reminderHelp, reviewNeeded, splitFact } from "../support-autonomy";
+import { memoryHints, reminderHelp, splitFact } from "../support-autonomy";
 import { quality, pendingScreens, candidateFor, type SupportRow } from "../support-quality";
 import { exampleWorthKeeping } from "../support-ai-learn";
-import { type PaAiDecision } from "../pa-ai-support";
 
 const row: SupportRow = { channel: "wb_chat", category: "how_to", action: "escalate", orderCode: "ABC1234", peerKey: "wb:ABC1234",
   createdAt: new Date(0), question: "На планшете ошибка ключа, скрин ABC1234", answer: null, summary: "скрин" };
@@ -13,14 +12,6 @@ test("память переносит признаки без текста, ко
   expect(facts).not.toMatch(/ABC1234|http|SECRET/);
   expect(reminderHelp({ recent: [row], level: 1, nick: null })).toContain("game-passes");
   expect(reminderHelp({ recent: [], level: 1, nick: null })).toBeNull();
-});
-test("разбор без денежных и спорных операций", () => {
-  const d: PaAiDecision = { action: "escalate", category: "how_to", draft: "", reply: "", summary: "" };
-  expect(reviewNeeded(d, "Как сделать пасс?")).toBe(true);
-  expect(reviewNeeded({ ...d, guarded: true }, "Как сделать пасс?")).toBe(false);
-  expect(reviewNeeded({ ...d, category: "refund" }, "Помогите")).toBe(false);
-  expect(reviewNeeded(d, "Нужен оператор")).toBe(false);
-  expect(reviewNeeded(d, "Верните деньги")).toBe(false);
 });
 test("две части учитываются без ложного статуса зачисления", () => {
   const parts = [{ amount: 1500, purchasedAt: new Date() }, { amount: 500, purchasedAt: null }];

@@ -229,6 +229,13 @@ export async function createPassesWithStoredKey(
   // не предлагаем — иначе кнопка повтора крутила бы его по кругу (12.12.2026).
   if (outcome.created.length === 0 && (outcome.error === "bad_key" || outcome.error === "key_disabled")) {
     await markRobloxApiKeyDead(db, stored.id, outcome.error);
+  } else if (outcome.created.length === 0 && outcome.keyScopes) {
+    // Ответ человек видит сразу — ежеминутная проверка (`runFreshKeyWatch`) не
+    // должна через минуту повторить ему то же самое.
+    const now = new Date();
+    await db.robloxApiKey
+      .update({ where: { id: stored.id }, data: { scopes: outcome.keyScopes, introspectedAt: now, lastUsedAt: now } })
+      .catch(() => undefined);
   }
   if (outcome.created.length > 0) {
     await recordAutocreateTrace(db, {

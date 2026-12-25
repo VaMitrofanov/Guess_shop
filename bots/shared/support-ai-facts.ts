@@ -12,12 +12,9 @@
    Любой сбой проверки = строки нет: ИИ ответит как раньше.
    ───────────────────────────────────────────────────────────────────────── */
 
+import { orNullAfter } from "./or-null-after";
 
 const CHECK_TIMEOUT_MS = 7_000;
-
-function withTimeout<T>(p: Promise<T>, ms: number): Promise<T | null> {
-  return Promise.race([p, new Promise<null>((r) => setTimeout(() => r(null), ms))]).catch(() => null);
-}
 
 /** Номер пасса из ссылки или голого ID. */
 export function gamepassIdOf(urlOrId: string | null | undefined): string | null {
@@ -55,8 +52,8 @@ export async function gamepassDiagnosis(urlOrId: string | null | undefined, expe
   // Динамически: модуль Roblox тяжёлый, а чистые функции файла нужны и тестам.
   const { getGamepassDetails, getGamepassProductInfo } = await import("./roblox");
   const [info, details] = await Promise.all([
-    withTimeout(getGamepassProductInfo(id), CHECK_TIMEOUT_MS),
-    withTimeout(getGamepassDetails(id), CHECK_TIMEOUT_MS),
+    orNullAfter(CHECK_TIMEOUT_MS, getGamepassProductInfo(id)),
+    orNullAfter(CHECK_TIMEOUT_MS, getGamepassDetails(id)),
   ]);
   if (!info && !details) return null;
   if (details?.validationSkipped && !info) return null;
@@ -119,7 +116,7 @@ export async function screenshotFact(imageBase64: string, amount: number | null 
   try {
     const ocr = await import("./pending-ocr");
     const buf = Buffer.from(imageBase64, "base64");
-    const text = await withTimeout(ocr.ocrImageBufferText(buf), 20_000);
+    const text = await orNullAfter(20_000, ocr.ocrImageBufferText(buf));
     if (!text) return null;
     const read = ocr.readPendingFromText(text, nick);
     if (!read.labelFound) return null;

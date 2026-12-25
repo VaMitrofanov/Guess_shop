@@ -110,6 +110,8 @@ interface VerifyGamePassKeyOutcome {
   account?: { id: string; name: string; displayName: string; avatarUrl: string | null } | null;
   /** Машинный код: те же, что у создания, плюс `bad_scope_write`. */
   error?: string;
+  /** Права ключа по ответу Roblox. */
+  keyScopes?: string[];
   detail?: string;
 }
 

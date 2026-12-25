@@ -23,7 +23,8 @@
    ───────────────────────────────────────────────────────────────────────── */
 
 import { keyCreateVerdict } from "./gamepass-create-messages";
-import { scopeHelp } from "./no-place";
+import { KEY_VIA_RU, type KeyVia } from "./key-quiet";
+import { keyFixText } from "./key-steps";
 
 /** Причина отложенного ключа, когда заказа ещё нет. */
 export const NO_ORDER_PARK_REASON = "no_order";
@@ -69,38 +70,37 @@ export async function checkKeyWithoutOrder(
 /** Где взять заказ: код WB или покупка прямо в боте (кнопка меню TG и ВК). */
 export const NO_ORDER_WAYS =
   "Заказ с WB — пришлите код с карточки (7 букв и цифр). Купить здесь — кнопка «💎 Купить напрямую» в меню.";
+/** То же для чата поддержки: меню и кнопок в нём нет. */
+export const NO_ORDER_WAYS_SUPPORT =
+  "Заказ с WB — пришлите сюда код с карточки (7 букв и цифр). Купить без WB — в боте @RobloxBankBot, кнопка «💎 Купить напрямую».";
 
 /**
  * Клиенту, когда менеджера нет. `saved` — ключ лёг на клиента, `check` — что
- * сказал Roblox о правах (нет проверки — как раньше, без «права в порядке»).
+ * сказал Roblox о правах (нет проверки — как раньше, без «права в порядке»),
+ * `ways` — где взять заказ в этом канале.
  */
-export function keyNoOrderBuyerText(input: { nick: string | null; saved: boolean; check?: NoOrderKeyCheck }): string {
+export function keyNoOrderBuyerText(input: { nick: string | null; saved: boolean; check?: NoOrderKeyCheck; ways?: string }): string {
+  const ways = input.ways ?? NO_ORDER_WAYS;
   const acc = input.nick ? ` (аккаунт ${input.nick})` : "";
   const check = input.check ?? { kind: "unknown" as const };
   if (check.kind === "dead") return `🔑 ${keyCreateVerdict(check.code).text}`;
   if (!input.saved) {
-    return `🔑 Ключ получили, но заказ к нему пока не нашли.\n\n${NO_ORDER_WAYS} Потом пришлите ключ ещё раз.`;
+    return `🔑 Ключ получили, но заказ к нему пока не нашли.\n\n${ways} Потом пришлите ключ ещё раз.`;
   }
   if (check.kind === "scope") {
-    const help = scopeHelp(check.code, "вы");
-    const gamepassFix = check.code === "bad_scope" || check.code === "bad_scope_write";
     return [
       `🔑 Ключ сохранили${acc}, но в нём не хватает права.`,
       "",
-      help.lead,
-      ...help.steps.map((step, i) => `${i + 1}. ${step}`),
-      // Строка game-pass не та — вторую, universe, клиент часто тоже пропускает:
-      // одной фразой, чтобы не ходить по кругу «добавил одно — просим другое».
-      ...(gamepassFix ? ["", "И проверьте вторую строку — universe → write: она нужна, чтобы создать игру."] : []),
+      keyFixText(check.code),
       "",
-      "Ключ заново присылать не нужно: права проверим сами, когда придёт заказ.",
-      NO_ORDER_WAYS,
+      "Поправите прежний ключ — присылать его заново не нужно: права проверим сами, когда придёт заказ.",
+      ways,
     ].join("\n");
   }
   return [
     `🔑 Ключ сохранили${acc}${check.kind === "ok" ? " — права в порядке" : ""}.`,
     "",
-    `Заказ к нему пока не нашли. ${NO_ORDER_WAYS}`,
+    `Заказ к нему пока не нашли. ${ways}`,
     "",
     "Игру и геймпасс создадим этим ключом сами — второй раз ключ присылать не нужно.",
   ].join("\n");
@@ -110,14 +110,14 @@ const esc = (s: string) => s.replace(/[<>&]/g, (c) => (c === "<" ? "&lt;" : c ==
 
 /** Менеджеру в «Действия» (HTML Telegram), когда клиента ведёт он. */
 export function keyNoOrderAdminText(input: {
-  via: "tg-bot" | "vk-bot";
+  via: KeyVia;
   buyer: string;
   nick: string | null;
   key: string;
   saved: boolean;
 }): string {
   return [
-    `🔑 <b>Ключ без заказа</b> — ${input.via === "tg-bot" ? "TG" : "ВК"} ${esc(input.buyer)}${input.nick ? ` · аккаунт <code>${esc(input.nick)}</code>` : ""}`,
+    `🔑 <b>Ключ без заказа</b> — ${KEY_VIA_RU[input.via]} ${esc(input.buyer)}${input.nick ? ` · аккаунт <code>${esc(input.nick)}</code>` : ""}`,
     "Заказ WB к клиенту не привязан, клиенту бот ответил «ключ получили, менеджер на связи».",
     input.saved
       ? "Ключ сохранён: как только у клиента появится заказ (пришлёт код WB или вы привяжете заказ), пасс создастся сам."

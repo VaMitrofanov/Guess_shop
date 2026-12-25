@@ -6,6 +6,7 @@ import path from "node:path";
  * generic fallback so Telegraf's middleware chain routes correctly.
  */
 
+import { KEY_FORM_BUTTON, KEY_FORM_URL } from "../shared/key-steps";
 import { offerInBot } from "./order-contacts-tg";
 import { CODE_VIAS, notifyOrderWatchers, statusWord } from "../shared/order-contacts";
 import { BIND_STALE_TEXT, bindFailureText, consumeBindToken, parseBindStart } from "../shared/bot-bind";
@@ -38,7 +39,7 @@ import {
 } from "../shared/support-intake";
 import { REVOKED_CODE_REFUSAL, isRevokedCode } from "../shared/wb-code-revocation";
 import { pendingLink, pendingReview, explicitReviewAt, pendingPhotoKind, pendingRejectionReason, pendingReviewRejectReason, linkFailCounts, pendingDirectFlow, pendingDirectPaymentEmail, pendingNickEdit, pendingPaymentDetails, pendingPaymentScreenshot, pendingRobloxNick, pendingApiKey, pendingDirectKey, heldGameKeys, keyOwnerSwitch, keyAsks, keyWaitMisses, questPlans, type LinkFailState, type DirectFlowState, type LinkState } from "./session";
-import { getGamepassDetails, getGamepassProductInfo, purchaseGamepassVerified, getRobuxBalance, resetPurchaseCsrf } from "../shared/roblox";
+import { getGamepassDetails, getGamepassProductInfo, keyOwnerName, purchaseGamepassVerified, getRobuxBalance, resetPurchaseCsrf } from "../shared/roblox";
 import { buildGamepassPurchaseScript, gamepassPageUrl } from "../shared/roblox-purchase-script";
 import { ownedFromSearch, searchGamepassesByNick, type GamepassSearchOutcome } from "../shared/gamepass-search";
 import { parseExperienceRef } from "../shared/roblox-owned-games";
@@ -52,6 +53,7 @@ import {
 import {
   QUEST,
   guideUrlFor,
+  keyManualScreen,
   keyStartScreen,
   planIsReady,
   questForkScreen,
@@ -67,10 +69,9 @@ import {
   hasStoredKeyFor,
   looksLikeApiKey,
 } from "../shared/gamepass-autocreate";
-import { keyCreateSuccessText, keyCreateVerdict, keyParkedVerdict } from "../shared/gamepass-create-messages";
-import { operatorWroteRecently } from "../shared/key-quiet";
+import { keyCreateSuccessText, keyCreateVerdict, keyParkedVerdict, keyStoredVerdict } from "../shared/gamepass-create-messages";
+import { brokenKeyOf, brokenKeyText, pastedKeyOrRaw } from "../shared/key-extract";
 import { BUYOUT_QUEUE_STATUSES, PROBLEM_ORDER_STATUSES, moveOrder, planOrderMove, type OrderMoveDb } from "../shared/order-status";
-import { scopeHelp } from "../shared/no-place";
 import { adminTargets, adminTargetsForNotice, chronicleInChat, groupSafeMarkup, replyToRootFor } from "../shared/admin-route";
 import { parseGamepassRef, parseGamepassUrl } from "../shared/gamepass-id";
 
@@ -98,7 +99,7 @@ import { corridorHoldText, createCorridorOverride, findUnfinishedCorridorOrder, 
 import { resolveWbOrderSource, wbDbsBadgeLine, wbOrderSourceLabel } from "../shared/wb-order-source";
 import { resolveReviewEligibility, reviewIneligibleMessage, REVIEW_BONUS_AMOUNT, REVIEW_BONUS_EXPIRY_DAYS } from "../shared/review-eligibility";
 import { buildCompletedMessages, COMPLETED_IMAGE, COMPLETED_MSG1_BUTTON, completedMsg1Keyboard } from "../shared/completed-messages";
-import { effectExtra, withoutEffectOnError, TG_REACTION, reactionPayload } from "../shared/tg-flair";
+import { copyButton, effectExtra, withoutEffectOnError, TG_REACTION, reactionPayload } from "../shared/tg-flair";
 import { vkUploadMessagePhoto } from "../shared/vk-photo";
 import { readFile } from "node:fs/promises";
 import { checkPendingScreenshot, pendingOkReplyText, isWrongPage, wrongPageReplyText, type PendingCheck } from "../shared/pending-ocr";
@@ -106,8 +107,9 @@ import { PENDING_MENU_BUTTON, PENDING_PAGE_BUTTON, PENDING_PAGE_URL, pendingInfo
 import { codesRecommendation, pendingTimeSuffix, robuxWaitText } from "../shared/robux-wait";
 import { PASS_ID_IMAGE, PASS_ID_IMAGE_CAPTION, passIdHelpText } from "../shared/passid-help";
 import { tryTgAi } from "./tg-ai";
+import { managerActiveTg } from "./manager-on-line";
 import { fetchSupportImage, isConversationalText, SCREENSHOT_OWN_FLOW_RE } from "../shared/support-ai";
-import { KEY_WAIT_MAX_MISSES, STEP_SCREENSHOT_TEXT, keyStepForAi, keyWaitRepromptText, textStepForAi, type TextStep } from "../shared/key-wait";
+import { KEY_WAIT_MAX_MISSES, STEP_SCREENSHOT_TEXT, keyStepForAi, keyWaitOffersStoredRetry, keyWaitRepromptText, textStepForAi, type TextStep } from "../shared/key-wait";
 import { reviewPitchDue, robuxGotCardText } from "../shared/robux-got-card";
 import { GP_HIDDEN_ITEM, STAGE_KEYS, faqContextLines, faqStage, gpPassPrice, personalFaqAnswer, priceLabelSuffix, stageNextLine, type FaqStage } from "../shared/smart-faq";
 import {
@@ -745,8 +747,7 @@ export function registerStart(bot: Telegraf): void {
     // 🔑 `?start=key` — шаги ключа без заказа (13.12.2026, пост «Игру и геймпасс
     // создаём за вас»). Присланный потом ключ бот сохранит за аккаунтом.
     if (rawPayload.toLowerCase() === KEY_START) {
-      // Кадры альбомом над шагами: пост обещает инструкцию с картинками в боте.
-      await sendTgKeyAlbum(ctx);
+      // Первой — ссылка на форму; кадры приложения — по кнопке (`QUEST.keyAlbum`).
       await showQuest(ctx, keyStartScreen());
       return;
     }
@@ -1682,25 +1683,16 @@ async function finishDirectKey(
   ctx: DirectCtx,
   flow: DirectFlowState,
   nick: string,
-  outcome: { created: { gamePassId: number; priceInRobux: number; name?: string }[]; error?: string },
+  outcome: { created: { gamePassId: number; priceInRobux: number; name?: string }[]; error?: string; keyScopes?: string[] | null },
   editTarget?: EditTarget,
 ): Promise<void> {
   if (outcome.created.length === 0) {
-    const verdict = keyCreateVerdict(outcome.error);
-    // «Шаги ниже» в тексте вердикта — шаги и есть ниже (12.12.2026).
-    const fix = verdict.placeHelp ?? verdict.fixScope;
-    const help = fix ? scopeHelp(fix, "вы") : null;
-    const helpText = help
-      ? `\n\n${help.lead}\n${help.steps.map((step, i) => `${i + 1}. ${step}`).join("\n")}\n\nДобавили право — пришлите ключ ещё раз (сделали новый — пришлите новый).`
-      : "";
-    await directShow(ctx, `❌ <b>${verdict.title}</b>\n\n${verdict.text}${helpText}`, {
-      parse_mode: "HTML",
-      ...Markup.inlineKeyboard([
-        [Markup.button.callback(verdict.retry ? "🔁 Попробовать ещё раз" : "🔑 Прислать другой ключ", CB.directKey)],
-        [Markup.button.url("📖 Создам сам (инструкция)", "https://robloxbank.ru/guide?source=direct")],
-        [Markup.button.callback("◀️ Назад", CB.directBack), Markup.button.callback("❌ Отменить", CB.directCancel)],
-      ]),
-    }, editTarget);
+    // Сохранённый ключ не сработал: новый, если его сделают, ждём здесь же.
+    const verdict = keyStoredVerdict(outcome.error);
+    armDirectKey(ctx.from.id, flow, nick);
+    keyAsks.remember(ctx.from.id, verdict);
+    await showQuest(ctx, questKeyFailScreen({ verdict, wbCode: "", nick, scopes: outcome.keyScopes, direct: DIRECT_KEY_BUTTONS }),
+      (text, extra) => directShow(ctx, text, extra, editTarget));
     return;
   }
   const created: OwnedPass[] = outcome.created.map((pass) => ({
@@ -1715,13 +1707,47 @@ async function finishDirectKey(
   await showDirectPlan(ctx, flow, mergeOwned(sameAccount ? flow.owned ?? [] : [], created));
 }
 
+/** Кнопки экрана ключа в прямом заказе: кода и заказа ещё нет, кнопки квеста ВБ не подходят. */
+const DIRECT_KEY_BUTTONS = { key: CB.directKey, retry: CB.directKeyStored, back: CB.directBack };
+
+/** Прямой заказ ждёт ключ: следующий текст — он, а не ник. */
+function armDirectKey(userId: number, flow: DirectFlowState, nick: string) {
+  const targets = directKeyTargets(flow.totalAmount ?? 0);
+  pendingDirectFlow.set(userId, { ...flow, robloxUsername: nick, step: "gamepass" });
+  pendingDirectKey.set(userId, { nick, targets: targets.map((t) => t.price) });
+  return targets;
+}
+
+/**
+ * Прямой заказ сейчас на шаге ключа? Ушли с него кнопкой («Отменить», «Другой
+ * способ») — шаг снимаем: иначе ник дальше разбирался бы как ключ, а после
+ * отмены бот молчал бы на любой текст.
+ */
+function onDirectKeyStep(userId: number): boolean {
+  if (!pendingDirectKey.has(userId)) return false;
+  if (pendingDirectFlow.get(userId)?.step === "gamepass") return true;
+  pendingDirectKey.delete(userId);
+  return false;
+}
+
+/**
+ * Ключ в прямом заказе без кнопки «Сделайте за меня»: ник берём из заказа, а
+ * не назвали — из самого ключа. `false` — создавать нечего (сумма не выбрана
+ * или пасс уже есть), ключ примет общий путь.
+ */
+async function acceptDirectStrayKey(bot: Telegraf, ctx: TgFlowCtx, raw: string): Promise<boolean> {
+  const flow = pendingDirectFlow.get(ctx.from.id);
+  if (!flow?.totalAmount || flow.step === "summary" || !gamepassAutocreateEnabled()) return false;
+  const nick = flow.robloxUsername ?? await keyOwnerName(pastedKeyOrRaw(raw)).catch(() => null);
+  if (!nick) return false;
+  armDirectKey(ctx.from.id, flow, nick);
+  await handleDirectApiKeyInput(bot, ctx, raw);
+  return true;
+}
+
 /** Открыть ветку ключа прямого заказа: эталонный набор под сумму, как у квеста ВБ. */
 async function startDirectKey(ctx: DirectCtx, flow: DirectFlowState): Promise<void> {
-  const targets = directKeyTargets(flow.totalAmount ?? 0);
-  // Ключ придёт обычным текстом — снимаем ожидание ника, иначе длинная
-  // строка уедет в разбор ника («это не похоже на ник»).
-  pendingDirectFlow.set(ctx.from.id, { ...flow, step: "gamepass" });
-  pendingDirectKey.set(ctx.from.id, { nick: flow.robloxUsername!, targets: targets.map((t) => t.price) });
+  const targets = armDirectKey(ctx.from.id, flow, flow.robloxUsername!);
   await showQuest(ctx, questKeyScreen({
     targets,
     wbCode: "",
@@ -2795,7 +2821,14 @@ export function registerText(bot: Telegraf): void {
     // геймпасс».
     // Ключ для ПРЯМОГО заказа: своя ветка, потому что возврат идёт не в квест
     // WB, а в итог прямого заказа (у него нет ни кода, ни заказа в базе).
-    if (!isAdmin && pendingDirectKey.has(ctx.from.id)) {
+    if (!isAdmin && onDirectKeyStep(ctx.from.id)) {
+      // Нашёлся готовый пасс — это ответ на тот же вопрос «чем закрыть заказ».
+      const readyPass = parseGamepassRef(text);
+      if (readyPass) {
+        pendingDirectKey.delete(ctx.from.id);
+        await handleDirectGamepassLink(ctx, readyPass);
+        return;
+      }
       await handleDirectApiKeyInput(bot, ctx, text);
       return;
     }
@@ -2827,7 +2860,8 @@ export function registerText(bot: Telegraf): void {
     // бот перезапустился или поддержка сказала «пришли ключ боту». Раньше ключ
     // уходил в разбор ника/ссылки и получал формат-ошибку, а сам оставался
     // висеть в чате. Теперь заказ берётся из базы, и ключ принимается.
-    if (!isAdmin && !pendingDirectFlow.has(ctx.from.id) && classifyBuyerInput(text).kind === "api_key") {
+    if (!isAdmin && classifyBuyerInput(text).kind === "api_key") {
+      if (await acceptDirectStrayKey(bot, ctx, text)) return;
       await handleStrayApiKey(bot, ctx, text);
       return;
     }
@@ -3358,15 +3392,13 @@ async function sweepStaleOrderState(ctx: any, wbCode: string, text: string): Pro
 
 /** Клавиатура экрана квеста: `url` рисуется ссылкой, остальное — callback'ом. */
 function questKb(screen: QuestScreen) {
-  return Markup.inlineKeyboard(
-    screen.rows.map((row) =>
-      row.map((b) =>
-        b.id === "url" && b.url
-          ? Markup.button.url(b.label, b.url)
-          : Markup.button.callback(b.label, b.id),
-      ),
-    ),
-  );
+  // Кнопку «скопировать» типы Telegraf ещё не знают — собираем клавиатуру сами.
+  const inline_keyboard = screen.rows.map((row) =>
+    row.map((b) =>
+      b.copy ? copyButton(b.label, b.copy)
+        : b.id === "url" && b.url ? { text: b.label, url: b.url }
+        : { text: b.label, callback_data: b.id }));
+  return { reply_markup: { inline_keyboard } };
 }
 
 /**
@@ -3747,7 +3779,7 @@ async function handleTgStepScreenshot(bot: Telegraf, ctx: KeyStepCtx, step: Text
 
 /** Шаг, на котором бот ждёт текст (ключ, ссылку на пасс, ник), — по памяти TG. */
 function textStepOfTg(userId: number): TextStep | null {
-  if (pendingApiKey.has(userId) || pendingDirectKey.has(userId)) return "key";
+  if (pendingApiKey.has(userId) || onDirectKeyStep(userId)) return "key";
   if (pendingRobloxNick.has(userId)) return "nick";
   if (pendingLink.has(userId)) return "pass_link";
   return null;
@@ -3799,28 +3831,6 @@ function tgKeyChannel(bot: Telegraf, ctx: TgFlowCtx & KeyStepCtx): KeyStepChanne
   };
 }
 
-/** Оператор PA писал этому клиенту за последние 3 часа? Кеш 2 минуты. */
-const managerCheck = new Map<number, { at: number; active: boolean }>();
-async function managerActiveTg(tgId: number): Promise<boolean> {
-  const hit = managerCheck.get(tgId);
-  if (hit && Date.now() - hit.at < 120_000) return hit.active;
-  let active = false;
-  try {
-    // Динамически: воркер PA тянет GramJS, а без него бот обязан работать.
-    const { paChatTranscript } = await import("./pa-desk-worker");
-    const turns = await Promise.race([
-      paChatTranscript(String(tgId), 20).catch(() => null),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 6_000)),
-    ]);
-    active = operatorWroteRecently(turns);
-  } catch {
-    active = false;
-  }
-  managerCheck.set(tgId, { at: Date.now(), active });
-  if (managerCheck.size > 2000) managerCheck.delete(managerCheck.keys().next().value as number);
-  return active;
-}
-
 /**
  * «✅ Да, робуксы на <владельца ключа>» (11.12.2026): ник заказа — аккаунт из
  * ключа, тот же ключ — в работу. Сценарий общий с ВК (`flows/key-step.ts`).
@@ -3846,21 +3856,26 @@ async function handleDirectApiKeyInput(bot: Telegraf, ctx: any, raw: string): Pr
   // Ключ ждёт ссылку на игру — см. ту же развилку в `handleApiKeyInput`.
   const heldKey = heldGameKeys.get(ctx.from.id);
   const game = heldKey ? parseExperienceRef(raw) : null;
-  const key = game && heldKey ? heldKey : raw.trim();
+  const key = game && heldKey ? heldKey : pastedKeyOrRaw(raw);
+  const broken = game ? null : brokenKeyOf(raw);
 
+  const asked = keyAsks.get(ctx.from.id);
   const backKb = Markup.inlineKeyboard([
+    ...(asked && keyWaitOffersStoredRetry(asked.ask, asked.saved) ? [[Markup.button.callback("🔄 Поправил — проверить", CB.directKeyStored)]] : []),
+    [Markup.button.url(KEY_FORM_BUTTON, KEY_FORM_URL)],
     [Markup.button.url("📸 Шаги с картинками", "https://robloxbank.ru/guide?source=direct&stage=key")],
     [Markup.button.callback("◀️ Назад", CB.directBack), Markup.button.callback("❌ Отменить", CB.directCancel)],
   ]);
 
-  if (!game && !looksLikeApiKey(key)) {
-    if (isConversationalText(raw) && await tryKeyStepAi(bot, ctx, raw)) return;
+  if (!game && (broken || !looksLikeApiKey(key))) {
+    if (!broken && isConversationalText(raw) && await tryKeyStepAi(bot, ctx, raw)) return;
     if (keyWaitMisses.note(ctx.from.id) >= KEY_WAIT_MAX_MISSES) {
       await handOffKeyStuckTg(bot, ctx, raw, {});
       return;
     }
-    // Повтор — о том, о чём просил последний отказ (`key-wait.ts`).
-    await ctx.reply(keyWaitRepromptText(keyAsks.get(ctx.from.id)?.ask ?? (heldKey ? "game_link" : "key")), { parse_mode: "HTML", ...backKb });
+    // Повтор — что не так с ключом или о чём просил последний отказ (`key-wait.ts`).
+    const reprompt = broken ? escapeHtml(brokenKeyText(broken)) : keyWaitRepromptText(asked?.ask ?? (heldKey ? "game_link" : "key"));
+    await ctx.reply(reprompt, { parse_mode: "HTML", ...backKb });
     return;
   }
   keyWaitMisses.reset(ctx.from.id);
@@ -3900,9 +3915,8 @@ async function handleDirectApiKeyInput(bot: Telegraf, ctx: any, raw: string): Pr
   const verdict = parked ? keyParkedVerdict(outcome.error, { autoRetry: false }) : keyCreateVerdict(outcome.error);
   if (verdict.needsGameLink) heldGameKeys.hold(ctx.from.id, key);
   else heldGameKeys.drop(ctx.from.id);
-  // Кнопки «Поправил — проверить» в прямом заказе нет (нет кода) — повтор без неё.
-  keyAsks.remember(ctx.from.id, { ...verdict, saved: false });
-  await showQuest(ctx, questKeyFailScreen({ verdict, wbCode: "", nick: pending.nick }), edit);
+  keyAsks.remember(ctx.from.id, verdict);
+  await showQuest(ctx, questKeyFailScreen({ verdict, wbCode: "", nick: pending.nick, scopes: outcome.keyScopes, direct: DIRECT_KEY_BUTTONS }), edit);
   if (verdict.placeHelp) await sendPlaceHelpTg(ctx, verdict.placeHelp, { wbCode: null, denomination: null, nick: pending.nick });
 }
 
@@ -5196,6 +5210,14 @@ export function registerCallbacks(bot: Telegraf): void {
     if (data === QUEST.keyStored) {
       await ctx.answerCbQuery("Создаём…").catch(() => {});
       await runStoredKeyCreate(bot, ctx);
+      return;
+    }
+
+    // 📸 Форма не открылась: кадры приложения и шаги руками. Шаг не меняем.
+    if (data === QUEST.keyAlbum) {
+      await ctx.answerCbQuery().catch(() => {});
+      await sendTgKeyAlbum(ctx);
+      await showQuest(ctx, keyManualScreen());
       return;
     }
 

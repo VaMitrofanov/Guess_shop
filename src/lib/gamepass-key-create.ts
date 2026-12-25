@@ -18,6 +18,7 @@ import { prisma } from "@/lib/prisma";
 import { createGamePassViaBridge } from "@/lib/roblox-gamepass-create";
 import { rememberRobloxApiKey } from "@/lib/roblox-api-key-store";
 import { appendOrderAudit } from "@/lib/order-recovery";
+import { withKeyClaim } from "../../bots/shared/key-claim";
 import { parkRobloxKey } from "../../bots/shared/parked-key";
 import { auditGamepassAutocreated, type OrderAuditClient } from "@/lib/order-audit";
 import { MAX_AUTO_PARTS } from "@/lib/gamepass-plan";
@@ -47,6 +48,8 @@ interface KeyCreateOutcome {
   error?: string;
   /** Ключ годный и отложен: применится сам, когда станет можно. */
   parked?: boolean;
+  /** Права ключа по ответу Roblox — экран показывает, что именно отмечено. */
+  scopes?: string[];
 }
 
 /** Отсечь мусор из цен: только целые в разумных пределах, не больше `MAX_TARGETS`. */
@@ -63,7 +66,19 @@ export function sanitizeTargets(raw: unknown): number[] {
  * Первый отказ останавливает набор: причина у всех целей одна, а половина
  * набора лучше нуля — заказ соберётся из созданного и уже выставленного.
  */
-export async function createPassesWithKey(opts: {
+export async function createPassesWithKey(opts: KeyCreateInput): Promise<KeyCreateOutcome> {
+  // Пока человек правил права, исправленный ключ мог найти воркер бота
+  // (`runFreshKeyWatch`): второй набор не создаём. Менеджера не останавливаем —
+  // он знает, что делает.
+  const claimed = await withKeyClaim(
+    prisma,
+    { wbCode: opts.code, ...(opts.via === "admin-key" ? {} : { nick: opts.nick }) },
+    () => createClaimed(opts),
+  );
+  return claimed.kind === "done" ? claimed.value : { created: [], error: claimed.kind };
+}
+
+interface KeyCreateInput {
   key: string;
   nick: string;
   /** Код ВБ, если заказ известен: по нему находится заказ для следа. */
@@ -77,7 +92,9 @@ export async function createPassesWithKey(opts: {
   via?: "site-api-key" | "admin-key";
   /** Имя админа, если ключ вставил он: попадает в заметку, но НЕ в логи. */
   byAdmin?: string | null;
-}): Promise<KeyCreateOutcome> {
+}
+
+async function createClaimed(opts: KeyCreateInput): Promise<KeyCreateOutcome> {
   const created: CreatedPass[] = [];
   let failure: string | undefined;
   let keyScopes: string[] | null = null;
@@ -129,7 +146,7 @@ export async function createPassesWithKey(opts: {
   await recordKeyOutcome(prisma, { via: opts.via === "admin-key" ? "admin" : "site", result: failure ?? "ok", nick: opts.nick, code: opts.code || null });
   // Третий одинаковый отказ подряд у клиента — увед «ключ не выходит» (13.12.2026).
   if (opts.via !== "admin-key") void watchKeyRefusals(prisma as never, { via: "site", result: failure ?? "ok", nick: opts.nick, code: opts.code || null });
-  return failure ? { created, error: failure, ...(parked ? { parked: true } : {}) } : { created };
+  return failure ? { created, error: failure, ...(parked ? { parked: true } : {}), ...(keyScopes ? { scopes: keyScopes } : {}) } : { created };
 }
 
 /**

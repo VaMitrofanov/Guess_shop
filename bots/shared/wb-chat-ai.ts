@@ -8,7 +8,8 @@
    Берём только то, что автоматика не решает сама:
    • заказ с выданным кодом гейта (до выдачи разговор про доставку — человеку);
    • без кода доставки, без пасса в тексте (их разбирает синк);
-   • «где робуксы?» по выкупленному заказу — на него есть точный ответ синка;
+   • «где робуксы?» по выкупленному заказу — точный ответ даёт синк; промолчал
+     (уже отвечал в эти 6 часов, выкуп старше 30 дней) — отвечаем мы;
    • без отмены. Открытая заявка на возврат (27.11.2026) — берём: заказ остаётся
      в очереди (заявка — только пометка), ИИ отвечает по этапу и предлагает
      отменить заявку, если робуксы нужны.
@@ -17,18 +18,22 @@
      следом ИИ отвечал «снимок не прикрепился». Теперь свежая картинка из
      последних сообщений покупателя качается из WB и идёт модели.
 
+   Где отвечаем: у покупателя есть бот — первый ответ на заказ уходит туда, в
+   чат WB — короткая отсылка; пишет в WB снова — отвечаем в WB.
+
    Режимы (`/support_mode wb on|dry|off`): dry — только карточка «бот ответил
-   бы», on — отвечает в чат WB сам, проблемы — в нить заказа с черновиком.
-   Сбой модели в режиме on — обычное «сообщение покупателя» админам, как до ИИ.
+   бы», on — отвечает сам, проблемы — в нить заказа с черновиком. Сбой модели в
+   режиме on — обычное «сообщение покупателя» админам, как до ИИ.
    ───────────────────────────────────────────────────────────────────────── */
 
-import { CATEGORY_RU, guardDecision, plain, workerDecides } from "./pa-ai-support";
+import { CATEGORY_RU, fitsWbChat } from "./pa-ai-support";
 import { downloadBuyerChatImage } from "./wb-delivery-api";
-import { screenshotFact } from "./support-ai-facts";
-import { decideSupport, supportChannelMode, type SupportTurn } from "./support-ai";
+import { supportChannelMode, type SupportTurn } from "./support-ai";
 import { loadSupportCustomer } from "./support-ai-context";
+import { askWorker } from "./support-ai-decide";
 import { findGamepassRefsInChatText } from "./wb-chat-gamepass";
-import { containsSecretToken } from "./wb-delivery-crypto";
+import { containsSecretToken, redactWbChatText } from "./wb-delivery-crypto";
+import { wbChatSafeText } from "./wb-gate-link";
 import { isArrivalQuestion } from "./robux-eta";
 import { dbsRef } from "./wb-dbs-thread";
 import { identityLinesFor } from "./buyer-identity";
@@ -40,7 +45,8 @@ import { type CardRef, closeAiCards, manualMode, manualRow, sendAiEscalationCard
 import { mskTime } from "./notify-format";
 import { searchGamepassesByNick, type GamepassSearchOutcome } from "./gamepass-search";
 import { passPriceFor } from "./wb-question-templates";
-import { redirectWbBuyerToBot } from "./wb-chat-key";
+import { type BotChannel, answerInBuyerBot, wbBuyerBot } from "./wb-chat-key";
+import { orNullAfter } from "./or-null-after";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = any;
@@ -70,12 +76,10 @@ export function wbChatTextForAi(text: string | null | undefined, nmId?: number |
  */
 export async function wbChatAiTakesOver(
   db: Db,
-  order: { wbCodeId?: string | null; cancelledAt: Date | null; claimOpenedAt?: Date | null; nmId?: number | null },
+  order: { wbCodeId?: string | null; cancelledAt: Date | null; nmId?: number | null },
   text: string,
 ): Promise<boolean> {
-  if (!order.wbCodeId || order.cancelledAt) return false;
-  // Заявка открыта — синк молчит про «где робуксы» сам, ответит ИИ (27.11.2026).
-  if ((!order.claimOpenedAt && isArrivalQuestion(text)) || !wbChatTextForAi(text, order.nmId)) return false;
+  if (!order.wbCodeId || order.cancelledAt || !wbChatTextForAi(text, order.nmId)) return false;
   return (await supportChannelMode(db, "wb_chat")) === "on";
 }
 
@@ -157,12 +161,32 @@ export function buyerTailText(history: SupportTurn[]): string {
 export const HUMAN_TAKEOVER_MS = 2 * 3600_000;
 export const HUMAN_SILENT_FALLBACK_MS = 20 * 60_000;
 
-const norm = (t: string) => t.replace(/\s+/g, " ").trim().slice(0, 60).toLowerCase();
+/* Лента WB хранит наш текст уже без кода заказа и с другими кавычками — ответ
+   из журнала приводим к тому же виду, иначе ИИ не узнаёт сам себя. */
+export const sentTextKey = (t: string) => redactWbChatText(wbChatSafeText(t)).replace(/\s+/g, " ").trim().slice(0, 60).toLowerCase();
 
-/** Автотексты, которые шлёт не человек: синк, заглушка, уведомления о выкупе. */
+/* 🤖 Автотексты: синк, напоминания, ответы на ключ и пасс, служебная строка WB.
+   Не узнали — ИИ решает, что чат ведёт человек, и два часа только предлагает
+   ответ: за 30 дней так молчал 16 раз. Новый автотекст в чат WB — сюда же, его
+   ловит тест `wb-auto-texts.test.ts`. Голую ссылку на инструкцию вставляют
+   операторы, её здесь быть не должно. */
+const AUTO_SELLER_RE = new RegExp(`^(?:${[
+  "Чат с покупателем по товару",
+  // Код доставки и ссылка на заказ.
+  "Здравствуйте! Доставка онлайн", "(?:Здравствуйте! )?Для успешного получения", "Здравствуйте! Для (?:этого )?заказа", "Здравствуйте! Курьера не будет",
+  "Спасибо, код доставки получ", "Мы получили ваш код", "К сожалению, этот код доставки", "Код вашего заказа",
+  // Напоминания.
+  "Напоминаем: ваш", "Ваши? .{1,20} (?:всё ещё|по-прежнему)", "Вы начали получение",
+  "Если ключ не сохраняется", "Если пасс уже создан, откройте", "Начнём с ника Roblox", "Если создать пасс вручную",
+  // Ключ, пасс, отсылка в бот.
+  "🔑 ", "💬 Ответили вам в чате бота", "Геймпасс принят", "Все геймпассы приняты", "Принято ✅", "Этот геймпасс уже приняли", "Геймпасс \\d+: ", "Нужен геймпасс за",
+  // После выкупа.
+  "Ваш заказ выполнен", "Здравствуйте! По вашему заказу:", "Робуксы за заказ на",
+].join("|")})`);
+
+/** Текст в чат WB послал не человек. */
 export function isAutoSellerText(text: string): boolean {
-  return isHoldingText(text)
-    || /^(Здравствуйте! Доставка онлайн|Здравствуйте! Для успешного получения|Спасибо, код доставки получен|Ваш заказ выполнен|Код вашего заказа|🔑 )/.test(text.trim());
+  return isHoldingText(text) || AUTO_SELLER_RE.test(text.trim());
 }
 
 export interface SellerMsg { text: string; sentAt: Date; local: boolean; viaTg?: boolean }
@@ -174,11 +198,11 @@ export interface SellerMsg { text: string; sentAt: Date; local: boolean; viaTg?:
  */
 export function isHumanSellerMsg(m: SellerMsg, bot: Set<string>): boolean {
   if (m.local) return !!m.viaTg;
-  return !isAutoSellerText(m.text) && !bot.has(norm(m.text));
+  return !isAutoSellerText(m.text) && !bot.has(sentTextKey(m.text));
 }
 
 export function botTextSet(texts: Array<string | null | undefined>): Set<string> {
-  return new Set(texts.filter((t): t is string => !!t).map(norm));
+  return new Set(texts.filter((t): t is string => !!t).map(sentTextKey));
 }
 
 /** Последняя реплика человека за окно (2 ч) — или null. */
@@ -317,6 +341,35 @@ export function nickFactLine(o: GamepassSearchOutcome): string {
   return `Проверка ника: ${name}, но пасса за ${o.expectedPrice} R$ поиском не видно. В черновике: попроси создать пасс ценой ${o.expectedPrice} R$ (если уже создан — просто прислать ссылку на него или его ID). НЕ пиши, что плейс должен быть публичным: по ссылке/ID выкупаем и из закрытого.`;
 }
 
+/** Синк уже ответил про Pending на это сообщение — эхо ответа из WB могло ещё не прийти. */
+async function etaAnswered(db: Db, orderId: string, since: Date): Promise<boolean> {
+  const row = await db.wbMarketplaceEvent.findFirst({
+    where: { marketplaceOrderId: orderId, type: "ROBUX_ETA_ANSWERED", createdAt: { gte: since } }, select: { id: true },
+  }).catch(() => null);
+  return Boolean(row);
+}
+
+const BOT_LOG = { tg: "tg_bot", vk: "vk_bot" } as const;
+
+/** Где отвечать: первый раз на заказ — в боте покупателя, дальше — там, где он пишет. */
+async function whereToAnswer(db: Db, orderId: string, code: string): Promise<{ bot: BotChannel | null; note: string | null }> {
+  const called = await db.wbMarketplaceEvent.findFirst({
+    where: { marketplaceOrderId: orderId, type: "WB_TO_BOT" }, orderBy: { createdAt: "desc" }, select: { payload: true },
+  });
+  if (called) {
+    const told = (called.payload as { answer?: string } | null)?.answer;
+    return {
+      bot: null,
+      note: `Раньше мы ${told ? `ответили этому человеку в чате бота: «${told.slice(0, 600)}»` : "звали этого человека в чат бота"}. Он продолжает писать сюда — отвечай здесь, по сути, и в бот больше не отправляй.`,
+    };
+  }
+  const bot = await wbBuyerBot(db, code);
+  return {
+    bot,
+    note: bot ? "Вопрос задан в чате заказа на Wildberries (переписка ниже — оттуда), а твой ответ человек прочтёт здесь, в боте. «Выше в этом чате» и «по ссылке выше» не пиши — веди кнопками бота." : null,
+  };
+}
+
 export async function runWbChatAiSweep(db: Db, now = Date.now()): Promise<{ seen: number; replied: number; escalated: number; dry: number }> {
   const out = { seen: 0, replied: 0, escalated: 0, dry: 0 };
   const mode = await supportChannelMode(db, "wb_chat");
@@ -349,18 +402,9 @@ export async function runWbChatAiSweep(db: Db, now = Date.now()): Promise<{ seen
     if (!wbChatTextForAi(text, order.nmId)) continue;
     const ref = await dbsRef(db, order.id, order.wbOrderId);
     if (!ref.code) continue;
-    // Есть бот TG/ВК — разговор туда, а не в чат WB (владелец 29.11.2026).
-    if (mode === "on" && await redirectWbBuyerToBot(db, { marketplaceOrderId: order.id, wbCode: ref.code, reason: "message", quote: text }).catch(() => false)) {
-      await db.wbMarketplaceEvent.upsert({
-        where: { idempotencyKey: key },
-        create: { marketplaceOrderId: order.id, type: "AI_CHAT_TO_BOT", idempotencyKey: key, actor: "wb-chat-ai", payload: {} },
-        update: {},
-      }).catch(() => undefined);
-      out.replied++;
-      continue;
-    }
-    const { context, orders } = await loadSupportCustomer(db, { wbCodes: [ref.code], name: order.buyerName });
-    if (!order.claimOpenedAt && isArrivalQuestion(text) && orders[0]?.status === "COMPLETED") continue;
+    const customer = await loadSupportCustomer(db, { wbCodes: [ref.code], name: order.buyerName, history: true });
+    const { orders } = customer;
+    if (isArrivalQuestion(text) && orders[0]?.status === "COMPLETED" && await etaAnswered(db, order.id, last.sentAt)) continue;
     out.seen++;
 
     const chat = events.filter((e) => e.chatId === last.chatId);
@@ -383,18 +427,21 @@ export async function runWbChatAiSweep(db: Db, now = Date.now()): Promise<{ seen
     const imageId = latestBuyerImageId(wbEvents, last.chatId);
     const image = imageId ? await downloadBuyerChatImage(imageId) : null;
     if (imageId && !image) console.warn(`[wb-chat-ai] картинка ${ref.code} не скачалась — отвечаем по тексту`);
-    const ocrLine = image ? await screenshotFact(image.data, orders[0]?.amount, orders[0]?.robloxUsername) : null;
     const hintLine = replyHint(history.map((t) => ({ ...t, text: t.text.replace(/^\[менеджер\] /, "") })), ref.code);
     const hintNick = hintLine ? nickFromReply(history.map((t) => ({ ...t, text: t.text.replace(/^\[менеджер\] /, "") })), ref.code) : null;
     const nickLine = hintNick && orders[0]?.amount
-      ? await Promise.race([
-          searchGamepassesByNick(hintNick, passPriceFor(orders[0].amount)).then(nickFactLine),
-          new Promise<null>((r) => setTimeout(() => r(null), 25_000)),
-        ]).catch(() => null)
+      ? await orNullAfter(25_000, searchGamepassesByNick(hintNick, passPriceFor(orders[0].amount)).then(nickFactLine))
       : null;
-    const notStartedLine = notStartedFact(ref.code, orders.length);
-    const fullContext = [context, notStartedLine, ocrLine, leadLine, hintLine, nickLine].filter(Boolean).join("\n");
-    const raw = await decideSupport({ channel: "wb_chat", context: fullContext, turns: history, writableCodes: mode === "on" && !lead.led ? [ref.code] : [], ...(image ? { image } : {}) });
+    // Чат ведёт человек — в бот не зовём: разговор идёт здесь.
+    const place = mode === "on" && !lead.led
+      ? await whereToAnswer(db, order.id, ref.code).catch(() => ({ bot: null, note: null }))
+      : { bot: null, note: null };
+    const d = await askWorker({
+      channel: place.bot ? BOT_LOG[place.bot.kind] : "wb_chat", customer, turns: history, text: asked, orderCode: ref.code,
+      notes: [notStartedFact(ref.code, orders.length), leadLine, hintLine, nickLine, place.note],
+      writableCodes: mode === "on" && !lead.led ? [ref.code] : [],
+      image: image ?? undefined, humanLeads: lead.led,
+    });
     const mark = (type: string, payload: Record<string, unknown>) =>
       db.wbMarketplaceEvent.upsert({
         where: { idempotencyKey: key },
@@ -403,69 +450,67 @@ export async function runWbChatAiSweep(db: Db, now = Date.now()): Promise<{ seen
       });
     const who = await identityLinesFor(db, order.id).catch(() => [] as string[]);
 
-    if (!raw || raw === "out_of_money") {
+    if (!d || d === "out_of_money") {
       if (mode === "on") notifyDbsBuyerMessage(ref, asked, who);
-      await mark("AI_CHAT_FAILED", { reason: raw ?? "no_answer" });
+      await mark("AI_CHAT_FAILED", { reason: d ?? "no_answer" });
       continue;
     }
-    const guardOpts = {
-    completedOnly: orders.length === 1 && orders[0].status === "COMPLETED" && !orders[0].heldAt,
-      greeted: history.some((t) => t.role === "assistant"),
-      known: `${context}\n${history.map((t) => t.text).join("\n")}`,
-    };
-    const guarded = guardDecision(raw, text, "wb_chat", guardOpts);
-    // 🤖 Воркер отвечает сам вместо передачи (`workerDecides`), если чат не ведёт человек.
-    const decided = lead.led ? guarded : workerDecides(guarded, text, "wb_chat", guardOpts);
     // Человек ведёт чат — ответ воркера становится предложением с кнопкой.
-    const d = lead.led && decided.action === "reply"
-      ? { ...decided, action: "escalate" as const, draft: decided.reply, summary: decided.summary || "" }
-      : decided;
-    const record = (failure?: string) => aiLogRecord(db, {
-      channel: "wb_chat", action: failure ? "escalate" : d.action, mode: mode as "on" | "dry", category: d.category,
-      peerKey: `wb:${ref.code}`, orderCode: ref.code,
-      question: asked, answer: failure ? null : d.action === "reply" ? plain(d.reply) : d.draft || null, summary: failure || d.summary || null, tone: raw.tone ?? null,
+    const suggested = lead.led && d.action === "reply";
+    const action = suggested ? "escalate" as const : d.action;
+    // Писали для бота, а отправлять в WB: ссылку на другую площадку там нельзя.
+    const draft = suggested ? d.reply : place.bot && !fitsWbChat(d.draft) ? "" : d.draft;
+    const record = (entry: { failure?: string; inBot?: BotChannel } = {}) => aiLogRecord(db, {
+      channel: entry.inBot ? BOT_LOG[entry.inBot.kind] : "wb_chat", action: entry.failure ? "escalate" : action, mode: mode as "on" | "dry", category: d.category,
+      // Ответили в боте — запись ведём там же: бот продолжит разговор с этого места.
+      peerKey: entry.inBot ? `${entry.inBot.kind}:${entry.inBot.id}` : `wb:${ref.code}`, orderCode: ref.code,
+      question: asked, answer: entry.failure ? null : action === "reply" ? d.reply : draft || null, summary: entry.failure || d.summary || null, tone: d.tone ?? null,
     });
-    if (mode === "dry" || d.action !== "reply") void record();
+    if (mode === "dry" || action !== "reply") void record();
 
     if (mode === "dry") {
-      if (d.action !== "ignore") {
+      if (action !== "ignore") {
         notifyDbsAiEscalation(ref, {
           text: asked,
-          summary: d.action === "reply" ? `🧪 тест — бот ответил бы сам: ${plain(d.reply)}` : `🧪 тест — бот передал бы вам: ${d.summary}`,
-          draft: d.action === "escalate" ? d.draft : "",
+          summary: action === "reply" ? `🧪 тест — бот ответил бы сам: ${d.reply}` : `🧪 тест — бот передал бы вам: ${d.summary}`,
+          draft: action === "escalate" ? draft : "",
           category: CATEGORY_RU[d.category],
         }, who);
         out.dry++;
       }
-      await mark("AI_CHAT_DRY", { action: d.action, category: d.category });
+      await mark("AI_CHAT_DRY", { action, category: d.category });
       continue;
     }
 
-    if (d.action === "reply") {
-      const sent = await notifyBuyerViaWbChat(db, ref.code, plain(d.reply), { skipIfClaimOpen: false });
+    if (action === "reply") {
+      const inBot = place.bot;
+      if (inBot && !(await answerInBuyerBot(db, { marketplaceOrderId: order.id, wbCode: ref.code, bot: inBot, asked, reply: d.reply }))) {
+        console.warn(`[wb-chat-ai] ${ref.code}: бот не доставил ответ — на следующем проходе ответим в чате WB`);
+        continue;
+      }
+      const sent = inBot ? { sent: true as const } : await notifyBuyerViaWbChat(db, ref.code, d.reply, { skipIfClaimOpen: false });
       if (sent.sent) {
-        void record();
+        void record(inBot ? { inBot } : {});
         out.replied++;
         await closeAiCards(db, order.id, `🤖 ответил воркер ${mskTime(new Date(now))}`);
         void aiLogCard(db, [
-          `🤖 <b>Чат WB: ответил сам</b> · ${CATEGORY_RU[d.category]}`,
+          `🤖 <b>Чат WB: ответил ${inBot ? "в боте" : "сам"}</b> · ${CATEGORY_RU[d.category]}`,
           `👤 ${escapeHtml(order.buyerName ?? "покупатель")} · чат WB`,
           `📦 ${ref.code}${orders[0] ? ` · ${orders[0].amount} R$ · ${orders[0].status}` : ""}`,
           "",
           `💬 «${escapeHtml(asked.slice(0, 600))}»`,
           "",
-          `🤖 ${escapeHtml(plain(d.reply))}`,
+          `🤖 ${escapeHtml(d.reply)}`,
         ].join("\n"), { silent: true, keyboard: [manualRow(order.id, false)] });
-        await mark("AI_CHAT_REPLIED", { category: d.category });
+        await mark(inBot ? "AI_CHAT_TO_BOT" : "AI_CHAT_REPLIED", { category: d.category });
         continue;
       }
-      void record("Ответ ИИ не ушёл в WB");
-      notifyDbsAiEscalation(ref, { text: asked, summary: `Ответ не ушёл в чат WB (${sent.reason ?? "ошибка"}) — отправьте сами`, draft: plain(d.reply), category: CATEGORY_RU[d.category] }, who);
+      void record({ failure: "Ответ ИИ не ушёл в WB" });
+      notifyDbsAiEscalation(ref, { text: asked, summary: `Ответ не ушёл в чат WB (${sent.reason ?? "ошибка"}) — отправьте сами`, draft: d.reply, category: CATEGORY_RU[d.category] }, who);
       await mark("AI_CHAT_SEND_FAILED", { reason: sent.reason ?? null });
       continue;
     }
-    if (d.action === "escalate") {
-      const draft = plain(d.draft || "").trim();
+    if (action === "escalate") {
       const prior = await db.wbMarketplaceEvent.findFirst({
         where: { marketplaceOrderId: order.id, type: "AI_CHAT_ESCALATED", createdAt: { gte: new Date(now - 24 * 3600000) } },
         orderBy: { createdAt: "desc" }, select: { payload: true },
@@ -494,7 +539,7 @@ export async function runWbChatAiSweep(db: Db, now = Date.now()): Promise<{ seen
       }
       await mark("AI_CHAT_ESCALATED", {
         category: d.category, draft: draft || null, code: ref.code, cards, count, sendKey: last.wbEventId,
-        humanLed: lead.led && !lead.manual && !!draft && decided.action === "reply",
+        humanLed: suggested && !lead.manual && !!draft,
       });
       continue;
     }

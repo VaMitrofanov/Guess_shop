@@ -22,7 +22,7 @@ import { searchGamepassesByNick } from "../shared/gamepass-search";
 
 
 import { runWbTokenWatch } from "../shared/wb-token-watch";
-import { runParkedKeySweep } from "../shared/parked-key";
+import { runFreshKeyWatch, runParkedKeySweep, type ParkedSweepDeps } from "../shared/parked-key";
 import { runGpAutopickup } from "../shared/gp-autopickup";
 import { sendBuyerAnywhere } from "../shared/wb-chat-key";
 import { runBuyerContactSweep } from "../shared/buyer-contact-sweep";
@@ -36,6 +36,7 @@ import { adminTargets, type AdminTopic } from "../shared/admin-route";
 import { flushPaOutbox, paDeskClient, paDeskMode, runPaDeskSweep } from "./pa-desk-worker";
 import { applyPaQuickPlan, dumpPaQuickReplies, syncPaQuickReplies } from "./pa-quick-replies";
 import { runWbChatAiSweep } from "../shared/wb-chat-ai";
+import { managerActiveTg } from "./manager-on-line";
 import { startPaDigest, startSilentWeekly } from "./pa-group";
 import { rbxrubyTick } from "../shared/codes-bot-api";
 
@@ -202,6 +203,12 @@ export async function runGpWatchTick(bot: Telegraf): Promise<void> {
 // Scheduling
 // ─────────────────────────────────────────────────────────────────────────────
 
+/** В ВК диалог ведёт человек: пауза бота лежит в базе (`bots/vk/support-pause.ts`). */
+async function vkDialogPaused(vkId: string): Promise<boolean> {
+  const user = await db.user.findUnique({ where: { vkId }, select: { supportPausedUntil: true } });
+  return Boolean(user?.supportPausedUntil && user.supportPausedUntil > new Date());
+}
+
 export function startAutoWorkers(bot: Telegraf): void {
   // Пустой баланс ИИ — проба раз в 20 минут, «снова отвечает» само (13.12.2026).
   if (process.env.ANTHROPIC_API_KEY?.trim()) {
@@ -228,7 +235,7 @@ export function startAutoWorkers(bot: Telegraf): void {
 
   // 🔑 Отложенные ключи (27.11.2026): годный ключ, упёршийся в «нет игры» или
   // сбой, применяется сам, как только станет можно (`parked-key.ts`).
-  const parkedKeys = () => runParkedKeySweep(db, {
+  const keyDeps: ParkedSweepDeps = {
     // Нет бота или он не дошёл (вход через VK ID без диалога) — чат WB (29.11.2026).
     sendBuyer: async (user, text, wbCode) => { await sendBuyerAnywhere(db, user, text, wbCode); },
     alertAdmins: (html) => alertAdmins(html),
@@ -240,10 +247,29 @@ export function startAutoWorkers(bot: Telegraf): void {
         creatorName: order.robloxUsername ?? undefined, viaKey: true, heldReason: opts.heldReason,
       });
     },
-  }).then((r) => { if (r.applied || r.stale || r.expired) console.log("[parked-key]", JSON.stringify(r)); })
+  };
+  const parkedKeys = () => runParkedKeySweep(db, keyDeps)
+    .then((r) => { if (r.applied || r.stale || r.expired) console.log("[parked-key]", JSON.stringify(r)); })
     .catch((e) => console.error("[parked-key] tick:", e));
   setTimeout(parkedKeys, 180_000);
   setInterval(parkedKeys, 60 * 60 * 1000);
+
+  // 🔑 Права поправили у того же ключа — видим за минуту (25.12.2026): отказ
+  // обещает «просто подождите пару минут: увидим сами и напишем».
+  let freshKeysRunning = false;
+  const freshKeys = () => {
+    if (freshKeysRunning) return;
+    freshKeysRunning = true;
+    runFreshKeyWatch(db, {
+      ...keyDeps,
+      managerOnLine: async (user) => (user.tgId ? managerActiveTg(Number(user.tgId)) : user.vkId ? vkDialogPaused(user.vkId) : false),
+    })
+      .then((r) => { if (r.applied || r.nudged) console.log("[fresh-key]", JSON.stringify(r)); })
+      .catch((e) => console.error("[fresh-key] tick:", e instanceof Error ? e.message : e))
+      .finally(() => { freshKeysRunning = false; });
+  };
+  setTimeout(freshKeys, 100_000);
+  setInterval(freshKeys, 60 * 1000);
 
   // Срок токена WB: раз в час, первый прогон через 2 минуты после старта
   // (01.11.2026 токен истёк молча — бот 7 часов не видел заказы DBS).

@@ -42,7 +42,8 @@ import {
   setupBotProfile,
 } from "./handlers";
 import { registerAdminHubs, setupMenuButton } from "./admin";
-import { registerPaBusiness } from "./pa-business";
+import { flushPaQuestions, registerPaBusiness } from "./pa-business";
+import { flushTgAi } from "./tg-ai";
 import { registerCodesShop } from "./codes-shop";
 import { registerGiveaways } from "./giveaways";
 import { startReviewReminderCron } from "./crons";
@@ -157,6 +158,13 @@ if (disablePolling) {
   }
 }
 
-// Перед остановкой — шаги клиентов в базу (не дольше 3 с), потом стоп.
-process.once("SIGINT",  () => { console.log("[TG] Stopping…"); void saveSteps().finally(() => bot.stop("SIGINT"));  });
-process.once("SIGTERM", () => { console.log("[TG] Stopping…"); void saveSteps().finally(() => bot.stop("SIGTERM")); });
+// Перед остановкой — шаги клиентов в базу (не дольше 3 с), потом стоп. Вопросы,
+// на которые ИИ ещё не ответил (ждал, пока человек допишет), после рестарта
+// пропадут — отвечаем сейчас, остановку опроса не задерживая.
+function stop(signal: "SIGINT" | "SIGTERM"): void {
+  console.log("[TG] Stopping…");
+  void Promise.all([flushPaQuestions(), flushTgAi()]);
+  void saveSteps().finally(() => bot.stop(signal));
+}
+process.once("SIGINT",  () => stop("SIGINT"));
+process.once("SIGTERM", () => stop("SIGTERM"));

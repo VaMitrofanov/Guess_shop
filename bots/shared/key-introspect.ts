@@ -22,11 +22,7 @@
    ───────────────────────────────────────────────────────────────────────── */
 
 import { createHash } from "node:crypto";
-
-export interface KeyScope {
-  name: string;
-  operations: string[];
-}
+import { keyComplete, keyScopeFacts, type KeyScope, type KeyScopeFacts } from "./key-scopes";
 
 export type KeyIntrospection =
   | { status: "ok"; userId: string | null; scopes: KeyScope[] }
@@ -64,7 +60,13 @@ export function parseIntrospection(httpStatus: number, body: unknown): KeyIntros
   return { status: "ok", userId, scopes };
 }
 
-/** Спросить Roblox. Ключ не логируется; в кеше лежит только хеш ключа. */
+/**
+ * Спросить Roblox. Ключ не логируется; в кеше лежит только хеш ключа.
+ *
+ * Помним две минуты только ключ, у которого оба права на месте. Остальные ответы
+ * не запоминаем: человек правит права тому же ключу и сразу жмёт «проверить», а
+ * из кеша слышал прежний отказ — до 29 попыток подряд (25.12.2026).
+ */
 export async function introspectApiKey(
   apiKey: string,
   fetchImpl: typeof fetch = fetch,
@@ -87,46 +89,9 @@ export async function introspectApiKey(
   } catch {
     value = { status: "network" };
   }
-  // «Не дозвонились» не кешируем: следующий вызов спросит снова.
-  if (value.status !== "network") cache.set(id, { at: Date.now(), value });
+  if (value.status === "ok" && keyComplete(factsOf(value))) cache.set(id, { at: Date.now(), value });
   if (cache.size > 500) cache.delete(cache.keys().next().value as string);
   return value;
-}
-
-export interface KeyScopeFacts {
-  /** Есть `game-pass:write` — пасс создать можно. */
-  gpWrite: boolean;
-  /** Есть `game-pass:read` (без write — «отмечена не та строка»). */
-  gpRead: boolean;
-  /** Выбран `legacy-game-passes` (он не умеет ничего). */
-  gpLegacy: boolean;
-  /** Есть `universe:write` — игру создать можно. */
-  universeWrite: boolean;
-  /** Похожие на universe, но не те строки: legacy-universes, universe.commerce-product… */
-  wrongUniverse: string[];
-  /** Для админа: «game-pass:write, universe:write». */
-  summary: string;
-}
-
-const isGamePass = (name: string) => /^game-?pass(es)?$/i.test(name);
-const isUniverse = (name: string) => /^universes?$/i.test(name);
-
-export function keyScopeFacts(scopes: KeyScope[]): KeyScopeFacts {
-  const has = (pred: (n: string) => boolean, op: string) =>
-    scopes.some((s) => pred(s.name) && s.operations.includes(op));
-  const wrongUniverse = scopes
-    .filter((s) => /universe/i.test(s.name) && !isUniverse(s.name))
-    .map((s) => s.name);
-  return {
-    gpWrite: has(isGamePass, "write"),
-    gpRead: has(isGamePass, "read"),
-    gpLegacy: scopes.some((s) => /^legacy-game-?pass/i.test(s.name)),
-    universeWrite: has(isUniverse, "write"),
-    wrongUniverse: [...new Set(wrongUniverse)],
-    summary: scopes.length
-      ? scopes.map((s) => `${s.name}:${s.operations.join("+") || "—"}`).join(", ")
-      : "прав нет",
-  };
 }
 
 /** Факты о правах — только когда Roblox точно ответил списком. */

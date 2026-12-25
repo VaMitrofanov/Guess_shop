@@ -85,7 +85,8 @@ export function parseSupportAiRequest(raw: unknown): SupportAiRequest | null {
   const writableCodes = Array.isArray(r.writableCodes)
     ? r.writableCodes.filter((v): v is string => typeof v === "string" && /^[A-Z0-9-]{6,40}$/i.test(v)).slice(0, 5)
     : [];
-  return { channel: r.channel, writableCodes, context: r.context.slice(0, 6000), turns, image };
+  // Обрезка снизу съедала конец данных: шаг в боте и сумму со скриншота.
+  return { channel: r.channel, writableCodes, context: r.context.slice(0, 20_000), turns, image };
 }
 
 // ── Режимы каналов ──────────────────────────────────────────────────────────
@@ -136,30 +137,59 @@ export function isConversationalText(text: string): boolean {
 }
 
 /**
- * ⏳ Склейка подряд идущих сообщений (27.11.2026): покупатель пишет
- * «здравствуйте» / «у меня проблема» / «робуксы не пришли» тремя сообщениями —
- * отвечаем один раз, на всё сразу. Запускается последний вызов за `ms`.
- * Не ждёт внутри обработчика бота: иначе стоял бы весь поток апдейтов.
+ * ⏳ Серия сообщений одного человека (27.11.2026): покупатель пишет «здравствуйте» /
+ * «у меня проблема» / «робуксы не пришли» тремя сообщениями — отвечаем один раз,
+ * на всё сразу, через `ms` после последнего. Ждём не в обработчике бота: иначе
+ * стоял бы весь поток апдейтов.
  */
 export const AI_DEBOUNCE_MS = 15_000;
-export class Debouncer {
-  private seq = new Map<string, number>();
-  schedule(key: string, ms: number, fn: () => Promise<void>): void {
-    const v = (this.seq.get(key) ?? 0) + 1;
-    this.seq.set(key, v);
-    setTimeout(() => {
-      if (this.seq.get(key) !== v) return;
-      this.seq.delete(key);
-      void fn().catch((e) => console.warn("[support-ai] отложенный ответ упал:", e instanceof Error ? e.message : e));
-    }, ms);
+export class Bursts<T> {
+  private readonly open = new Map<string, { items: T[]; timer: ReturnType<typeof setTimeout>; answer: (items: T[]) => Promise<void> }>();
+  constructor(private readonly ms = AI_DEBOUNCE_MS) {}
+
+  add(key: string, item: T, answer: (items: T[]) => Promise<void>): void {
+    const items = [...this.cancel(key), item];
+    this.open.set(key, { items, answer, timer: setTimeout(() => void this.fire(key), this.ms) });
+  }
+
+  /** Отвечать не нужно (ответил менеджер) — забыть серию и вернуть её. */
+  cancel(key: string): T[] {
+    const burst = this.open.get(key);
+    if (!burst) return [];
+    clearTimeout(burst.timer);
+    this.open.delete(key);
+    return burst.items;
+  }
+
+  /** Процесс останавливают: ответить на всё, что ждёт, сейчас — после рестарта этих сообщений уже не будет. */
+  async flush(): Promise<void> {
+    await Promise.all([...this.open.keys()].map((key) => this.fire(key)));
+  }
+
+  private async fire(key: string): Promise<void> {
+    const answer = this.open.get(key)?.answer;
+    const items = this.cancel(key);
+    await answer?.(items).catch((e) => console.warn("[support-ai] ответ на серию упал:", e instanceof Error ? e.message : e));
   }
 }
 
-/** Все сообщения покупателя после последнего ответа поддержки — одним текстом. */
-export function trailingUserText(turns: SupportTurn[]): string {
-  const out: string[] = [];
-  for (let i = turns.length - 1; i >= 0 && turns[i].role === "user"; i--) out.unshift(turns[i].text);
-  return out.join("\n");
+/** Вложение без подписи: в памяти бота, в переписке из Telegram и в журнале помечено по-разному. */
+const ATTACHMENT_RE = /^\[(?:фото\/файл|прислал скриншот|прислал файл без текста)\]$/;
+/** Память хранит начало длинного сообщения, переписка из Telegram — целиком. */
+const sameSaid = (a: string, b: string) => a.slice(0, 500) === b.slice(0, 500) || (ATTACHMENT_RE.test(a) && ATTACHMENT_RE.test(b));
+
+/**
+ * Сообщения без ответа — в конец переписки. Пока ИИ отвечал на прошлое,
+ * покупатель мог дописать: тогда последней в переписке стоит наша реплика, и
+ * модели не на что отвечать.
+ */
+export function unansweredLast<T extends SupportTurn>(turns: T[], said: T[]): T[] {
+  const rest = [...turns];
+  for (const s of [...said].reverse()) {
+    const i = rest.map((t) => t.role === "user" && sameSaid(t.text, s.text)).lastIndexOf(true);
+    if (i >= 0) rest.splice(i, 1);
+  }
+  return [...rest, ...said];
 }
 
 /** Реплики чата в памяти процесса (ВК): последние 12 на собеседника. */
@@ -241,22 +271,28 @@ export async function fetchSupportImage(url: string): Promise<SupportImage | und
 /** Подпись к фото, у которой свой путь (бонус за отзыв, оплата) — ИИ не трогает. */
 export const SCREENSHOT_OWN_FLOW_RE = /отзыв|оплат|оплачен|чек|перевод|квитанц/i;
 
-/** Один ответ модели — максимум одно изменение подтверждённого заказа, даже при параллельных вызовах. */
+/**
+ * Что из инструментов разрешено в этом ответе. Модель видит весь список всегда:
+ * он стоит в начале запроса, и другой набор стирал бы кэш всей базы знаний.
+ * Права проверяем здесь: чтение — всегда, запись — только подтверждённый заказ
+ * этого разговора и только одно изменение за ответ, даже при параллельных вызовах.
+ * На экзамене записи не выполняются (`runSupportTool`), поэтому пускаем все.
+ */
 export function supportToolScope(req: Pick<SupportAiRequest, "channel" | "writableCodes">, exam = false) {
   const readable = new Set(["find_order", "find_by_gamepass", "check_gamepass", "search_passes_by_nick", "order_progress", "guide_link"]);
-  const writes = new Set(["attach_gamepass", "change_nick", "mark_nag"]);
-  const allowed = new Set(exam ? [] : req.writableCodes?.map(code => code.toUpperCase()));
-  let started = false;
-  const visible = (name: string) => req.channel !== "wb_review" &&
-    (readable.has(name) || (writes.has(name) && allowed.size > 0 && !started));
+  const changes = new Set(["attach_gamepass", "change_nick"]);
+  const allowed = new Set(req.writableCodes?.map((code) => code.toUpperCase()));
+  let changed = false;
   return {
-    visible,
-    claim(name: string, input: unknown) {
-      if (!visible(name)) return false;
-      if (readable.has(name)) return true;
+    claim(name: string, input: unknown): boolean {
+      if (req.channel === "wb_review") return false;
+      if (exam || readable.has(name)) return true;
       const code = (input as { code?: unknown } | null)?.code;
       if (typeof code !== "string" || !allowed.has(code.trim().toUpperCase())) return false;
-      started = true;
+      // Пометка «торопит» заказ не меняет — место под изменение не занимает.
+      if (name === "mark_nag") return true;
+      if (!changes.has(name) || changed) return false;
+      changed = true;
       return true;
     },
   };

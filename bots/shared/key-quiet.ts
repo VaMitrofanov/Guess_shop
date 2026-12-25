@@ -28,8 +28,12 @@ export function operatorWroteRecently(turns: ChatTurn[] | null | undefined, now 
   return turns.some((t) => t.role === "assistant" && t.text.startsWith(OPERATOR_MARK) && now - t.at <= windowMs && t.at <= now + 60_000);
 }
 
+/** Где клиент прислал ключ: бот TG, бот ВК или чат поддержки @RobloxBank_PA. */
+export type KeyVia = "tg-bot" | "vk-bot" | "tg-pa";
+export const KEY_VIA_RU: Record<KeyVia, string> = { "tg-bot": "TG", "vk-bot": "ВК", "tg-pa": "поддержка" };
+
 /** Клиенту — вместо отказа по ключу. Без слова «ошибка». */
-export function quietKeyBuyerText(platform: "tg" | "vk"): string {
+export function quietKeyBuyerText(platform: "tg" | "vk" | "pa"): string {
   return platform === "tg"
     ? "🔑 Ключ получили. С вами сейчас на связи менеджер — он посмотрит ключ и ответит вам в личных сообщениях."
     : "🔑 Ключ получили. С вами сейчас на связи менеджер — он посмотрит ключ и ответит здесь.";
@@ -39,7 +43,7 @@ const esc = (s: string) => s.replace(/[<>&]/g, (c) => (c === "<" ? "&lt;" : c ==
 
 /** Менеджеру — что не так с ключом и что сказать клиенту (HTML Telegram). */
 export function quietKeyAdminText(input: {
-  via: "tg-bot" | "vk-bot";
+  via: KeyVia;
   wbCode?: string | null;
   nick?: string | null;
   buyer?: string | null;
@@ -50,11 +54,11 @@ export function quietKeyAdminText(input: {
   const head = `🤫 <b>Ключ при менеджере не сработал</b>${input.wbCode ? ` — ${esc(input.wbCode)}` : ""}`;
   return [
     head,
-    `${input.via === "tg-bot" ? "TG" : "ВК"}${input.nick ? ` · ник <code>${esc(input.nick)}</code>` : ""}${input.buyer ? ` · ${esc(input.buyer)}` : ""}${input.code ? ` · <code>${esc(input.code)}</code>` : ""}`,
+    `${KEY_VIA_RU[input.via]}${input.nick ? ` · ник <code>${esc(input.nick)}</code>` : ""}${input.buyer ? ` · ${esc(input.buyer)}` : ""}${input.code ? ` · <code>${esc(input.code)}</code>` : ""}`,
     "",
     `Причина: <b>${esc(input.title)}</b>`,
     "Клиенту бот это НЕ писал (вы на связи) — скажите сами, если нужно:",
     `<blockquote>${esc(input.text)}</blockquote>`,
-    "Клиент может прислать исправленный ключ в бот — он сработает сам.",
+    `Клиент может прислать исправленный ключ ${input.via === "tg-pa" ? "в тот же чат" : "в бот"} — он сработает сам.`,
   ].join("\n");
 }

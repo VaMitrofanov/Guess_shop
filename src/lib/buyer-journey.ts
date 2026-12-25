@@ -155,7 +155,7 @@ const WAIT_FOR_STEP: Record<BuyerStepKind, string> = {
 
 /** Где бот не понял → какую часть инструкции дать. */
 const STEP_FOR_DEAD_END: Record<string, BuyerStepKind> = {
-  key_format: "key", link_format: "passid", nick_format: "nick", key_no_nick: "nick",
+  key_format: "key", key_broken: "key", link_format: "passid", nick_format: "nick", key_no_nick: "nick",
 };
 
 const STEP_STATUSES = ["AWAITING_GAMEPASS", "REJECTED", "PENDING"];

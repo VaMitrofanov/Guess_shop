@@ -1,6 +1,3 @@
-import type { PaAiDecision } from "./pa-ai-support";
-import { PENDING_TIMING } from "./robux-wait";
-
 export type TurnFact = {
   channel: string; category: string; action: string; question: string; answer: string | null;
 };
@@ -25,13 +22,6 @@ export function memoryHints(rows: TurnFact[]): string {
     if (/проверим|передал|менеджер проверит/iu.test(a)) facts.add("обещали проверку");
   }
   return [...facts].join(", ");
-}
-
-export function reviewNeeded(d: PaAiDecision, text: string): boolean {
-  if (d.guarded || /возврат|верн[иу]|деньг|оплат|компенсац|суд|полиц|юрист|парол|человек|оператор|менеджер|прокур|претензи|поставщик/iu.test(text)) return false;
-  if (!["how_to", "gamepass_problem", "order_status", "robux_missing"].includes(d.category)) return false;
-  return d.action === "escalate" || d.reply.includes(PENDING_TIMING) ||
-    (d.action === "reply" && /уже писали|это пробовал|опять не|всё равно не|все равно не/iu.test(text));
 }
 
 export function reminderHelp(input: { recent: TurnFact[]; nick: string | null; level: number }): string | null {

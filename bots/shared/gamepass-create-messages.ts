@@ -11,7 +11,7 @@
  * (`bots/shared/roblox.ts`), там же описано, откуда берётся каждый.
  */
 
-import { GAMEPASS_READ, GAMEPASS_WRITE } from "./key-scopes";
+import { GAMEPASS_READ, GAMEPASS_WRITE, UNIVERSE_WRITE } from "./key-scopes";
 
 export interface KeyCreateVerdict {
   /** Заголовок карточки-вердикта. */
@@ -66,7 +66,14 @@ export interface KeyCreateVerdict {
 export const GAME_LINK_HOWTO =
   "Creator Hub → Creations → нажмите на свою игру → скопируйте адрес из строки браузера (в нём есть /experiences/ и номер).";
 
+/** Пассы по ключу уже есть. Без цен и сроков (решение 14.12.2026). */
+export const KEY_SERVED_TEXT = "Геймпасс по вашему ключу уже создан, заказ в очереди на выкуп. От вас больше ничего не нужно — как выкупим, напишем.";
+/** Пассы создаются прямо сейчас другой попыткой (`key-claim.ts`). */
+export const KEY_BUSY_TEXT = "Прямо сейчас создаём по этому ключу геймпасс. Делать ничего не нужно — напишем, как будет готово.";
+
 const VERDICTS: Record<string, KeyCreateVerdict> = {
+  served: { title: "Геймпасс уже создан", text: KEY_SERVED_TEXT, retry: false },
+  busy: { title: "Ключ уже в работе", text: KEY_BUSY_TEXT, retry: true },
   // 12.12.2026: ключ, только что присланный. Сохранённый, который перестал
   // работать, — отдельный текст (`keyStoredVerdict`): там «скопировали не
   // целиком» звучит как обвинение в том, чего человек не делал.
@@ -84,27 +91,30 @@ const VERDICTS: Record<string, KeyCreateVerdict> = {
     step: 0,
     action: "Показать шаги с начала",
   },
-  // Права ключа известны точно (introspect, 12.12.2026). Нужны ровно две строки:
-  // game-passes → write и universe → write.
+  // Права ключа известны точно (introspect, 12.12.2026). Что нажать — шаги
+  // `scopeHelp` (`key-steps.ts`), их экраны ставят рядом с вердиктом.
   bad_scope: {
     title: "В ключе нет права на геймпассы",
-    text: `Нужна строка game-passes → write. Часто вместо неё выбирают соседний пункт legacy-game-passes — он не умеет ничего. Добавьте ${GAMEPASS_WRITE} тому же ключу (шаги ниже).`,
+    text: `Ключ рабочий, но создавать геймпассы ему не разрешено. Добавьте тому же ключу право ${GAMEPASS_WRITE}.`,
     retry: false,
-    step: 3,
+    step: 2,
     action: "Показать шаг с правами",
     fixScope: "bad_scope",
   },
   bad_scope_write: {
     title: `Не хватает ${GAMEPASS_WRITE}`,
-    text: `В ключе отмечено только ${GAMEPASS_READ} — смотреть пассы он может, а создавать нет. Добавьте тому же ключу строку ${GAMEPASS_WRITE} (шаги ниже).`,
+    text: `В ключе отмечено только ${GAMEPASS_READ} — смотреть геймпассы он может, а создавать нет. Добавьте тому же ключу право ${GAMEPASS_WRITE}.`,
     retry: false,
-    step: 3,
+    step: 2,
     action: "Показать шаг с правами",
     fixScope: "bad_scope_write",
   },
   scope_wrong_universe: {
-    title: "Выбрана не та строка universe",
-    text: "В ключе стоит похожая строка — universe.commerce-product или legacy-universes. Игру создаёт ровно universe → write: добавьте её тому же ключу (шаги ниже).",
+    // 25.12.2026: 42 из 130 отметили в блоке universe соседнее право, с точкой.
+    // Прежний заголовок «не та строка universe» отправлял их выбирать блок
+    // universe заново — а блок у них как раз был верный.
+    title: "Отмечено соседнее право",
+    text: `В блоке universe отмечено похожее право, с точкой. Игру создаёт ровно ${UNIVERSE_WRITE}: добавьте его тому же ключу.`,
     retry: false,
     step: 3,
     action: "Показать шаг с правами",
@@ -136,7 +146,7 @@ const VERDICTS: Record<string, KeyCreateVerdict> = {
     // всегда это новый аккаунт без плейса, и его ведём в Studio (`no-place.ts`).
     // 11.12.2026: ключ с правом universe:write создаёт игру сам — сюда попадает
     // только ключ без этого права. Его и просим добавить тому же ключу.
-    text: "Геймпасс живёт внутри игры, а у этого аккаунта нет ни одной. Игру создадим сами — добавьте тому же ключу право universe → write (шаги ниже).",
+    text: `Геймпасс живёт внутри игры, а у этого аккаунта нет ни одной. Игру создадим сами — добавьте тому же ключу право ${UNIVERSE_WRITE}.`,
     retry: false,
     needsGameLink: true,
     placeHelp: "no_universe",
@@ -148,7 +158,7 @@ const VERDICTS: Record<string, KeyCreateVerdict> = {
     // 12.12.2026: сюда же — когда Roblox не отдал список игр (раньше это
     // ошибочно звучало как «сбой связи»). Право на инвентарь больше не просим:
     // с universe → write создаём свою игру, искать скрытую не нужно.
-    text: `Игр этого аккаунта не видно — они скрыты, или Roblox их не показывает. Создадим игру сами — добавьте тому же ключу право universe → write (шаги ниже). Или пришлите ссылку на свою игру: ${GAME_LINK_HOWTO}`,
+    text: `Игр этого аккаунта не видно — они скрыты, или Roblox их не показывает. Создадим игру сами — добавьте тому же ключу право ${UNIVERSE_WRITE}. Или пришлите ссылку на свою игру: ${GAME_LINK_HOWTO}`,
     retry: false,
     needsGameLink: true,
     placeHelp: "games_hidden",
@@ -171,7 +181,7 @@ const VERDICTS: Record<string, KeyCreateVerdict> = {
   },
   roblox_error: {
     title: "Roblox отказал",
-    text: "Roblox не дал создать пасс прямо сейчас. Попробуйте ещё раз через минуту — или создайте пасс по инструкции выше.",
+    text: "Roblox не дал создать геймпасс прямо сейчас. Попробуйте ещё раз через минуту.",
     retry: true,
   },
   network: {
@@ -189,7 +199,7 @@ const VERDICTS: Record<string, KeyCreateVerdict> = {
 /** Наши собственные поломки: покупателю не за что зацепиться — зовём в бот. */
 const OURS: KeyCreateVerdict = {
   title: "Не смогли проверить ключ",
-  text: "Это на нашей стороне. Создайте пасс по инструкции выше или напишите в бот — поможем.",
+  text: "Это на нашей стороне. Попробуйте ещё раз через минуту или напишите в бот — поможем.",
   retry: true,
 };
 

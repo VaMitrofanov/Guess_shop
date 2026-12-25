@@ -16,7 +16,7 @@ import { db, getCustomerStatus, getGreeting, getIdleGreeting } from "../shared/d
 import { sendAdminOrderCard, sendAdminReviewCard, sendAdminPaymentCard, notifySupportShown, DIRECT_PACKS, directPrice, customRate, BONUS_MIN_PACK, CUSTOM_MIN, CUSTOM_MAX, ROBLOX_NICK_RE } from "../shared/admin";
 import { vkGetName, vkSend, vkSendPhoto, stripHtml, tgSend, tgMessageId, escapeHtml } from "../shared/notify";
 import { getState, setState, clearState, getQuestPlan, setQuestPlan, clearQuestPlan, heldGameKeys, keyOwnerSwitch, keyAsks } from "./session";
-import { STEP_SCREENSHOT_TEXT, keyStepForAi, keyWaitRepromptText, textStepForAi, type TextStep } from "../shared/key-wait";
+import { STEP_SCREENSHOT_TEXT, keyStepForAi, keyWaitOffersStoredRetry, keyWaitRepromptText, textStepForAi, type TextStep } from "../shared/key-wait";
 import {
   AI_HANDOFF_PAUSE_MS,
   MAX_KEY_MISSES,
@@ -33,7 +33,7 @@ import {
   type SupportPauseDb,
 } from "./support-pause";
 import { Keyboard } from "vk-io";
-import { getGamepassDetails, getGamepassProductInfo } from "../shared/roblox";
+import { getGamepassDetails, getGamepassProductInfo, keyOwnerName } from "../shared/roblox";
 import { vkUploadMessagePhotos } from "../shared/vk-photo";
 import { ownedFromSearch, searchGamepassesByNick, type GamepassSearchOutcome } from "../shared/gamepass-search";
 import { parseExperienceRef, type GamesVisibility } from "../shared/roblox-owned-games";
@@ -47,6 +47,7 @@ import {
 import {
   guideUrlFor,
   isKeyWord,
+  keyManualScreen,
   keyStartScreen,
   planIsReady,
   plainText,
@@ -54,6 +55,7 @@ import {
   questKeyFailScreen,
   questKeyScreen,
   questKeyWorkingText,
+  withoutCopyButtons,
   type QuestScreen,
 } from "../shared/gamepass-quest";
 import { gamepassAutocreateEnabled } from "../shared/gamepass-autocreate-flag";
@@ -63,16 +65,16 @@ import {
   hasStoredKeyFor,
   looksLikeApiKey,
 } from "../shared/gamepass-autocreate";
-import { keyCreateSuccessText, keyCreateVerdict, keyParkedVerdict } from "../shared/gamepass-create-messages";
+import { keyCreateSuccessText, keyCreateVerdict, keyParkedVerdict, keyStoredVerdict } from "../shared/gamepass-create-messages";
+import { brokenKeyOf, brokenKeyText, pastedKeyOrRaw } from "../shared/key-extract";
 import { MANAGER_WINDOW_MS } from "../shared/key-quiet";
 import { planOrderMove } from "../shared/order-status";
-import { adminTargets, adminTargetsForNotice, chronicleInChat, replyToRootFor } from "../shared/admin-route";
+import { adminTargets, adminTargetsForNotice, chronicleInChat } from "../shared/admin-route";
 import { parseGamepassRef, parseGamepassUrl } from "../shared/gamepass-id";
 import { enforceVkInlineKbLimits, vkButtonLabel } from "../shared/vk-kb";
 import { tryVkCodesShop } from "./codes-shop";
 import { CODES_CB, CODES_MENU_BTN } from "../shared/codes-shop";
 
-import { scopeHelp } from "../shared/no-place";
 import { parkRobloxKey } from "../shared/parked-key";
 import { KEY_ALBUM_FRAMES, keyAlbumBuffers } from "../shared/key-album";
 import { createChangeNickWindow, nickChangeAllowedFor, nickChangeTooLateText } from "../shared/change-nick-window";
@@ -155,7 +157,8 @@ import {
   isServiceOwned,
 } from "../shared/wb-buyer-link";
 import { noteDbsBuyerSignedIn } from "../shared/wb-dbs-thread";
-import { recordOrderCardRoot, orderThreadRoots, replyToRoot } from "../shared/order-thread";
+import { KEY_FORM_BUTTON, KEY_FORM_URL } from "../shared/key-steps";
+import { recordOrderCardRoot } from "../shared/order-thread";
 import { formatAdminNotice, orderRef } from "../shared/notify-format";
 
 import { confirmXlink, parseXlinkPayload } from "../shared/cross-platform-claim";
@@ -1173,9 +1176,8 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
   // 🔑 Шаги ключа без заказа (13.12.2026, пост «Игру и геймпасс создаём за
   // вас»): ref `key` или слово «ключ». Присланный потом ключ бот сохранит.
   if ((ref && ref.trim().toLowerCase() === "key") || (!ref && isKeyWord(text))) {
+    // Первой — ссылка на форму; кадры приложения — по кнопке (`quest_key_album`).
     await showVkQuest(ctx, keyStartScreen(), "key-start");
-    // Кадры — вторым сообщением: шаги приходят сразу, картинки догружаются.
-    void sendVkKeyAlbum(ctx, vkUserId);
     return;
   }
 
@@ -1908,7 +1910,7 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
     } else if (st === "AWAITING_DIRECT_GAMEPASS") {
       const fd = { amount: backState.amount, totalAmount: backState.totalAmount, bonus: backState.bonus, rubleDiscount: backState.rubleDiscount, rublePrice: backState.rublePrice, hasBonusStep: backState.hasBonusStep };
       await showVkNickStep(ctx, vkUserId, fd);
-    } else if (st === "AWAITING_DIRECT_SUMMARY") {
+    } else if (st === "AWAITING_DIRECT_SUMMARY" || st === "AWAITING_DIRECT_API_KEY") {
       const fd = { amount: backState.amount, totalAmount: backState.totalAmount, bonus: backState.bonus, rubleDiscount: backState.rubleDiscount, rublePrice: backState.rublePrice, hasBonusStep: backState.hasBonusStep };
       if (backState.robloxUsername) {
         setState(vkUserId, { type: "AWAITING_DIRECT_NICK", ...fd });
@@ -2084,6 +2086,12 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
     await handleQuestConfirm(ctx, vkUserId);
     return;
   }
+  // 📸 Форма не открылась: шаги руками, кадры догружаются следом. Шаг не меняем.
+  if (msgPayload?.command === "quest_key_album") {
+    await showVkQuest(ctx, keyManualScreen(), "key-manual");
+    void sendVkKeyAlbum(ctx, vkUserId);
+    return;
+  }
   if (msgPayload?.command === "quest_fork") {
     await handleQuestFork(ctx, vkUserId);
     return;
@@ -2171,6 +2179,14 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
 
   // Ключ в прямом заказе — своя ветка: возврат идёт к подтверждению заказа.
   if (state?.type === "AWAITING_DIRECT_API_KEY") {
+    // Нашёлся готовый пасс — это ответ на тот же вопрос «чем закрыть заказ».
+    const readyPass = parseGamepassRef(text);
+    if (readyPass) {
+      const { targets: _targets, ...rest } = state;
+      setState(vkUserId, { ...rest, type: "AWAITING_DIRECT_GAMEPASS" });
+      await handleVkDirectGamepassLink(ctx, vkUserId, readyPass);
+      return;
+    }
     await handleVkDirectApiKey(ctx, vkUserId, text);
     return;
   }
@@ -2201,7 +2217,8 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
 
   // Ключ ВНЕ шага ключа (пропустил кнопку, бот перезапустился, поддержка
   // сказала «пришли ключ боту») — заказ и ник берём из базы.
-  if (!String(state?.type ?? "").startsWith("AWAITING_DIRECT") && classifyBuyerInput(text).kind === "api_key") {
+  if (classifyBuyerInput(text).kind === "api_key") {
+    if (await acceptVkDirectStrayKey(ctx, vkUserId, text)) return;
     await handleVkStrayApiKey(ctx, vkUserId, text);
     return;
   }
@@ -3277,10 +3294,11 @@ function vkFlowPayload(screen: FlowScreen, tag: string): { message: string; keyb
 /** Показать экран квеста (VK: тот же текст без HTML). */
 async function showVkQuest(
   ctx: MessageContext,
-  screen: QuestScreen,
+  source: QuestScreen,
   tag: string,
   edit?: (payload: { message: string; keyboard?: unknown }) => Promise<void>,
 ): Promise<void> {
+  const screen = withoutCopyButtons(source);
   // Экран без кнопок («ключ принят») — без клавиатуры: пустую inline VK не гарантирует.
   const payload = screen.rows.length > 0
     ? { message: plainText(screen.text), keyboard: questVkKeyboard(screen, tag) }
@@ -3458,7 +3476,7 @@ function vkKeyChannel(ctx: MessageContext, vkUserId: number): KeyStepChannel {
       return st?.type === "AWAITING_API_KEY" ? { wbCode: st.wbCode, denomination: st.denomination, nick: st.nick } : undefined;
     },
     awaitKey: (step) => setState(vkUserId, { type: "AWAITING_API_KEY", ...step }),
-    leaveKeyStep: (step) => setState(vkUserId, { type: "AWAITING_LINK", ...step }),
+    leaveKeyStep: (step, opts) => (opts?.done ? clearState(vkUserId) : setState(vkUserId, { type: "AWAITING_LINK", ...step })),
     show: (screen) => showVkFlow(ctx, screen, "VK/key"),
     working: async (html) => {
       const workingMsg: unknown = await ctx.reply(plainText(html));
@@ -4146,25 +4164,14 @@ async function finishVkDirectKey(
   vkUserId: number,
   fd: VkDirectFlowBase & { owned?: OwnedPass[] },
   nick: string,
-  outcome: { created: { gamePassId: number; priceInRobux: number; name?: string }[]; error?: string },
+  outcome: { created: { gamePassId: number; priceInRobux: number; name?: string }[]; error?: string; keyScopes?: string[] | null },
 ): Promise<void> {
   if (outcome.created.length === 0) {
-    const verdict = keyCreateVerdict(outcome.error);
-    const kb = Keyboard.builder();
-    kb.textButton({ label: verdict.retry ? "🔁 Попробовать ещё раз" : "🔑 Прислать другой ключ", payload: { command: "direct_key", nick }, color: "positive" });
-    kb.row();
-    kb.urlButton({ label: "📖 Создам сам (инструкция)", url: "https://robloxbank.ru/guide?source=direct" });
-    kb.row();
-    kb.textButton({ label: "◀️ Назад", payload: { command: "direct_back" }, color: "secondary" });
-    kb.textButton({ label: "❌ Отменить", payload: { command: "direct_cancel" }, color: "negative" });
-    setState(vkUserId, { type: "AWAITING_DIRECT_GAMEPASS", robloxUsername: nick, ...fd });
-    // «Шаги ниже» в тексте вердикта — шаги и есть ниже (11–12.12.2026).
-    const fix = verdict.placeHelp ?? verdict.fixScope;
-    const help = fix ? scopeHelp(fix, "вы") : null;
-    const helpText = help
-      ? `\n\n${help.lead}\n${help.steps.map((step, i) => `${i + 1}. ${step}`).join("\n")}${help.alt ? `\n\n${help.alt}` : ""}\n\nДобавили право — пришлите ключ ещё раз (сделали новый — пришлите новый).`
-      : "";
-    await ctx.reply({ message: `❌ ${verdict.title}\n\n${plainText(verdict.text)}${helpText}`, keyboard: kb.inline() });
+    // Сохранённый ключ не сработал: новый, если его сделают, ждём здесь же.
+    const verdict = keyStoredVerdict(outcome.error);
+    armVkDirectKey(vkUserId, fd, nick);
+    keyAsks.remember(vkUserId, verdict);
+    await showVkQuest(ctx, questKeyFailScreen({ verdict, wbCode: "", nick, scopes: outcome.keyScopes, direct: VK_DIRECT_KEY_BUTTONS }), "VK/direct-key-stored-fail");
     return;
   }
   const created: OwnedPass[] = outcome.created.map((pass) => ({
@@ -4319,7 +4326,7 @@ async function startVkDirectKey(ctx: MessageContext, vkUserId: number, nickFromP
   /* Ник берём из стейта, а на экране «пассов нет» — из payload кнопки: там стейт
      ждёт ник или ссылку и самого ника не хранит. */
   const nick = st && "robloxUsername" in st ? (st as { robloxUsername: string }).robloxUsername : nickFromPayload;
-  const flowState = st && nick && (st.type === "AWAITING_DIRECT_SUMMARY" || st.type === "AWAITING_DIRECT_GAMEPASS" || st.type === "AWAITING_DIRECT_NICK_INPUT")
+  const flowState = st && nick && (st.type === "AWAITING_DIRECT_SUMMARY" || st.type === "AWAITING_DIRECT_GAMEPASS" || st.type === "AWAITING_DIRECT_NICK_INPUT" || st.type === "AWAITING_DIRECT_API_KEY")
     ? { ...st, robloxUsername: nick }
     : null;
   if (!flowState) {
@@ -4332,27 +4339,49 @@ async function startVkDirectKey(ctx: MessageContext, vkUserId: number, nickFromP
     });
     return;
   }
-  // Эталонный набор под сумму — как у квеста ВБ (под 2000 это 1500 + 500).
-  const targets = directKeyTargets(flowState.totalAmount);
-  setState(vkUserId, {
-    type: "AWAITING_DIRECT_API_KEY",
-    robloxUsername: flowState.robloxUsername,
-    targets: targets.map((t) => t.price),
-    owned: "owned" in flowState ? flowState.owned : undefined,
-    amount: flowState.amount,
-    totalAmount: flowState.totalAmount,
-    bonus: flowState.bonus,
-    rubleDiscount: flowState.rubleDiscount,
-    rublePrice: flowState.rublePrice,
-    hasBonusStep: flowState.hasBonusStep,
-  });
+  const targets = armVkDirectKey(vkUserId, flowState, flowState.robloxUsername);
   await showVkQuest(ctx, questKeyScreen({
     targets,
     wbCode: "",
     nick: flowState.robloxUsername,
-    // Сообщество ВК не может удалить сообщение человека — просим его самого.
-    backTo: "direct_back",
+    backTo: VK_DIRECT_KEY_BUTTONS.back,
   }), "VK/direct-key");
+}
+
+/** Команды экрана ключа в прямом заказе: кода и заказа ещё нет, кнопки квеста ВБ не подходят. */
+const VK_DIRECT_KEY_BUTTONS = { key: "direct_key", retry: "direct_key_saved", back: "direct_back" };
+
+/** Прямой заказ ждёт ключ. Набор под сумму эталонный — как у квеста ВБ (под 2000 это 1500 + 500). */
+function armVkDirectKey(vkUserId: number, fd: VkDirectFlowBase & { owned?: OwnedPass[] }, nick: string) {
+  const targets = directKeyTargets(fd.totalAmount);
+  setState(vkUserId, {
+    type: "AWAITING_DIRECT_API_KEY",
+    robloxUsername: nick,
+    targets: targets.map((t) => t.price),
+    owned: fd.owned,
+    amount: fd.amount,
+    totalAmount: fd.totalAmount,
+    bonus: fd.bonus,
+    rubleDiscount: fd.rubleDiscount,
+    rublePrice: fd.rublePrice,
+    hasBonusStep: fd.hasBonusStep,
+  });
+  return targets;
+}
+
+/**
+ * Ключ в прямом заказе без кнопки «Сделайте за меня»: ник берём из заказа, а
+ * не назвали — из самого ключа. `false` — создавать нечего, ключ примет общий путь.
+ */
+async function acceptVkDirectStrayKey(ctx: MessageContext, vkUserId: number, raw: string): Promise<boolean> {
+  const st = getState(vkUserId);
+  if (st?.type !== "AWAITING_DIRECT_NICK" && st?.type !== "AWAITING_DIRECT_NICK_INPUT" && st?.type !== "AWAITING_DIRECT_GAMEPASS") return false;
+  if (!gamepassAutocreateEnabled()) return false;
+  const nick = st.type === "AWAITING_DIRECT_GAMEPASS" ? st.robloxUsername : await keyOwnerName(pastedKeyOrRaw(raw)).catch(() => null);
+  if (!nick) return false;
+  armVkDirectKey(vkUserId, st, nick);
+  await handleVkDirectApiKey(ctx, vkUserId, raw);
+  return true;
 }
 
 /** Ключ пришёл в прямом заказе: создаём пасс и возвращаем к подтверждению. */
@@ -4362,9 +4391,10 @@ async function handleVkDirectApiKey(ctx: MessageContext, vkUserId: number, raw: 
   // Ключ ждёт ссылку на игру — см. ту же развилку в `handleVkApiKeyInput`.
   const heldKey = heldGameKeys.get(vkUserId);
   const game = heldKey ? parseExperienceRef(raw) : null;
-  const key = game && heldKey ? heldKey : raw.trim();
+  const key = game && heldKey ? heldKey : pastedKeyOrRaw(raw);
+  const broken = game ? null : brokenKeyOf(raw);
 
-  if (!game && !looksLikeApiKey(key)) {
+  if (!game && (broken || !looksLikeApiKey(key))) {
     // Тот же предел, что и в ветке заказа по коду: два промаха — и разговор
     // уходит человеку, а не крутится на одной фразе.
     if (noteKeyMiss(vkUserId) >= MAX_KEY_MISSES) {
@@ -4376,8 +4406,19 @@ async function handleVkDirectApiKey(ctx: MessageContext, vkUserId: number, raw: 
       await triggerSupport(ctx, vkUserId, "key-stuck-direct", { problemText: raw });
       return;
     }
-    // Повтор — о том, о чём просил последний отказ (`key-wait.ts`).
-    await ctx.reply(plainText(keyWaitRepromptText(keyAsks.get(vkUserId)?.ask ?? (heldKey ? "game_link" : "key"))));
+    // Повтор — что не так с ключом или о чём просил последний отказ (`key-wait.ts`).
+    const asked = keyAsks.get(vkUserId);
+    await showVkFlow(ctx, {
+      text: broken ? brokenKeyText(broken) : keyWaitRepromptText(asked?.ask ?? (heldKey ? "game_link" : "key")),
+      rows: [
+        ...(asked && keyWaitOffersStoredRetry(asked.ask, asked.saved)
+          ? [[{ id: VK_DIRECT_KEY_BUTTONS.retry, label: "🔄 Поправил — проверить", tone: "positive" as const }]]
+          : []),
+        [{ id: "url", label: KEY_FORM_BUTTON, url: KEY_FORM_URL }],
+        [{ id: "url", label: "📸 Шаги с картинками", url: "https://robloxbank.ru/guide?source=direct&stage=key" }],
+        [{ id: VK_DIRECT_KEY_BUTTONS.back, label: "↩️ Другой способ", tone: "secondary" as const }],
+      ],
+    }, "VK/direct-key-reprompt");
     return;
   }
   resetKeyMisses(vkUserId);
@@ -4390,9 +4431,8 @@ async function handleVkDirectApiKey(ctx: MessageContext, vkUserId: number, raw: 
     const verdict = parked ? keyParkedVerdict(outcome.error, { autoRetry: false }) : keyCreateVerdict(outcome.error);
     if (verdict.needsGameLink) heldGameKeys.hold(vkUserId, key);
     else heldGameKeys.drop(vkUserId);
-    // Кнопки «Поправил — проверить» в прямом заказе нет (нет кода) — повтор без неё.
-    keyAsks.remember(vkUserId, { ...verdict, saved: false });
-    await showVkQuest(ctx, questKeyFailScreen({ verdict, wbCode: "", nick: st.robloxUsername }), "VK/direct-key-fail");
+    keyAsks.remember(vkUserId, verdict);
+    await showVkQuest(ctx, questKeyFailScreen({ verdict, wbCode: "", nick: st.robloxUsername, scopes: outcome.keyScopes, direct: VK_DIRECT_KEY_BUTTONS }), "VK/direct-key-fail");
     if (verdict.placeHelp) await sendPlaceHelpVk(ctx, vkUserId, verdict.placeHelp, { wbCode: null, denomination: null, nick: st.robloxUsername });
     return;
   }
@@ -4421,7 +4461,7 @@ async function handleVkDirectApiKey(ctx: MessageContext, vkUserId: number, raw: 
 async function startVkDirectStoredKey(ctx: MessageContext, vkUserId: number, nickFromPayload?: string): Promise<void> {
   const st = getState(vkUserId);
   const nick = st && "robloxUsername" in st ? (st as { robloxUsername: string }).robloxUsername : nickFromPayload;
-  if (!st || !nick || (st.type !== "AWAITING_DIRECT_GAMEPASS" && st.type !== "AWAITING_DIRECT_SUMMARY")) {
+  if (!st || !nick || (st.type !== "AWAITING_DIRECT_GAMEPASS" && st.type !== "AWAITING_DIRECT_SUMMARY" && st.type !== "AWAITING_DIRECT_API_KEY")) {
     await ctx.reply("⏳ Сессия истекла. Начните заново.");
     return;
   }

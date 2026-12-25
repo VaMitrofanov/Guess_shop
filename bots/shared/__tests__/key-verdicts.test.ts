@@ -89,6 +89,8 @@ describe("ключ с другого аккаунта", () => {
 
 import { keyExtraScope } from "../key-scopes";
 import { questKeyScreen } from "../gamepass-quest";
+import { KEY_FORM_URL, keyCreateSteps } from "../key-steps";
+import { KEY_SCOPES } from "../key-scopes";
 import { classifySentInput } from "../buyer-step";
 
 /** 12.12.2026: права ключа — ровно две строки у всех, без инвентаря. */
@@ -103,10 +105,9 @@ describe("права ключа — две строки", () => {
       const t = questKeyScreen({ targets, wbCode: "ABC1234", gamesVisibility }).text;
       expect(t).toContain("game-pass:write");
       expect(t).toContain("universe:write");
-      expect(t).toContain("universe.commerce-product");
+      expect(t).toContain("Права уже стоят");
       expect(t).not.toContain("inventory");
       expect(t).not.toContain("game-pass:read");
-      expect(t).toContain("5. <b>Save");
     }
   });
 });
@@ -121,4 +122,27 @@ describe("тупик: вид присланного, не текст", () => {
     expect(classifySentInput("x".repeat(120))).toBe("api_key");
     expect(classifySentInput("  ")).toBe("empty");
   });
+});
+
+/** 25.12.2026, живая форма Creator Hub: поиск в рамке прав знает только read и write. */
+test("шаги ключа не советуют искать право целиком", () => {
+  for (const platform of ["mobile", "pc"] as const) {
+    const steps = keyCreateSteps("вы", platform).join("\n");
+    expect(steps).toContain("напишите `write`");
+    expect(steps).not.toMatch(/напишите `[a-z-]+:write`/);
+  }
+});
+
+/** Формат — из документации Roblox (`cloud/auth/api-keys`), проверен в живой форме 25.12.2026. */
+test("ссылка на форму ключа: ровно наши права, на все игры, без сырой звёздочки", () => {
+  const url = new URL(KEY_FORM_URL);
+  expect(url.origin + url.pathname).toBe("https://create.roblox.com/dashboard/credentials");
+  expect(url.searchParams.getAll("prefill")).toEqual(["1"]);
+  expect(url.searchParams.getAll("scope")).toEqual(KEY_SCOPES.map(({ scope }) => scope.replace(":", ":*:")));
+  // `*` в тексте съела бы разметка чатов.
+  expect(KEY_FORM_URL).not.toContain("*");
+});
+
+test("руками: перед сохранением человек сверяет две плашки", () => {
+  expect(keyCreateSteps("вы")[4]).toMatch(/две плашки.*\*\*Create\*\* \(или Save & Generate Key\)/);
 });

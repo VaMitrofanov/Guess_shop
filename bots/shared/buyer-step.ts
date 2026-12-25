@@ -24,8 +24,9 @@
 
 import { GAMEPASS_WRITE, UNIVERSE_WRITE } from "./key-scopes";
 import { parseGamepassUrl } from "./gamepass-id";
+import { readPastedKey } from "./key-extract";
 import { parseExperienceRef } from "./roblox-owned-games";
-import { PLACE_HELP_EVENT, placeGuideUrl, STUDIO_DOWNLOAD_URL } from "./no-place";
+import { PLACE_HELP_EVENT } from "./no-place";
 
 /* ── 1. Что прислал покупатель ─────────────────────────────────────────── */
 
@@ -70,7 +71,9 @@ export function classifyBuyerInput(raw: string): BuyerInput {
   const passId = parseGamepassUrl(value);
   if (passId) return { kind: "gamepass", passId };
   if (parseExperienceRef(value)) return { kind: "game" };
-  if (looksLikeStrayApiKey(value)) return { kind: "api_key" };
+  // Со словами вокруг, кусками, обрезанный — всё равно ключ (`key-extract.ts`):
+  // разбирает ветка ключа, она же скажет, что не так.
+  if (readPastedKey(value).kind !== "none" || looksLikeStrayApiKey(value)) return { kind: "api_key" };
   return { kind: "other" };
 }
 
@@ -120,7 +123,7 @@ export const BUYER_STEP_OPTIONS: readonly BuyerStepOption[] = [
   { kind: "passid", group: "part", icon: "🔢", label: "Где Pass ID", hint: "скрины, где взять число" },
   { kind: "sale", group: "part", icon: "💰", label: "Продажа и цена", hint: "Item for Sale и точная цена пасса" },
   { kind: "nick", group: "part", icon: "🔎", label: "Ник Roblox", hint: "посмотрим аккаунт и соберём заказ" },
-  { kind: "place", group: "part", icon: "🆕", label: "Нет игры", hint: "плейс в Roblox Studio с картинками" },
+  { kind: "place", group: "part", icon: "🆕", label: "Нет игры", hint: "просим ключ — игру создадим сами" },
   { kind: "custom", group: "custom", icon: "✍️", label: "Свой текст", hint: "ваши слова + кнопки инструкции" },
 ] as const;
 
@@ -258,18 +261,9 @@ export function buyerStepMessage(kind: BuyerStepKind, order: BuyerStepOrder, cus
     case "place":
       return {
         html:
-          `${head}🆕 Скорее всего у вас новый аккаунт, и на нём ещё нет игры — это нормально.\n\n` +
-          `Проще всего — ключ: с правами <b>${GAMEPASS_WRITE}</b> и <b>${UNIVERSE_WRITE}</b> мы сами создадим и игру, и геймпасс. Ключ делается прямо с телефона, в приложении Roblox. Шаги — в инструкции, «Сделайте за меня».\n\n` +
-          `Или создайте плейс сами в Roblox Studio:\n` +
-          `1️⃣ Скачайте <b>Roblox Studio</b> (только компьютер: Windows или Mac).\n` +
-          `2️⃣ Войдите в свой аккаунт и нажмите <b>New Experience</b>.\n` +
-          `3️⃣ Сверху <b>File → Publish to Roblox</b>, название любое, <b>Create</b>.\n\n` +
-          `Готово — пришлите сюда ключ или ник Roblox, дальше сделаем мы.`,
-        buttons: [
-          [{ label: "🔑 Как получить ключ", url: buyerGuideUrl(order, "key") }],
-          [{ label: "⬇️ Скачать Roblox Studio", url: STUDIO_DOWNLOAD_URL }],
-          [{ label: "📸 Шаги с картинками", url: placeGuideUrl(corridor ? code : null, order.robloxUsername ?? order.probableNick) }],
-        ],
+          `${head}🆕 Скорее всего у вас новый аккаунт, и на нём ещё нет игры — это нормально, создадим её сами.\n\n` +
+          `Нужен только ключ из Roblox: он делается прямо с телефона, компьютер и пароль не нужны. Каждое нажатие с картинкой — по кнопке. Готовый ключ пришлите сюда одним сообщением.`,
+        buttons: [[{ label: "🔑 Как получить ключ", url: buyerGuideUrl(order, "key") }]],
       };
     case "custom": {
       const body = esc((customText ?? "").trim());
@@ -293,6 +287,7 @@ export const BUYER_STEP_EVENT = {
 /** Где бот не понял покупателя. Ключи — то, что видит админ в карточке. */
 export const DEAD_END_REASONS = {
   key_format: "прислал не ключ, когда бот ждал ключ",
+  key_broken: "ключ обрезан или распознан с картинки",
   nick_format: "ник не похож на ник Roblox",
   link_format: "бот не разобрал ссылку на геймпасс",
   key_no_nick: "прислал ключ, но ника в заказе нет",
@@ -318,6 +313,8 @@ interface StrayKeyOrder {
   amount: number;
   robloxUsername: string | null;
   probableNick: string | null;
+  heldBy?: string | null;
+  heldReason?: string | null;
 }
 
 /** Минимум от Prisma-клиента для приёма ключа вне шага (боты). */
@@ -409,7 +406,7 @@ export function buyerStepEventText(type: string, payload: unknown): string | nul
   }
   if (type === PLACE_HELP_EVENT) {
     const via = p.via === "site" ? "на сайте" : p.via === "vk-bot" ? "во ВКонтакте" : "в Telegram";
-    return `🆕 Нет плейса (скорее всего новый аккаунт) — инструкция по Studio показана ${via}`;
+    return `🆕 Нет плейса (скорее всего новый аккаунт) — просьба о ключе показана ${via}`;
   }
   if (type === BUYER_STEP_EVENT.DEAD_END) {
     const reason = DEAD_END_REASONS[p.reason as DeadEndReason] ?? String(p.reason);

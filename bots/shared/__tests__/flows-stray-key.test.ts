@@ -7,6 +7,9 @@
      - аккаунта нет — снова ник; Roblox молчит — «пришлите через минуту»;
      - создавать нечего — план, есть что — обычный приём ключа;
      - менеджер на связи — клиенту «ключ получили», разбор — менеджеру;
+     - слова вокруг ключа отрезаны; обрезанный и распознанный с картинки —
+       понятный ответ сразу, Roblox не спрашиваем;
+     - заказ, по которому вернулись деньги, ключ не берёт;
      - «игры нет» — ждём тот же ключ, не перезаписывая уже идущий шаг.
    ───────────────────────────────────────────────────────────────────────── */
 
@@ -44,6 +47,7 @@ import { keyOwnerName } from "../roblox";
 import { parkRobloxKey } from "../parked-key";
 import { tgSend } from "../notify";
 import { recordPlaceHelp } from "../no-place-notice";
+import { fakeKey, seenFromPhoto } from "../testing/fake-key";
 import type { FlowScreen } from "../flows/screen";
 
 const searchMock = searchGamepassesByNick as jest.Mock;
@@ -194,6 +198,54 @@ describe("ключ вне шага", () => {
     await new Promise((r) => setImmediate(r));
     expect(shown[0].text).toContain("на связи менеджер");
     expect(tgSendMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("ключ, присланный как попало", () => {
+  const REAL = fakeKey();
+
+  it("слова вокруг ключа в приём не уходят", async () => {
+    searchMock.mockResolvedValue({ status: "no_gamepasses", nick: "Nick1", expectedPrice: 715, userId: 1 });
+    const keys: string[] = [];
+    const { ch } = channel({ acceptKey: async (raw) => { keys.push(raw); } });
+    await handleStrayKey(fakeDb({ orders: [order()] }).db, ch, `Status\nActive Key\n${REAL}\nCopy Key To Clipboard`);
+    expect(keys).toEqual([REAL]);
+  });
+
+  it.each([
+    ["обрезанный", `${REAL.slice(0, 255)}…`, "не целиком"],
+    ["распознанный с картинки", seenFromPhoto(REAL), "с фото или скриншота"],
+  ])("%s — говорим, что не так, и ничего не сохраняем", async (_label, raw, expected) => {
+    const { ch, log, shown } = channel();
+    await handleStrayKey(fakeDb({ orders: [order()] }).db, ch, raw);
+    expect(shown).toHaveLength(1);
+    expect(shown[0].text).toContain(expected);
+    expect(shown[0].text).toContain("Copy Key To Clipboard");
+    expect(shown[0].menu).toBe(true);
+    expect(log).toEqual([]);
+    expect(ownerMock).not.toHaveBeenCalled();
+    expect(parkMock).not.toHaveBeenCalled();
+  });
+
+  it("обрезанный при менеджере — клиенту без вердикта, причина — менеджеру", async () => {
+    const { ch, shown } = channel({ managerOnLine: async () => true });
+    await handleStrayKey(fakeDb({ orders: [order()] }).db, ch, `${REAL.slice(0, 255)}…`);
+    await new Promise((r) => setImmediate(r));
+    expect(shown).toHaveLength(1);
+    expect(shown[0].text).toContain("на связи менеджер");
+    expect(shown[0].text).not.toContain("не целиком");
+    expect(tgSendMock).toHaveBeenCalledTimes(1);
+    expect(tgSendMock.mock.calls[0][1]).toContain("Ключ прислан не целиком");
+  });
+
+  it("деньги за заказ вернулись — ключ ему не отдаём, сохраняем на клиента", async () => {
+    ownerMock.mockResolvedValue("KeyOwner");
+    const refunded = order({ heldBy: "wb-sync", heldReason: "Заказ WB #1 отменён — деньги вернулись покупателю, код аннулирован" });
+    const { ch, log, shown } = channel();
+    await handleStrayKey(fakeDb({ orders: [refunded] }).db, ch, REAL);
+    expect(log).toEqual(["ensure"]);
+    expect(parkMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ key: REAL, error: "no_order" }));
+    expect(shown[0].text).toContain("Ключ сохранили");
   });
 });
 

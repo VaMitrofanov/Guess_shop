@@ -14,10 +14,13 @@ import { GUIDE_OPENED_EVENT } from "@/lib/buyer-journey";
 const STAGES = new Set(["key", "passid", "place", "sale"]);
 /**
  * Шаги выпуска ключа (11.12.2026, ревью пути клиента): на каком шаге из пяти
- * человек бросает. `key-field` — дошёл до поля ключа. Свой рейт-лимит: шаги
+ * человек бросает. `key-link` — экран со ссылкой на готовую форму, `key-1…5` —
+ * шаги руками, `key-field` — дошёл до поля ключа. С 25.12.2026 шаги те же,
+ * что в ботах (`keyCreateSteps`): 3 — первое право, 4 — второе, 5 — сохранить;
+ * до этого 3 было именем ключа, 4 — обоими правами. Свой рейт-лимит: шаги
  * листают быстро, и общий (раз в минуту) съел бы их.
  */
-const KEY_STEPS = new Set(["key-1", "key-2", "key-3", "key-4", "key-5", "key-field"]);
+const KEY_STEPS = new Set(["key-link", "key-1", "key-2", "key-3", "key-4", "key-5", "key-field"]);
 const KEY_STEP_VIEWED_EVENT = "KEY_STEP_VIEWED";
 
 export async function POST(request: Request) {

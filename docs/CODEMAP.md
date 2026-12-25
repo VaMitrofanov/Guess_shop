@@ -43,7 +43,7 @@
 | Блок | Главные файлы |
 |---|---|
 | Заказ: «живой», статус, заморозка, пометки | `bots/shared/order-status.ts` (группы статусов, переходы, `moveOrder()`), `active-order.ts` (живой заказ), `order-hold.ts`, `buyout-gate.ts`, `order-*.ts` |
-| Геймпасс и ключ | `bots/shared/gamepass-plan.ts` (план и разбивка; часть ≤ 1500, по ключу — стандартные 200/300/500/1000/1500), `gamepass-acceptance.ts` (правило приёма), `gamepass-quest.ts` (экраны квеста в ботах), `key-album.ts` (альбом «как выпустить ключ» — файлы в образе ботов), `key-no-order.ts` (ключ без заказа: права сразу), `gamepass-autocreate.ts`, `key-scopes.ts` (права ключа), `roblox-api-key-store.ts` (ключ: `state`, `scopes`), `key-outcomes.ts` (исходы строками), `no-place.ts`, `gp-autopickup.ts` |
+| Геймпасс и ключ | `bots/shared/gamepass-plan.ts` (план и разбивка; часть ≤ 1500, по ключу — стандартные 200/300/500/1000/1500), `gamepass-acceptance.ts` (правило приёма), `gamepass-quest.ts` (экраны квеста в ботах), `key-album.ts` (кадры «ключ руками» по кнопке — файлы в образе ботов), `key-no-order.ts` (ключ без заказа: права сразу), `gamepass-autocreate.ts`, `key-scopes.ts` (права ключа), `key-steps.ts` (ссылка на форму ключа, шаги, правка, «почему безопасно» — одни слова на все каналы), `key-extract.ts` (ключ из любого сообщения), `key-claim.ts` (одна попытка на заказ), `parked-key.ts` (отложенный ключ и проверка прав раз в минуту), `roblox-api-key-store.ts` (ключ: `state`, `scopes`), `key-outcomes.ts` (исходы строками), `no-place.ts`, `gp-autopickup.ts` |
 | Выкуп | `src/lib/rbxruby-buyout.ts`, `buyout-*.ts`, `src/lib/browser-purchase.ts` |
 | Клиент | `bots/shared/order-contacts.ts`, `account-merge.ts`, `buyer-contact.ts`, `src/lib/capture-nick.ts` |
 | Деньги | `src/lib/wb-api.ts`, `src/lib/tinkoff.ts`, `bots/shared/payment-outbox.ts` |
@@ -85,7 +85,7 @@
 | | Понятие | Где живёт сейчас | Проверь ещё | Цель — один дом |
 |---|---|---|---|---|
 | **A** | Путь клиента: шаги, тексты, кнопки | инструкция, TG, ВК, чат WB, ИИ. Сценарии ботов — `bots/shared/flows/*` (с 14.12): чужой код, ключ вне шага и без заказа, «игры нет», разбор аккаунта → план, пасс с сайта, приём пасса, код доставки WB, ввод ника, шаг ключа (присланный и сохранённый ключ, смена владельца), сверка шага с базой (15.12); экран — `FlowScreen`, пузырь «Ищу…» — `FlowBubble` (`flows/screen.ts`), TG рисует HTML и кнопки, ВК — тот же текст без тегов | все пять каналов; лимиты: кнопка ВК ≤ 40, сообщение WB ≤ 1000, HTML Telegram без голых `< >` | новые шаги — сразу в `flows/*`; путь ник → ключ → пасс в ботах сведён, остались меню, прямой заказ, поддержка (25 пар, `scripts/bot-copy-pairs.py`) |
-| **A** | Права ключа и ответы на ошибки | `key-scopes.ts` (`GAMEPASS_WRITE`, `UNIVERSE_WRITE`); остаток копий — в тесте `key-scopes-source` (может только падать) | сайт, ЛК, оба бота, чат WB, база ИИ | ✓ источник один с 12.12; JSX инструкции и тексты чата WB — по мере правки |
+| **A** | Права ключа, шаги «как сделать» и «как поправить» | права — `key-scopes.ts` (`GAMEPASS_WRITE`, `UNIVERSE_WRITE`), слова и ссылка на форму (`KEY_FORM_URL`) — `key-steps.ts`; копии ловит тест `key-scopes-source` | сайт, ЛК, оба бота, чат WB, @RobloxBank_PA, база ИИ; схема прав — `scripts/render-key-rights.mjs` (сайт и альбом ботов) | ✓ источник один |
 | **B** | Карточка заказа в TWA и на сайте | 9 пар: BuyerJourney ↔ buyer-journey-panel, GamepassTools ↔ gamepass-tools, OrderSheet ↔ order-editor, NickGamepasses ↔ order-detail-tools, FirstInLineBlock ↔ first-in-line-panel, HomeV3Twa ↔ home-v3, RbxrubyTwa ↔ rbxruby-panel, Dashboard ↔ overview-screen, WbDeliveryScreen ↔ wb-delivery-client | парный компонент | логика в `src/lib/*-view.ts` |
 | **B** | Карточка «ждёт выкупа» в беседе | `bots/shared/admin-order-card.ts` (текст), отправка — `admin.ts` и `src/lib/admin-card.ts` | — (сведено 12.12) | ✓ |
 | **C** | Запросы к Roblox | `bots/shared/roblox-reads.ts` (ник, профиль, аватар, карточка пасса); транспорты — `bots/shared/roblox.ts`, `src/lib/roblox.ts` + мост | тесты обоих транспортов (`roblox-reads`, `roblox-bridge-egress`, `gamepass-details-source`) | ✓ чтения сведены 12.12; поиск игр — `roblox-owned-games.ts` |
@@ -120,7 +120,10 @@
 - Шаг клиента, который должен пережить выкат, — `DurableMap` (`durable-map.ts`, строка `WbSyncCursor` на
   человека): обычный `Map` в памяти забывается при каждом деплое. Шаг, который роутер правит «на месте»
   (`flow.step = …`), попадает в базу через `sync()` — боты зовут его раз в 5 с и перед остановкой.
-- Ключ — ровно две строки прав: `game-pass:write` и `universe:write` (`key-scopes.ts`).
+- Ключ — ровно две строки прав: `game-pass:write` и `universe:write` (`key-scopes.ts`). Просим его первым,
+  делать пасс и игру руками не учим.
+- Пассы по ключу создаём только внутри `withKeyClaim` (`key-claim.ts`): создание не идемпотентно, а
+  процессов три.
 - Брошенная оплата старше 2 ч — не живой заказ (`active-order.ts`).
 - После отказа (REJECTED) покупатель может сменить пасс; после выкупа — нет (`CHANGEABLE_ORDER_STATUSES`).
 - Статус меняет только `moveOrder()` (или `planOrderMove()` в пакете транзакции) — без него переход не попадёт в журнал заказа.
@@ -152,7 +155,7 @@
 
 - Оформление и два разрешения — bots/shared/key-scopes.ts, buyer-step.ts и flows/gamepass-submit.ts.
 - Ожидание после выкупа и коды — bots/shared/robux-wait.ts, robux-eta.ts и completed-messages.ts.
-- Инструкция и полномочия — bots/shared/pa-ai-support.ts, support-workflow.ts, support-ai.ts и bots/tg/support-ai-direct.ts.
+- Инструкция и полномочия — bots/shared/pa-ai-support.ts, support-workflow.ts, support-ai-lessons.ts, support-ai.ts и bots/tg/support-ai-direct.ts; решение на все каналы — support-ai-decide.ts.
 - Повтор результата поставщика — src/lib/rbxruby-buyout.ts и src/__tests__/rbxruby-result.test.ts.
 
 - Закрытие TWA, отметка части и восстановление уведомления Web — src/lib/order-completion.ts,

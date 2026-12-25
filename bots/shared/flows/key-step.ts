@@ -14,15 +14,20 @@
      ключ заново не нужен;
    • не ключ — повтор о том, о чём просил последний отказ (`key-wait.ts`),
      второй промах подряд — живой человек, а не та же фраза по кругу;
+   • ключ обрезан или распознан с картинки (`key-extract.ts`) — говорим, что с
+     ним не так, не спрашивая Roblox: «неверный ключ» человеку не помог бы;
    • по ключу создаём ЭТАЛОННЫЙ набор под номинал (`createTargetsFor`), а не
      «чего не хватает»: на аккаунте мог валяться пасс за 20 R$;
    • след в базу — ДО ответа клиенту: пасс уже стоит на его аккаунте;
    • годный ключ, упёршийся не в себя, откладываем (`parked-key.ts`);
    • ключ с другого аккаунта — один вопрос «робуксы на владельца ключа?»;
    • менеджер на связи — клиенту «ключ получили», причина — менеджеру
-     (`key-quiet.ts`), бот с ним о ключе не спорит.
+     (`key-quiet.ts`), бот с ним о ключе не спорит;
+   • исправленный ключ мог найти воркер (`runFreshKeyWatch`): пассы по заказу
+     создаёт кто-то один (`key-claim.ts`), а готовый заказ ключа уже не просит.
    ───────────────────────────────────────────────────────────────────────── */
 
+import { KEY_FORM_BUTTON, KEY_FORM_URL } from "../key-steps";
 import type { PrismaClient } from "@prisma/client";
 import { ROBLOX_NICK_RE } from "../admin";
 import { adminTargets } from "../admin-route";
@@ -35,6 +40,8 @@ import {
   recordAutocreateTrace,
 } from "../gamepass-autocreate";
 import {
+  KEY_BUSY_TEXT,
+  KEY_SERVED_TEXT,
   keyCreateSuccessText,
   keyCreateVerdict,
   keyOtherAccountVerdict,
@@ -51,6 +58,8 @@ import {
 } from "../gamepass-quest";
 import { ownedFromSearch, searchGamepassesByNick, type GamepassSearchOutcome } from "../gamepass-search";
 import type { HeldApiKeyStore, KeyOwnerSwitchStore } from "../held-api-key";
+import { brokenKeyOf, brokenKeyText, brokenKeyTitle, pastedKeyOrRaw } from "../key-extract";
+import { keyAlreadyServed, withKeyClaim } from "../key-claim";
 import { quietKeyAdminText, quietKeyBuyerText } from "../key-quiet";
 import { KEY_WAIT_MAX_MISSES, keyWaitOffersStoredRetry, keyWaitRepromptText, type KeyAskStore } from "../key-wait";
 import { noteProbableNick } from "../nick";
@@ -84,8 +93,8 @@ export interface KeyStepChannel {
   /** Шаг «ждём ключ», если бот сейчас на нём. */
   keyStep(): KeyPending | undefined;
   awaitKey(step: KeyPending): void;
-  /** Шаг ключа закрыт. TG снимает его, ВК ждёт ссылку (шаг ссылки). */
-  leaveKeyStep(step: NickStep): void;
+  /** Шаг ключа закрыт. TG снимает его, ВК ждёт ссылку (шаг ссылки); `done` — ждать нечего, снять совсем. */
+  leaveKeyStep(step: NickStep, opts?: { done?: boolean }): void;
   show(screen: FlowScreen): Promise<void>;
   /** Пузырь «🔑 Ключ принят. Создаём…»: итог встанет в него. */
   working(html: string): Promise<FlowBubble>;
@@ -150,7 +159,7 @@ export async function routeOffKey(ch: KeyStepChannel, step: KeyPending, text: st
 export async function quietKey(
   ch: KeyStepChannel,
   info: { wbCode: string | null; nick: string | null; code: string | null; title: string; text: string },
-  bubble: FlowBubble,
+  bubble: Pick<FlowBubble, "say">,
 ): Promise<boolean> {
   if (!(await ch.managerOnLine())) return false;
   await bubble.say(escapeHtml(quietKeyBuyerText(ch.platform === "TG" ? "tg" : "vk")));
@@ -192,16 +201,27 @@ export async function finishKeyCreated(ch: KeyStepChannel, quest: QuestBase, cre
   await ch.showPlan({ wbCode: quest.wbCode, denomination: quest.denomination, nick: quest.nick, owned });
 }
 
-/** Повтор на «не то»: о чём просил последний отказ, и запасные пути. */
-function repromptScreen(ch: KeyStepChannel, pending: KeyPending, heldKey: string | null): FlowScreen {
+/** Пассы по ключу уже есть, заказ в очереди: шаг ключа закрыт, просить больше нечего. */
+async function showServed(ch: KeyStepChannel, step: { wbCode: string; denomination: number }, bubble?: FlowBubble): Promise<void> {
+  ch.held.drop(ch.id);
+  ch.asks.forget(ch.id);
+  ch.misses.reset();
+  ch.leaveKeyStep(orderOf(step), { done: true });
+  const text = `✅ ${KEY_SERVED_TEXT}`;
+  await (bubble ? bubble.say(text) : ch.show({ text }));
+}
+
+/** Повтор на «не то»: что не так с ключом или о чём просил последний отказ, и запасные пути. */
+function repromptScreen(ch: KeyStepChannel, pending: KeyPending, heldKey: string | null, brokenText: string | null): FlowScreen {
   const last = ch.asks.get(ch.id);
   const ask = last?.ask ?? (heldKey ? "game_link" : "key");
   return {
-    text: keyWaitRepromptText(ask),
+    text: brokenText ? escapeHtml(brokenText) : keyWaitRepromptText(ask),
     rows: [
       ...(keyWaitOffersStoredRetry(ask, Boolean(last?.saved))
         ? [[{ id: FLOW.keyRecheck, label: "🔄 Поправил — проверить", tone: "positive" as const }]]
         : []),
+      [urlButton(KEY_FORM_BUTTON, KEY_FORM_URL)],
       [urlButton("📸 Шаги с картинками", guideUrlFor(pending.wbCode, pending.nick, "key"))],
       [FORK_BUTTON],
     ],
@@ -210,16 +230,27 @@ function repromptScreen(ch: KeyStepChannel, pending: KeyPending, heldKey: string
 
 /** Ключ прислали на шаге ключа. */
 export async function handleKeyInput(db: PrismaClient, ch: KeyStepChannel, raw: string, pending: KeyPending): Promise<void> {
+  if (await keyAlreadyServed(db, pending.wbCode, pending.nick)) {
+    // Вопрос своими словами — ИИ: заказ уже в очереди, ключ ни при чём.
+    if (!looksLikeApiKey(pastedKeyOrRaw(raw)) && ch.askAi && await ch.askAi(raw)) return;
+    await showServed(ch, pending);
+    return;
+  }
   const quest = ch.quest();
   // Ключ уже у нас и ждёт ссылку на игру (по нику игры не видны): ссылка —
   // ответ на наш же вопрос, ключ заново не нужен.
   const heldKey = ch.held.get(ch.id);
   const game = heldKey ? parseExperienceRef(raw) : null;
-  const key = game && heldKey ? heldKey : raw.trim();
+  const key = game && heldKey ? heldKey : pastedKeyOrRaw(raw);
+  const broken = game ? null : brokenKeyOf(raw);
 
-  if (!game && !looksLikeApiKey(key)) {
-    void recordBuyerDeadEnd(db as unknown as BuyerStepClient, { wbCode: pending.wbCode, via: ch.via, reason: "key_format", sentLength: key.length, sent: key });
-    if (ch.askAi && await ch.askAi(raw)) return;
+  if (!game && (broken || !looksLikeApiKey(key))) {
+    void recordBuyerDeadEnd(db as unknown as BuyerStepClient, { wbCode: pending.wbCode, via: ch.via, reason: broken ? "key_broken" : "key_format", sentLength: key.length, sent: key });
+    const brokenText = broken ? brokenKeyText(broken) : null;
+    if (broken && brokenText) {
+      const info = { wbCode: pending.wbCode, nick: pending.nick, code: null, title: brokenKeyTitle(broken), text: brokenText };
+      if (await quietKey(ch, info, { say: (text) => ch.show({ text }) })) return;
+    } else if (ch.askAi && await ch.askAi(raw)) return;
     // Ожидание ключа не бесконечно (11.09: «это не похоже на ключ» четыре раза
     // подряд, в том числе на «спасибо, чуть позже скину»).
     if (ch.misses.note() >= KEY_WAIT_MAX_MISSES) {
@@ -229,7 +260,7 @@ export async function handleKeyInput(db: PrismaClient, ch: KeyStepChannel, raw: 
     }
     // Повтор — о том, о чём просил последний отказ (RPYW7XB: после «не та
     // строка universe» бот отвечал «жду ссылку на игру»).
-    await ch.show(repromptScreen(ch, pending, heldKey));
+    await ch.show(repromptScreen(ch, pending, heldKey, brokenText));
     return;
   }
   ch.misses.reset();
@@ -248,22 +279,35 @@ export async function handleKeyInput(db: PrismaClient, ch: KeyStepChannel, raw: 
 
   const prices = targets.map((t) => t.price);
   const bubble = await ch.working(questKeyWorkingText(prices));
-  const outcome = await createPassesByKey({ apiKey: key, nick: pending.nick, targets: prices, game, wbCode: pending.wbCode });
-
+  const claimed = await withKeyClaim(db, pending, async () => {
+    const made = await createPassesByKey({ apiKey: key, nick: pending.nick, targets: prices, game, wbCode: pending.wbCode });
+    if (made.created.length > 0) {
+      // След пишем ДО ответа покупателю: пасс уже создан на чужом аккаунте, и
+      // админ должен видеть, что именно он выкупает, даже если дальше что-то
+      // упадёт. Ошибка следа не превращает созданный пасс в отказ.
+      await recordAutocreateTrace(db as unknown as Parameters<typeof recordAutocreateTrace>[0], {
+        wbCode: pending.wbCode,
+        nick: pending.nick,
+        apiKey: key,
+        created: made.created,
+        partial: Boolean(made.error),
+        scopes: made.keyScopes,
+      }).catch((err: unknown) => console.warn(`${tagOf(ch)} след не записан:`, err instanceof Error ? err.message : err));
+    }
+    return made;
+  });
+  if (claimed.kind === "busy") {
+    await bubble.say(`🔑 ${KEY_BUSY_TEXT}`);
+    return;
+  }
+  if (claimed.kind === "served") {
+    await showServed(ch, pending, bubble);
+    return;
+  }
+  const outcome = claimed.value;
   if (outcome.created.length > 0) {
     ch.held.drop(ch.id);
     ch.asks.forget(ch.id);
-    // След пишем ДО ответа покупателю: пасс уже создан на чужом аккаунте, и
-    // админ должен видеть, что именно он выкупает, даже если дальше что-то
-    // упадёт. Ошибка следа не превращает созданный пасс в отказ.
-    await recordAutocreateTrace(db as unknown as Parameters<typeof recordAutocreateTrace>[0], {
-      wbCode: pending.wbCode,
-      nick: pending.nick,
-      apiKey: key,
-      created: outcome.created,
-      partial: Boolean(outcome.error),
-      scopes: outcome.keyScopes,
-    }).catch((err: unknown) => console.warn(`${tagOf(ch)} след не записан:`, err instanceof Error ? err.message : err));
   }
 
   if (!outcome.error && outcome.created.length > 0 && quest) {
@@ -330,12 +374,22 @@ export async function runStoredKey(db: PrismaClient, ch: KeyStepChannel, opts: {
     bubble = await ch.working(questKeyWorkingText(prices));
   }
 
-  const outcome = await createPassesWithStoredKey(db as unknown as Parameters<typeof createPassesWithStoredKey>[0], {
-    userId,
-    nick: quest.nick,
-    targets: prices,
-    wbCode: quest.wbCode,
-  });
+  const claimed = await withKeyClaim(db, quest, () =>
+    createPassesWithStoredKey(db as unknown as Parameters<typeof createPassesWithStoredKey>[0], {
+      userId,
+      nick: quest.nick,
+      targets: prices,
+      wbCode: quest.wbCode,
+    }));
+  if (claimed.kind === "busy") {
+    await bubble.say(`🔑 ${KEY_BUSY_TEXT}`);
+    return;
+  }
+  if (claimed.kind === "served") {
+    await showServed(ch, quest, bubble);
+    return;
+  }
+  const outcome = claimed.value;
 
   if (!outcome) {
     // Ключ успели удалить между показом кнопки и нажатием — обычная развилка.

@@ -99,6 +99,7 @@ import {
   notifyBuyoutGateReviewDeleted,
 } from "./wb-delivery-admin-notify";
 import { findGamepassRefsInChatText, tryAttachGamepassFromChat, type ChatGamepassDb } from "./wb-chat-gamepass";
+import { supportChannelMode } from "./support-ai";
 import { handleWbChatKey, redirectWbBuyerToBot } from "./wb-chat-key";
 import { containsSecretToken } from "./wb-delivery-crypto";
 import { activeHoldCodes, holdByCode, holdForProblem, releaseByCode, type ProblemHoldResult } from "./order-hold";
@@ -1704,10 +1705,13 @@ async function answerRobuxQuestionInChat(
   });
   if (!buyout || buyout.status !== "COMPLETED" || !buyout.completedAt) return;
   const reply = buildRobuxEtaWbChat([{ amount: buyout.amount, completedAt: buyout.completedAt }], new Date(), rawText);
+  // Включён ИИ чата WB — он ответит на то, на что промолчал автоответ, и сам
+  // позовёт человека; второй увед про то же сообщение не нужен.
+  const aiAnswers = (await supportChannelMode(db, "wb_chat").catch(() => "off")) === "on";
   // Выкуп старше 30 дней — автоответу сказать нечего, а молчать нельзя:
   // сообщения по выкупленному заказу иначе не видит никто (21.11.2026).
   if (!reply) {
-    notifyDbsBuyerMessage(ref, rawText, await identityLinesFor(db, order.id, { short: true }));
+    if (!aiAnswers) notifyDbsBuyerMessage(ref, rawText, await identityLinesFor(db, order.id, { short: true }));
     return;
   }
 
@@ -1727,7 +1731,7 @@ async function answerRobuxQuestionInChat(
   // Автоответ не ушёл — вопрос обязан дойти до человека: с 19 по 21.11.2026 текст
   // был длиннее лимита WB (1255 > 1000), отправка падала, и «где робуксы» по
   // выкупленным заказам не видел никто — ни покупатель, ни админы.
-  if (answeredBefore || !sent.sent) notifyDbsBuyerMessage(ref, rawText, await identityLinesFor(db, order.id, { short: true }));
+  if (answeredBefore || (!sent.sent && !aiAnswers)) notifyDbsBuyerMessage(ref, rawText, await identityLinesFor(db, order.id, { short: true }));
 }
 
 /**
@@ -1929,7 +1933,7 @@ async function syncChatEvents(db: Db, out: WbDeliverySyncResult) {
       const ref = await dbsRef(db, order.id, order.wbOrderId);
       // Есть бот — пасс туда (владелец 29.11.2026); бота нет — ставим из чата WB.
       const toBot = ref.code
-        ? await redirectWbBuyerToBot(db, { marketplaceOrderId: order.id, wbCode: ref.code, reason: "pass" }).catch(() => false)
+        ? await redirectWbBuyerToBot(db, { marketplaceOrderId: order.id, wbCode: ref.code }).catch(() => false)
         : false;
       if (ref.code && !toBot) {
         const outcome = await tryAttachGamepassFromChat(db as unknown as ChatGamepassDb, { ref, wbCode: ref.code, text: rawText, nmId: order.nmId })

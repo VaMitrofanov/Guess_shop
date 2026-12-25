@@ -41,12 +41,11 @@ describe("ИИ не перехватывает ввод автомата бот�
     expect(isBotFlowInput("как активировать код на робуксы?")).toBe(false);
   });
 
-  test("оба бота отсекают ввод бота до ИИ", () => {
-    for (const f of ["../../vk/vk-ai.ts", "../../tg/tg-ai.ts"]) {
-      const src = readFileSync(join(__dirname, f), "utf8");
-      const entry = src.slice(src.indexOf("export async function try"));
-      expect(entry.slice(0, 300)).toContain("if (isBotFlowInput(text)) return false;");
-      expect(src).toContain('"assistant", answer, { ai: true }');
-    }
+  test("оба бота берут сообщение через общий вход, а он отсекает ввод бота до ИИ", () => {
+    const read = (f: string) => readFileSync(join(__dirname, f), "utf8");
+    const src = read("../support-ai-bots.ts");
+    expect(src.slice(src.indexOf("async take(")).slice(0, 300)).toContain("if (isBotFlowInput(text)) return false;");
+    expect(src).toContain('"assistant", answer, { ai: true }');
+    for (const f of ["../../vk/vk-ai.ts", "../../tg/tg-ai.ts"]) expect(read(f)).toMatch(/new BotAi\(/);
   });
 });

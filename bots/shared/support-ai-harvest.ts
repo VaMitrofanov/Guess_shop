@@ -11,7 +11,7 @@
    Реплика бота или ИИ между ними обрывает вопрос: на него ответила машина.
    ───────────────────────────────────────────────────────────────────────── */
 
-import { isAutoSellerText } from "./wb-chat-ai";
+import { isAutoSellerText, sentTextKey } from "./wb-chat-ai";
 import { recordOperatorExamples, type OperatorExample } from "./support-ai-learn";
 import { pairsFromTranscript, type TranscriptMsg } from "./support-ai-pairs";
 
@@ -22,8 +22,6 @@ export { pairsFromTranscript, type TranscriptMsg } from "./support-ai-pairs";
 
 /* ── Чаты WB ─────────────────────────────────────────────────────────────── */
 
-const norm = (t: string) => t.replace(/\s+/g, " ").trim().slice(0, 60).toLowerCase();
-
 interface WbEv { chatId: string; wbEventId: string; sender: string; textRedacted: string | null; sentAt: Date; attachmentsMeta: unknown }
 
 /**
@@ -33,13 +31,13 @@ interface WbEv { chatId: string; wbEventId: string; sender: string; textRedacted
  * пятью и больше одинаковыми копиями (рассылки бота с суммой в тексте).
  */
 export function wbTranscripts(events: WbEv[], aiAnswers: string[]): Map<string, TranscriptMsg[]> {
-  const bot = new Set(aiAnswers.filter(Boolean).map(norm));
+  const bot = new Set(aiAnswers.filter(Boolean).map(sentTextKey));
   const freq = new Map<string, number>();
   for (const e of events) {
     if (e.sender === "client" || !e.textRedacted) continue;
     const via = (e.attachmentsMeta as { via?: unknown } | null)?.via;
-    if (e.wbEventId.startsWith("local:") && via !== "tg-reply") bot.add(norm(e.textRedacted));
-    freq.set(norm(e.textRedacted), (freq.get(norm(e.textRedacted)) ?? 0) + 1);
+    if (e.wbEventId.startsWith("local:") && via !== "tg-reply") bot.add(sentTextKey(e.textRedacted));
+    freq.set(sentTextKey(e.textRedacted), (freq.get(sentTextKey(e.textRedacted)) ?? 0) + 1);
   }
   const tgEcho = new Set<string>();
   const chats = new Map<string, TranscriptMsg[]>();
@@ -51,10 +49,10 @@ export function wbTranscripts(events: WbEv[], aiAnswers: string[]): Map<string, 
     if (e.sender === "client") { list.push({ side: "C", text, at: new Date(e.sentAt) }); continue; }
     const local = e.wbEventId.startsWith("local:");
     const via = (e.attachmentsMeta as { via?: unknown } | null)?.via;
-    const k = norm(text);
+    const k = sentTextKey(text);
     let side: TranscriptMsg["side"];
     if (local) side = via === "tg-reply" ? "O" : "X";
-    else side = isAutoSellerText(text) || bot.has(k) || (freq.get(k) ?? 0) >= 5 || /^Чат с покупателем по товару/.test(text) ? "X" : "O";
+    else side = isAutoSellerText(text) || bot.has(k) || (freq.get(k) ?? 0) >= 5 ? "X" : "O";
     // Ответ из TG приходит дважды: локальная запись и эхо из WB — берём один.
     const echoKey = `${e.chatId}:${k}`;
     if (side === "O") { if (tgEcho.has(echoKey)) continue; tgEcho.add(echoKey); }

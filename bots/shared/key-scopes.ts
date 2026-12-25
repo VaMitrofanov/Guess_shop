@@ -33,6 +33,72 @@ export const UNIVERSE_WRITE = KEY_SCOPES[1].scope;
 /** Соседняя строка, которую отмечают по ошибке вместо write. */
 export const GAMEPASS_READ = "game-pass:read";
 
+/* ── Какие права стоят в ключе ─────────────────────────────────────────── */
+
+export interface KeyScope {
+  name: string;
+  operations: string[];
+}
+
+export interface KeyScopeFacts {
+  /** Есть `game-pass:write` — пасс создать можно. */
+  gpWrite: boolean;
+  /** Есть `game-pass:read` (без write — «отмечена не та строка»). */
+  gpRead: boolean;
+  /** Выбран `legacy-game-passes` (он не умеет ничего). */
+  gpLegacy: boolean;
+  /** Есть `universe:write` — игру создать можно. */
+  universeWrite: boolean;
+  /** Похожие на universe, но не те: legacy-universes, universe.commerce-product… */
+  wrongUniverse: string[];
+  /**
+   * Права с точкой целиком, как на плашке: `universe.audience-restriction:write`.
+   * Их отмечают в рамке самого блока universe — блок у ключа уже есть.
+   */
+  dotted: string[];
+  /** Для админа: «game-pass:write, universe:write». */
+  summary: string;
+}
+
+const isGamePass = (name: string) => /^game-?pass(es)?$/i.test(name);
+const isUniverse = (name: string) => /^universes?$/i.test(name);
+
+export function keyScopeFacts(scopes: KeyScope[]): KeyScopeFacts {
+  const has = (pred: (n: string) => boolean, op: string) =>
+    scopes.some((s) => pred(s.name) && s.operations.includes(op));
+  const wrongUniverse = scopes
+    .filter((s) => /universe/i.test(s.name) && !isUniverse(s.name))
+    .map((s) => s.name);
+  return {
+    gpWrite: has(isGamePass, "write"),
+    gpRead: has(isGamePass, "read"),
+    gpLegacy: scopes.some((s) => /^legacy-game-?pass/i.test(s.name)),
+    universeWrite: has(isUniverse, "write"),
+    wrongUniverse: [...new Set(wrongUniverse)],
+    dotted: scopes.filter((s) => /^universe\./i.test(s.name)).flatMap((s) => s.operations.map((op) => `${s.name}:${op}`)),
+    summary: scopes.length
+      ? scopes.map((s) => `${s.name}:${s.operations.join("+") || "—"}`).join(", ")
+      : "прав нет",
+  };
+}
+
+/** Права из списка `имя:операция` (`keyScopes` исхода, `RobloxApiKey.scopes`). `null` — списка нет. */
+export function factsFromList(list: readonly string[] | null | undefined): KeyScopeFacts | null {
+  if (!list) return null;
+  const byName = new Map<string, string[]>();
+  for (const item of list) {
+    const i = item.lastIndexOf(":");
+    if (i <= 0) continue;
+    const op = item.slice(i + 1);
+    byName.set(item.slice(0, i), [...(byName.get(item.slice(0, i)) ?? []), ...(op && op !== "—" ? [op] : [])]);
+  }
+  return keyScopeFacts([...byName].map(([name, operations]) => ({ name, operations })));
+}
+
+/** Оба права на месте — чинить нечего. */
+export const keyComplete = (facts: Pick<KeyScopeFacts, "gpWrite" | "universeWrite"> | null | undefined): boolean =>
+  Boolean(facts?.gpWrite && facts.universeWrite);
+
 /**
  * Второе право ключа. Тип сохранён ради совместимости экранов: ответ теперь
  * всегда один — `universe`.

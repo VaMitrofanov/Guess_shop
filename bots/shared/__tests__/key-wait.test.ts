@@ -23,7 +23,7 @@ describe("о чём бот ждёт на шаге ключа", () => {
     expect(keyAskOf(keyParkedVerdict("no_universe"))).toBe("universe");
   });
 
-  it("нет права на пассы — ждём game-passes → write", () => {
+  it("нет права на пассы — ждём game-pass:write", () => {
     expect(keyAskOf(keyCreateVerdict("bad_scope"))).toBe("gamepass");
   });
 
@@ -40,7 +40,7 @@ describe("о чём бот ждёт на шаге ключа", () => {
 describe("повтор просьбы", () => {
   it("после universe — про universe, без «жду ссылку на игру»", () => {
     const text = keyWaitRepromptText("universe");
-    expect(text).toContain("universe → write");
+    expect(text).toContain("<code>universe:write</code>");
     expect(text).toContain("новый ключ");
     expect(text).not.toMatch(/ссылк/i);
   });
@@ -52,9 +52,9 @@ describe("повтор просьбы", () => {
     }
   });
 
-  it("в тексте только <b> — Telegram не отклонит HTML, ВК снимет теги", () => {
+  it("в тексте только <b> и <code> — Telegram не отклонит HTML, ВК снимет теги", () => {
     for (const ask of ["universe", "gamepass", "game_link", "key"] as const) {
-      const bare = keyWaitRepromptText(ask).replace(/<\/?b>/g, "");
+      const bare = keyWaitRepromptText(ask).replace(/<\/?(?:b|code)>/g, "");
       expect(bare).not.toMatch(/[<>]/);
     }
   });
@@ -102,7 +102,7 @@ describe("промахи подряд", () => {
 describe("подсказка ИИ", () => {
   it("говорит, о чём просил бот, и про скриншот", () => {
     const line = keyStepForAi({ ask: "universe", title: "Выбрана не та строка universe" }, { screenshot: true });
-    expect(line).toContain("universe → write");
+    expect(line).toContain("universe:write");
     expect(line).toContain("Выбрана не та строка universe");
     expect(line).toMatch(/скриншот/);
   });

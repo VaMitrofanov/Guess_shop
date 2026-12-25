@@ -141,6 +141,8 @@ export const GUIDE_CSS = `
 .wbi-ol li:last-child{border-bottom:0}
 .wbi-ol li::before{content:counter(s);position:absolute;left:0;top:7px;width:27px;height:27px;border-radius:50%;background:rgba(201,168,76,.12);border:1px solid rgba(201,168,76,.5);color:var(--gold2);display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:800}
 .wbi-pill{display:inline-block;font-weight:800;color:#fff;background:#1d4ed8;padding:2px 11px;border-radius:7px}
+.wbi-code{font-family:inherit;font-weight:800;font-size:.94em;color:#fff;background:#1d4ed8;padding:1px 7px;border-radius:6px;overflow-wrap:anywhere;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.wbi-rights{list-style:none;margin:10px 0;padding:0;display:grid;gap:8px}
 .wbi-ok{font-size:16px;color:#a3f3d2;background:rgba(0,176,111,.1);padding:12px 15px;border-radius:10px;margin-top:14px;border:1px solid rgba(0,212,132,.25);line-height:1.55}
 .wbi-warn{font-size:16px;color:#fcd34d;background:rgba(245,158,11,.09);padding:12px 15px;border-radius:10px;margin-top:10px;border:1px solid rgba(245,158,11,.25);line-height:1.55}
 .wbi-calc{border:2px solid rgba(201,168,76,.5);background:radial-gradient(circle at 50% 0,rgba(201,168,76,.14),transparent 72%),#070b15;border-radius:16px;padding:22px 24px;text-align:center;width:100%;max-width:330px;margin:14px auto 0}
@@ -168,6 +170,8 @@ export const GUIDE_CSS = `
    Тень одна на кадр — у второй рамки на том же кадре .spot не ставим, иначе фон темнеет дважды. */
 .wbi-box.spot::before{content:'';position:absolute;inset:-3px;border-radius:inherit;box-shadow:0 0 0 2400px rgba(2,5,12,.5);pointer-events:none}
 .wbi-figure.app::before{content:'ПРИЛОЖЕНИЕ ROBLOX'}
+/* Наша схема, а не кадр Roblox: плашка источника закрывала бы заголовок. */
+.wbi-figure.plain::before{content:none}
 .wbi-box.y{border-color:#f2c14e;box-shadow:0 0 0 1px rgba(0,0,0,.4),0 0 16px rgba(242,193,78,.45)}
 .wbi-tip{position:absolute;transform:translate(-50%,-50%);z-index:3;pointer-events:none;line-height:1;font-weight:850;letter-spacing:.3px;white-space:nowrap;font-size:clamp(13px,2.7cqw,17px);padding:.46em .66em;border-radius:7px;box-shadow:0 3px 10px rgba(0,0,0,.4)}
 .wbi-tip.g{background:#335fff;color:#fff;animation:wbi-tip-float 2.2s ease-in-out infinite}
@@ -702,6 +706,7 @@ export const GUIDE_CSS = `
 .wbi-keyol .wbi-t{margin:6px 0 0}
 .wbi-keyol .wbi-figure{margin-top:12px}
 .wbi-keyfield{margin-top:22px;display:flex;flex-direction:column;gap:8px}
+.wbi-keyfield input.wbi-sinput{flex:0 0 auto}
 .wbi-keyfield label{font-size:15px;font-weight:800;color:var(--rb-text)}
 .wbi-keyhint{margin:0;font-size:15px;line-height:1.55;color:var(--rb-muted)}
 .wbi-keyinput{width:100%;min-height:96px;resize:vertical;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:14px;line-height:1.45}

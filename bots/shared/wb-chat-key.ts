@@ -8,18 +8,26 @@
 
    Ключ применяем всегда (владелец 29.11.2026: «сохраняй эти ключи, это не
    секретная информация, хватит руинить»): пасс создаём сразу, итог — в чат WB
-   и, если у покупателя есть бот, туда же. Пасс и вопросы из чата WB у
-   покупателя с ботом по-прежнему уводим в бот (`redirectWbBuyerToBot`).
+   и, если у покупателя есть бот, туда же. Пасс у покупателя с ботом просим
+   прислать в бот (`redirectWbBuyerToBot`), на вопрос отвечаем там же сами —
+   один раз на заказ (`wb-chat-ai.ts`).
+
+   `applyKeyInChat` — то же для любого чата, где нет шагов и кнопок: им же
+   принимает ключ поддержка @RobloxBank_PA (`bots/tg/pa-key.ts`).
    ───────────────────────────────────────────────────────────────────────── */
 
-import { GAMEPASS_READ, GAMEPASS_WRITE } from "./key-scopes";
 import { escapeHtml, tgDeliveryOutcome, tgSend, vkCanReceive, vkSend } from "./notify";
 import { notifyBuyerViaWbChat } from "./wb-chat-notify";
 import { gamepassAutocreateEnabled } from "./gamepass-autocreate-flag";
 import { looksLikeApiKey } from "./gamepass-autocreate";
-import { passPricesFor } from "./gamepass-plan";
 import { isOrderHeld } from "./held-order-notice";
-import { KEY_ORDER_SELECT, applyKeyToOrder, isKeyFault, orderTakesParkedKey, parkRobloxKey } from "./parked-key";
+import { brokenKeyOf, brokenKeyText, readPastedKey } from "./key-extract";
+import { showsPlaceHelp, showsScopeFix } from "./no-place";
+import { KEY_BUSY_TEXT } from "./gamepass-create-messages";
+import { keyFixText } from "./key-steps";
+import { isMoneyBackHold } from "./order-hold";
+import { keyOwnerName } from "./roblox";
+import { KEY_ORDER_SELECT, OTHER_ACCOUNT_PARK_REASON, applyKeyToOrder, isKeyFault, nickForKey, orderTakesParkedKey, parkRobloxKey, type KeyOrder } from "./parked-key";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = any;
@@ -28,13 +36,16 @@ type Db = any;
 export const WB_KEY_MARK = "🔑 ";
 
 /* ── Ключ из текста ────────────────────────────────────────────────────────
-   Ключ длинный, и WB (или телефон покупателя) режет его на строки. Склеиваем
-   подряд идущие куски печатного ASCII, если первый похож на ключ; запасной
-   кандидат — самый длинный кусок целиком. Кириллица («Вот ключ») рвёт склейку. */
+   Целый ключ узнаёт `readPastedKey` — точно, по строению. Ключ незнакомого
+   строения собираем на глаз: подряд идущие куски печатного ASCII, если первый
+   похож на ключ (WB и телефон режут его на строки); запасной кандидат — самый
+   длинный кусок целиком. Кириллица («Вот ключ») рвёт склейку. */
 const KEY_CHUNK_RE = /^[\x21-\x7E]+$/;
 const SECRET_LIKE = (t: string) => t.length >= 24 && /[a-z]/.test(t) && /[A-Z]/.test(t) && /\d/.test(t);
 
 export function extractChatApiKeys(text: string): string[] {
+  const pasted = readPastedKey(text);
+  if (pasted.kind === "key") return [pasted.key];
   const tokens = text.split(/\s+/).filter(Boolean);
   const out: string[] = [];
   for (let i = 0; i < tokens.length; i++) {
@@ -98,72 +109,94 @@ export async function sendBuyerAnywhere(
 
 /* ── Есть бот — ведём туда (владелец 29.11.2026) ───────────────────────────
    «Если у человека есть ВК или ТГ — гнать его делать заказ там: для него
-   целый мир разработали с инструкциями». Пасс, ключ и любой вопрос в чате WB
-   у такого покупателя — в бот; в чат WB — короткая отсылка без названий
-   площадок (их в чате WB называть нельзя). */
+   целый мир разработали с инструкциями». Пасс у такого покупателя просим
+   прислать в бот; в чат WB — короткая отсылка без названий площадок (их в чате
+   WB называть нельзя). Вопросы — `answerInBuyerBot`. */
 
-export type WbRedirectReason = "key" | "pass" | "message";
 const REDIRECT_BOT_EVERY_MS = 6 * 3600_000;
+const BOT_PASS_TEXT = "🎮 Видим, вы прислали геймпасс в чат Wildberries. Пришлите, пожалуйста, эту же ссылку или ID сюда — здесь сразу проверим его и поставим в заказ.";
+export const WB_PASS_TO_BOT_TEXT = `${WB_KEY_MARK}Пасс видим. Ответили вам в чате бота, где вы оформляли заказ, — пришлите его туда, там сразу проверим и поставим в заказ.`;
 
-export function botRedirectText(reason: WbRedirectReason, opts: { nick?: string | null; quote?: string | null } = {}): string {
-  if (reason === "key") return wbKeyTexts.botAsk(opts.nick ?? null);
-  if (reason === "pass") {
-    return "🎮 Видим, вы прислали геймпасс в чат Wildberries. Пришлите, пожалуйста, эту же ссылку или ID сюда — здесь сразу проверим его и поставим в заказ.";
-  }
-  const quote = opts.quote?.replace(/\s+/g, " ").trim().slice(0, 200);
-  return `💬 Видим ваше сообщение в чате Wildberries${quote ? `: «${quote}»` : ""}.\n\nДавайте продолжим здесь — тут статус заказа, инструкция по шагам, и отвечаем быстрее. Напишите, пожалуйста, ваш вопрос сюда.`;
-}
-
-export function wbRedirectText(reason: WbRedirectReason): string {
-  if (reason === "key") return wbKeyTexts.goToBot();
-  if (reason === "pass") return `${WB_KEY_MARK}Пасс видим. Ответили вам в чате бота, где вы оформляли заказ, — пришлите его туда, там сразу проверим и поставим в заказ.`;
-  return `${WB_KEY_MARK}Ответили вам в чате бота, где вы оформляли заказ, — давайте продолжим там: так быстрее, и там вся инструкция по шагам.`;
+/** Бот покупателя по коду заказа WB. `null` — писать некуда. */
+export async function wbBuyerBot(db: Db, wbCode: string, channel: typeof buyerBotChannel = buyerBotChannel): Promise<BotChannel | null> {
+  const order = await db.wbOrder.findFirst({ where: { wbCode }, select: { user: { select: { tgId: true, vkId: true } } } }).catch(() => null);
+  return order?.user ? channel(order.user) : null;
 }
 
 /**
- * Позвать покупателя WB в его бот. true — у него есть бот и мы его туда
- * отправили (чат WB тоже получил отсылку); false — бота нет, работаем в WB.
- * В бот пишем не чаще раза в 6 ч на заказ и причину; отсылка в WB — каждый раз.
+ * Покупатель прислал пасс в чат WB, а у него есть бот — просим прислать туда.
+ * true — позвали (чат WB тоже получил отсылку); false — бота нет, пасс ставим
+ * сами. В бот пишем не чаще раза в 6 ч на заказ; отсылка в WB — каждый раз.
  */
 export async function redirectWbBuyerToBot(
   db: Db,
-  input: { marketplaceOrderId: string; wbCode: string | null; reason: WbRedirectReason; quote?: string | null },
+  input: { marketplaceOrderId: string; wbCode: string | null },
   deps: Pick<WbChatKeyDeps, "sendWb" | "channel" | "sendBot"> & { now?: () => number } = {},
 ): Promise<boolean> {
   if (!input.wbCode) return false;
-  const order = await db.wbOrder.findFirst({
-    where: { wbCode: input.wbCode },
-    select: { id: true, robloxUsername: true, probableNick: true, user: { select: { tgId: true, vkId: true } } },
-  }).catch(() => null);
-  if (!order?.user) return false;
-  const channel = await (deps.channel ?? buyerBotChannel)(order.user);
+  const channel = await wbBuyerBot(db, input.wbCode, deps.channel);
   if (!channel) return false;
 
   const now = deps.now?.() ?? Date.now();
-  const throttleKey = `wb-to-bot:${order.id}:${input.reason}:${Math.floor(now / REDIRECT_BOT_EVERY_MS)}`;
+  const throttleKey = `wb-to-bot:${input.marketplaceOrderId}:pass:${Math.floor(now / REDIRECT_BOT_EVERY_MS)}`;
   const already = await db.wbMarketplaceEvent.findUnique({ where: { idempotencyKey: throttleKey }, select: { id: true } }).catch(() => null);
   if (!already) {
-    const nick = (order.robloxUsername ?? order.probableNick ?? "").trim() || null;
-    const sent = await (deps.sendBot ?? sendToBotChannel)(channel, botRedirectText(input.reason, { nick, quote: input.quote })).catch(() => false);
-    if (!sent) return false;
+    if (!(await (deps.sendBot ?? sendToBotChannel)(channel, BOT_PASS_TEXT).catch(() => false))) return false;
     await db.wbMarketplaceEvent.create({
-      data: { marketplaceOrderId: input.marketplaceOrderId, type: "WB_TO_BOT", idempotencyKey: throttleKey, actor: "wb-to-bot", payload: { reason: input.reason, channel: channel.kind } },
+      data: { marketplaceOrderId: input.marketplaceOrderId, type: "WB_TO_BOT", idempotencyKey: throttleKey, actor: "wb-to-bot", payload: { reason: "pass", channel: channel.kind } },
     }).catch(() => undefined);
   }
   const sendWb = deps.sendWb ?? (async (code: string, text: string) => (await notifyBuyerViaWbChat(db, code, text)).sent);
-  await sendWb(input.wbCode, wbRedirectText(input.reason)).catch(() => false);
+  await sendWb(input.wbCode, WB_PASS_TO_BOT_TEXT).catch(() => false);
+  return true;
+}
+
+export const WB_ANSWERED_IN_BOT_TEXT = "💬 Ответили вам в чате бота, где вы оформляли заказ: там быстрее, и там вся инструкция по шагам. Удобнее здесь — напишите ещё раз, ответим в этом чате.";
+
+/** Ответ на вопрос из чата WB — для бота. Картинку без подписи не цитируем. */
+export function botAnswerText(asked: string, reply: string): string {
+  const quote = asked.replace(/\[прислал[^\]]*\]/g, " ").replace(/\s+/g, " ").trim();
+  const head = quote ? `💬 Ваш вопрос из чата Wildberries: «${quote.length > 200 ? `${quote.slice(0, 199)}…` : quote}»` : "💬 По вашему сообщению в чате Wildberries:";
+  return `${head}\n\n${reply}\n\nПишите дальше сюда: здесь статус заказа и инструкция по шагам.`;
+}
+
+/**
+ * Ответить на вопрос из чата WB в боте покупателя, в чат WB — короткая отсылка.
+ *
+ * Один раз на заказ. Раньше отсылка уходила на каждое сообщение, а в боте вместо
+ * ответа просили задать вопрос заново: за 30 дней 301 отсылка на 146 заказов, до
+ * восьми подряд в один чат; в бот написали 28 человек, снова в WB — 61. Кто
+ * после отсылки пишет в WB, тому отвечаем в WB. `false` — бот не доставил.
+ */
+export async function answerInBuyerBot(
+  db: Db,
+  input: { marketplaceOrderId: string; wbCode: string; bot: BotChannel; asked: string; reply: string },
+  deps: Pick<WbChatKeyDeps, "sendWb" | "sendBot"> = {},
+): Promise<boolean> {
+  try {
+    // Отметка до отправки: бот не доставил — второй раз туда не зовём, ответим в WB.
+    await db.wbMarketplaceEvent.create({
+      data: {
+        marketplaceOrderId: input.marketplaceOrderId, type: "WB_TO_BOT", idempotencyKey: `wb-to-bot:${input.marketplaceOrderId}`,
+        actor: "wb-chat-ai", payload: { reason: "message", channel: input.bot.kind, answer: input.reply },
+      },
+    });
+    if (!(await (deps.sendBot ?? sendToBotChannel)(input.bot, botAnswerText(input.asked, input.reply)))) return false;
+  } catch {
+    return false;
+  }
+  const sendWb = deps.sendWb ?? (async (code: string, text: string) => (await notifyBuyerViaWbChat(db, code, text)).sent);
+  await sendWb(input.wbCode, WB_ANSWERED_IN_BOT_TEXT).catch(() => false);
   return true;
 }
 
 export const wbKeyTexts = {
-  goToBot: () =>
-    `${WB_KEY_MARK}Ключ получили. Ответили вам в чате бота, где вы оформляли заказ, — пришлите этот же ключ туда, там создадим геймпасс за вас.`,
-  botAsk: (nick: string | null) =>
-    `🔑 Видим, вы прислали ключ Roblox в чат Wildberries. Там его в заказ не поставить — пришлите, пожалуйста, этот же ключ сюда, в этот чат, и мы сами создадим геймпасс${nick ? ` на аккаунте ${nick}` : ""}.`,
   notStarted: () =>
     `${WB_KEY_MARK}Ключ получили, но заказ ещё не оформлен. Откройте ссылку из сообщения с кодом выше в этом чате, укажите ник Roblox и на шаге «🔑 Сделайте за меня» вставьте этот ключ.`,
   noNick: () =>
     `${WB_KEY_MARK}Ключ получили. Чтобы создать геймпасс на нужный аккаунт, пришлите сюда ваш ник Roblox (латиницей), а потом ключ ещё раз.`,
+  moneyBack: () =>
+    `${WB_KEY_MARK}Ключ получили, но заказ отменён, и деньги за него вернулись — ключ больше не нужен.`,
   alreadyHasPass: () =>
     `${WB_KEY_MARK}Ключ получили, но геймпасс для заказа у нас уже есть — ничего делать не нужно.`,
   // Без цен и числа пассов (владелец 14.12.2026: «приняли, создали, выкупили»).
@@ -173,43 +206,39 @@ export const wbKeyTexts = {
     `${WB_KEY_MARK}Ключ сработал — геймпасс на аккаунте ${nick} создали и сохранили, заново делать ничего не нужно. Заказ сейчас на ручной проверке у менеджера; как проверим и выкупим — напишем сюда.`,
   partial: () =>
     `${WB_KEY_MARK}Ключ сработал, геймпасс создали. Проверим заказ и напишем сюда.`,
-  // 12.12.2026: ключу нужны ровно две строки — game-passes → write и universe → write.
-  // Обещаний «создадим сами, присылать не нужно» больше нет: как Roblox ведёт
-  // себя при правке прав ключа, мы не проверяли — просим прислать ключ ещё раз.
-  noGame: (nick: string) =>
-    `${WB_KEY_MARK}Ключ рабочий, но у аккаунта ${nick} пока нет ни одной игры, а геймпасс создаётся внутри игры.\n\nИгру создадим сами — добавьте ключу право universe → write, можно прямо с телефона: приложение Roblox → ☰ слева вверху → Create → лупа → api → API Extensions (или create.roblox.com) → в списке API Keys ваш ключ → в поле Select API System выберите строку ровно universe (не legacy-universes и не universe.commerce-product) → отметьте universe:write → сохраните кнопкой внизу. Потом пришлите ключ сюда ещё раз (сделали новый — пришлите новый), и мы сразу создадим геймпасс.`,
-  gamesHidden: (nick: string) =>
-    `${WB_KEY_MARK}Ключ рабочий, но игр аккаунта ${nick} не видно — они скрыты, или Roblox их не показывает.\n\nНе страшно — создадим игру сами. Добавьте ключу право universe → write, можно прямо с телефона: приложение Roblox → ☰ слева вверху → Create → лупа → api → API Extensions (или create.roblox.com) → в списке API Keys ваш ключ → в поле Select API System выберите строку ровно universe (не legacy-universes и не universe.commerce-product) → отметьте universe:write → сохраните кнопкой внизу. Потом пришлите ключ сюда ещё раз (сделали новый — пришлите новый), и мы сразу создадим геймпасс.`,
-  wrongUniverse: (nick: string) =>
-    `${WB_KEY_MARK}В ключе выбрана похожая строка — universe.commerce-product или legacy-universes, а игру на аккаунте ${nick} создаёт ровно universe → write.\n\nприложение Roblox → ☰ слева вверху → Create → лупа → api → API Extensions (или create.roblox.com) → в списке API Keys ваш ключ → в поле Select API System выберите строку ровно universe → отметьте universe:write → сохраните кнопкой внизу. Потом пришлите ключ сюда ещё раз (сделали новый — пришлите новый), и мы сразу создадим геймпасс.`,
+  /**
+   * Не хватает прав. Слова и шаги — общие со всеми каналами (`key-steps.ts`).
+   * Первым — новый ключ по ссылке с готовыми правами. Правка прав не меняет сам ключ: 22 из 44 человек дошли до конца тем же
+   * ключом (25.12.2026). Сохранён — присылать его второй раз не просим,
+   * исправленный найдёт `runFreshKeyWatch`.
+   */
+  fixRights: (error: string | undefined, scopes: readonly string[] | null | undefined, parked: boolean) =>
+    `${WB_KEY_MARK}${keyFixText(error, scopes)}\n\n${parked
+      ? "Поправите прежний ключ — присылать его заново не нужно, увидим сами и напишем сюда."
+      : "Поправите прежний ключ — пришлите его сюда ещё раз."}`,
   retryLater: () =>
     `${WB_KEY_MARK}Ключ получили, но Roblox прямо сейчас не дал создать геймпасс. Повторим сами в течение часа и напишем сюда.`,
-  badKey: (prices: number[]) =>
-    `${WB_KEY_MARK}Roblox не узнал этот ключ. Чаще всего его скопировали не целиком: скопируйте ещё раз кнопкой Copy Key To Clipboard и пришлите сюда одним сообщением. Если ключ удаляли или делали заново — пришлите тот, что сейчас стоит в списке API Keys. ${prices.length > 1 ? `Или создайте геймпассы ценой ${prices.join(" и ")} R$ и пришлите их ID.` : `Или создайте геймпасс ценой ${prices[0] ?? 0} R$ и пришлите его ID.`}`,
+  badKey: () =>
+    `${WB_KEY_MARK}Roblox не узнал этот ключ. Чаще всего его скопировали не целиком: скопируйте ещё раз кнопкой Copy Key To Clipboard и пришлите сюда одним сообщением. Если ключ удаляли или делали заново — пришлите тот, что сейчас стоит в списке API Keys.`,
   keyDisabled: () =>
     `${WB_KEY_MARK}Roblox говорит, что этот ключ выключен или у него закончился срок. Включите его в списке API Keys или сделайте новый и пришлите сюда.`,
-  badScope: () =>
-    `${WB_KEY_MARK}В ключе нет права на геймпассы. приложение Roblox → ☰ слева вверху → Create → лупа → api → API Extensions (или create.roblox.com) → в списке API Keys ваш ключ → в поле Select API System выберите game-passes (не legacy-game-passes) → отметьте ${GAMEPASS_WRITE} → сохраните кнопкой внизу. Ключу нужны две строки: game-passes → write и universe → write. Потом пришлите ключ сюда ещё раз (сделали новый — пришлите новый), и мы сразу создадим геймпасс.`,
-  badScopeWrite: () =>
-    `${WB_KEY_MARK}В ключе отмечено только ${GAMEPASS_READ}, а пасс создаёт ${GAMEPASS_WRITE}. приложение Roblox → ☰ слева вверху → Create → лупа → api → API Extensions (или create.roblox.com) → в списке API Keys ваш ключ → в рамке game-passes добавьте ${GAMEPASS_WRITE} → сохраните кнопкой внизу. Потом пришлите ключ сюда ещё раз (сделали новый — пришлите новый), и мы сразу создадим геймпасс.`,
   otherAccount: (nick: string) =>
     `${WB_KEY_MARK}Этот ключ выпущен на другом аккаунте Roblox, а заказ оформлен на ${nick}. Зайдите в Roblox под аккаунтом ${nick}, сделайте ключ там и пришлите сюда — или напишите, если ник в заказе нужно поменять.`,
+  // Ключ сохранён под ником владельца: сменят ник заказа — пасс создастся сам.
+  ownerDiffers: (owner: string, nick: string) =>
+    `${WB_KEY_MARK}Этот ключ от аккаунта ${owner}, а заказ оформлен на ${nick}.\n\nРобуксы нужны на ${owner} — так и напишите: поменяем ник в заказе и создадим геймпасс этим же ключом. Нужны на ${nick} — зайдите в Roblox под этим аккаунтом, сделайте ключ там и пришлите сюда.`,
   nickNotFound: (nick: string) =>
     `${WB_KEY_MARK}Ключ получили, но Roblox не знает ника ${nick}. Пришлите сюда точный ник из профиля Roblox (логин, не отображаемое имя) — и потом ключ ещё раз.`,
   failed: () =>
     `${WB_KEY_MARK}Ключ получили, но создать геймпасс сразу не получилось. Передали коллеге — ответим здесь же, в этом чате.`,
 };
 
-/** Ответ в чат WB по коду отказа. `parked` — ключ сохранён и применится сам. */
-export function wbKeyFailText(error: string | undefined, nick: string, prices: number[], parked: boolean): string {
+/** Ответ в чат по коду отказа. `parked` — ключ сохранён и применится сам, `scopes` — права ключа по ответу Roblox. */
+export function wbKeyFailText(error: string | undefined, nick: string, parked: boolean, scopes?: readonly string[] | null): string {
+  if (showsPlaceHelp(error) || showsScopeFix(error)) return wbKeyTexts.fixRights(error, scopes, parked);
   switch (error) {
-    case "no_universe": return wbKeyTexts.noGame(nick);
-    case "games_hidden": return wbKeyTexts.gamesHidden(nick);
-    case "scope_wrong_universe": return wbKeyTexts.wrongUniverse(nick);
-    case "bad_key": return wbKeyTexts.badKey(prices);
+    case "bad_key": return wbKeyTexts.badKey();
     case "key_disabled": return wbKeyTexts.keyDisabled();
-    case "bad_scope": return wbKeyTexts.badScope();
-    case "bad_scope_write": return wbKeyTexts.badScopeWrite();
     case "key_other_account":
     case "not_authorized": return wbKeyTexts.otherAccount(nick);
     case "nick_not_found": return wbKeyTexts.nickNotFound(nick);
@@ -220,38 +249,117 @@ export function wbKeyFailText(error: string | undefined, nick: string, prices: n
 /* ── Обработка ─────────────────────────────────────────────────────────── */
 
 export type WbChatKeyOutcome =
-  | "off" | "duplicate" | "no_key" | "to_bot" | "not_started" | "no_nick" | "has_pass"
-  | "applied" | "partial" | "parked" | "key_fault" | "failed";
+  | "off" | "duplicate" | "no_key" | "to_bot" | "not_started" | "no_nick" | "has_pass" | "money_back"
+  | "busy" | "applied" | "partial" | "parked" | "key_fault" | "failed";
 
 export interface WbChatKeyDeps {
   /** В чат WB заказа. По умолчанию — `notifyBuyerViaWbChat`. */
   sendWb?: (wbCode: string, text: string) => Promise<boolean>;
   channel?: typeof buyerBotChannel;
   sendBot?: typeof sendToBotChannel;
-  /** Админам (HTML Telegram). */
-  alertAdmins?: (html: string) => Promise<void>;
+  /** Админам (HTML Telegram): пассы созданы не все (`partial`) или ключ не сработал (`failed`). */
+  alertAdmins?: (html: string, about: "partial" | "failed") => Promise<void>;
   /** Карточка выкупа после привязки пасса. */
-  orderCard?: (order: any, opts: { heldReason: string | null; parts: number }) => Promise<void>;
+  orderCard?: (order: KeyOrder & { gamepassUrl: string }, opts: { heldReason: string | null; parts: number }) => Promise<void>;
   apply?: typeof applyKeyToOrder;
   park?: typeof parkRobloxKey;
+  /** Ник владельца ключа — когда в заказе его нет. */
+  ownerOfKey?: typeof keyOwnerName;
 }
 
 const esc = (s: string) => s.replace(/[<>&]/g, (c) => (c === "<" ? "&lt;" : c === ">" ? "&gt;" : "&amp;"));
 
-async function defaultAlert(html: string): Promise<void> {
+export async function alertKeyAdmins(html: string): Promise<void> {
   const { adminTargets } = await import("./admin-route");
   const targets = await adminTargets("action", { loud: true });
   await Promise.allSettled(targets.map((t) => tgSend(t.chatId, html, { parse_mode: "HTML", ...t.extra })));
 }
 
-async function defaultOrderCard(order: any, opts: { heldReason: string | null; parts: number }): Promise<void> {
+async function defaultOrderCard(order: KeyOrder & { gamepassUrl: string }, opts: { heldReason: string | null; from: string }): Promise<void> {
   const { sendAdminOrderCard } = await import("./admin");
   await sendAdminOrderCard({
     id: order.id, amount: order.amount, gamepassUrl: order.gamepassUrl,
     platform: order.platform === "VK" ? "VK" : "TG", orderSource: order.orderSource,
-    wbCode: order.wbCode, userDisplay: "ключ из чата WB", createdAt: order.createdAt,
+    wbCode: order.wbCode, userDisplay: `ключ ${opts.from}`, createdAt: order.createdAt,
     creatorName: order.robloxUsername ?? undefined, viaKey: true, heldReason: opts.heldReason,
   } as never);
+}
+
+/** Чем кончился ключ и что ответить клиенту (текст с меткой 🔑, «сюда» — тот же чат). */
+export interface ChatKeyResult {
+  outcome: "applied" | "partial" | "has_pass" | "busy" | "parked" | "key_fault" | "failed";
+  text: string;
+  /** Код отказа Roblox. */
+  error?: string | null;
+  /** Сколько пассов создано. */
+  passes?: number;
+}
+
+/**
+ * Ключ → заказ в чате без шагов и кнопок: создаём пассы, не вышло — ключ
+ * откладываем (`parked-key.ts`). Клиенту отвечает вызывающий, админам — мы.
+ */
+export async function applyKeyInChat(
+  db: Db,
+  input: {
+    /** Кандидаты: запасной пробуем, только если первый Roblox не узнал. */
+    keys: string[];
+    nick: string;
+    order: KeyOrder;
+    /** Откуда ключ — в карточку админам: «из чата WB», «из поддержки». */
+    from: string;
+    noteTag: string;
+  },
+  deps: Pick<WbChatKeyDeps, "alertAdmins" | "orderCard" | "apply" | "park" | "ownerOfKey"> = {},
+): Promise<ChatKeyResult> {
+  const { nick, order } = input;
+  const alert = deps.alertAdmins ?? alertKeyAdmins;
+  const apply = deps.apply ?? applyKeyToOrder;
+  let applied: Awaited<ReturnType<typeof applyKeyToOrder>> = { kind: "failed", error: undefined };
+  let usedKey = input.keys[0];
+  for (const key of input.keys) {
+    usedKey = key;
+    applied = await apply(db, { key, nick, order, noteTag: input.noteTag });
+    // Склейка могла захватить лишнее — пробуем запасной кандидат только при «ключ не тот».
+    if (applied.kind !== "failed" || applied.error !== "bad_key") break;
+  }
+
+  if (applied.kind === "applied") {
+    const heldReason = isOrderHeld(order) ? (order.heldReason ?? "заморожен") : null;
+    if (!applied.complete) {
+      await alert(`🔑 <b>Ключ ${input.from} сработал не полностью</b> — ${esc(order.wbCode)}\nСоздано ${applied.created.length} из ${applied.targets.length}; головной пасс привязан, дособерите заказ.`, "partial").catch(() => {});
+      return { outcome: "partial", text: wbKeyTexts.partial() };
+    }
+    const card = deps.orderCard ?? ((o: KeyOrder & { gamepassUrl: string }, opts: { heldReason: string | null; parts: number }) => defaultOrderCard(o, { heldReason: opts.heldReason, from: input.from }));
+    await card({ ...order, gamepassUrl: applied.headUrl, robloxUsername: order.robloxUsername ?? nick }, { heldReason, parts: applied.created.length }).catch(() => {});
+    const prices = applied.created.map((c) => c.priceInRobux);
+    return { outcome: "applied", text: heldReason ? wbKeyTexts.held(nick) : wbKeyTexts.applied(prices, nick), passes: applied.created.length };
+  }
+
+  if (applied.kind === "skipped") {
+    return applied.why === "busy"
+      ? { outcome: "busy", text: `${WB_KEY_MARK}${KEY_BUSY_TEXT}` }
+      : { outcome: "has_pass", text: wbKeyTexts.alreadyHasPass() };
+  }
+
+  const { error, scopes } = applied;
+  const park = (over: { nick: string; error: string | undefined }) =>
+    (deps.park ?? parkRobloxKey)(db, { key: usedKey, userId: order.userId, wbCode: order.wbCode, scopes, ...over });
+  if (error === "key_other_account") {
+    const owner = await (deps.ownerOfKey ?? keyOwnerName)(usedKey).catch(() => null);
+    if (owner && owner.toLowerCase() !== nick.toLowerCase() && await park({ nick: owner, error: OTHER_ACCOUNT_PARK_REASON })) {
+      return { outcome: "key_fault", text: wbKeyTexts.ownerDiffers(owner, nick), error };
+    }
+  }
+  const parked = await park({ nick, error });
+  if (!parked && !isKeyFault(error) && error !== "nick_not_found") {
+    await alert(`🔑 <b>Ключ ${input.from} не сработал</b> — ${esc(order.wbCode)}\nНик <code>${esc(nick)}</code>, отказ <code>${esc(String(error ?? "?"))}</code>. Покупателю ответили «передали коллеге».`, "failed").catch(() => {});
+  }
+  return {
+    outcome: parked ? "parked" : isKeyFault(error) ? "key_fault" : "failed",
+    text: wbKeyFailText(error, nick, parked, scopes),
+    error: error ?? null,
+  };
 }
 
 /**
@@ -264,8 +372,9 @@ export async function handleWbChatKey(
   deps: WbChatKeyDeps = {},
 ): Promise<WbChatKeyOutcome> {
   if (!gamepassAutocreateEnabled()) return "off";
-  const keys = extractChatApiKeys(input.rawText);
-  if (keys.length === 0) return "no_key";
+  const broken = brokenKeyOf(input.rawText);
+  const keys = broken ? [] : extractChatApiKeys(input.rawText);
+  if (keys.length === 0 && !broken) return "no_key";
 
   // Один раз на событие: синк может пройти его снова после рестарта.
   const claimKey = `wb-chat-key:${input.eventId}`;
@@ -278,7 +387,6 @@ export async function handleWbChatKey(
   }
 
   const sendWb = deps.sendWb ?? (async (code: string, text: string) => (await notifyBuyerViaWbChat(db, code, text)).sent);
-  const alert = deps.alertAdmins ?? defaultAlert;
   const finish = async (outcome: WbChatKeyOutcome, wbText: string | null, extra: Record<string, unknown> = {}) => {
     if (wbText && input.wbCode) await sendWb(input.wbCode, wbText).catch(() => false);
     await db.wbMarketplaceEvent.update({ where: { idempotencyKey: claimKey }, data: { payload: { outcome, ...extra } } }).catch(() => undefined);
@@ -291,8 +399,6 @@ export async function handleWbChatKey(
     select: { ...KEY_ORDER_SELECT, userId: true, probableNick: true, user: { select: { tgId: true, vkId: true, robloxUsername: true } } },
   });
   if (!order) return finish("not_started", wbKeyTexts.notStarted());
-  const nick = (order.robloxUsername ?? order.probableNick ?? order.user?.robloxUsername ?? "").trim();
-
   /* Ключ применяем ВСЕГДА, даже если у покупателя есть бот (владелец 29.11.2026:
      «сохраняй эти ключи… хватит руинить»): просить прислать его ещё раз в бот —
      значит потерять человека. Итог дублируем в бот, если он есть. */
@@ -303,36 +409,13 @@ export async function handleWbChatKey(
     return baseFinish(outcome, wbText, extra);
   };
 
+  if (isMoneyBackHold(order)) return finishBoth("money_back", wbKeyTexts.moneyBack());
   if (!orderTakesParkedKey(order)) return finishBoth("has_pass", wbKeyTexts.alreadyHasPass());
+  if (broken) return finishBoth("key_fault", `${WB_KEY_MARK}${brokenKeyText(broken)}`, { error: broken });
+  // Ника в заказе нет — владелец зашит в самом ключе (12.12.2026).
+  const nick = await nickForKey(order, keys[0], deps.ownerOfKey ?? keyOwnerName);
   if (!nick) return finishBoth("no_nick", wbKeyTexts.noNick());
 
-  const apply = deps.apply ?? applyKeyToOrder;
-  let applied: Awaited<ReturnType<typeof applyKeyToOrder>> = { kind: "failed", error: undefined };
-  let usedKey = keys[0];
-  for (const key of keys) {
-    usedKey = key;
-    applied = await apply(db, { key, nick, order, noteTag: "КЛЮЧ-ЧАТ-WB" });
-    // Склейка могла захватить лишнее — пробуем запасной кандидат только при «ключ не тот».
-    if (applied.kind === "applied" || applied.error !== "bad_key") break;
-  }
-
-  if (applied.kind === "applied") {
-    const heldReason = isOrderHeld(order) ? (order.heldReason ?? "заморожен") : null;
-    if (!applied.complete) {
-      await alert(`🔑 <b>Ключ из чата WB сработал не полностью</b> — ${esc(order.wbCode)}\nСоздано ${applied.created.length} из ${applied.targets.length}; головной пасс привязан, дособерите заказ.`).catch(() => {});
-      return finishBoth("partial", wbKeyTexts.partial());
-    }
-    await (deps.orderCard ?? defaultOrderCard)({ ...order, gamepassUrl: applied.headUrl, robloxUsername: order.robloxUsername ?? nick }, { heldReason, parts: applied.created.length }).catch(() => {});
-    const prices = applied.created.map((c) => c.priceInRobux);
-    return finishBoth("applied", heldReason ? wbKeyTexts.held(nick) : wbKeyTexts.applied(prices, nick), { passes: applied.created.length });
-  }
-
-  const error = applied.error;
-  const parked = await (deps.park ?? parkRobloxKey)(db, { key: usedKey, nick, error, userId: order.userId, wbCode: order.wbCode });
-  // Цены — для ручного пути: до 1500 один пасс, больше — части (`passPricesFor`).
-  const text = wbKeyFailText(error, nick, passPricesFor(order.amount), parked);
-  if (!parked && !isKeyFault(error) && error !== "nick_not_found") {
-    await alert(`🔑 <b>Ключ из чата WB не сработал</b> — ${esc(order.wbCode)}\nНик <code>${esc(nick)}</code>, отказ <code>${esc(String(error ?? "?"))}</code>. Покупателю ответили «передали коллеге».`).catch(() => {});
-  }
-  return finishBoth(parked ? "parked" : isKeyFault(error) ? "key_fault" : "failed", text, { error: error ?? null });
+  const { outcome, text, ...details } = await applyKeyInChat(db, { keys, nick, order, from: "из чата WB", noteTag: "КЛЮЧ-ЧАТ-WB" }, deps);
+  return finishBoth(outcome, text, details);
 }

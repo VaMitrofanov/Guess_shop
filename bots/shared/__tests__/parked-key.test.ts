@@ -10,7 +10,9 @@ jest.mock("../wb-delivery-crypto", () => ({
 }));
 
 import { createPassesByKey } from "../gamepass-autocreate";
-import { keyWorthParking, orderTakesParkedKey, runParkedKeySweep, PARKED_GAVE_UP } from "../parked-key";
+import { CODE_VIAS } from "../order-contacts";
+import { applyKeyToOrder, keyWorthParking, orderTakesParkedKey, runFreshKeyWatch, runParkedKeySweep, PARKED_GAVE_UP } from "../parked-key";
+import type { KeyIntrospection } from "../key-introspect";
 
 const create = createPassesByKey as jest.Mock;
 
@@ -27,11 +29,12 @@ function fakeDb(order: Record<string, unknown> | null, lastUsedAt = new Date("20
       findUnique: jest.fn().mockResolvedValue({ adminNote: null }),
       update: jest.fn((a) => { updates.push(a); return Promise.resolve(a); }),
     },
+    wbSyncCursor: { upsert: jest.fn().mockResolvedValue({}), updateMany: jest.fn().mockResolvedValue({ count: 1 }), deleteMany: jest.fn().mockResolvedValue({ count: 1 }) },
     wbOrderGamepass: { deleteMany: jest.fn(), createMany: jest.fn() },
     $transaction: jest.fn((ops) => Promise.all(ops)),
   };
 }
-const order = { id: "o1", wbCode: "8L3JCD5", amount: 1200, status: "AWAITING_GAMEPASS", gamepassUrl: null, heldAt: new Date(), heldReason: "плохой отзыв WB (★1)", heldBy: "гейт выкупа", orderSource: "WB_DBS", robloxUsername: null, platform: "VK", createdAt: new Date() };
+const order = { id: "o1", wbCode: "8L3JCD5", amount: 1200, status: "AWAITING_GAMEPASS", gamepassUrl: null, isDirectOrder: false, paidAt: null, adminNote: null, heldAt: new Date(), heldReason: "плохой отзыв WB (★1)", heldBy: "гейт выкупа", orderSource: "WB_DBS", robloxUsername: null, platform: "VK", createdAt: new Date() };
 const deps = () => ({ sendBuyer: jest.fn().mockResolvedValue(undefined), alertAdmins: jest.fn().mockResolvedValue(undefined), orderCard: jest.fn().mockResolvedValue(undefined), now: () => new Date("2026-11-28T00:00:00Z") });
 
 describe("отложенный ключ (8L3JCD5)", () => {
@@ -51,6 +54,36 @@ describe("отложенный ключ (8L3JCD5)", () => {
     expect(orderTakesParkedKey({ status: "AWAITING_GAMEPASS", isDirectOrder: true, paidAt: null })).toBe(false);
     expect(orderTakesParkedKey({ status: "AWAITING_GAMEPASS", heldBy: "гейт выкупа" })).toBe(true);
     expect(orderTakesParkedKey({ status: "PENDING" })).toBe(false);
+  });
+
+  it("деньги за заказ вернулись — ключ ему не нужен, кто бы ни поставил заморозку", async () => {
+    const refunded = { ...order, status: "REJECTED", heldBy: "wb-sync", heldReason: "Заказ WB #1 отменён — деньги вернулись покупателю, код аннулирован" };
+    expect(orderTakesParkedKey(refunded)).toBe(false);
+    expect(orderTakesParkedKey({ ...refunded, heldReason: "Платёж возвращён покупателю" })).toBe(false);
+    await runParkedKeySweep(fakeDb(refunded), deps());
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("проходим все ключи, свежие первыми, и заказы, подключённые по коду", async () => {
+    create.mockResolvedValue({ created: [], error: "no_universe" });
+    const db = fakeDb(order);
+    await runParkedKeySweep(db, deps());
+    const keys = db.robloxApiKey.findMany.mock.calls[0][0];
+    // `take` оставлял за бортом всё, что дальше первых 50: 21 ключ не проверялся ни разу.
+    expect(keys).not.toHaveProperty("take");
+    expect(keys.orderBy).toEqual({ lastUsedAt: "desc" });
+    expect(db.wbOrder.findMany.mock.calls[0][0].where.OR).toEqual([
+      { userId: "u1" },
+      { contacts: { some: { userId: "u1", removedAt: null, via: { in: CODE_VIAS } } } },
+    ]);
+  });
+
+  it("в заказе другой ник — ключ не для него; тот же ник другим регистром — для него", async () => {
+    create.mockResolvedValue({ created: [], error: "no_universe" });
+    await runParkedKeySweep(fakeDb({ ...order, robloxUsername: "SomeoneElse" }), deps());
+    expect(create).not.toHaveBeenCalled();
+    await runParkedKeySweep(fakeDb({ ...order, robloxUsername: "BFHJkrxdsodh" }), deps());
+    expect(create).toHaveBeenCalledTimes(1);
   });
 
   it("игра появилась — пассы привязаны, заморозка не снята, покупателю текст про проверку", async () => {
@@ -96,5 +129,94 @@ describe("отложенный ключ (8L3JCD5)", () => {
     expect(r.expired).toBe(1);
     expect(create).not.toHaveBeenCalled();
     expect(db.robloxApiKey.update.mock.calls[0][0].data.lastResult).toBe(PARKED_GAVE_UP);
+  });
+});
+
+describe("права поправили — видим сами (25.12.2026)", () => {
+  const GP = { name: "game-pass", operations: ["write"] };
+  const UNIVERSE = { name: "universe", operations: ["write"] };
+  const DOTTED = { name: "universe.audience-restriction", operations: ["write"] };
+  const answers = (...scopes: { name: string; operations: string[] }[]): KeyIntrospection => ({ status: "ok", userId: "1", scopes });
+
+  function watch(known: string[], answer: KeyIntrospection, over: Record<string, unknown> = {}) {
+    const db = fakeDb({ ...order, heldAt: null, heldReason: null, heldBy: null });
+    db.robloxApiKey.findMany.mockResolvedValue([{ id: "k1", robloxUsername: "bfhjkrxdsodh", encryptedValue: "enc", userId: "u1", lastUsedAt: new Date(), lastResult: "parked:scope_wrong_universe", scopes: known, user: { tgId: null, vkId: "54694308" } }]);
+    const d = { ...deps(), introspect: jest.fn().mockResolvedValue(answer), ...over };
+    return { db, d, run: () => runFreshKeyWatch(db, d as never) };
+  }
+  beforeEach(() => create.mockReset());
+
+  it("оба права на месте — создаём сразу и пишем клиенту", async () => {
+    create.mockResolvedValue({ created: [{ gamePassId: 111, priceInRobux: 1429 }, { gamePassId: 112, priceInRobux: 286 }] });
+    const { db, d, run } = watch(["game-pass:write", "universe.audience-restriction:write"], answers(GP, UNIVERSE));
+    expect(await run()).toEqual({ checked: 1, applied: 1, nudged: 0 });
+    expect(db.wbOrder.update.mock.calls[0][0].data.status).toBe("PENDING");
+    expect(d.sendBuyer).toHaveBeenCalledTimes(1);
+    expect(d.sendBuyer.mock.calls[0][1]).toContain("Права ключа на месте");
+  });
+
+  it("поправили не то — один раз говорим, чего ещё не хватает, и запоминаем права", async () => {
+    const { db, d, run } = watch(["game-pass:write"], answers(GP, DOTTED));
+    expect(await run()).toMatchObject({ applied: 0, nudged: 1 });
+    expect(create).not.toHaveBeenCalled();
+    const text = d.sendBuyer.mock.calls[0][1] as string;
+    expect(text).toContain("universe.audience-restriction:write");
+    expect(text).toContain("universe:write");
+    expect(db.robloxApiKey.update.mock.calls[0][0].data.scopes).toEqual(["game-pass:write", "universe.audience-restriction:write"]);
+  });
+
+  it("есть ли игра, не проверяли — не утверждаем, что её нет", async () => {
+    const { db, d, run } = watch(["user.inventory-item:read"], answers(GP));
+    db.robloxApiKey.findMany.mockResolvedValue((await db.robloxApiKey.findMany()).map((row: object) => ({ ...row, lastResult: "parked:bad_scope" })));
+    expect(await run()).toMatchObject({ applied: 0, nudged: 1 });
+    const text = d.sendBuyer.mock.calls[0][1] as string;
+    expect(text).toContain("право на геймпассы уже есть");
+    expect(text).toContain("Не хватает одного права: universe:write");
+    expect(text).not.toContain("Игры на аккаунте");
+  });
+
+  it("права не менялись — молчим и ничего не создаём", async () => {
+    const { d, run } = watch(["game-pass:write", "universe.audience-restriction:write"], answers(GP, DOTTED));
+    expect(await run()).toEqual({ checked: 1, applied: 0, nudged: 0 });
+    expect(d.sendBuyer).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("Roblox не ответил, ключ удалён или прежних прав не знаем — клиенту ничего", async () => {
+    for (const [known, answer] of [
+      [["game-pass:write"], { status: "network" }],
+      [["game-pass:write"], { status: "unknown" }],
+      [[], answers(GP, DOTTED)],
+    ] as [string[], KeyIntrospection][]) {
+      const { d, run } = watch(known, answer);
+      expect(await run()).toMatchObject({ applied: 0, nudged: 0 });
+      expect(d.sendBuyer).not.toHaveBeenCalled();
+    }
+  });
+
+  it("клиента ведёт менеджер — не спорим с ним о ключе", async () => {
+    const { d, run } = watch(["game-pass:write"], answers(GP, DOTTED), { managerOnLine: async () => true });
+    expect(await run()).toMatchObject({ nudged: 0 });
+    expect(d.sendBuyer).not.toHaveBeenCalled();
+  });
+
+  it("права верные, а пасс не вышел — следующую минуту не долбим", async () => {
+    create.mockResolvedValue({ created: [], error: "roblox_error" });
+    const { db, d, run } = watch(["game-pass:write"], answers(GP, UNIVERSE));
+    await run();
+    expect(db.robloxApiKey.update.mock.calls[0][0].data.scopes).toEqual(["game-pass:write", "universe:write"]);
+    expect(d.sendBuyer).not.toHaveBeenCalled();
+  });
+});
+
+describe("пасс поставили, пока ключ ждал очереди", () => {
+  it("второй набор не создаём", async () => {
+    create.mockReset();
+    const db = fakeDb(order);
+    db.wbOrder.findUnique.mockResolvedValue({ status: "PENDING", gamepassUrl: "u", heldBy: null, heldReason: null });
+    expect(await applyKeyToOrder(db, { key: "KEY", nick: "n", order, noteTag: "T" })).toEqual({ kind: "skipped", why: "served" });
+    db.wbSyncCursor.updateMany.mockResolvedValue({ count: 0 });
+    expect(await applyKeyToOrder(db, { key: "KEY", nick: "n", order, noteTag: "T" })).toEqual({ kind: "skipped", why: "busy" });
+    expect(create).not.toHaveBeenCalled();
   });
 });

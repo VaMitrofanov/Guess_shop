@@ -160,7 +160,6 @@ describe("POST /api/roblox/gamepass-create", () => {
 describe("вердикты покупателю", () => {
   test("bad_scope ведёт к шагу прав и называет game-pass:write (12.12.2026: read не просим)", () => {
     const v = keyCreateVerdict("bad_scope");
-    expect(v.text).toContain("legacy-game-passes");
     expect(v.text).toContain("game-pass:write");
     expect(v.text).toContain("тому же ключу");
     expect(v.retry).toBe(false);
@@ -173,7 +172,7 @@ describe("вердикты покупателю", () => {
     const v = keyCreateVerdict("bad_scope_write");
     expect(v.text).toContain("write");
     expect(v.text).toContain("тому же ключу");
-    expect(v.step).toBe(3);
+    expect(v.step).toBe(2);
     expect(v.retry).toBe(false);
   });
 
@@ -213,7 +212,7 @@ describe("вердикты покупателю", () => {
     expect(hidden.title).not.toMatch(/не нашли/i);
     expect(hidden.text).toMatch(/ссылк/i);
     expect(hidden.text).toContain("тому же ключу");
-    expect(hidden.text).toContain("universe → write");
+    expect(hidden.text).toContain("universe:write");
     expect(keyCreateVerdict("bad_game_link").needsGameLink).toBe(true);
     // «Нет игры» звучит только когда Roblox показал все плейсы, и их ноль.
     expect(keyCreateVerdict("no_universe").title).toBe("У аккаунта нет ни одной игры");

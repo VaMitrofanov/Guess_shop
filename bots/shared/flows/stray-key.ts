@@ -12,6 +12,9 @@
    обычный приём ключа. Заказа нет — ключ откладываем на клиента и сразу
    проверяем права (`key-no-order.ts`); при менеджере на связи клиенту только
    «ключ получили», разбор — менеджеру (`key-quiet.ts`).
+
+   Ключ обрезан или распознан с картинки (`key-extract.ts`) — говорим сразу:
+   Roblox его не примет, спрашивать незачем.
    ───────────────────────────────────────────────────────────────────────── */
 
 import type { PrismaClient } from "@prisma/client";
@@ -20,8 +23,10 @@ import { gamepassAutocreateEnabled } from "../gamepass-autocreate-flag";
 import { planFromOwned, targetsToCreate, type OwnedPass } from "../gamepass-plan";
 import { ownedFromSearch, searchGamepassesByNick } from "../gamepass-search";
 import { checkKeyWithoutOrder, keyNoOrderAdminText, keyNoOrderBuyerText, NO_ORDER_PARK_REASON } from "../key-no-order";
-import { quietKeyBuyerText } from "../key-quiet";
+import { brokenKeyOf, brokenKeyText, brokenKeyTitle, pastedKeyOrRaw } from "../key-extract";
+import { quietKeyAdminText, quietKeyBuyerText } from "../key-quiet";
 import { escapeHtml, tgSend } from "../notify";
+import { isMoneyBackHold } from "../order-hold";
 import { parkRobloxKey } from "../parked-key";
 import type { StoredQuestPlan } from "../quest-steps";
 import { keyOwnerName, verifyGamePassKeyBridgeFirst } from "../roblox";
@@ -68,9 +73,16 @@ export interface StrayKeyChannel {
 const tagOf = (ch: StrayKeyChannel) => `[${ch.platform}/stray-key]`;
 const idField = (ch: StrayKeyChannel) => (ch.platform === "TG" ? "tgId" : "vkUserId");
 
+/** Менеджер на связи: клиенту «ключ получили», подробности — менеджеру в «Действия». */
+async function tellManager(ch: StrayKeyChannel, card: string): Promise<void> {
+  await ch.show({ text: escapeHtml(quietKeyBuyerText(ch.platform === "TG" ? "tg" : "vk")) });
+  void adminTargets("action", { loud: true })
+    .then((targets) => Promise.allSettled(targets.map((t) => tgSend(t.chatId, card, t.extra))))
+    .catch(() => undefined);
+}
+
 /** Ключ есть, заказа нет: сохранить на клиента и ответить по ситуации. */
-export async function keyWithoutOrder(db: PrismaClient, ch: StrayKeyChannel, raw: string): Promise<void> {
-  const key = raw.trim();
+export async function keyWithoutOrder(db: PrismaClient, ch: StrayKeyChannel, key: string): Promise<void> {
   const nick = await keyOwnerName(key).catch(() => null);
   // Клиент из поста мог ещё ничего не покупать: строки в базе нет, и ключ было
   // не к кому сохранить (13.12.2026). Заводим, как при активации кода.
@@ -84,11 +96,7 @@ export async function keyWithoutOrder(db: PrismaClient, ch: StrayKeyChannel, raw
     })
     : false;
   if (await ch.managerOnLine()) {
-    await ch.show({ text: escapeHtml(quietKeyBuyerText(ch.platform === "TG" ? "tg" : "vk")) });
-    const card = keyNoOrderAdminText({ via: ch.via, buyer: ch.buyer, nick, key, saved });
-    void adminTargets("action", { loud: true })
-      .then((targets) => Promise.allSettled(targets.map((t) => tgSend(t.chatId, card, t.extra))))
-      .catch(() => undefined);
+    await tellManager(ch, keyNoOrderAdminText({ via: ch.via, buyer: ch.buyer, nick, key, saved }));
     console.log(`${tagOf(ch)} без заказа при менеджере: сохранён=${saved} (${idField(ch)}=${ch.id})`);
     return;
   }
@@ -112,18 +120,31 @@ export async function handleStrayKey(db: PrismaClient, ch: StrayKeyChannel, raw:
     return;
   }
 
+  const broken = brokenKeyOf(raw);
+  if (broken) {
+    console.log(`${tagOf(ch)} ключ не целый: ${broken} (${idField(ch)}=${ch.id})`);
+    const text = brokenKeyText(broken);
+    if (await ch.managerOnLine()) {
+      await tellManager(ch, quietKeyAdminText({ via: ch.via, buyer: ch.buyer, title: brokenKeyTitle(broken), text }));
+      return;
+    }
+    await ch.show({ text: escapeHtml(`🔑 ${text}`), menu: true });
+    return;
+  }
+  const key = pastedKeyOrRaw(raw);
+
   const strayDb = db as unknown as StrayKeyDb;
   const user = await strayDb.user.findUnique({
     where: ch.platform === "TG" ? { tgId: String(ch.id) } : { vkId: String(ch.id) },
     select: { id: true, robloxUsername: true },
   });
   const orders = user
-    ? await strayDb.wbOrder.findMany({
+    ? (await strayDb.wbOrder.findMany({
       // Замороженный заказ тоже ждёт пасс: заморозка запрещает выкуп, а не
-      // приём пасса (`held-order-notice.ts`, 8L3JCD5).
+      // приём пасса (`held-order-notice.ts`, 8L3JCD5). Кроме возврата денег.
       where: { userId: user.id, status: { in: STRAY_KEY_STATUSES } },
       orderBy: { createdAt: "desc" },
-    })
+    })).filter((o) => !isMoneyBackHold(o))
     : [];
   const pinned = ch.pinnedWbCode();
   const order = orders.find((o) => o.wbCode === pinned) ?? (orders.length === 1 ? orders[0] : null);
@@ -133,7 +154,7 @@ export async function handleStrayKey(db: PrismaClient, ch: StrayKeyChannel, raw:
       await ch.showOrderPicker(orders);
       return;
     }
-    await keyWithoutOrder(db, ch, raw);
+    await keyWithoutOrder(db, ch, key);
     return;
   }
 
@@ -141,7 +162,7 @@ export async function handleStrayKey(db: PrismaClient, ch: StrayKeyChannel, raw:
   /* 12.12.2026 (владелец): ника нет — не гоняем «сначала ник, потом ключ ещё
      раз». Владелец зашит в самом ключе: пасс создаётся на его аккаунте. */
   const nick = (order.robloxUsername ?? order.probableNick ?? user?.robloxUsername ?? "").trim()
-    || ((await keyOwnerName(raw).catch(() => null)) ?? "");
+    || ((await keyOwnerName(key).catch(() => null)) ?? "");
   if (!nick) {
     void recordBuyerDeadEnd(db as unknown as BuyerStepClient, { orderId: order.id, via: ch.via, reason: "key_no_nick" });
     ch.awaitNick(state);
@@ -174,5 +195,5 @@ export async function handleStrayKey(db: PrismaClient, ch: StrayKeyChannel, raw:
     await ch.showPlan({ wbCode: order.wbCode, denomination: order.amount, nick, owned });
     return;
   }
-  await ch.acceptKey(raw, { wbCode: order.wbCode, denomination: order.amount, nick });
+  await ch.acceptKey(key, { wbCode: order.wbCode, denomination: order.amount, nick });
 }

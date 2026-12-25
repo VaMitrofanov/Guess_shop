@@ -2,7 +2,7 @@ jest.mock("../db", () => ({ db: {} }));
 import { describePass, orderProblemRu } from "../support-ai-facts";
 import { guardDecision, unknownFacts } from "../pa-ai-support";
 import { holdingText, isHoldingText, isNightMsk } from "../wb-chat-ai";
-import { Debouncer, trailingUserText } from "../support-ai";
+import { Bursts, unansweredLast } from "../support-ai";
 
 describe("сверка фактов в ответе ИИ (27.11.2026)", () => {
   const ctx = "• Заказ TSTWLMY: 500 R$, в очереди на выкуп; ник Roblox: kid";
@@ -37,25 +37,56 @@ describe("проверка пасса и причины для покупате�
   });
 });
 
-describe("заглушка WB и склейка сообщений", () => {
+describe("заглушка WB и серии сообщений", () => {
   it("ночь по МСК", () => {
     expect(isNightMsk(new Date("2026-11-27T21:00:00Z"))).toBe(true); // 00:00 МСК
     expect(isNightMsk(new Date("2026-11-27T10:00:00Z"))).toBe(false); // 13:00 МСК
     expect(holdingText(new Date("2026-11-27T21:00:00Z"))).toMatch(/утром/);
     expect(isHoldingText(holdingText())).toBe(true);
   });
-  it("хвост сообщений покупателя", () => {
-    expect(trailingUserText([{ role: "assistant", text: "a" }, { role: "user", text: "здравствуйте" }, { role: "user", text: "где робуксы" }])).toBe("здравствуйте\nгде робуксы");
+  it("что покупатель дописал, пока ИИ отвечал, — в конце переписки", () => {
+    const user = (text: string) => ({ role: "user" as const, text });
+    const ours = { role: "assistant" as const, text: "Заказ в очереди" };
+    expect(unansweredLast([user("где заказ"), user("и ник не тот"), ours], [user("и ник не тот")])).toEqual([user("где заказ"), ours, user("и ник не тот")]);
+    // Скриншот в памяти бота и в переписке Telegram подписан по-разному.
+    expect(unansweredLast([user("[фото/файл]"), ours], [user("[прислал скриншот]")])).toEqual([ours, user("[прислал скриншот]")]);
+    expect(unansweredLast([], [user("привет")])).toEqual([user("привет")]);
   });
-  it("запускается только последний вызов", async () => {
-    jest.useFakeTimers();
-    const d = new Debouncer(); const calls: number[] = [];
-    d.schedule("k", 100, async () => { calls.push(1); });
-    d.schedule("k", 100, async () => { calls.push(2); });
-    jest.advanceTimersByTime(150);
-    await Promise.resolve();
-    expect(calls).toEqual([2]);
-    jest.useRealTimers();
+
+  describe("серия сообщений", () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+    const setup = () => {
+      const answered: string[][] = [];
+      return { answered, bursts: new Bursts<string>(100), answer: async (said: string[]) => { answered.push(said); } };
+    };
+    it("один ответ на всю серию — после последнего сообщения", async () => {
+      const { answered, bursts, answer } = setup();
+      bursts.add("k", "здравствуйте", answer);
+      await jest.advanceTimersByTimeAsync(80);
+      bursts.add("k", "где робуксы", answer);
+      bursts.add("другой", "а мой заказ?", answer);
+      await jest.advanceTimersByTimeAsync(80);
+      expect(answered).toEqual([]);
+      await jest.advanceTimersByTimeAsync(40);
+      expect(answered).toEqual([["здравствуйте", "где робуксы"], ["а мой заказ?"]]);
+    });
+    it("ответил менеджер — серия снята и вернулась", async () => {
+      const { answered, bursts, answer } = setup();
+      bursts.add("k", "где робуксы", answer);
+      expect(bursts.cancel("k")).toEqual(["где робуксы"]);
+      expect(bursts.cancel("k")).toEqual([]);
+      await jest.advanceTimersByTimeAsync(500);
+      expect(answered).toEqual([]);
+    });
+    it("процесс останавливают — отвечаем сразу и один раз", async () => {
+      const { answered, bursts, answer } = setup();
+      bursts.add("a", "1", answer);
+      bursts.add("b", "2", async () => { throw new Error("сеть"); });
+      await bursts.flush();
+      await jest.advanceTimersByTimeAsync(500);
+      expect(answered).toEqual([["1"]]);
+    });
   });
 });
 
@@ -72,6 +103,6 @@ describe("примеры операторов для ИИ", () => {
   });
   it("блок промпта", () => {
     expect(examplesBlock([])).toBe("");
-    expect(examplesBlock([{ channel: "wb_chat", question: "где?", answer: "В очереди.", by: "a", at: "" }])).toMatch(/Оператор: «В очереди\.»/);
+    expect(examplesBlock([{ channel: "wb_chat", question: "где?", answer: "В очереди.", by: "a", at: "" }])).toMatch(/Ответ: «В очереди\.»/);
   });
 });

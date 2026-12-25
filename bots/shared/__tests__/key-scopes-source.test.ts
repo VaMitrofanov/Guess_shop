@@ -9,16 +9,10 @@ import { GAMEPASS_WRITE, KEY_SCOPES, UNIVERSE_WRITE } from "../key-scopes";
  * по файлу может только падать.
  */
 const LEFT: Record<string, number> = {
-  // JSX инструкции: строка внутри разметки с картинками — переводить вместе с правкой экрана.
-  "src/app/guide/KeyCreate.tsx": 6,
   // Блочный комментарий без звёздочек в начале строки.
   "bots/shared/key-introspect.ts": 1,
   // История апдейтов: что объявили тогда, то и лежит.
   "bots/shared/release-notes.ts": 2,
-  // Одна строка-воркфлоу ИИ на 2400 диалогов.
-  "bots/shared/support-workflow.ts": 1,
-  // Тексты чата WB про universe → write с пробелами, без кода.
-  "bots/shared/wb-chat-key.ts": 3,
 };
 
 describe("права ключа — один источник", () => {

@@ -22,6 +22,7 @@
 
 import { DurableMap, parseUserIdKey } from "./durable-map";
 import { GAME_LINK_HOWTO } from "./gamepass-create-messages";
+import { GAMEPASS_WRITE, UNIVERSE_WRITE } from "./key-scopes";
 
 /** О чём бот попросил последним отказом по ключу. */
 export type KeyAsk = "universe" | "gamepass" | "game_link" | "key";
@@ -38,13 +39,16 @@ export function keyAskOf(verdict: { placeHelp?: string | null; fixScope?: string
   return "key";
 }
 
+const waitRight = (right: string): string =>
+  `⏳ Жду ключ с правом <code>${right}</code>. Добавьте его тому же ключу — шаги в сообщении выше. Сделали новый ключ — пришлите его сюда.`;
+
 /** Повтор просьбы на сообщение «не то» (HTML: `<b>`; ВК снимает теги). */
 export function keyWaitRepromptText(ask: KeyAsk): string {
   switch (ask) {
     case "universe":
-      return "⏳ Жду ключ с правом <b>universe → write</b>. Добавьте эту строку тому же ключу (шаги — в сообщении выше) или пришлите сюда новый ключ.";
+      return waitRight(UNIVERSE_WRITE);
     case "gamepass":
-      return "⏳ Жду ключ с правом <b>game-passes → write</b>. Добавьте эту строку тому же ключу (шаги — в сообщении выше) или пришлите сюда новый ключ.";
+      return waitRight(GAMEPASS_WRITE);
     case "game_link":
       return `Жду ссылку на вашу игру: ${GAME_LINK_HOWTO}\n\nИли пришлите новый ключ.`;
     case "key":
@@ -59,8 +63,8 @@ export function keyWaitOffersStoredRetry(ask: KeyAsk, saved: boolean): boolean {
 }
 
 const ASK_WORDS: Record<KeyAsk, string> = {
-  universe: "чтобы клиент добавил тому же ключу строку universe → write (или прислал новый ключ)",
-  gamepass: "чтобы клиент добавил тому же ключу строку game-passes → write (или прислал новый ключ)",
+  universe: `чтобы клиент добавил тому же ключу право ${UNIVERSE_WRITE} (или прислал новый ключ)`,
+  gamepass: `чтобы клиент добавил тому же ключу право ${GAMEPASS_WRITE} (или прислал новый ключ)`,
   game_link: "ссылку на игру клиента (или новый ключ)",
   key: "сам ключ — одну длинную строку из Roblox",
 };

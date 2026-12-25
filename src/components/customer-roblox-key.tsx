@@ -5,7 +5,7 @@
  *
  * Зачем в кабинете, а не только в инструкции. В инструкции ключ просят в самый
  * неудачный момент: заказ уже оплачен, человек торопится, а перед ним внезапно
- * шесть шагов в Creator Hub. В кабинете это делается один раз и заранее — и
+ * пять шагов в Creator Hub. В кабинете это делается один раз и заранее — и
  * тогда в следующий заказ ему остаётся только оплатить.
  *
  * Проверка НЕ создаёт геймпасс: заказа ещё нет, и оставлять покупателю пасс,
@@ -18,6 +18,7 @@
  * метаданные (ник, дата, сколько пассов уже создано).
  */
 
+import CopyKeyForm from "@/components/CopyKeyForm";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CheckCircle2,
@@ -31,6 +32,9 @@ import {
 
 import { keyCreateVerdict } from "@/lib/gamepass-create-messages";
 import { GAMEPASS_WRITE, UNIVERSE_WRITE } from "../../bots/shared/key-scopes";
+import { KEY_FORM_BUTTON, KEY_FORM_URL, KEY_SAFE_TITLE, keyAgreementsNote, keyCreateSteps, keyLinkSteps, keySafeLines, scopeHelp } from "../../bots/shared/key-steps";
+import { showsPlaceHelp, showsScopeFix } from "../../bots/shared/no-place";
+import KeyLine from "./KeyLine";
 import {
   GUIDE_PLATFORM_KEY,
   platformFromBrowser,
@@ -55,6 +59,7 @@ export interface AppliedOrder {
   /** Цены созданных пассов. */
   created: number[];
   error?: string;
+  scopes?: string[];
 }
 
 export interface LinkedKeyView {
@@ -71,6 +76,11 @@ const SCAN_STEP_MS = 720;
 
 const fmtDate = (value: string | null) =>
   value ? new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long" }).format(new Date(value)) : null;
+
+/** Какие две плашки должны стоять в ключе и какая похожая не подойдёт. */
+function RightsPicture() {
+  return <img src="/guide/wb-key-rights.jpg" alt={`Права ключа: ${GAMEPASS_WRITE} и ${UNIVERSE_WRITE}`} loading="lazy" decoding="async" />;
+}
 
 export default function CustomerRobloxKeyCard({
   initialKeys,
@@ -101,6 +111,8 @@ export default function CustomerRobloxKeyCard({
   const [phase, setPhase] = useState<"idle" | "scanning" | "done">("idle");
   const [scanStep, setScanStep] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  /** Права ключа по ответу Roblox: с ними шаги правки точные. */
+  const [scopes, setScopes] = useState<string[] | null>(null);
   const [platform, setPlatform] = useState<GuidePlatform>("mobile");
   /** Аккаунт, подтверждённый самим Roblox после приёма ключа (с аватаром). */
   const [confirmed, setConfirmed] = useState<KeyAccount | null>(null);
@@ -145,6 +157,7 @@ export default function CustomerRobloxKeyCard({
       return;
     }
     setError(null);
+    setScopes(null);
     setPhase("scanning");
     setScanStep(0);
     timers.current.forEach(clearTimeout);
@@ -161,7 +174,7 @@ export default function CustomerRobloxKeyCard({
         body: JSON.stringify({ key, username: account, ...(gameRef.trim() ? { gameRef: gameRef.trim() } : {}) }),
       });
       const body = (await response.json().catch(() => null)) as
-        | { ok?: boolean; error?: string; keys?: LinkedKeyView[]; account?: KeyAccount | null; applied?: AppliedOrder | null }
+        | { ok?: boolean; error?: string; scopes?: string[]; keys?: LinkedKeyView[]; account?: KeyAccount | null; applied?: AppliedOrder | null }
         | null;
       await new Promise((resolve) => setTimeout(resolve, Math.max(0, SCAN_MIN_MS - (Date.now() - started))));
 
@@ -177,6 +190,7 @@ export default function CustomerRobloxKeyCard({
         setNickOpen(false);
         return;
       }
+      setScopes(Array.isArray(body?.scopes) ? body.scopes : null);
       setError(body?.error ?? "roblox_error");
       setPhase("done");
     } catch {
@@ -202,6 +216,11 @@ export default function CustomerRobloxKeyCard({
   if (!enabled) return null;
 
   const verdict = error ? keyCreateVerdict(error) : null;
+  /** Не хватает прав: шаги правки ТОГО ЖЕ ключа вместо общего текста. */
+  const fixOf = (code: string | null | undefined, list?: string[] | null) =>
+    showsPlaceHelp(code) || showsScopeFix(code) ? scopeHelp(code, "ты", list, platform) : null;
+  const fix = fixOf(error, scopes);
+  const appliedFix = applied && applied.created.length === 0 ? fixOf(applied.error, applied.scopes) : null;
   const linked = keys[0] ?? null;
 
   return (
@@ -230,7 +249,15 @@ export default function CustomerRobloxKeyCard({
           ) : (
             <>
               <strong>Ключ принят, но геймпасс для заказа {applied.ref} создать не вышло</strong>
-              <small>{keyCreateVerdict(applied.error ?? "roblox_error").text}</small>
+              {appliedFix ? (
+                <>
+                  <small><KeyLine line={appliedFix.lead} /></small>
+                  <ol>{appliedFix.steps.map((step) => <li key={step}><KeyLine line={step} /></li>)}</ol>
+                  <small>Поправленный ключ увидим сами и напишем.</small>
+                </>
+              ) : (
+                <small>{keyCreateVerdict(applied.error ?? "roblox_error").text}</small>
+              )}
               <a href={applied.href}>Открыть инструкцию по заказу <ChevronRight size={15} /></a>
             </>
           )}
@@ -275,6 +302,13 @@ export default function CustomerRobloxKeyCard({
 
       {open && (
         <div className={styles.keyForm}>
+          {!value.trim() && (
+            <div className={styles.keyHowBody} style={{ padding: 0 }}>
+              <ol>{keyLinkSteps("ты").map((step) => <li key={step}><KeyLine line={step} /></li>)}</ol>
+              <a className={styles.keySubmit} href={KEY_FORM_URL} target="_blank" rel="noopener noreferrer">{KEY_FORM_BUTTON}</a>
+              <CopyKeyForm className={styles.keyCopy} />
+            </div>
+          )}
           {username && !nickOpen ? (
             <div className={styles.keyFor}>
               <span>Ключ для аккаунта <b>@{username}</b> — в его игре и создадим геймпасс.</span>
@@ -325,7 +359,7 @@ export default function CustomerRobloxKeyCard({
               {[
                 "Проверяем ключ в Roblox",
                 `Ищем игру аккаунта ${nick.trim() || "…"}`,
-                "Проверяем права: чтение и создание",
+                "Проверяем оба права",
               ].map((line, index) => (
                 <div key={line} className={scanStep > index ? styles.keyScanDone : scanStep === index ? styles.keyScanOn : styles.keyScanLine}>
                   <i>{scanStep > index ? "✓" : index + 1}</i>
@@ -338,7 +372,19 @@ export default function CustomerRobloxKeyCard({
           {phase === "done" && verdict && (
             <div className={styles.keyFail} role="alert">
               <strong>{verdict.title}</strong>
-              <span>{verdict.text}</span>
+              {fix ? (
+                <>
+                  <span><KeyLine line={fix.lead} /></span>
+                  <ol>{fix.steps.map((step) => <li key={step}><KeyLine line={step} /></li>)}</ol>
+                  <RightsPicture />
+                  <span>
+                    Ключ остался в поле: сохрани права и нажми «Проверить и сохранить» ещё раз. Проще сделать{" "}
+                    <a href={KEY_FORM_URL} target="_blank" rel="noopener noreferrer">новый ключ с готовыми правами</a>.
+                  </span>
+                </>
+              ) : (
+                <span>{verdict.text}</span>
+              )}
             </div>
           )}
           {/* Игры по нику не видны (закрытый инвентарь): ключ годный, просим
@@ -363,42 +409,20 @@ export default function CustomerRobloxKeyCard({
 
           <details className={styles.keyHow}>
             <summary>
-              <ChevronRight size={16} /> Как выпустить ключ с телефона за минуту
+              <ChevronRight size={16} /> Форма не открылась — ключ в приложении Roblox
             </summary>
             <div className={styles.keyHowBody}>
               <div className={styles.keyDev} role="group" aria-label="Устройство">
                 <button type="button" aria-pressed={isMob} onClick={() => choosePlatform("mobile")}>📱 Телефон</button>
                 <button type="button" aria-pressed={!isMob} onClick={() => choosePlatform("pc")}>💻 Компьютер</button>
               </div>
+              {/* Шаги общие с ботами и инструкцией — `key-steps.ts`. */}
               <ol>
-                <li>{isMob
-                  ? <>Открой приложение Roblox → <b>☰</b> слева вверху → в самом низу меню <b>Create</b>. Компьютер не нужен.</>
-                  : <>Зайди на roblox.com и нажми <b>Create</b> в верхнем меню.</>}</li>
-                <li>Нажми <b>лупу</b> справа вверху, напиши <code>api</code> и выбери первый пункт — <b>API Extensions</b>.</li>
-                <li>Синяя кнопка <b>Create API Key</b>. Имя обязательное, но любое — хоть <code>1</code>.</li>
-                <li>В поле <b>Select API System</b> напиши <code>pass</code> и выбери <b>game-passes</b>. Соседний <b>legacy-game-passes</b> не подойдёт — с ним ключ не умеет ничего.</li>
-                <li>
-                  Ниже появится блок <b>game-passes</b>, а {isMob ? <>под названием, ниже ползунка,</> : <>справа от названия</>} — <b>пустая рамка со стрелочкой ▾</b>.
-                  Нажми на неё и отметь <code>{GAMEPASS_WRITE}</code> — она разрешает создавать пасс. Строка read не нужна; отметил и её — не страшно.
-                </li>
-                {/* Вторая строка — у всех (решение владельца 12.12.2026,
-                    docs/decisions/2026-12-12-key-two-scopes.md): игру, если её нет
-                    или не видно, создаём сами. Слова — из инструкции (KeyCreate). */}
-                <li>
-                  Ещё раз нажми <b>Select API System</b>, напиши <code>universe</code> и выбери строку ровно <b>universe</b> — не <b>legacy-universes</b> и не <b>universe.commerce-product</b>.
-                  В его пустой рамке ▾ отметь <code>{UNIVERSE_WRITE}</code>: с ней мы сами создадим игру, если её нет или не видно.
-                  Проверь себя: два блока, в каждом — плашка write.
-                </li>
-                <li><b>Save &amp; Generate Key</b> → галочка <b>I understand the security risks</b> → <b>Copy Key To Clipboard</b> → вставь сюда.</li>
+                {keyCreateSteps("ты", platform).map((step) => <li key={step}><KeyLine line={step} /></li>)}
               </ol>
+              <small className={styles.keyNote}><KeyLine line={keyAgreementsNote("ты")} /></small>
               <figure className={styles.keyShot}>
-                <img
-                  src={isMob ? "/guide/wb-key-m-ops.jpg" : "/guide/wb-key-pc-ops.jpg"}
-                  alt={`Поле операций ключа с плашкой ${GAMEPASS_WRITE}`}
-                  loading="lazy"
-                  decoding="async"
-                />
-                <figcaption><b>Главное — плашка {GAMEPASS_WRITE}.</b> Стоит рядом и read — не страшно. Пустая рамка — прав нет.</figcaption>
+                <RightsPicture />
               </figure>
               {/* Без `flow=order`: этот признак включает на странице кнопку
                   «Перейти к оформлению» и уводит в кассу. Читателю справки
@@ -410,10 +434,10 @@ export default function CustomerRobloxKeyCard({
             </div>
           </details>
 
-          <small className={styles.keyNote}>
-            Ключ умеет ровно одно — создавать геймпассы на твоём аккаунте: ни робуксов, ни покупок,
-            ни входа он не даёт. Хранится зашифрованным, удалить можно здесь же или в Creator Hub.
-          </small>
+          <div className={styles.keySafe}>
+            <strong>{KEY_SAFE_TITLE}</strong>
+            <ul>{keySafeLines("ты").map((line) => <li key={line}>{line}.</li>)}</ul>
+          </div>
         </div>
       )}
     </section>

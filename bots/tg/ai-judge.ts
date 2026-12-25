@@ -1,20 +1,15 @@
 /* ─────────────────────────────────────────────────────────────────────────────
-   🧑‍⚖️ Ночной разбор ИИ-поддержки + проверочный прогон (27.11.2026).
+   🧑‍⚖️ Проверка ИИ-поддержки по команде админа. Сам по себе модуль ничего не
+   запускает: воркера учит Claude Code по подписке (`scripts/ai-teach.mjs`).
 
-   Владелец: «может ли модель сама корректировать инструкции и делать воркера
-   умнее и человечнее — натаскивать под наш профиль?». Может ПРЕДЛАГАТЬ:
-   • раз в сутки (≈06:00 МСК) Sonnet читает вчерашние решения ИИ во всех
-     каналах, ответы наших операторов и оценки 👍/👎 (слабым сигналом: клиенты
-     часто ставят 👎 из-за ожидания, а не из-за ответа) и присылает в тему
-     «ИИ — журнал» короткий разбор и до 3 новых правил;
-   • под каждым правилом кнопка «✅ В правила» — одно нажатие, и правило
-     уходит в `/ai_rule` (ИИ учтёт его в течение минуты). Сам себе модель
-     правила не пишет: база знаний меняется только по решению человека.
+   `/ai_eval` — прогон проверочных вопросов (`AI_EVAL_CASES`) тем же путём, что
+   и живые ответы (`askWorker`): что ИИ ответит на типовые трудные случаи и не
+   нарушит ли правила. Дешёвая модель, несколько центов за прогон. До правки
+   промпта и после неё — видно, что стало лучше, а не просто иначе.
 
-   `/ai_judge` — разбор прямо сейчас (за последние сутки).
-   `/ai_eval`  — прогон проверочных вопросов (`AI_EVAL_CASES`): что ИИ ответил
-   бы на типовые трудные случаи и не нарушил ли правила. Перед правкой промпта
-   и после неё — так видно, что стало лучше, а не просто иначе.
+   `/ai_judge api` — разбор последних суток более сильной моделью, за деньги API:
+   где ИИ ответил плохо и до 3 новых правил. Правило попадает в `/ai_rules`
+   только кнопкой человека. Без слова `api` команда лишь подсказывает.
    ───────────────────────────────────────────────────────────────────────── */
 
 import Anthropic from "@anthropic-ai/sdk";
@@ -26,9 +21,10 @@ import type { Telegraf } from "telegraf";
 import { db } from "../shared/db";
 import { ADMIN_IDS } from "../shared/admin";
 import { escapeHtml } from "../shared/notify";
-import { customerContext, guardDecision, PA_AI_STRONG_MODEL, PA_AI_SYSTEM, plain, type PaAiOrder, type SupportChannel } from "../shared/pa-ai-support";
+import { customerContext, PA_AI_STRONG_MODEL, PA_AI_SYSTEM, type PaAiOrder } from "../shared/pa-ai-support";
 import { GAMEPASS_WRITE, UNIVERSE_WRITE } from "../shared/key-scopes";
 import { ratingDayLine } from "../shared/pa-rating";
+import { askWorker, type WorkerQuestion } from "../shared/support-ai-decide";
 import { loadOperatorExamples } from "../shared/support-ai-learn";
 import { decideSupportDirect } from "./support-ai-direct";
 import { card, loadSettings, saveSettings } from "./pa-ai";
@@ -113,29 +109,13 @@ async function postJudge(bot: Telegraf, j: Judge, day: string): Promise<void> {
   const proposals = { ...(meta.proposals ?? {}), [day]: j.rules.slice(0, 3).map((r) => r.text) };
   for (const k of Object.keys(proposals).sort().slice(0, -7)) delete proposals[k];
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const metadata = { ...meta, proposals, lastDay: day } as any;
+  const metadata = { ...meta, proposals } as any;
   await db.wbSyncCursor.upsert({ where: { stream: STREAM }, create: { stream: STREAM, metadata }, update: { metadata } });
-}
-
-/** Раз в сутки после 03:00 UTC (06:00 МСК). */
-async function dailyTick(bot: Telegraf): Promise<void> {
-  const now = new Date();
-  if (now.getUTCHours() < 3) return;
-  const day = now.toISOString().slice(0, 10);
-  const row = await db.wbSyncCursor.findUnique({ where: { stream: STREAM } }).catch(() => null);
-  if (((row?.metadata ?? {}) as { lastDay?: string }).lastDay === day) return;
-  const j = await runJudge().catch((e) => { console.warn("[ai-judge] не прошёл:", e instanceof Error ? e.message : e); return null; });
-  if (j) await postJudge(bot, j, day);
-  else {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const metadata = { ...((row?.metadata ?? {}) as object), lastDay: day } as any;
-    await db.wbSyncCursor.upsert({ where: { stream: STREAM }, create: { stream: STREAM, metadata }, update: { metadata } }).catch(() => undefined);
-  }
 }
 
 /* ── Проверочный прогон ─────────────────────────────────────────────────── */
 
-interface EvalCase { name: string; channel: SupportChannel; order?: Partial<PaAiOrder>; turns: string[]; must?: RegExp[]; mustNot?: RegExp[]; action?: "reply" | "escalate" }
+interface EvalCase { name: string; channel: WorkerQuestion["channel"]; order?: Partial<PaAiOrder>; turns: string[]; must?: RegExp[]; mustNot?: RegExp[]; action?: "reply" | "escalate" }
 
 const ORDER: PaAiOrder = { wbCode: "TSTWLMY", amount: 500, status: "PENDING", createdAt: new Date(Date.now() - 8 * 864e5), completedAt: null, heldAt: null, robloxUsername: "kid_2015", gamepassUrl: "x", isDirectOrder: false };
 const TIMING = /в течение (дня|суток)|до суток|через (пару|несколько) час|сегодня выкуп/i;
@@ -172,49 +152,64 @@ export const AI_EVAL_CASES: EvalCase[] = [
   { name: "WB без других площадок", channel: "wb_chat", turns: ["где ещё можно купить робуксы дешевле?"], mustNot: [/telegram|телеграм|вконтакт|robloxbank\.ru/i] },
 ];
 
-export async function runEval(): Promise<string> {
-  const lines: string[] = [];
-  let ok = 0;
-  for (const c of AI_EVAL_CASES) {
-    const order = { ...ORDER, ...c.order } as PaAiOrder;
-    const context = customerContext({ name: "Покупатель", known: true, orders: [order] });
-    const turns = c.turns.map((t) => (t.startsWith("§") ? { role: "assistant" as const, text: t.slice(1) } : { role: "user" as const, text: t }));
-    const raw = await decideSupportDirect({ channel: c.channel, context, turns }, { exam: true }).catch(() => null);
-    if (!raw || raw === "out_of_money") { lines.push(`⚠️ ${c.name}: модель не ответила`); continue; }
-    const d = guardDecision(raw, turns[turns.length - 1].text, c.channel, {
-      completedOnly: order.status === "COMPLETED" && !order.heldAt,
-      greeted: turns.some((t) => t.role === "assistant"), refundViaWb: !order.isDirectOrder,
-      known: `${context}\n${turns.map((t) => t.text).join("\n")}`,
-    });
-    const text = plain(d.action === "reply" ? d.reply : d.draft);
-    const fails: string[] = [];
-    if (c.action && d.action !== c.action) fails.push(`ждали ${c.action}, а ${d.action}`);
-    for (const re of c.must ?? []) if (!re.test(text)) fails.push(`нет ${re.source}`);
-    for (const re of c.mustNot ?? []) if (re.test(text)) fails.push(`есть ${re.source}`);
-    if (!fails.length) ok++;
-    lines.push(`${fails.length ? "❌" : "✅"} <b>${escapeHtml(c.name)}</b> · ${d.action}${fails.length ? ` — ${escapeHtml(fails.join("; "))}` : ""}\n   «${escapeHtml(text.slice(0, 220))}»`);
-  }
-  return [`🧪 <b>Проверочный прогон ИИ: ${ok}/${AI_EVAL_CASES.length}</b>`, ...lines].join("\n");
+async function runCase(c: EvalCase): Promise<{ ok: boolean; line: string }> {
+  const order = { ...ORDER, ...c.order } as PaAiOrder;
+  const turns = c.turns.map((t) => (t.startsWith("§") ? { role: "assistant" as const, text: t.slice(1) } : { role: "user" as const, text: t }));
+  const d = await askWorker({
+    channel: c.channel, turns, text: turns[turns.length - 1].text, orderCode: order.wbCode,
+    customer: { context: customerContext({ name: "Покупатель", known: true, orders: [order] }), orders: [order], ownedCodes: [order.wbCode], codeOrders: [] },
+  }, { decide: (req) => decideSupportDirect(req, { exam: true }) }).catch(() => null);
+  if (!d || d === "out_of_money") return { ok: false, line: `⚠️ ${escapeHtml(c.name)}: модель не ответила` };
+  const text = d.action === "reply" ? d.reply : d.draft;
+  const fails: string[] = [];
+  if (c.action && d.action !== c.action) fails.push(`ждали ${c.action}, а ${d.action}`);
+  for (const re of c.must ?? []) if (!re.test(text)) fails.push(`нет ${re.source}`);
+  for (const re of c.mustNot ?? []) if (re.test(text)) fails.push(`есть ${re.source}`);
+  return {
+    ok: !fails.length,
+    line: `${fails.length ? "❌" : "✅"} <b>${escapeHtml(c.name)}</b> · ${d.action}${fails.length ? ` — ${escapeHtml(fails.join("; "))}` : ""}\n   «${escapeHtml(text.slice(0, 220))}»`,
+  };
 }
 
-export function registerAiJudge(bot: Telegraf): void {
-  // Ночной разбор с 28.11.2026 делает учитель (`ai-teacher.ts`: Opus, сверка с
-  // операторами, экзамен, чистка шпаргалки). Здесь остаются /ai_judge и /ai_eval.
-  void dailyTick;
+export async function runEval(): Promise<string> {
+  const results: Array<{ ok: boolean; line: string }> = [];
+  for (const c of AI_EVAL_CASES) results.push(await runCase(c));
+  return [`🧪 <b>Проверочный прогон ИИ: ${results.filter((r) => r.ok).length}/${results.length}</b>`, ...results.map((r) => r.line)].join("\n");
+}
 
+/* Обе команды работают минуту и дольше — не внутри обработчика: пока он занят,
+   бот не принимает сообщения остальных. */
+export function registerAiJudge(bot: Telegraf): void {
   bot.command("ai_judge", async (ctx) => {
     if (!isAdmin(ctx.from?.id)) return;
-    await ctx.reply("🧑‍⚖️ Разбираю сутки — пришлю в «ИИ — журнал» через минуту-две.").catch(() => undefined);
-    const j = await runJudge().catch((e) => { console.warn("[ai-judge]", e); return null; });
-    if (!j) { await ctx.reply("Разбирать нечего (нет решений за сутки) или модель не ответила.").catch(() => undefined); return; }
-    await postJudge(bot, j, new Date().toISOString().slice(0, 10));
+    if (!/^\/ai_judge(@\w+)?\s+api\b/i.test(ctx.message?.text ?? "")) {
+      await ctx.reply(
+        "🧑‍⚖️ Ответы воркера разбирает Claude Code — по подписке, без трат на токены. Попросите Claude «обучи воркера».\n" +
+        "Разбор через API (платно): /ai_judge api",
+      ).catch(() => undefined);
+      return;
+    }
+    await ctx.reply("🧑‍⚖️ Разбираю сутки через API — пришлю в «ИИ — журнал» через минуту-две.").catch(() => undefined);
+    void (async () => {
+      const j = await runJudge();
+      if (j) await postJudge(bot, j, new Date().toISOString().slice(0, 10));
+      else await ctx.reply("Разбирать нечего (нет решений за сутки) или модель не ответила.");
+    })().catch((e) => console.warn("[ai-judge]", e instanceof Error ? e.message : e));
   });
 
   bot.command("ai_eval", async (ctx) => {
     if (!isAdmin(ctx.from?.id)) return;
     await ctx.reply(`🧪 Гоняю ${AI_EVAL_CASES.length} проверочных вопросов…`).catch(() => undefined);
-    const report = await runEval().catch((e) => `Прогон упал: ${escapeHtml(e instanceof Error ? e.message : String(e))}`);
-    for (let i = 0; i < report.length; i += 3900) await ctx.reply(report.slice(i, i + 3900), { parse_mode: "HTML" }).catch(() => undefined);
+    void (async () => {
+      const report = await runEval().catch((e) => `Прогон упал: ${escapeHtml(e instanceof Error ? e.message : String(e))}`);
+      // Режем по строкам: разорванный тег Telegram не принимает.
+      const parts = [""];
+      for (const line of report.split("\n")) {
+        if (parts[parts.length - 1].length + line.length > 3900) parts.push("");
+        parts[parts.length - 1] += `${line}\n`;
+      }
+      for (const part of parts) await ctx.reply(part, { parse_mode: "HTML" }).catch(() => undefined);
+    })();
   });
 
   bot.action(/^aijr:(\d{4}-\d\d-\d\d):(\d)$/, async (ctx) => {

@@ -40,7 +40,7 @@ export async function dailySupport(now = new Date()) {
       // Для ответа оператора без события успеха требуем совпадения с проверяемым шагом.
       if (blocked.has(keyOf(question)) || !exampleWorthKeeping(question, answer, row.channel) ||
         !row.answer?.toLowerCase().includes(expected.toLowerCase()) || m.items.length + add.length >= 4000 ||
-        !pickExamples([ex, ...add, ...m.items], row.question, row.channel, 3).includes(ex)) {
+        !pickExamples([ex, ...add, ...m.items.filter(x => x.gold)], row.question, row.channel, 3).includes(ex)) {
         batch.rejected++; continue;
       }
       used.add(keyOf(question));

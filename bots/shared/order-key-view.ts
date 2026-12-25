@@ -20,6 +20,7 @@ export const KEY_RESULT_LABEL: Record<string, string> = {
   bad_scope: "нет прав game-passes", bad_scope_write: "нет галочки write", key_other_account: "ключ с другого аккаунта",
   not_authorized: "ключ не к этой игре", bad_game_link: "кривая ссылка на игру", nick_not_found: "ник не найден",
   roblox_error: "Roblox отказал", network: "сеть", rate_limited: "лимит Roblox", bad_price: "цена",
+  other_account: "ключ от другого аккаунта — сменить ник заказа", no_order: "нет заказа",
   replaced: "заменён новым ключом", "stale:bad_key": "Roblox больше не узнаёт ключ", "stale:key_disabled": "ключ выключен",
 };
 

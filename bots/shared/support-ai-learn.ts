@@ -11,14 +11,17 @@
      свежие каждые 30 мин, автотексты и ответы ИИ отсеяны);
    • ВК — каждое сообщение живого менеджера (admin_author_id) + история диалогов;
    • TG @RobloxBank_PA — каждый ответ оператора + еженедельная выгрузка диалогов.
-   В промпт идут не «последние 8», а самые похожие на текущий вопрос
-   (`pickExamples`) плюс пара свежих — модель видит, как МЫ отвечали ровно на это.
+   Модели всё подряд не показываем (разбор 25.12.2026: в каждом втором запросе
+   среди примеров был негодный — чужой срок, ник, «у вас брак?»). Она видит учебник
+   (`support-ai-lessons.ts`) и пары, которые учитель отметил образцовыми, — самые
+   похожие на вопрос. Остальное — материал для учителя (`scripts/ai-teach.mjs`).
    Ночной разбор (`bots/tg/ai-judge.ts`) читает свежие пары.
 
    Хранилище — `WbSyncCursor` stream `ai-examples` (до KEEP пар, новые сверху).
    Ключи API, пароли и коды доставки в примеры не попадают.
    ───────────────────────────────────────────────────────────────────────── */
 
+import { SUPPORT_LESSONS } from "./support-ai-lessons";
 import { updateCursorJson, type CursorJsonDb } from "./cursor-json";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -26,14 +29,17 @@ type Db = any;
 
 export const EXAMPLES_STREAM = "ai-examples";
 const KEEP = 4000;
-/** Сколько пар идёт в промпт: похожих + свежих. */
-export const PROMPT_EXAMPLES = 8;
-const PROMPT_RECENT = 2;
+/** Сколько похожих пар идёт в промпт: на «когда придут робуксы» их три — по одной на этап заказа. */
+export const PROMPT_EXAMPLES = 6;
 
 export interface OperatorExample {
   channel: string; question: string; answer: string; by: string; at: string;
-  /** Учитель (ночной разбор, `ai-teacher`) отметил как образцовый — выше в подборе. */
+  /** Учитель отметил как образцовый — такие пары видит модель. */
   gold?: boolean;
+  /** Другие формулировки того же вопроса — только для подбора. */
+  also?: string[];
+  /** При каких данных покупателя ответ верен. */
+  when?: string;
 }
 
 /**
@@ -194,46 +200,78 @@ export async function loadOperatorExamples(db: Db, limit = PROMPT_EXAMPLES): Pro
 
 const STOP = new Set(["здравствуйте", "пожалуйста", "спасибо", "добрый", "можно", "когда", "почему", "сколько", "который", "которые", "нужно", "будет", "такой", "этого", "через", "после", "вообще", "просто", "сейчас", "только", "очень", "здесь"]);
 
-/** Основы слов: нижний регистр, слова от 4 букв, первые 6 букв (грубый стемминг). */
+/** Короткие слова, по которым вопросы различаются: «ник не тот» и «код не тот» — разные беды. */
+const SHORT_RE = /^(?:ник|код|вб|wb|пк|id|qr|смс|игр)/;
+
+/** Основы слов: нижний регистр, слова от 4 букв и короткие по делу, первые 6 букв (грубый стемминг). */
 export function stems(text: string): Set<string> {
   const out = new Set<string>();
-  for (const w of text.toLowerCase().replace(/ё/g, "е").match(/[\p{L}\d]{4,}/gu) ?? []) {
-    if (STOP.has(w)) continue;
-    out.add(w.slice(0, 6));
+  for (const w of text.toLowerCase().replace(/ё/g, "е").match(/[\p{L}\d]{2,}/gu) ?? []) {
+    if (w.length < 4) { if (SHORT_RE.test(w)) out.add(w.slice(0, 3)); continue; }
+    if (!STOP.has(w)) out.add(SHORT_RE.test(w) && w.length < 6 ? w.slice(0, 3) : w.slice(0, 6));
   }
   return out;
 }
 
+/** «[прислал скриншот]» ставим мы сами — это не слова покупателя. */
+const ATTACHMENT_MARK_RE = /\[(?:прислал|фото|скриншот)[^\]]*\]/g;
+
+/** Меньше — совпало случайное слово, а не тема. */
+const MIN_LIKENESS = 0.2;
+
 /**
- * Самые похожие на вопрос пары (общие основы слов, свой канал чуть выше),
- * плюс `PROMPT_RECENT` свежих. Без совпадений — просто свежие.
+ * Самые похожие на вопрос пары. Редкое слово («плейс», «заморозка») весит
+ * больше частого («робуксы», «заказ»), свой канал чуть выше. Похожих нет —
+ * чужими не добиваем: ответ на другой вопрос модель примет за подсказку.
  */
 export function pickExamples(lib: OperatorExample[], query: string, channel?: string, n = PROMPT_EXAMPLES): OperatorExample[] {
-  const q = stems(query);
-  const scored = q.size
-    ? lib.map((x, i) => {
-        const s = stems(x.question);
-        let common = 0;
-        for (const w of q) if (s.has(w)) common++;
-        const score = common / Math.sqrt(Math.max(4, s.size)) + (channel && x.channel === channel ? 0.15 : 0) + (x.gold ? 0.2 : 0) - i * 1e-5;
-        return { x, common, score };
-      }).filter((r) => r.common >= 1).sort((a, b) => b.score - a.score)
-    : [];
-  const picked: OperatorExample[] = [];
-  const add = (x: OperatorExample) => { if (!picked.includes(x)) picked.push(x); };
-  const recent = n >= 6 ? PROMPT_RECENT : 0;
-  for (const r of scored.slice(0, n - recent)) add(r.x);
-  for (const x of lib) { if (picked.length >= n) break; add(x); }
-  return picked.slice(0, n);
+  const q = stems(query.replace(ATTACHMENT_MARK_RE, " "));
+  const words = lib.map((x) => [x.question, ...(x.also ?? [])].map(stems));
+  const seen = new Map<string, number>();
+  for (const asks of words) for (const w of new Set(asks.flatMap((s) => [...s]))) seen.set(w, (seen.get(w) ?? 0) + 1);
+  const weight = (w: string) => Math.log(1 + lib.length / (1 + (seen.get(w) ?? 0))) ** 2;
+  const size = (s: Set<string>) => [...s].reduce((sum, w) => sum + weight(w), 0);
+  const asked = size(q);
+  const likeness = (s: Set<string>) => {
+    const common = [...q].filter((w) => s.has(w)).reduce((sum, w) => sum + weight(w), 0);
+    return common ? common / Math.sqrt(asked * size(s)) : 0;
+  };
+  return lib
+    .map((x, i) => ({ x, i, like: Math.max(...words[i].map(likeness)) }))
+    .filter((r) => r.like >= MIN_LIKENESS)
+    .map((r) => ({ x: r.x, score: r.like + (channel && r.x.channel === channel ? 0.05 : 0) - r.i * 1e-5 }))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, n).map((r) => r.x);
 }
 
-const CH_RU: Record<string, string> = { wb_chat: "чат WB", vk_bot: "ВК", tg_pa: "Telegram", tg_bot: "Telegram" };
+/** Чего не должно быть и в образцовой паре: она придёт к покупателю с другим заказом. */
+const FOREIGN_FACT_RE = [
+  // Телефон, карта, банк оператора: ИИ выдал бы их как реквизиты.
+  /(?:\+7|(?<!\d)[78])[\s(-]*\d{3}[\s)-]*\d{3}[\s-]*\d{2}[\s-]*\d{2}(?!\d)|(?:\d{4}[\s-]?){3}\d{4}|сбер|альфа|газпром|тинькоф|т-банк|(?<!\p{L})сбп(?!\p{L})/iu,
+  // Дата выкупа, ник, код, номер пасса, «уже выкупили».
+  /(?<!\d)\d{1,2}[./]\d{1,2}(?!\d)|\d{1,2}\s+(?:январ|феврал|март|апрел|ма[яй](?!\p{L})|июн|июл|август|сентябр|октябр|ноябр|декабр|числ)/iu,
+  /\d{7,}|(?<![\w/.@-])(?=\w*[a-z])(?=\w*[\d_])\w{5,}(?![\w/.])/i,
+  /(?<!не\s)выкупл?ен(?:ы)?(?!\p{L})|выкупили|выкупил(?!\p{L})|привязал|в\s+очеред/iu,
+  // Обещание срока без цифр.
+  /(?<!\p{L})(?:сегодня|завтра|послезавтра|до\s+(?:вечера|пятницы|конца)|в\s+течение\s+(?:дня|часа|пары)|через\s+(?:час|пару|несколько)|скоро)(?!\p{L})/iu,
+  // «У вас брак?» — подсказка причины возврата; «сделайте игру публичной» — закрытая выкупу не мешает.
+  /(?<!\p{L})брак|публичн/iu,
+];
+
+/** Что из библиотеки можно показать модели в этом канале: учебник и отобранные учителем пары. */
+export function examplesFor(lib: OperatorExample[], channel: string): OperatorExample[] {
+  const lessons = SUPPORT_LESSONS.filter((l) => !l.only || l.only === (channel === "wb_chat" ? "wb_chat" : "bots"))
+    .map(({ asks: [question, ...also], when, answer }): OperatorExample => ({ channel: "lesson", question, also, when, answer, by: "учебник", at: "", gold: true }));
+  const picked = lib.filter((x) => x.gold && exampleWorthKeeping(x.question, x.answer, channel) && !FOREIGN_FACT_RE.some((re) => re.test(x.answer)));
+  return [...lessons, ...picked];
+}
 
 /** Блок промпта с примерами (пусто — блока нет). */
 export function examplesBlock(items: OperatorExample[]): string {
   if (!items.length) return "";
+  const one = (t: string) => t.replace(/\s+/g, " ");
   return [
-    "КАК НАШИ ОПЕРАТОРЫ ОТВЕЧАЛИ НА ПОХОЖИЕ ВОПРОСЫ (живые ответы — перенимай тон, ход мысли и решения; факты — только из данных покупателя; старые примеры могут описывать прежние правила и цены, поэтому база знаний, правила владельца и правила канала важнее примеров (сроки не называй, возврат за WB — только через WB): в чате WB не упоминай другие площадки, даже если оператор в ВК/TG так делал):",
-    ...items.map((x, i) => `${i + 1}. [${CH_RU[x.channel] ?? x.channel}] Покупатель: «${x.question.replace(/\s+/g, " ")}»\n   Оператор: «${x.answer.replace(/\s+/g, " ")}»`),
+    "ОБРАЗЦЫ: КАК ОТВЕЧАТЬ НА ПОХОЖИЕ ВОПРОСЫ. Перенимай тон, длину и ход мысли, но пиши своими словами. «При данных» — состояние заказа, для которого ответ верен: бери образец, который подходит ЭТОМУ покупателю. Факты — только из его данных; база знаний, правила владельца и правила канала важнее образцов.",
+    ...items.map((x, i) => `${i + 1}. ${x.when ? `При данных: ${x.when}. ` : ""}Покупатель: «${one(x.question)}»\n   Ответ: «${one(x.answer)}»`),
   ].join("\n");
 }

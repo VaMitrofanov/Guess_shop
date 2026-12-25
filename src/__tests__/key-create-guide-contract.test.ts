@@ -1,5 +1,7 @@
 import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
+import { keyCreateSteps } from "../../bots/shared/key-steps";
+import { keyCreateVerdict } from "../../bots/shared/gamepass-create-messages";
 
 /**
  * Контракт раздела «пасс по ключу» в инструкции.
@@ -32,6 +34,28 @@ describe("кадры инструкции про ключ", () => {
   });
 });
 
+describe("шаги — общие со всеми каналами", () => {
+  test("слова шагов и отказов берём из key-steps.ts, а не пишем второй раз", () => {
+    expect(src).toContain('keyCreateSteps("ты", platform)');
+    expect(src).toContain('scopeHelp(error, "ты", scopes, platform)');
+    expect(src).not.toContain("commerce-product");
+  });
+
+  test("отказ ведёт на шаг своего права", () => {
+    expect(keyCreateSteps("ты")).toHaveLength(5);
+    const stepOf = (code: string) => keyCreateSteps("ты")[keyCreateVerdict(code).step ?? -1];
+    expect(stepOf("bad_scope")).toContain("game-pass:write");
+    expect(stepOf("scope_wrong_universe")).toContain("universe:write");
+    expect(stepOf("bad_key")).toContain("Copy Key To Clipboard");
+  });
+
+  test("на компьютере рамка прав — справа от названия, на телефоне — под ним", () => {
+    expect(keyCreateSteps("ты", "pc").join(" ")).toContain("справа от названия");
+    expect(keyCreateSteps("ты", "pc").join(" ")).not.toContain("под названием");
+    expect(keyCreateSteps("ты", "mobile").join(" ")).toContain("под названием");
+  });
+});
+
 describe("рамки-подсветки", () => {
   test("ползунок не обведён: жёлтых рамок в разделе нет вовсе", () => {
     expect(src).not.toContain('wbi-box y');
@@ -42,7 +66,6 @@ describe("рамки-подсветки", () => {
     // legacy-game-passes (телефон и ПК) + legacy-universes (кадр владельца 11.12.2026)
     // + universe-analytics под строкой universe (12.12.2026: путают с похожими строками)
     expect(red).toBe(4);
-    expect(src).toContain("universe.commerce-product");
     expect(src).toContain("legacy-universes");
   });
 
