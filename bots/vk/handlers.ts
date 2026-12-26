@@ -178,6 +178,7 @@ import {
   BUYER_HINT_REQUEST_TEXT, extractBuyerHints, findOrderByBuyerHints, matchedByLabel,
 } from "../shared/buyer-contact";
 import { vkCommunityDialogUrl, vkDialogLink } from "../shared/vk-links";
+import { parseWbActivationCode } from "../shared/wb-activation-code";
 import {
   ACTIVE_ORDER_STATUSES as VK_ACTIVE_STATUSES,
   findLiveOrders,
@@ -2594,10 +2595,9 @@ async function handleRefActivation(
   const isGuideMode = rawCode.startsWith("GD") && rawCode.length === 9;
   const code = isGuideMode ? rawCode.substring(2) : rawCode;
 
-  // Case-insensitive code lookup
-  const wbCode = await db.wbCode.findFirst({
-    where: { code: { equals: code, mode: "insensitive" } },
-  });
+  // Код из ссылки — внешний ввод: сначала вид кода, потом точный поиск.
+  const linkCode = parseWbActivationCode(code);
+  const wbCode = linkCode ? await db.wbCode.findFirst({ where: { code: linkCode } }) : null;
   if (!wbCode) {
     await ctx.reply("❌ Код не найден. Проверьте правильность ввода на карточке.\n💡 Часто путают букву «О» и цифру «0» — проверьте эти символы в коде.\n\nНужна помощь? Напишите прямо сюда — ответим здесь 👇 Если удобнее в Telegram: https://t.me/RobloxBank_PA");
     return;

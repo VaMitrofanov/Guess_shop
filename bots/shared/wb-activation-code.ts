@@ -21,6 +21,18 @@ export function generateWbActivationCode(): string {
   return chars.join("");
 }
 
+/**
+ * Код карты из внешнего ввода: ссылка бота, адрес страницы, текст клиента.
+ *
+ * Ровно 7 латинских букв и цифр в верхнем регистре, иначе `null` — и в базу с
+ * этим не идём. Искать результат нужно точным совпадением (`{ code }`): коды
+ * хранятся в верхнем регистре, а точный поиск идёт по уникальному индексу.
+ */
+export function parseWbActivationCode(raw: unknown): string | null {
+  const code = String(raw ?? "").trim().toUpperCase();
+  return /^[A-Z0-9]{7}$/.test(code) ? code : null;
+}
+
 /** Mirrors what the site route and both bots will accept. */
 export function isDeliverableWbActivationCode(code: string): boolean {
   return new RegExp(`^[A-Za-z0-9]{${WB_ACTIVATION_CODE_LENGTH}}$`).test(code) && /[A-Za-z]/.test(code);

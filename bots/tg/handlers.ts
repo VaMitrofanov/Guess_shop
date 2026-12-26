@@ -181,6 +181,7 @@ import { sweepStaleStep, type StepSweep } from "../shared/flows/step-sweep";
 import type { FlowBubble, FlowScreen } from "../shared/flows/screen";
 import { SUPPORT_METRIC_EVENT, isRobuxSupportContext, recordSupportMetric } from "../shared/support-metric";
 import { CODES_CB, CODES_MENU_BTN } from "../shared/codes-shop";
+import { parseWbActivationCode } from "../shared/wb-activation-code";
 import {
   BUYER_HINT_CONTEXT, BUYER_HINT_REQUEST_TEXT, extractBuyerHints, findOrderByBuyerHints, matchedByLabel,
 } from "../shared/buyer-contact";
@@ -1006,10 +1007,9 @@ export function registerStart(bot: Telegraf): void {
       return;
     }
 
-    // Case-insensitive code lookup (handles any stored-case variations)
-    const wbCode = await db.wbCode.findFirst({
-      where: { code: { equals: code, mode: "insensitive" } },
-    });
+    // Код из ссылки — внешний ввод: сначала вид кода, потом точный поиск.
+    const linkCode = parseWbActivationCode(code);
+    const wbCode = linkCode ? await db.wbCode.findFirst({ where: { code: linkCode } }) : null;
     if (!wbCode) {
       await ctx.reply(
         "❌ Код не найден. Проверьте правильность ввода.\n💡 Часто путают букву «О» и цифру «0» — проверьте эти символы в коде.\n\nЕсли уверен, что код верный — напишите нам: @RobloxBank_PA",
@@ -4324,9 +4324,8 @@ async function handleWbDeliveryCodeEntry(ctx: Context, tgId: string, code: strin
 async function handleWbCodeTextEntry(bot: Telegraf, ctx: any, tgId: string, text: string): Promise<void> {
   const codeInput = text.toUpperCase();
 
-  const wbCode = await db.wbCode.findFirst({
-    where: { code: { equals: codeInput, mode: "insensitive" } },
-  });
+  const typedCode = parseWbActivationCode(codeInput);
+  const wbCode = typedCode ? await db.wbCode.findFirst({ where: { code: typedCode } }) : null;
 
   if (!wbCode) {
     await ctx.reply(

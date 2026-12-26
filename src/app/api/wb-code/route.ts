@@ -5,6 +5,7 @@ import type { PrismaClientWithWb } from "@/types/prisma-wb";
 import { rateLimit, clientIp } from "@/lib/rate-limit";
 import { REVOKED_CODE_REFUSAL, isRevokedCode } from "@/lib/wb-code-revocation";
 import { noteProbableNickByCode } from "@/lib/capture-nick";
+import { parseWbActivationCode } from "../../../../bots/shared/wb-activation-code";
 
 /** Ник Roblox со страницы кода (необязательный, 11.12.2026). */
 const GATE_NICK_RE = /^[A-Za-z0-9_]{3,20}$/;
@@ -168,13 +169,14 @@ export async function GET(request: Request) {
   const rl = limited(request, 20, 0.5); // burst 20, then 1 per 2s (status polling)
   if (rl) return rl;
   const url = new URL(request.url);
-  const code = url.searchParams.get("code")?.trim().toUpperCase();
-  if (!code || code.length !== 7) {
+  // Проверяем вид кода целиком, а не только длину — как в POST ниже.
+  const code = parseWbActivationCode(url.searchParams.get("code"));
+  if (!code) {
     return NextResponse.json({ error: "Invalid code" }, { status: 400 });
   }
   try {
     const wbCode = await db.wbCode.findFirst({
-      where: { code: { equals: code, mode: "insensitive" } },
+      where: { code },
       select: { status: true, userId: true, denomination: true },
     });
     if (!wbCode) {
@@ -191,7 +193,7 @@ export async function GET(request: Request) {
     let robloxUsername: string | null = null;
     try {
       const order = await db.wbOrder.findFirst({
-        where: { wbCode: { equals: code, mode: "insensitive" } },
+        where: { wbCode: code },
         select: { platform: true, status: true, robloxUsername: true },
       });
       if (order) {
