@@ -1,10 +1,10 @@
 import { db } from "./db";
-import { tgSend, vkSend, stripHtml } from "./notify";
+import { vkSend, stripHtml } from "./notify";
 import { touchPaymentOutboxHeartbeat } from "./worker-heartbeat";
-import { adminTargets } from "./admin-route";
 import { sendAdminOrderCard } from "./admin";
-import { formatAdminNotice, orderRef } from "./notify-format";
-import { countPreviousOrders } from "./order-loyalty";
+import { sendAdminNotice } from "./admin-notice";
+import { adminTargets } from "./admin-route";
+import { orderRef, type AdminNotice } from "./notify-format";
 import { vkDialogLink } from "./vk-links";
 
 type TelegramSender = {
@@ -93,7 +93,6 @@ export async function dispatch(message: OutboxMessageLike, bot: TelegramSender) 
     include: {
       user: { select: { tgId: true, vkId: true, name: true, username: true } },
       paymentAttempts: { orderBy: { createdAt: "desc" }, take: 1 },
-      splitGamepasses: { orderBy: { position: "asc" }, select: { gamepassId: true, amount: true } },
     },
   });
   if (!order) throw new Error("outbox order not found");
@@ -105,14 +104,12 @@ export async function dispatch(message: OutboxMessageLike, bot: TelegramSender) 
      До этого воркер слал голый текст «💳 ОПЛАТА ИЗ БОТА ПОДТВЕРЖДЕНА» каждому
      из ADMIN_IDS в личку: в теме не появлялось ничего, а карточки выкупа у
      оплаченного картой заказа не было вовсе (BOT-4B1B86E3…, 1000 R$). */
-  const notice = async (text: string, loud: boolean, urgent = false) => {
-    const targets = await adminTargets("direct", { loud, urgent });
-    if (targets.length === 0) return;
-    const results = await Promise.all(targets.map((t) => tgSend(t.chatId, text, { ...t.extra })));
-    if (!results.some((result) => result.ok === true || Boolean(result.result))) {
-      throw new Error("admin notification was not accepted by Telegram");
-    }
+  // Не принял никто — сообщение вернётся в очередь. Тема выключена — слать некому, это не сбой.
+  const mustReach = async (accepted: number, what: string) => {
+    if (accepted === 0 && (await adminTargets("direct")).length > 0) throw new Error(`${what} was not accepted by Telegram`);
   };
+  const notice = async (text: AdminNotice, loud: boolean) =>
+    mustReach(await sendAdminNotice(text, { code: order.wbCode, topic: "direct", loud }), "admin notification");
 
   if (message.topic === "web.order.created" || message.topic === "bot.order.created") {
     // Заказ создан, деньги ещё не приняты. Клиенту здесь не пишем: он прямо
@@ -121,7 +118,7 @@ export async function dispatch(message: OutboxMessageLike, bot: TelegramSender) 
     // тогда карточка неактуальна, и доставлять её не нужно (но и падать нельзя).
     if (!AWAITING_PAYMENT_STATUSES.has(order.status)) return;
     const kopecks = order.paymentAmountKopecks ?? payment?.amountKopecks ?? 0;
-    await notice(formatAdminNotice({
+    await notice({
       marker: "waiting",
       zone: "ПРЯМОЙ",
       title: message.topic === "bot.order.created" ? "заказ из бота — ждёт оплаты" : "заказ с сайта — ждёт оплаты",
@@ -129,7 +126,7 @@ export async function dispatch(message: OutboxMessageLike, bot: TelegramSender) 
         orderRef({ code: ref, denomination: order.amount }, [escapeHtml(order.robloxUsername ?? "—")]),
         `💰 К оплате: <b>${rub(kopecks)}</b>`,
       ],
-    }), false);
+    }, false);
     return;
   }
 
@@ -138,13 +135,13 @@ export async function dispatch(message: OutboxMessageLike, bot: TelegramSender) 
     const how = payment?.provider === "MANUAL_TRANSFER" ? "переводом" : "картой";
     const paidLine = `💳 Оплачено ${how}: <b>${rub(payment?.amountKopecks)}</b>`;
     if (needsReconciliation) {
-      await notice(formatAdminNotice({
+      await notice({
         marker: "urgent",
         zone: "ПРЯМОЙ",
         title: "оплачен — нужна сверка льгот",
         lines: [orderRef({ code: ref, denomination: order.amount }, [escapeHtml(order.robloxUsername ?? "—")]), paidLine],
         next: "статус ERROR — не выкупать до ручной сверки",
-      }), true, true);
+      }, true);
     } else if (order.gamepassUrl) {
       // Обычная карточка выкупа (как у заказа из ботов и с сайта) + строка оплаты.
       const u = order.user;
@@ -153,10 +150,7 @@ export async function dispatch(message: OutboxMessageLike, bot: TelegramSender) 
         ? `@${escapeHtml(u.username)}`
         : u?.vkId ? vkDialogLink(u.vkId, safeName)
         : u?.tgId ? `<a href="tg://user?id=${u.tgId}">${safeName}</a>` : safeName;
-      const previousOrderCount = order.userId
-        ? await countPreviousOrders(db as never, { userId: order.userId, excludeOrderId: order.id }).catch(() => 0)
-        : 0;
-      const delivered = await sendAdminOrderCard({
+      await mustReach(await sendAdminOrderCard({
         id: order.id,
         amount: order.amount,
         gamepassUrl: order.gamepassUrl,
@@ -165,23 +159,17 @@ export async function dispatch(message: OutboxMessageLike, bot: TelegramSender) 
         wbCode: order.wbCode,
         userDisplay,
         createdAt: order.createdAt,
-        previousOrderCount,
         creatorName: order.robloxUsername ?? undefined,
-        splitParts: order.splitGamepasses.length > 1 ? order.splitGamepasses : undefined,
         paidLine,
         title: "оплачен — к выкупу",
-      });
-      if (delivered === 0) {
-        const targets = await adminTargets("direct");
-        if (targets.length > 0) throw new Error("buyout card was not accepted by Telegram");
-      }
+      }), "buyout card");
     } else {
-      await notice(formatAdminNotice({
+      await notice({
         marker: "action",
         zone: "ПРЯМОЙ",
         title: "оплачен — ждём геймпасс",
         lines: [orderRef({ code: ref, denomination: order.amount }, [escapeHtml(order.robloxUsername ?? "—")]), paidLine],
-      }), true);
+      }, true);
     }
     await notifyCustomer(
       order.user,
@@ -194,7 +182,7 @@ export async function dispatch(message: OutboxMessageLike, bot: TelegramSender) 
   }
 
   if (message.topic === "payment.refund.recorded") {
-    await notice(formatAdminNotice({
+    await notice({
       marker: "done",
       zone: "ПРЯМОЙ",
       title: "возврат подтверждён банком",
@@ -202,12 +190,38 @@ export async function dispatch(message: OutboxMessageLike, bot: TelegramSender) 
         orderRef({ code: ref, denomination: order.amount }, [escapeHtml(order.robloxUsername ?? "—")]),
         `↩️ Возвращено: <b>${rub(payment?.refundedAmountKopecks)}</b> · платёж ${escapeHtml(payment?.status ?? "—")}`,
       ],
-    }), true);
+    }, true);
     await notifyCustomer(order.user, "↩️ <b>Возврат подтверждён банком.</b> Срок зачисления зависит от банка вашей карты.", bot);
     return;
   }
 
   throw new UnsupportedTopicError(String(message.topic));
+}
+
+const TOPIC_RU: Record<string, string> = {
+  "payment.confirmed": "оплата заказа",
+  "payment.refund.recorded": "возврат денег",
+  "web.order.created": "новый заказ с сайта",
+  "bot.order.created": "новый заказ из бота",
+};
+
+/** Очередь сдалась: об оплате или возврате могли не узнать ни клиент, ни мы. */
+async function notifyDead(message: OutboxMessageLike, lastError: string) {
+  const order = await db.wbOrder.findUnique({
+    where: { id: payloadOrderId(message.payload) },
+    select: { wbCode: true, amount: true, robloxUsername: true },
+  }).catch(() => null);
+  await sendAdminNotice({
+    marker: "urgent",
+    zone: "СИСТЕМА",
+    title: `не доставлено: ${TOPIC_RU[message.topic] ?? escapeHtml(message.topic)}`,
+    lines: [
+      order && orderRef({ code: order.wbCode, denomination: order.amount }, [order.robloxUsername ? escapeHtml(order.robloxUsername) : null]),
+      `Попыток ${message.attempts ?? 1} · ${escapeHtml(lastError)}`,
+      `Сообщение <code>${escapeHtml(String(message.id ?? "—"))}</code>`,
+    ],
+    next: "проверить заказ руками: увед и сообщение клиенту могли не уйти",
+  }, { code: order?.wbCode });
 }
 
 async function claimOne() {
@@ -256,14 +270,7 @@ async function processBatch(bot: TelegramSender) {
           lastError,
         },
       });
-      if (dead) {
-        const adminIds = [...new Set(
-          (process.env.ADMIN_IDS ?? process.env.TG_CHAT_ID ?? "")
-            .split(",").map((id) => id.trim()).filter(Boolean),
-        )];
-        await Promise.allSettled(adminIds
-          .map((id) => tgSend(id, `🚨 <b>OUTBOX DEAD-LETTER</b>\nID: <code>${message.id}</code>\n${escapeHtml(lastError)}`)));
-      }
+      if (dead) await notifyDead(message, lastError);
     }
   }
 }

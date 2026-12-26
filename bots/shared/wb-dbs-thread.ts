@@ -1,10 +1,12 @@
 import crypto from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
 import {
+  GATE_NOT_ISSUED_ALERT_MS,
   wbDeliverySecretIsLive,
   wbGateDelivered,
   wbOrderAgeHours,
 } from "./wb-delivery-policy";
+import { isLoud } from "./admin-route";
 import { autoReceiveHeld } from "./wb-auto-receive-signals";
 import {
   pushDbsCard,
@@ -13,8 +15,10 @@ import {
   type DbsRef,
 } from "./wb-delivery-admin-notify";
 import { mskTime } from "./notify-format";
+import { orderCardRoots } from "./order-thread";
 import { escapeHtml } from "./notify";
 import { identityLinesFor } from "./buyer-identity";
+import { codeCardName } from "./wb-question-templates";
 
 /**
  * Живая карточка DBS-заказа и нить вокруг неё.
@@ -88,13 +92,16 @@ export async function dbsRef(db: Db, orderId: string, fallbackWbOrderId: string)
       select: DBS_REF_SELECT,
     });
     if (!row) return { wbOrderId: fallbackWbOrderId };
+    const code = row.wbCode?.code ?? null;
+    // Две карточки в двух темах: доставка — в «Ленте», «ждёт выкупа» — в «Сделать».
+    const cards = { ...(code ? await orderCardRoots(db, code) : null), ...cardMessagesOf(row.adminCardMessages) };
     return {
       wbOrderId: row.wbOrderId,
-      code: row.wbCode?.code ?? null,
+      code,
       denomination: row.denominationSnapshot,
       priceKopecks: row.finalPriceKopecks ?? row.priceKopecks,
       buyerName: row.buyerName,
-      cardMessages: cardMessagesOf(row.adminCardMessages),
+      cardMessages: Object.keys(cards).length > 0 ? cards : null,
     };
   } catch {
     return { wbOrderId: fallbackWbOrderId };
@@ -185,8 +192,11 @@ export async function refreshDbsCard(db: Db, orderId: string) {
   const hasLiveSecret = wbDeliverySecretIsLive(order.deliverySecret);
   const existing = cardMessagesOf(order.adminCardMessages);
   const headline = dbsCardHeadline(order, hasLiveSecret, order.deliverySecret?.receivedAt ?? null, buyout, autoReceiveHeld(order.events));
-  // Штатный путь виден в пульте. Уже открытые ветки обновляем до финала.
-  if (!Object.keys(existing ?? {}).length && headline.marker !== "urgent" && headline.marker !== "action") return;
+  // Карточку открываем, только когда нужен человек: штатный путь виден в пульте,
+  // а «ждёт выкупа» — карточка в «Сделать» (`order-card-live.ts`), вторая рядом
+  // с ней лишняя. Уже открытую ведём до финала.
+  const inBuyoutQueue = headline.marker === "action" && !order.cancelRequestedAt;
+  if (!Object.keys(existing ?? {}).length && (inBuyoutQueue || !isLoud(headline.marker))) return;
   // Шкала этапов (15.11.2026): первый непройденный — текущий.
   const passed = [
     order.chatState !== "WAITING_BUYER_CHAT",
@@ -408,6 +418,8 @@ function dbsCardHeadline(
     chatState: string;
     supplierStatus: string;
     denominationSnapshot: number | null;
+    nmId?: number | null;
+    vendorCode?: string | null;
     wbCreatedAt: Date | null;
     firstSeenAt: Date;
   },
@@ -429,6 +441,10 @@ function dbsCardHeadline(
       : { marker: "action", title: who, next: "ждём от покупателя код доставки — придёт сюда, доставку бот не закроет" };
   }
   if (!order.denominationSnapshot) {
+    // Карточки кодов ведут руками: номинала у них нет намеренно, а о покупателе,
+    // которому не ответили, зовёт `wb-manual-chat-alert.ts`.
+    const codes = codeCardName(order);
+    if (codes) return { marker: "progress", title: `${codes} — ведём вручную`, next: null };
     return { marker: "urgent", title: "номинал не найден", next: "добавить товар в каталог — иначе гейт не выпустить" };
   }
   // Отказ по коду — не «ошибка синхронизации»: у неё другой ответ, и оператору
@@ -454,6 +470,11 @@ function dbsCardHeadline(
     return { marker: "progress", title: "гейт отправлен", next: "закрываю доставку на WB" };
   }
   if (order.completedAt) {
+    // Код уходит следующим шагом, через секунду. До 26.12.2026 эта секунда была
+    // 🔴 — и карточка заводилась почти каждому штатному заказу.
+    if (Date.now() - order.completedAt.getTime() < GATE_NOT_ISSUED_ALERT_MS) {
+      return { marker: "progress", title: "доставка закрыта", next: "отправляю гейт" };
+    }
     return { marker: "urgent", title: "закрыт на WB, но гейт не выдан", next: "<b>выпустить и отправить код</b> — деньги уже приняты" };
   }
   if (hasLiveSecret) {
@@ -493,7 +514,7 @@ function buyoutHeadline(buyout: BuyoutState): Pick<DbsCardState, "marker" | "tit
       return { marker: "waiting", title: "код активирован — ждём геймпасс", next: "покупатель присылает ссылку — бот напомнит трижды" };
     case "PENDING":
     case "IN_PROGRESS":
-      return { marker: "action", title: "в очереди на выкуп", next: "выкупить пасс у донора и нажать «ВЫКУПЛЕНО»" };
+      return { marker: "action", title: "в очереди на выкуп", next: "выкупить в TWA" };
     case "COMPLETED": {
       /* Робуксы после выкупа лежат у Roblox в Pending, и срок решает он (с
          26.10.2026 мы его не называем — Roblox держит дольше 7 дней). */

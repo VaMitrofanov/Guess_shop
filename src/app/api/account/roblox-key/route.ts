@@ -11,9 +11,9 @@ import { createPassesWithKey } from "@/lib/gamepass-key-create";
 import { createTargetsFor } from "@/lib/gamepass-plan";
 import { continueHref } from "@/lib/active-order";
 import { noteProbableNickByCode } from "@/lib/capture-nick";
-import { sendTelegramMessageId } from "@/lib/telegram";
-import { adminTargets } from "../../../../../bots/shared/admin-route";
-import { formatAdminNotice } from "../../../../../bots/shared/notify-format";
+import { sendAdminNotice } from "../../../../../bots/shared/admin-notice";
+import { keyCabinetNotice } from "../../../../../bots/shared/key-notices";
+import { escapeHtml } from "../../../../../bots/shared/notify";
 import { MAX_KEY_LEN, looksLikeApiKey } from "../../../../../bots/shared/gamepass-autocreate";
 import { pastedKeyOrRaw } from "../../../../../bots/shared/key-extract";
 import { vkDialogLink } from "../../../../../bots/shared/vk-links";
@@ -142,8 +142,6 @@ export async function POST(req: NextRequest) {
     return null;
   });
 
-  void notifyAdmins({ userId, nick: confirmed, updated: saved === "updated", applied });
-
   // `account` — чтобы кабинет показал аккаунт с аватаром: покупатель должен
   // своими глазами убедиться, что ключ привязан к ТОМУ аккаунту.
   return NextResponse.json(
@@ -213,6 +211,8 @@ async function applyToLiveOrder(opts: {
     robloxUsername: order.robloxUsername ?? opts.nick,
   });
 
+  if (outcome.created.length === 0) void notifyKeyFailed({ userId: opts.userId, order, nick: opts.nick, error: outcome.error });
+
   return {
     ref: order.publicOrderId ?? order.wbCode,
     amount: order.amount,
@@ -234,80 +234,18 @@ export async function DELETE(req: NextRequest) {
 }
 
 /**
- * Уведомление админам — по образцу карточки входа на сайт.
- *
- * Смысл не в «ещё одном сигнале», а в том, что такой покупатель обслуживается
- * иначе: его заказ можно закрыть, не дожидаясь, пока он создаст геймпасс.
- * Ключ в сообщение не попадает — только факт и ник.
+ * Ключ приняли, а пасс живому заказу не создался — заказ так и висит, нужен
+ * человек. Привязка без сбоя админам не уходит: делать нечего (15.11.2026).
  */
-async function notifyAdmins(opts: {
-  userId: string;
-  nick: string;
-  updated: boolean;
-  applied: AppliedToOrder | null;
-}): Promise<void> {
-  const token = process.env.TG_TOKEN;
-  const chatIds = (process.env.ADMIN_IDS ?? process.env.TG_CHAT_ID ?? "")
-    .split(",").map((id) => id.trim()).filter(Boolean);
-  if (!token || chatIds.length === 0) return;
-  // 15.11.2026 (меньше уведов): «привязал/обновил ключ» без сбоя — делать
-  // нечего, админам не шлём. Зовём, только если ключ не создал пасс живому заказу.
-  if (!(opts.applied && opts.applied.created.length === 0)) return;
-
-  try {
-    const user = await prisma.user.findUnique({
-      where: { id: opts.userId },
-      select: { name: true, username: true, email: true, tgId: true, vkId: true },
-    });
-    const orders = await prisma.wbOrder.count({ where: { userId: opts.userId, status: "COMPLETED" } });
-    const display = user?.username
-      ? `@${user.username}`
-      : user?.vkId
-        ? vkDialogLink(user.vkId, escape(user.name ?? "покупатель"))
-        : escape(user?.name ?? user?.email ?? "покупатель");
-
-    // Что уведомление ДОЛЖНО сказать — что произошло с живым заказом. Голое
-    // «привязал ключ» рядом с висящим заказом читается как «ничего не
-    // произошло», и ровно так его и прочитал владелец 07.09.2026.
-    const applied = opts.applied;
-    const appliedLines = applied
-      ? [
-          applied.created.length > 0
-            ? `✅ Пасс${applied.created.length > 1 ? "ы" : ""} для заказа <b>${escape(applied.ref)}</b> создан${applied.created.length > 1 ? "ы" : ""}: ${applied.created.map((price) => `${price} R$`).join(" + ")}`
-            : `⚠️ Заказ <b>${escape(applied.ref)}</b> ждёт геймпасс, но создать не вышло: <code>${escape(applied.error ?? "roblox_error")}</code>`,
-        ]
-      : [];
-
-    const text = formatAdminNotice({
-      marker: applied && applied.created.length === 0 ? "action" : "progress",
-      zone: "САЙТ",
-      title: opts.updated ? "покупатель обновил ключ для геймпассов" : "покупатель привязал ключ для геймпассов",
-      lines: [
-        `🔑 Ник Roblox: <b>${escape(opts.nick)}</b>`,
-        `👤 Юзер: ${display}`,
-        ...appliedLines,
-        orders > 0 ? `🔄 Выполненных заказов: <b>${orders}</b>` : null,
-        `📅 ${new Date().toLocaleString("ru-RU", {
-          timeZone: "Europe/Moscow", day: "2-digit", month: "2-digit",
-          year: "numeric", hour: "2-digit", minute: "2-digit",
-        })} МСК`,
-      ],
-      next: applied
-        ? applied.created.length > 0
-          ? "ждём, пока покупатель подтвердит заказ в инструкции — выкупать пока нечего"
-          : "разобрать отказ ключа: заказ висит без геймпасса"
-        : "его следующий заказ можно закрыть без ожидания — геймпасс создастся сам",
-    });
-
-    // Ключ не сработал на живом заказе — нужен человек; иначе — тихо в «📦 Ленту».
-    const needsHands = Boolean(opts.applied && opts.applied.created.length === 0);
-    const targets = await adminTargets(needsHands ? "action" : "feed", { loud: needsHands });
-    await Promise.allSettled(targets.map((t) => sendTelegramMessageId(token, t.chatId, text, t.extra)));
-  } catch (err) {
-    console.warn("[account-key] уведомление не ушло:", err instanceof Error ? err.message : err);
-  }
-}
-
-function escape(value: string): string {
-  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+async function notifyKeyFailed(input: { userId: string; order: { wbCode: string; amount: number }; nick: string; error?: string | null }): Promise<void> {
+  const user = await prisma.user.findUnique({
+    where: { id: input.userId },
+    select: { name: true, username: true, vkId: true },
+  }).catch(() => null);
+  const buyer = user?.username
+    ? `@${escapeHtml(user.username)}`
+    : user?.vkId
+      ? vkDialogLink(user.vkId, escapeHtml(user.name ?? "покупатель"))
+      : escapeHtml(user?.name ?? "покупатель");
+  await sendAdminNotice(...keyCabinetNotice({ order: input.order, nick: input.nick, buyer, error: input.error }));
 }

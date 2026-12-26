@@ -13,7 +13,7 @@
    ───────────────────────────────────────────────────────────────────────── */
 
 import type { PrismaClient } from "@prisma/client";
-import { adminTargets } from "../admin-route";
+import { sendAdminNotice } from "../admin-notice";
 import {
   allowConflictAlert,
   buildXlinkPayload,
@@ -23,7 +23,7 @@ import {
   type ConflictReason,
 } from "../cross-platform-claim";
 import {
-  xlinkAdminNotice,
+  xlinkConflictNotice,
   xlinkConflictText,
   xlinkLinkedText,
   xlinkOwnerAskText,
@@ -97,18 +97,11 @@ function alertConflict(input: {
   reason: ConflictReason;
 }): void {
   if (!allowConflictAlert(input.code)) return;
-  const text = xlinkAdminNotice({
-    kind: "conflict",
-    code: input.code,
-    denomination: input.denomination,
+  void sendAdminNotice(xlinkConflictNotice({
+    ...input,
     ownerLabel: escapeHtml(input.ownerLabel),
     claimantLabel: escapeHtml(input.claimantLabel),
-    platform: input.platform,
-    reason: input.reason,
-  });
-  void adminTargets("action", { loud: true })
-    .then((targets) => Promise.allSettled(targets.map((t) => tgSend(t.chatId, text, t.extra))))
-    .catch(() => undefined);
+  }), { code: input.code });
 }
 
 export async function settleForeignCodeClaim(

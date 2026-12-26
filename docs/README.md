@@ -22,7 +22,8 @@
 | ИИ поддержки, «Фичи и баги» | [blocks/support-ai.md](blocks/support-ai.md) | [bots.md](bots.md) |
 | Выкуп (руками, RBXRUBY) | — | [rbxruby-buyout.md](rbxruby-buyout.md), [twa-admin.md](twa-admin.md) |
 | WB DBS и чат WB | — | [wb-dbs-delivery-plan.md](wb-dbs-delivery-plan.md) |
-| Платформа ботов (сессии, уведы, темы) | — | [bots.md](bots.md) |
+| Уведы админам | [blocks/admin-notices.md](blocks/admin-notices.md) | [bots.md](bots.md) — темы беседы |
+| Платформа ботов (сессии, темы) | — | [bots.md](bots.md) |
 | Рабочие места (TWA и /admin) | — | [twa-admin.md](twa-admin.md) |
 | Деньги (WB-финансы, Т-Банк, ККТ) | — | [payments-and-kkt.md](payments-and-kkt.md) |
 | Коды Roblox | — | [roblox-codes-site.md](roblox-codes-site.md) |

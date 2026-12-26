@@ -10,20 +10,35 @@
    заказ, отвечаем в чате и шлём обычную карточку выкупа с плашкой «пасс из
    поддержки». Неподходящий пасс: цену и «не в продаже» говорим покупателю сами,
    спорное (чужой ник, пасс уже в другом заказе) — только оператору.
+
+   Админам (26.12.2026): принятый пасс — одна карточка выкупа (раньше рядом с
+   ней падало второе сообщение о том же); то, что бот решил сам, — строкой в
+   суточную сводку; громко — только когда решать человеку.
    ───────────────────────────────────────────────────────────────────────── */
 
-import type { Telegraf } from "telegraf";
 import { db } from "../shared/db";
+import { queueAdminDigest } from "../shared/admin-digest";
+import { sendAdminNotice, type NoticeArgs } from "../shared/admin-notice";
 import { escapeHtml } from "../shared/notify";
+import { orderRef, passRef } from "../shared/notify-format";
 import { attachGamepassFromSupport, findGamepassRefsInChatText, loadSplitParts, splitBatchText, splitProgressText, type SupportPassOutcome } from "../shared/wb-chat-gamepass";
 import { pinPaOrdersNow } from "./pa-desk-worker";
-import { card } from "./pa-ai";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Api = (method: string, payload: Record<string, unknown>) => Promise<any>;
 
+/** Пасс в поддержку сам не встал, и клиенту ничего не сказали — решает человек. */
+function passDecisionNotice(who: string, order: { wbCode: string; amount: number } | null, passes: string[]): NoticeArgs {
+  return [{
+    marker: "action",
+    zone: "ПОДДЕРЖКА",
+    title: "пасс из поддержки — решите сами",
+    lines: [order ? orderRef({ code: order.wbCode, denomination: order.amount }, [who]) : who, ...passes, "Клиенту не отвечали"],
+  }, { code: order?.wbCode }];
+}
+
 /** `true` — сообщение обработано (ответили покупателю). */
-export async function attachPassFromSupport(bot: Telegraf, api: Api, m: {
+export async function attachPassFromSupport(api: Api, m: {
   connId: string; chatId: number; messageId: number; fromId: number; fromName: string; text: string;
 }): Promise<boolean> {
   const ids = findGamepassRefsInChatText(m.text);
@@ -38,7 +53,7 @@ export async function attachPassFromSupport(bot: Telegraf, api: Api, m: {
   const orderIds = [...own.map((o) => o.id), ...linked.map((l) => l.orderId)];
   if (!orderIds.length) return false;
 
-  if (ids.length > 1) return attachManyFromSupport(bot, api, m, orderIds, ids);
+  if (ids.length > 1) return attachManyFromSupport(api, m, orderIds, ids);
   const res = await attachGamepassFromSupport(db as never, { orderIds, gamepassId });
   const send = (text: string) => api("sendMessage", {
     business_connection_id: m.connId, chat_id: m.chatId, text, parse_mode: "HTML", link_preview_options: { is_disabled: true },
@@ -49,7 +64,7 @@ export async function attachPassFromSupport(bot: Telegraf, api: Api, m: {
   if (res.kind === "partial") {
     await send(escapeHtml(splitProgressText(res.order.amount, res.parts)));
     await read();
-    await card(bot, `🎟 <b>${who}</b> прислал пасс ${res.gamepassId} (${res.price} R$ → ${res.parts[res.parts.length - 1].amount} R$) для заказа <b>${res.order.wbCode}</b> — набор: ${res.parts.map((p) => p.amount).join(" + ")}, осталось ${res.remaining} R$.`).catch(() => undefined);
+    await queueAdminDigest(db, `🎟 <code>${escapeHtml(res.order.wbCode)}</code> · набор из поддержки: ${res.parts.map((p) => p.amount).join(" + ")}, осталось ${res.remaining} R$`);
     console.log(`[pa-gamepass] часть ${res.gamepassId} → ${res.order.wbCode}, осталось ${res.remaining}`);
     return true;
   }
@@ -59,7 +74,6 @@ export async function attachPassFromSupport(bot: Telegraf, api: Api, m: {
       `Заказ поставлен в очередь на выкуп на аккаунт <b>${escapeHtml(res.nick)}</b>. Как только выкупим — напишем.`,
     );
     await read();
-    await card(bot, `🎟 <b>${who}</b> собрал набор в поддержке — заказ <b>${res.order.wbCode}</b> (${res.order.amount} R$) в выкуп: ${res.parts.map((p) => `${p.gamepassId} (${p.price}→${p.amount})`).join(", ")}, ник ${escapeHtml(res.nick)}.`).catch(() => undefined);
     void pinPaOrdersNow(String(m.fromId)).catch(() => undefined);
     console.log(`[pa-gamepass] набор → ${res.order.wbCode}`);
     return true;
@@ -70,7 +84,6 @@ export async function attachPassFromSupport(bot: Telegraf, api: Api, m: {
       `Как только выкупим — напишем.`,
     );
     await read();
-    await card(bot, `🎟 <b>${who}</b> прислал пасс в поддержку — подставлен в заказ <b>${res.order.wbCode}</b> (${res.order.amount} R$): ID ${res.gamepassId}, ${res.price} R$, ник ${escapeHtml(res.nick)}.`).catch(() => undefined);
     void pinPaOrdersNow(String(m.fromId)).catch(() => undefined);
     console.log(`[pa-gamepass] пасс ${res.gamepassId} → ${res.order.wbCode}`);
     return true;
@@ -87,12 +100,13 @@ export async function attachPassFromSupport(bot: Telegraf, api: Api, m: {
       );
       await read();
     }
-    await card(bot, `🎟 <b>${who}</b> прислал пасс ${res.gamepassId} в поддержку для заказа <b>${res.order.wbCode}</b> — не подставлен: ${escapeHtml(res.reason)}.${res.toBuyer ? " Покупателю ответили." : " Покупателю НЕ отвечали — решите вручную."}`).catch(() => undefined);
+    if (res.toBuyer) await queueAdminDigest(db, `🎟 <code>${escapeHtml(res.order.wbCode)}</code> · пасс из поддержки не подошёл: ${escapeHtml(res.reason)} — клиенту сказали`);
+    else await sendAdminNotice(...passDecisionNotice(who, res.order, [`${passRef(res.gamepassId)} — ${escapeHtml(res.reason)}`]));
     console.log(`[pa-gamepass] пасс ${res.gamepassId} отклонён: ${res.reason}`);
     return res.toBuyer;
   }
   if (res.why === "ambiguous") {
-    await card(bot, `🎟 <b>${who}</b> прислал пасс ${gamepassId} в поддержку, но у него несколько заказов на этот номинал — какой выбрать, решите вручную.`).catch(() => undefined);
+    await sendAdminNotice(...passDecisionNotice(who, null, [`${passRef(gamepassId)} — у клиента несколько заказов на этот номинал, выберите какой`]));
   }
   return false;
 }
@@ -101,7 +115,7 @@ export async function attachPassFromSupport(bot: Telegraf, api: Api, m: {
  * Несколько пассов одним сообщением (28.11.2026): каждый проверяем, к набору —
  * копим, к обычному заказу — первый годный. Покупателю один ответ.
  */
-async function attachManyFromSupport(bot: Telegraf, api: Api, m: {
+async function attachManyFromSupport(api: Api, m: {
   connId: string; chatId: number; messageId: number; fromId: number; fromName: string; text: string;
 }, orderIds: string[], ids: string[]): Promise<boolean> {
   const outcomes: SupportPassOutcome[] = [];
@@ -122,10 +136,11 @@ async function attachManyFromSupport(bot: Telegraf, api: Api, m: {
     await api("sendMessage", { business_connection_id: m.connId, chat_id: m.chatId, text: escapeHtml(text), parse_mode: "HTML", link_preview_options: { is_disabled: true } });
     await api("readBusinessMessage", { business_connection_id: m.connId, chat_id: m.chatId, message_id: m.messageId }).catch(() => undefined);
   }
-  const lines = meaningful.map((o) => o.kind === "rejected" ? `${o.gamepassId} ✗ ${escapeHtml(o.reason)}${o.toBuyer ? "" : " (покупателю НЕ сказали)"}`
-    : o.kind === "partial" ? `${o.gamepassId} ✓ ${o.parts[o.parts.length - 1].amount} R$` : `${o.gamepassId} ✓`);
   const done = meaningful.some((o) => o.kind === "attached");
-  await card(bot, `🎟 <b>${who}</b> прислал ${ids.length} пасса одним сообщением для заказа <b>${order.wbCode}</b> (${order.amount} R$):\n${lines.join("\n")}${done ? "\n✅ Заказ ушёл в выкуп." : ""}`).catch(() => undefined);
+  // Заказ собран — о нём скажет карточка выкупа. Не собран: спорный пасс решает человек, остальное клиенту уже сказали.
+  const unsaid = meaningful.flatMap((o) => (o.kind === "rejected" && !o.toBuyer ? [`${passRef(o.gamepassId)} — ${escapeHtml(o.reason)}`] : []));
+  if (!done && unsaid.length) await sendAdminNotice(...passDecisionNotice(who, order, unsaid));
+  else if (!done) await queueAdminDigest(db, `🎟 <code>${escapeHtml(order.wbCode)}</code> · из поддержки пассов: ${ids.length}, заказ ещё не собран — клиенту сказали`);
   if (done) void pinPaOrdersNow(String(m.fromId)).catch(() => undefined);
   return Boolean(text);
 }

@@ -20,10 +20,8 @@ jest.mock("../notify", () => ({
   tgSend: jest.fn(async () => ({ ok: true })),
   escapeHtml: (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"),
 }));
-jest.mock("../admin-route", () => ({
-  adminTargets: jest.fn(async () => [{ key: "a", chatId: "-100", extra: {}, group: true }]),
-  chronicleInChat: jest.fn(() => true),
-}));
+jest.mock("../admin-route", () => ({ ...jest.requireActual("../admin-route"), chronicleInChat: jest.fn(() => true) }));
+jest.mock("../admin-notice", () => ({ sendAdminNotice: jest.fn(async () => 1) }));
 jest.mock("../roblox", () => ({
   keyOwnerName: jest.fn(async () => null),
   verifyGamePassKeyBridgeFirst: jest.fn(async () => ({ ok: true })),
@@ -35,7 +33,7 @@ jest.mock("../gamepass-search", () => {
 jest.mock("../parked-key", () => ({ parkRobloxKey: jest.fn(async () => true) }));
 jest.mock("../gamepass-autocreate-flag", () => ({ gamepassAutocreateEnabled: jest.fn(() => true) }));
 jest.mock("../no-place-notice", () => ({
-  placeHelpAdminText: jest.fn(() => "card"),
+  placeHelpNotice: jest.fn(() => ({ marker: "waiting", zone: "ПОДДЕРЖКА", title: "застрял на плейсе" })),
   recordPlaceHelp: jest.fn(async () => undefined),
   shouldNotifyPlaceHelp: jest.fn(() => true),
 }));
@@ -45,15 +43,16 @@ import { sendPlaceHelp, type PlaceHelpChannel } from "../flows/place-help";
 import { searchGamepassesByNick } from "../gamepass-search";
 import { keyOwnerName } from "../roblox";
 import { parkRobloxKey } from "../parked-key";
-import { tgSend } from "../notify";
+import { sendAdminNotice } from "../admin-notice";
 import { recordPlaceHelp } from "../no-place-notice";
 import { fakeKey, seenFromPhoto } from "../testing/fake-key";
+import { noticeText } from "../testing/notice";
 import type { FlowScreen } from "../flows/screen";
 
 const searchMock = searchGamepassesByNick as jest.Mock;
 const ownerMock = keyOwnerName as jest.Mock;
 const parkMock = parkRobloxKey as jest.Mock;
-const tgSendMock = tgSend as jest.Mock;
+const adminMock = sendAdminNotice as jest.Mock;
 
 const KEY = "k".repeat(120);
 
@@ -105,7 +104,7 @@ beforeEach(() => {
   ownerMock.mockReset();
   ownerMock.mockResolvedValue(null);
   parkMock.mockClear();
-  tgSendMock.mockClear();
+  adminMock.mockClear();
 });
 
 describe("ключ вне шага", () => {
@@ -197,7 +196,8 @@ describe("ключ вне шага", () => {
     await handleStrayKey(db, ch, KEY);
     await new Promise((r) => setImmediate(r));
     expect(shown[0].text).toContain("на связи менеджер");
-    expect(tgSendMock).toHaveBeenCalledTimes(1);
+    expect(adminMock).toHaveBeenCalledTimes(1);
+    expect(adminMock.mock.calls[0][0].title).toBe("ключ без заказа");
   });
 });
 
@@ -234,8 +234,8 @@ describe("ключ, присланный как попало", () => {
     expect(shown).toHaveLength(1);
     expect(shown[0].text).toContain("на связи менеджер");
     expect(shown[0].text).not.toContain("не целиком");
-    expect(tgSendMock).toHaveBeenCalledTimes(1);
-    expect(tgSendMock.mock.calls[0][1]).toContain("Ключ прислан не целиком");
+    expect(adminMock).toHaveBeenCalledTimes(1);
+    expect(noticeText(adminMock.mock.calls[0] as never)).toContain("Ключ прислан не целиком");
   });
 
   it("деньги за заказ вернулись — ключ ему не отдаём, сохраняем на клиента", async () => {
@@ -266,6 +266,7 @@ describe("игры нет — помощь по плейсу", () => {
     const { ch, awaited } = placeChannel(false);
     await sendPlaceHelp({} as never, ch, "no_place", { wbCode: "ABC1234", denomination: 500, nick: "Nick1" });
     expect(recordPlaceHelp).toHaveBeenCalled();
+    expect(adminMock).toHaveBeenCalledWith(expect.objectContaining({ title: "застрял на плейсе" }), expect.objectContaining({ code: "ABC1234" }));
     expect(awaited).toEqual([{ wbCode: "ABC1234", denomination: 500, nick: "Nick1" }]);
   });
 

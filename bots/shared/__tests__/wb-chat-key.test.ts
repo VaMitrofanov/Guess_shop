@@ -157,7 +157,8 @@ describe("ключ из чата WB", () => {
       alertAdmins, apply: jest.fn().mockResolvedValue({ kind: "failed", error: "roblox_error" }), park: jest.fn().mockResolvedValue(false),
     });
     expect(res).toMatchObject({ outcome: "failed", error: "roblox_error" });
-    expect(alertAdmins.mock.calls[0][0]).toContain("Ключ из поддержки не сработал");
+    expect(alertAdmins.mock.calls[0][0]).toBe("failed");
+    expect(alertAdmins.mock.calls[0][1].title).toBe("ключ из поддержки не сработал");
   });
 
   it("одно событие — один разбор", async () => {

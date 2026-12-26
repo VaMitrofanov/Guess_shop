@@ -7,9 +7,11 @@ import {
   hostingBillingView,
   moscowDay,
   nextHostingState,
-  vdsinaPayAlertText,
+  vdsinaPayNotice,
   type VdsinaCheck,
+  type VdsinaForecast,
 } from "../hosting-billing";
+import { formatAdminNotice } from "../notify-format";
 
 /** Ответы API VDSina — по документации (public_api.pdf): status/status_msg/data. */
 function fakeFetch(routes: Record<string, { status: number; body: unknown }>) {
@@ -64,10 +66,9 @@ describe("оплата хостинга РФ (VDSina)", () => {
     const noon = at("2026-12-13T09:00:00Z"); // 12:00 МСК
     const plan = hostingAlertPlan(check("2026-12-18"), {}, noon);
     expect(plan?.kind).toBe("pay");
-    expect(plan?.topic).toBe("action");
-    expect(plan?.text).toContain("осталось 5 дн.");
-    expect(plan?.text).toContain("Баланс: 950 ₽");
-    expect(plan?.text).toContain("https://cp.vdsina.ru");
+    expect(plan?.opts.topic).toBe("action");
+    expect(formatAdminNotice(plan!.notice)).toMatch(/^🟠 [\s\S]*осталось 5 дн\.[\s\S]*Баланс: 950 ₽/);
+    expect(plan?.opts.rows?.[0][0].url).toBe("https://cp.vdsina.ru");
     // Уже звали сегодня — не повторяем; ночью (до 10:00 МСК) — ждём утра.
     expect(hostingAlertPlan(check("2026-12-18"), { lastAlertDay: "2026-12-13" }, noon)).toBeNull();
     expect(hostingAlertPlan(check("2026-12-18"), {}, at("2026-12-13T05:00:00Z"))).toBeNull();
@@ -78,18 +79,20 @@ describe("оплата хостинга РФ (VDSina)", () => {
 
   test("сегодня, завтра и «уже прошло» — разными словами", () => {
     const d = { forecast: "2026-12-13", real: null, bonus: null };
-    expect(vdsinaPayAlertText(d, 0)).toContain("только на сегодня");
-    expect(vdsinaPayAlertText({ ...d, forecast: "2026-12-14" }, 1)).toContain("до завтра (14.12)");
-    expect(vdsinaPayAlertText(d, -2)).toContain("может быть уже выключен");
+    const text = (data: VdsinaForecast, days: number) => formatAdminNotice(vdsinaPayNotice(data, days));
+    expect(text(d, 0)).toMatch(/^🔴 [\s\S]*только на сегодня/);
+    expect(text({ ...d, forecast: "2026-12-14" }, 1)).toContain("до завтра (14.12)");
+    expect(text(d, -2)).toContain("может быть уже выключен");
     // HTML для Telegram: только наши теги, без голых < >.
-    expect(vdsinaPayAlertText(d, 3).replace(/<\/?b>/g, "")).not.toMatch(/[<>]/);
+    expect(text(d, 3).replace(/<\/?b>/g, "")).not.toMatch(/[<>]/);
   });
 
   test("не смогли спросить — раз в сутки тихо в «Систему»; без токена — ничего", () => {
     const noon = at("2026-12-13T09:00:00Z");
     const plan = hostingAlertPlan({ ok: false, reason: "auth" }, {}, noon);
-    expect(plan?.topic).toBe("system");
-    expect(plan?.text).toContain("Токен для доступа через публичный API");
+    // Тему и тишину даёт сам увед: «СИСТЕМА» без 🟠/🔴.
+    expect(plan?.notice).toMatchObject({ zone: "СИСТЕМА", marker: "waiting" });
+    expect(formatAdminNotice(plan!.notice)).toContain("Токен для доступа через публичный API");
     expect(hostingAlertPlan({ ok: false, reason: "auth" }, { lastFailDay: "2026-12-13" }, noon)).toBeNull();
     expect(hostingAlertPlan({ ok: false, reason: "no_token" }, {}, noon)).toBeNull();
   });

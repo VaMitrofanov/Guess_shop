@@ -15,7 +15,8 @@
  */
 
 import { db } from "./db";
-import { formatAdminNotice } from "./notify-format";
+import { sendAdminNotice } from "./admin-notice";
+import type { AdminNotice } from "./notify-format";
 
 const STREAM = "wb-token-expiry";
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -67,10 +68,10 @@ export function wbTokenShouldWarn(
 const fmtMsk = (d: Date) =>
   d.toLocaleString("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Moscow" });
 
-export function wbTokenNotice(name: string, exp: Date, level: number): string {
+export function wbTokenNotice(name: string, exp: Date, level: number): AdminNotice {
   const expired = level === 0;
-  return formatAdminNotice({
-    marker: expired ? "urgent" : level <= 3 ? "action" : "waiting",
+  return {
+    marker: expired ? "urgent" : "action",
     zone: "WB",
     title: expired ? `токен ${name} истёк` : `токен ${name} истекает через ${level === 1 ? "сутки" : `${level} дн.`}`,
     lines: [
@@ -78,12 +79,13 @@ export function wbTokenNotice(name: string, exp: Date, level: number): string {
       expired
         ? "Бот не видит новые заказы DBS, не двигает статусы и не читает чаты WB."
         : "После этого бот перестанет видеть заказы DBS, статусы и чаты WB.",
+      // Раз в полгода — путь никто не помнит, поэтому он здесь, а не только у 🔴.
+      "🔑 Кабинет WB → Настройки → Доступ к API → новый токен с теми же категориями → в Coolify (Web и TG-бот), затем перезапуск",
     ],
-    next: "Кабинет WB → Настройки → Доступ к API → новый токен с теми же категориями → в Coolify (Web и TG-бот), затем перезапуск.",
-  });
+  };
 }
 
-export async function runWbTokenWatch(send: (html: string) => Promise<void>, now = new Date()): Promise<void> {
+export async function runWbTokenWatch(send: (notice: AdminNotice) => Promise<number> = sendAdminNotice, now = new Date()): Promise<void> {
   const tokens: [string, string | undefined][] = [
     ["WB_API_TOKEN", process.env.WB_API_TOKEN],
     ["WB_CHAT_TOKEN", process.env.WB_CHAT_TOKEN],
@@ -106,7 +108,8 @@ export async function runWbTokenWatch(send: (html: string) => Promise<void>, now
       }
       continue;
     }
-    await send(wbTokenNotice(name, exp, level!));
+    // Не дошло никому — порог не отмечаем, повторим через час.
+    if (await send(wbTokenNotice(name, exp, level!)) === 0) continue;
     meta[name] = { level, exp: exp.toISOString(), sentAt: now.toISOString() };
     changed = true;
   }

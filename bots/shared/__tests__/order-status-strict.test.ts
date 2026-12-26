@@ -21,7 +21,8 @@ import {
   strictModeActive,
   strictSetting,
 } from "../order-status-strict";
-import { refusedAlertText, REFUSED_ALERT_STREAM, sweepRefusedMoves, type RefusedAlertDb } from "../order-status-refused";
+import { formatAdminNotice } from "../notify-format";
+import { refusedNotice, REFUSED_ALERT_STREAM, sweepRefusedMoves, type RefusedAlertDb } from "../order-status-refused";
 
 const BEFORE = new Date("2026-12-20T20:59:00Z");
 const AFTER = new Date("2026-12-21T09:00:00Z");
@@ -168,10 +169,10 @@ describe("крон отказов", () => {
     ];
     const { db } = cronDb(events, "2026-12-21T09:00:00.000Z");
     const sent: string[] = [];
-    expect(await sweepRefusedMoves(db, async (html) => { sent.push(html); }, now)).toBe(1);
+    expect(await sweepRefusedMoves(db, async (notice, opts) => { sent.push(formatAdminNotice(notice)); expect(opts.code).toBe("ABC1234"); }, now)).toBe(1);
     expect(sent[0]).toContain("ABC1234");
     expect(sent[0]).toContain("выкуплен → отклонён");
-    expect(await sweepRefusedMoves(db, async (html) => { sent.push(html); }, now)).toBe(0);
+    expect(await sweepRefusedMoves(db, async (notice) => { sent.push(formatAdminNotice(notice)); }, now)).toBe(0);
     expect(sent).toHaveLength(1);
   });
 
@@ -186,7 +187,7 @@ describe("крон отказов", () => {
   });
 
   it("карточка без голых < > (Telegram отклонил бы HTML)", () => {
-    const text = refusedAlertText({ wbCode: "A<B", from: "PENDING", to: "COMPLETED", actor: "worker:<x>", reason: "a&b" });
+    const text = formatAdminNotice(refusedNotice({ wbCode: "A<B", from: "PENDING", to: "COMPLETED", actor: "worker:<x>", reason: "a&b" }));
     expect(text).toContain("A&lt;B");
     expect(text).toContain("worker:&lt;x&gt;");
     expect(text).toContain("a&amp;b");

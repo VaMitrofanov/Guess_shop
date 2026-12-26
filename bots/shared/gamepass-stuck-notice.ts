@@ -13,10 +13,10 @@
    • общий язык уведов, тихо, ответом на карточку заказа, кнопка TWA.
    ───────────────────────────────────────────────────────────────────────── */
 
-import { tgSend, escapeHtml } from "./notify";
-import { formatAdminNotice, orderRef } from "./notify-format";
-import { adminTargetsForNotice, chronicleInChat, replyToRootFor, twaStartappUrl } from "./admin-route";
-import { orderThreadRoots } from "./order-thread";
+import { sendAdminNotice } from "./admin-notice";
+import { escapeHtml } from "./notify";
+import { orderRef, passRef, type AdminNotice } from "./notify-format";
+import { chronicleInChat } from "./admin-route";
 import { recordBuyerDeadEnd, type BuyerStepClient } from "./buyer-step";
 import { loadSnapshotNoticeLine } from "./buyer-snapshot";
 
@@ -57,7 +57,7 @@ export function resetGamepassFails(): void {
   fails.clear();
 }
 
-export function gamepassStuckText(input: {
+export function gamepassStuckNotice(input: {
   via: "tg-bot" | "vk-bot";
   wbCode: string | null;
   denomination: number | null;
@@ -66,10 +66,10 @@ export function gamepassStuckText(input: {
   attempts: GamepassFail[];
   /** 🧾 «У клиента сейчас» одной строкой (`buyer-snapshot.ts`), уже HTML. */
   snapshotLine?: string | null;
-}): string {
+}): AdminNotice {
   const last = input.attempts[input.attempts.length - 1];
   const details = [...new Set(input.attempts.map((a) => a.detail))];
-  return formatAdminNotice({
+  return {
     marker: "waiting",
     zone: "ПОДДЕРЖКА",
     title: "застрял на геймпассе",
@@ -78,10 +78,10 @@ export function gamepassStuckText(input: {
         input.buyerHtml,
         input.via === "tg-bot" ? "TG" : "VK",
       ]),
-      `🎫 <code>${escapeHtml(last?.passId ?? "—")}</code> · ${input.attempts.length} попытки: ${escapeHtml(details.join("; "))}`,
+      `${passRef(last?.passId)} · ${input.attempts.length} попытки: ${escapeHtml(details.join("; "))}`,
       input.snapshotLine ?? null,
     ],
-  });
+  };
 }
 
 /**
@@ -111,21 +111,7 @@ export async function reportGamepassFail(
       ? await input.buyerHtml().catch(() => null)
       : input.buyerHtml;
     const snapshotLine = input.wbCode ? await loadSnapshotNoticeLine(db, { code: input.wbCode }) : null;
-    const text = gamepassStuckText({ ...input, buyerHtml, attempts, snapshotLine });
-    const notice = { marker: "waiting" as const, zone: "ПОДДЕРЖКА" as const };
-    const [targets, roots] = await Promise.all([
-      adminTargetsForNotice(notice),
-      orderThreadRoots(db as never, input.wbCode),
-    ]);
-    const twaUrl = twaStartappUrl(input.wbCode);
-    const markup = twaUrl ? { reply_markup: { inline_keyboard: [[{ text: "📱 Открыть в TWA", url: twaUrl }]] } } : {};
-    await Promise.allSettled(targets.map((t) => tgSend(t.chatId, text, {
-      parse_mode: "HTML",
-      link_preview_options: { is_disabled: true },
-      ...markup,
-      ...replyToRootFor(roots, t),
-      ...t.extra,
-    })));
+    await sendAdminNotice(gamepassStuckNotice({ ...input, buyerHtml, attempts, snapshotLine }), { code: input.wbCode });
   } catch (err) {
     console.warn("[gamepass-stuck] не отправлено:", err instanceof Error ? err.message : err);
   }

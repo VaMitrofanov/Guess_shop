@@ -2,9 +2,8 @@ import { TG_EFFECT } from "../shared/tg-flair";
 import { Markup, type Telegraf } from "telegraf";
 import { db } from "../shared/db";
 import { ADMIN_IDS } from "../shared/admin";
-import { adminTargets } from "../shared/admin-route";
-import { formatAdminNotice } from "../shared/notify-format";
-import { tgSend } from "../shared/notify";
+import { sendAdminNotice } from "../shared/admin-notice";
+import { escapeHtml } from "../shared/notify";
 import {
   GIVEAWAY_CB,
   GIVEAWAY_DEFAULT_PRIZE,
@@ -185,17 +184,13 @@ async function finishIfDue(bot: Telegraf): Promise<void> {
         `🎉 <b>Вы выиграли код Roblox на ${g.prize} Robux!</b>\n\nПоздравляем! Код пришлём сюда в ближайшее время. Активировать: roblox.com/redeem.`,
         { parse_mode: "HTML" }).then(() => true).catch(() => false));
   }
-  const text = formatAdminNotice({
+  await sendAdminNotice({
     marker: winner ? "action" : "waiting",
     zone: "ПОДДЕРЖКА",
     title: winner ? `розыгрыш: выдать код ${g.prize} R$` : "розыгрыш: победителя нет",
     lines: winner
-      ? [`🏆 ${winner.name} · tg <code>${winner.tgId}</code> · <a href="tg://user?id=${winner.tgId}">написать</a>`,
-        `Участников: ${g.participants.length}`,
-        dm ? "Победителю написали в бот." : "⚠️ Бот не смог написать победителю (не запускал бота) — написать с @RobloxBank_PA."]
-      : [`Участников: ${g.participants.length} — подписанных среди проверенных не нашлось.`],
-    next: winner ? "отправить код победителю с @RobloxBank_PA (или в бот)" : null,
-  });
-  const targets = await adminTargets("action", { loud: Boolean(winner) });
-  await Promise.allSettled(targets.map((t) => tgSend(t.chatId, text, { parse_mode: "HTML", ...t.extra })));
+      ? [`🏆 <a href="tg://user?id=${winner.tgId}">${escapeHtml(winner.name)}</a> · tg <code>${winner.tgId}</code> · участников ${g.participants.length}`,
+        dm ? "Победителю написали в бот — код отправьте с @RobloxBank_PA" : "⚠️ Бот не смог написать победителю (не запускал бота) — напишите и отправьте код с @RobloxBank_PA"]
+      : [`Участников: ${g.participants.length} — подписанных среди проверенных не нашлось`],
+  }, { topic: "action" });
 }

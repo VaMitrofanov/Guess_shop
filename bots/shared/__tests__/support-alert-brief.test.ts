@@ -38,6 +38,7 @@ jest.mock("../db", () => ({
 jest.mock("../wb-order-source", () => ({
   resolveWbOrderSource: async () => "WB",
   wbOrderSourceLabel: (platform: string) => platform,
+  resolveWbOrderRef: async () => ({ source: "WB", wbOrderId: null, cardMessages: null }),
 }));
 jest.mock("../twa-link", () => ({ twaLaunchUrl: () => "https://robloxbank.ru/twa" }));
 jest.mock("../order-hold", () => ({ heldCustomerFor: async () => null }));

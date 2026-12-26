@@ -12,10 +12,9 @@
    действие», тема «Нужно действие», ответом на карточку заказа, кнопка TWA.
    ───────────────────────────────────────────────────────────────────────── */
 
-import { tgSend, escapeHtml } from "./notify";
-import { formatAdminNotice, orderRef } from "./notify-format";
-import { adminTargetsForNotice, replyToRootFor, twaStartappUrl } from "./admin-route";
-import { orderThreadRoots } from "./order-thread";
+import { sendAdminNotice } from "./admin-notice";
+import { escapeHtml } from "./notify";
+import { orderRef, type AdminNotice } from "./notify-format";
 import { keyResultLabel } from "./order-key-view";
 import type { KeyOutcomeVia } from "./key-outcomes";
 import { loadSnapshotNoticeLine } from "./buyer-snapshot";
@@ -47,7 +46,7 @@ export function refusalStreak(rows: RefusalRow[]): RefusalStreak | null {
 
 const VIA: Record<KeyOutcomeVia, string> = { "tg-bot": "TG", "vk-bot": "ВК", site: "сайт", admin: "админ" };
 
-export function keyRefusalText(input: {
+export function keyRefusalNotice(input: {
   via: KeyOutcomeVia;
   code: string | null;
   denomination: number | null;
@@ -55,9 +54,9 @@ export function keyRefusalText(input: {
   streak: RefusalStreak;
   /** 🧾 «У клиента сейчас» одной строкой (`buyer-snapshot.ts`), уже HTML. */
   snapshotLine?: string | null;
-}): string {
+}): AdminNotice {
   const minutes = Math.max(1, Math.round((input.streak.last.getTime() - input.streak.first.getTime()) / 60_000));
-  return formatAdminNotice({
+  return {
     marker: "action",
     zone: "ПОДДЕРЖКА",
     title: "ключ не выходит — напишите клиенту",
@@ -69,7 +68,7 @@ export function keyRefusalText(input: {
       `🔑 ${KEY_REFUSAL_STREAK} раза подряд «${escapeHtml(keyResultLabel(input.streak.result))}» за ${minutes} мин — бот объяснил, клиент не справился`,
       input.snapshotLine ?? null,
     ],
-  });
+  };
 }
 
 type RefusalDb = {
@@ -118,21 +117,7 @@ export async function watchKeyRefusals(
     const snapshotLine = opts.snapshotLine
       ? await opts.snapshotLine(code, nick).catch(() => null)
       : code ? await loadSnapshotNoticeLine(db, { code }) : null;
-    const text = keyRefusalText({ via: entry.via, code, denomination: order?.amount ?? null, nick, streak, snapshotLine });
-    const notice = { marker: "action" as const, zone: "ПОДДЕРЖКА" as const };
-    const [targets, roots] = await Promise.all([
-      adminTargetsForNotice(notice),
-      orderThreadRoots(db as never, code),
-    ]);
-    const twaUrl = twaStartappUrl(code);
-    const markup = twaUrl ? { reply_markup: { inline_keyboard: [[{ text: "📱 Открыть в TWA", url: twaUrl }]] } } : {};
-    await Promise.allSettled(targets.map((t) => tgSend(t.chatId, text, {
-      parse_mode: "HTML",
-      link_preview_options: { is_disabled: true },
-      ...markup,
-      ...replyToRootFor(roots, t),
-      ...t.extra,
-    })));
+    await sendAdminNotice(keyRefusalNotice({ via: entry.via, code, denomination: order?.amount ?? null, nick, streak, snapshotLine }), { code });
     console.log(`[key-refusal] ${KEY_REFUSAL_STREAK}× ${streak.result}: ${code ?? "—"} / ${nick ?? "—"} (${entry.via})`);
     return true;
   } catch (err) {

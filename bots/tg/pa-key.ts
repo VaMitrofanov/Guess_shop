@@ -12,13 +12,14 @@
    менеджеру (`key-quiet.ts`).
    ───────────────────────────────────────────────────────────────────────── */
 
-import type { Telegraf } from "telegraf";
+import { sendAdminNotice, type NoticeArgs } from "../shared/admin-notice";
 import { classifyBuyerInput } from "../shared/buyer-step";
 import { db } from "../shared/db";
 import { gamepassAutocreateEnabled } from "../shared/gamepass-autocreate-flag";
 import { brokenKeyOf, brokenKeyText, brokenKeyTitle, pastedKeyOrRaw } from "../shared/key-extract";
-import { checkKeyWithoutOrder, keyNoOrderAdminText, keyNoOrderBuyerText, NO_ORDER_PARK_REASON, NO_ORDER_WAYS_SUPPORT } from "../shared/key-no-order";
-import { quietKeyAdminText, quietKeyBuyerText } from "../shared/key-quiet";
+import { checkKeyWithoutOrder, keyNoOrderBuyerText, NO_ORDER_PARK_REASON, NO_ORDER_WAYS_SUPPORT } from "../shared/key-no-order";
+import { keyNoOrderNotice, quietKeyNotice } from "../shared/key-notices";
+import { quietKeyBuyerText } from "../shared/key-quiet";
 import { isOrderHeld } from "../shared/held-order-notice";
 import { escapeHtml } from "../shared/notify";
 import { CODE_VIAS } from "../shared/order-contacts";
@@ -27,9 +28,8 @@ import { ACTIVE_ORDER_STATUSES, PROBLEM_ORDER_STATUSES, inGroup } from "../share
 import { KEY_ORDER_SELECT, nickForKey, orderTakesParkedKey, parkRobloxKey } from "../shared/parked-key";
 import { keyOwnerName, verifyGamePassKeyBridgeFirst } from "../shared/roblox";
 import { robloxApiKeyKnown } from "../shared/roblox-api-key-store";
-import { WB_KEY_MARK, alertKeyAdmins, applyKeyInChat, wbKeyTexts } from "../shared/wb-chat-key";
+import { WB_KEY_MARK, applyKeyInChat, wbKeyTexts } from "../shared/wb-chat-key";
 import { managerActiveTg } from "./manager-on-line";
-import { card } from "./pa-ai";
 import { pinPaOrdersNow } from "./pa-desk-worker";
 
 type Api = (method: string, payload: Record<string, unknown>) => Promise<unknown>;
@@ -48,18 +48,18 @@ const MAX_ORDERS = 5;
 /** «Печатает…» гаснет через 5 секунд. */
 const TYPING_EVERY_MS = 4_500;
 
-/** Что ответить клиенту; `trouble` — ключ не сработал, это карточка для менеджера. */
+/** Что ответить клиенту; `trouble` — ключ не сработал, это увед для менеджера. */
 interface KeyReply {
   text: string;
   outcome: string;
-  trouble?: string;
+  trouble?: NoticeArgs;
 }
 
 /**
  * Принять ключ из чата поддержки. Возвращает ответ, который ушёл клиенту, или
  * `null` — это не ключ, сообщение разбирают дальше.
  */
-export async function acceptKeyFromSupport(bot: Telegraf, api: Api, m: SupportKeyMessage): Promise<string | null> {
+export async function acceptKeyFromSupport(api: Api, m: SupportKeyMessage): Promise<string | null> {
   if (!gamepassAutocreateEnabled() || classifyBuyerInput(m.text).kind !== "api_key") return null;
   const chat = { business_connection_id: m.connId, chat_id: m.chatId };
   await api("readBusinessMessage", { ...chat, message_id: m.messageId }).catch(() => undefined);
@@ -73,7 +73,7 @@ export async function acceptKeyFromSupport(bot: Telegraf, api: Api, m: SupportKe
     const quiet = Boolean(reply.trouble) && await managerOnLine;
     const text = quiet ? quietKeyBuyerText("pa") : reply.text;
     await api("sendMessage", { ...chat, text: escapeHtml(text), parse_mode: "HTML", link_preview_options: { is_disabled: true } });
-    if (quiet) await card(bot, reply.trouble!, undefined, "support", false).catch(() => undefined);
+    if (quiet) await sendAdminNotice(...reply.trouble!);
     console.log(`[pa-key] ${reply.outcome}${quiet ? " (ведёт менеджер)" : ""}`);
     return text;
   } finally {
@@ -82,7 +82,7 @@ export async function acceptKeyFromSupport(bot: Telegraf, api: Api, m: SupportKe
 }
 
 async function replyToKey(m: SupportKeyMessage, managerOnLine: Promise<boolean>): Promise<KeyReply> {
-  const trouble = (input: KeyTrouble) => quietKeyAdminText({ via: "tg-pa", buyer: m.fromName, ...input });
+  const trouble = (input: KeyTrouble) => quietKeyNotice({ via: "tg-pa", buyer: m.fromName, ...input });
 
   const broken = brokenKeyOf(m.text);
   if (broken) {
@@ -134,7 +134,7 @@ async function replyToKey(m: SupportKeyMessage, managerOnLine: Promise<boolean>)
   return {
     outcome: `no_order, сохранён=${saved}, права=${check.kind}`,
     text: keyNoOrderBuyerText({ nick: owner, saved, check, ways: NO_ORDER_WAYS_SUPPORT }),
-    trouble: keyNoOrderAdminText({ via: "tg-pa", buyer: m.fromName, nick: owner, key, saved }),
+    trouble: keyNoOrderNotice({ via: "tg-pa", buyer: m.fromName, nick: owner, key, saved }),
   };
 }
 
@@ -147,7 +147,7 @@ const forSupport = (text: string) => text.split("напишем сюда").join(
 async function applyToOrders(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   targets: any[],
-  ctx: { key: string; owner: string | null; m: SupportKeyMessage; managerOnLine: Promise<boolean>; trouble: (input: KeyTrouble) => string },
+  ctx: { key: string; owner: string | null; m: SupportKeyMessage; managerOnLine: Promise<boolean>; trouble: (input: KeyTrouble) => NoticeArgs },
 ): Promise<KeyReply> {
   const { key, owner, m, trouble } = ctx;
   const ownerOfKey = async () => owner;
@@ -162,10 +162,10 @@ async function applyToOrders(
     }
     const result = await applyKeyInChat(db, { keys: [key], nick, order, from: "из поддержки", noteTag: "КЛЮЧ-ПОДДЕРЖКА" }, {
       ownerOfKey,
-      // Ведёт менеджер — об отказе ему уйдёт своя карточка (`trouble`).
-      alertAdmins: async (html, about) => {
+      // Ведёт менеджер — об отказе ему уйдёт свой увед (`trouble`).
+      alertAdmins: async (about, ...notice) => {
         if (about === "failed" && await ctx.managerOnLine) return;
-        await alertKeyAdmins(html);
+        await sendAdminNotice(...notice);
       },
     });
     last = forSupport(result.text);

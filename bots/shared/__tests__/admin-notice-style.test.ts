@@ -1,5 +1,6 @@
 export {};
 
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -23,21 +24,46 @@ import { join } from "node:path";
 const ROOT = join(__dirname, "..", "..", "..");
 const read = (rel: string): string => readFileSync(join(ROOT, rel), "utf8");
 
-/** Каждый файл, который шлёт админам push-сообщения. */
+/**
+ * Каждый файл, который шлёт админам push-сообщения. С 26.12.2026 обычный увед
+ * уходит через `sendAdminNotice` (`admin-notice.ts`): тема, звук, ответ на
+ * карточку заказа и «Открыть в TWA» — там же, где текст.
+ */
 const PUSH_SENDERS = [
   "bots/shared/admin.ts",
-  "bots/shared/wb-delivery-admin-notify.ts",
-  "bots/tg/handlers.ts",
-  "bots/vk/handlers.ts",
+  "bots/shared/admin-notice.ts",
   "bots/shared/admin-order-card.ts",
-  "src/lib/buyout-admin-notify.ts",
-  "src/lib/partner-buyout-notify.ts",
+  "bots/shared/buyout-notice.ts",
+  "bots/shared/code-stock-alert.ts",
+  "bots/shared/hosting-billing.ts",
+  "bots/shared/notice-delivery.ts",
+  "bots/shared/order-status-refused.ts",
+  "bots/shared/payment-outbox.ts",
+  "bots/shared/payment-worker-notices.ts",
+  "bots/shared/wb-delivery-admin-notify.ts",
+  "bots/shared/wb-token-watch.ts",
+  "bots/tg/ai-budget.ts",
+  "bots/tg/giveaways.ts",
+  "bots/tg/handlers.ts",
+  "bots/tg/order-contacts-tg.ts",
+  "bots/tg/watch-list.ts",
+  "bots/vk/handlers.ts",
   "src/auth.ts",
+  "src/lib/codes/admin-notify.ts",
+  "src/lib/gamepass-key-admin-notify.ts",
+  "src/lib/partner-buyout-notify.ts",
 ];
 
 describe("единый язык уведомлений админам", () => {
-  it.each(PUSH_SENDERS)("%s собирает сообщения через formatAdminNotice", (file) => {
-    expect(read(file)).toContain("formatAdminNotice");
+  it.each(PUSH_SENDERS)("%s собирает увед общей формой", (file) => {
+    expect(read(file)).toMatch(/formatAdminNotice|sendAdminNotice|NoticeArgs|: AdminNotice/);
+  });
+
+  // «Делать ничего не нужно» и «кто выкупил» сайт отдаёт общему ядру, своей формы у него нет.
+  it.each(["src/lib/buyout-admin-notify.ts", "src/lib/notice-delivery.ts", "src/lib/admin-card.ts"])("%s — обёртка над bots/shared", (file) => {
+    const source = read(file);
+    expect(source).toContain("../../bots/shared/");
+    expect(source).not.toMatch(/formatAdminNotice|sendTelegramMessage/);
   });
 
   /**
@@ -68,12 +94,46 @@ describe("единый язык уведомлений админам", () => {
   it.each([
     "bots/shared/admin.ts",
     "bots/tg/handlers.ts",
-    "bots/vk/handlers.ts",
     "bots/shared/admin-order-card.ts",
+    // Общие сборщики обоих ботов и сайта (26.12.2026).
+    "bots/shared/order-notices.ts",
+    "bots/shared/key-notices.ts",
+    "bots/shared/buyout-notice.ts",
+    "bots/shared/notice-delivery.ts",
     "src/auth.ts",
   ])("%s ставит ключ заказа через orderRef", (file) => {
     expect(read(file)).toContain("orderRef(");
   });
+});
+
+/**
+ * Кто сам выбирает получателей (`adminTargets`), а значит сам отвечает за ветку
+ * заказа и кнопки. Обычному уведу это не нужно — `sendAdminNotice`. Новый файл
+ * здесь — только с причиной, почему общий отправитель не подходит.
+ */
+const OWN_DELIVERY: Record<string, string> = {
+  "bots/shared/admin-route.ts": "сам маршрут",
+  "bots/shared/admin-notice.ts": "общий отправитель",
+  "bots/shared/order-card-live.ts": "карточка «ждёт выкупа» правится на месте",
+  "bots/shared/admin.ts": "обращение (склейка сообщений) и карточки с фото",
+  "bots/shared/payment-outbox.ts": "только проверка, что получатели есть",
+  "bots/shared/wb-ai-cards.ts": "карточка ИИ с ответом клиенту",
+  "bots/shared/wb-delivery-admin-notify.ts": "живая карточка DBS и переписка из чата WB",
+  "bots/tg/codes-shop.ts": "суточная сводка",
+  "bots/tg/handlers.ts": "скриншот к обращению",
+  "bots/tg/notice-stats-report.ts": "недельный отчёт об уведах",
+  "bots/tg/pa-ai.ts": "карточка «передал вам» с правкой на месте",
+  "bots/tg/watch-list.ts": "закреплённый список",
+  "bots/tg/wb-morning-digest.ts": "утренняя сводка",
+  "src/lib/codes/admin-notify.ts": "коды: повтор простым текстом, если Telegram не принял",
+  "src/lib/partner-buyout-notify.ts": "сводка партнёра",
+  "src/lib/rbxruby-buyout.ts": "RBXRUBY — перевести на общий отправитель",
+};
+
+it("обычный увед не выбирает получателей сам", () => {
+  const files = execFileSync("grep", ["-rlE", "adminTargets(ForNotice)?\\(", "--include=*.ts", "--include=*.tsx", "--exclude-dir=node_modules", "--exclude-dir=__tests__", "bots", "src"], { cwd: ROOT, encoding: "utf8" })
+    .trim().split("\n").sort();
+  expect(files).toEqual(Object.keys(OWN_DELIVERY).sort());
 });
 
 describe("алерт об упавшем боте называет МЕСТО, а не только текст ошибки", () => {

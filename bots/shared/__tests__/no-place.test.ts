@@ -16,7 +16,8 @@ import {
   showsPlaceHelp,
   showsScopeFix,
 } from "../no-place";
-import { placeHelpAdminText, recordPlaceHelp, shouldNotifyPlaceHelp } from "../no-place-notice";
+import { placeHelpNotice, recordPlaceHelp, shouldNotifyPlaceHelp } from "../no-place-notice";
+import { formatAdminNotice } from "../notify-format";
 import { buyerStepEventText, buyerStepMessage } from "../buyer-step";
 
 const root = join(__dirname, "..", "..", "..");
@@ -110,7 +111,7 @@ describe("шаги и кадры", () => {
 
 describe("админам и в заказ", () => {
   it("карточка называет код, ник и что ушло покупателю", () => {
-    const text = placeHelpAdminText({ via: "tg-bot", verdict: "no_universe", wbCode: "AB12CD3", denomination: 500, nick: "lox<23>", buyer: "@kid" });
+    const text = formatAdminNotice(placeHelpNotice({ via: "tg-bot", verdict: "no_universe", wbCode: "AB12CD3", denomination: 500, nick: "lox<23>", buyer: "@kid" }));
     expect(text).toContain("застрял на плейсе");
     expect(text).toContain("AB12CD3");
     expect(text).toContain("lox&lt;23&gt;");

@@ -3,8 +3,10 @@
  * с ботом, и бот его убеждает, что он сделал хуёвый ключ»).
  */
 
-import { MANAGER_WINDOW_MS, operatorWroteRecently, quietKeyAdminText, quietKeyBuyerText } from "../key-quiet";
+import { quietKeyNotice } from "../key-notices";
+import { MANAGER_WINDOW_MS, operatorWroteRecently, quietKeyBuyerText } from "../key-quiet";
 import { OPERATOR_MARK, transcriptTurns } from "../pa-desk";
+import { noticeText } from "../testing/notice";
 
 const now = Date.UTC(2026, 11, 12, 10, 0, 0);
 
@@ -40,10 +42,19 @@ describe("тексты", () => {
   });
 
   it("менеджеру — причина и готовый текст, HTML экранирован", () => {
-    const t = quietKeyAdminText({ via: "vk-bot", wbCode: "ABC1234", nick: "a<b>", buyer: "vk.com/id1", code: "scope_wrong_universe", title: "Выбрана не та строка universe", text: "x < y" });
+    const notice = quietKeyNotice({ via: "vk-bot", wbCode: "ABC1234", nick: "a<b>", buyer: "vk.com/id1", code: "scope_wrong_universe", title: "Выбрана не та строка universe", text: "x < y" });
+    const t = noticeText(notice);
     expect(t).toContain("ABC1234");
     expect(t).toContain("a&lt;b&gt;");
     expect(t).toContain("<blockquote>x &lt; y</blockquote>");
     expect(t).toContain("scope_wrong_universe");
+    // Готовый ответ копируется кнопкой — без тегов и экранирования.
+    expect(notice[1]?.rows).toEqual([[{ text: "📋 Скопировать ответ", copy_text: { text: "x < y" } }]]);
+  });
+
+  it("ответ длиннее 256 знаков Telegram в кнопку не берёт — остаётся цитатой", () => {
+    const long = quietKeyNotice({ via: "tg-bot", title: "Причина", text: "а".repeat(257) });
+    expect(long[1]?.rows).toEqual([]);
+    expect(noticeText(long)).toContain("а".repeat(257));
   });
 });

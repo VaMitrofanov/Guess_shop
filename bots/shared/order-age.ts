@@ -34,6 +34,12 @@ export function formatOrderAge(createdAt: Date | string, now: Date | number = Da
   return `🟡 ${age}`;
 }
 
+/** Метка давнего заказа к живому времени уведа (`liveTime`): 🟠 от 3 дней, 🔴 от недели, свежим — ничего. */
+export function orderAgeMark(createdAt: Date | string, now: Date | number = Date.now()): "" | "🟠 " | "🔴 " {
+  const days = (new Date(now).getTime() - new Date(createdAt).getTime()) / DAY_MS;
+  return days >= 7 ? "🔴 " : days >= 3 ? "🟠 " : "";
+}
+
 /**
  * Этап заказа в очереди (PENDING) по времени — одна строка для TG и ВК
  * (волна 2, 15.12.2026; были `pendingStage` и `vkPendingStage`).

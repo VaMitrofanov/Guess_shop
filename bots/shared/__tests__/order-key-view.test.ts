@@ -32,6 +32,19 @@ describe("блок «Ключ» в карточке заказа (13.12.2026)", 
     expect(v.attempts.map((a) => a.result)).toEqual(["создан пасс", "не та строка universe (commerce-product/legacy)"]);
   });
 
+  it("как сделан: по ссылке, вручную, а о старых ключах — ничего", () => {
+    const view = (key: Record<string, unknown>) => buildOrderKeyView({
+      orderNick: "Kid", outcomes: [], created: [],
+      key: {
+        id: "k1", robloxUsername: "kid", state: "active", lastResult: "ok", scopes: [GAMEPASS_WRITE, UNIVERSE_WRITE],
+        introspectedAt: at("2026-12-25T15:55:00Z"), lastUsedAt: null, createdAt: at("2026-12-25T15:55:00Z"), createdPasses: 1, lastOrderId: "o1", ...key,
+      },
+    }).how;
+    expect(view({ origin: "link" })).toBe("по ссылке");
+    expect(view({ origin: "manual" })).toBe("вручную");
+    expect(view({ origin: null, createdAt: at("2026-12-13T10:58:00Z") })).toBeNull();
+  });
+
   it("ключ с другого ника — видно сразу", () => {
     const v = buildOrderKeyView({ orderNick: "Kid", key: null, outcomes: [{ via: "site", result: "key_other_account", nick: "Mom", createdAt: at("2026-12-13T10:00:00Z") }], created: [] });
     expect(v.matchesOrderNick).toBe(false);

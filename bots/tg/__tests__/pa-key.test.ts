@@ -5,7 +5,7 @@ const mockVerify = jest.fn();
 const mockKnown = jest.fn();
 const mockPark = jest.fn();
 const mockManager = jest.fn();
-const mockCard = jest.fn();
+const mockNotice = jest.fn();
 let orders: object[] = [];
 
 jest.mock("../../shared/db", () => ({ db: {
@@ -16,19 +16,20 @@ jest.mock("../../shared/gamepass-autocreate-flag", () => ({ gamepassAutocreateEn
 jest.mock("../../shared/roblox", () => ({ keyOwnerName: (...a: unknown[]) => mockOwner(...a), verifyGamePassKeyBridgeFirst: (...a: unknown[]) => mockVerify(...a) }));
 jest.mock("../../shared/roblox-api-key-store", () => ({ robloxApiKeyKnown: (...a: unknown[]) => mockKnown(...a) }));
 jest.mock("../../shared/parked-key", () => ({ ...jest.requireActual("../../shared/parked-key"), parkRobloxKey: (...a: unknown[]) => mockPark(...a) }));
-jest.mock("../../shared/wb-chat-key", () => ({ ...jest.requireActual("../../shared/wb-chat-key"), applyKeyInChat: (...a: unknown[]) => mockApply(...a), alertKeyAdmins: jest.fn() }));
+jest.mock("../../shared/wb-chat-key", () => ({ ...jest.requireActual("../../shared/wb-chat-key"), applyKeyInChat: (...a: unknown[]) => mockApply(...a) }));
 jest.mock("../manager-on-line", () => ({ managerActiveTg: () => mockManager() }));
-jest.mock("../pa-ai", () => ({ card: (...a: unknown[]) => mockCard(...a) }));
+jest.mock("../../shared/admin-notice", () => ({ sendAdminNotice: (...a: unknown[]) => mockNotice(...a) }));
 jest.mock("../pa-desk-worker", () => ({ pinPaOrdersNow: jest.fn(async () => undefined) }));
 
-import { alertKeyAdmins } from "../../shared/wb-chat-key";
 import { quietKeyBuyerText } from "../../shared/key-quiet";
 import { fakeKey } from "../../shared/testing/fake-key";
+import { keyFailedNotice } from "../../shared/key-notices";
+import { noticeText } from "../../shared/testing/notice";
 import { acceptKeyFromSupport } from "../pa-key";
 
 const KEY = fakeKey();
 const api = jest.fn<Promise<unknown>, [method: string, payload: Record<string, unknown>]>(async () => ({}));
-const send = (text: string) => acceptKeyFromSupport({} as never, api, { connId: "c", chatId: 5, messageId: 1, fromId: 5, fromName: "Анна", text });
+const send = (text: string) => acceptKeyFromSupport(api, { connId: "c", chatId: 5, messageId: 1, fromId: 5, fromName: "Анна", text });
 const order = (over: object = {}) => ({
   id: "o1", wbCode: "ABC1234", amount: 500, status: "AWAITING_GAMEPASS", gamepassUrl: null, isDirectOrder: false, paidAt: null, heldAt: null, heldReason: null,
   heldBy: null, robloxUsername: "kid", probableNick: null, userId: "u1", createdAt: new Date(), user: { tgId: "5", vkId: null, robloxUsername: null }, ...over,
@@ -42,7 +43,7 @@ beforeEach(() => {
   mockKnown.mockResolvedValue(false);
   mockPark.mockResolvedValue(true);
   mockManager.mockResolvedValue(false);
-  mockCard.mockResolvedValue(undefined);
+  mockNotice.mockResolvedValue(1);
   mockApply.mockResolvedValue({ outcome: "applied", text: "🔑 Ключ сработал — напишем сюда." });
   jest.spyOn(console, "log").mockImplementation(() => undefined);
 });
@@ -72,20 +73,20 @@ describe("ключ не сработал", () => {
   beforeEach(() => {
     orders = [order()];
     mockApply.mockImplementation(async (_db, _input, deps) => {
-      await deps.alertAdmins("отказ", "failed");
+      await deps.alertAdmins("failed", ...keyFailedNotice({ order: { wbCode: "ABC1234", amount: 500 }, nick: "kid", from: "из поддержки", error: "bad_scope" }));
       return { outcome: "failed", error: "bad_scope", text: "🔑 Не хватает права" };
     });
   });
   it("менеджера нет — клиенту, что поправить", async () => {
     expect(await send(KEY)).toBe("🔑 Не хватает права");
-    expect(alertKeyAdmins).toHaveBeenCalledTimes(1);
-    expect(mockCard).not.toHaveBeenCalled();
+    expect(mockNotice).toHaveBeenCalledTimes(1);
+    expect(mockNotice.mock.calls[0][0].title).toBe("ключ из поддержки не сработал");
   });
   it("ведёт менеджер — клиенту коротко, менеджеру разбор, и одной карточкой", async () => {
     mockManager.mockResolvedValue(true);
     expect(await send(KEY)).toBe(quietKeyBuyerText("pa"));
-    expect(mockCard.mock.calls[0][1]).toMatch(/ABC1234[\s\S]*Не хватает права/);
-    expect(alertKeyAdmins).not.toHaveBeenCalled();
+    expect(mockNotice).toHaveBeenCalledTimes(1);
+    expect(noticeText(mockNotice.mock.calls[0] as never)).toMatch(/ответьте клиенту[\s\S]*ABC1234[\s\S]*Не хватает права/);
   });
 });
 

@@ -32,6 +32,7 @@ import type { CreateTarget, OwnedPass } from "@/lib/gamepass-plan";
 import { keyCreateSuccessText, keyCreateVerdict, keyOtherAccountVerdict, keyParkedVerdict } from "@/lib/gamepass-create-messages";
 import { showsPlaceHelp, showsScopeFix } from "../../../bots/shared/no-place";
 import { GAMEPASS_WRITE, UNIVERSE_WRITE } from "../../../bots/shared/key-scopes";
+import { KEY_FORM_STAGE } from "../../../bots/shared/key-origin";
 import { KEY_FORM_BUTTON, KEY_FORM_URL, KEY_SAFE_TITLE, keyAgreementsNote, keyCreateSteps, keyLinkSteps, keyManualNote, keyRights, keySafeLines, scopeHelp } from "../../../bots/shared/key-steps";
 import KeyText from "@/components/KeyLine";
 import type { GamesVisibility } from "../../../bots/shared/roblox-owned-games";
@@ -110,12 +111,13 @@ function RightsFrame() {
 }
 
 /** Ключу не хватает прав: что отмечено сейчас и как поправить тот же ключ. */
-function KeyFix({ error, scopes, platform, onRetry, canRetry }: {
+function KeyFix({ error, scopes, platform, onRetry, canRetry, onForm }: {
   error: string | null;
   scopes: string[] | null;
   platform: GuidePlatform;
   onRetry: () => void;
   canRetry: boolean;
+  onForm: () => void;
 }) {
   const help = scopeHelp(error, "ты", scopes, platform);
   const rights = keyRights(scopes);
@@ -147,7 +149,7 @@ function KeyFix({ error, scopes, platform, onRetry, canRetry }: {
           </figure>
         )}
         <RightsFrame />
-        <a className="wbi-bigbtn" href={KEY_FORM_URL} target="_blank" rel="noopener noreferrer">🔑 Новый ключ — права уже стоят</a>
+        <a className="wbi-bigbtn" href={KEY_FORM_URL} target="_blank" rel="noopener noreferrer" onClick={onForm}>🔑 Новый ключ — права уже стоят</a>
         Ключ уже в поле. Сохранил права — жми кнопку ниже. Сделал вместо этого новый ключ — вставь его в поле выше.
       </div>
       <button className="wbi-bigcheck" style={{ marginTop: 12 }} onClick={onRetry} disabled={!canRetry}>
@@ -194,16 +196,20 @@ export default function KeyCreate({ targets, nick, code, initialPlatform = "mobi
   const [apiKey, setApiKey] = useState(carriedKey ?? "");
   // Счётчик шагов (11.12.2026): на каком шаге из пяти бросают — событие
   // GUIDE_OPENED со stage `key-N` / `key-field` в заказ по коду.
-  useEffect(() => {
+  const noteStage = useCallback((stage: string) => {
     if (!code) return;
-    const stage = atField ? "key-field" : manual ? `key-${kstep + 1}` : "key-link";
     void fetch("/api/wb-code/opened", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ code, stage }),
       keepalive: true,
     }).catch(() => undefined);
-  }, [code, kstep, atField, manual]);
+  }, [code]);
+  useEffect(() => {
+    noteStage(atField ? "key-field" : manual ? `key-${kstep + 1}` : "key-link");
+  }, [noteStage, kstep, atField, manual]);
+  /** Открыл готовую форму или забрал ссылку — ключ будет сделан по ней (`key-origin.ts`). */
+  const noteForm = () => noteStage(KEY_FORM_STAGE);
   /** Ник владельца ключа, когда ключ оказался с другого аккаунта. */
   const [keyOwner, setKeyOwner] = useState<string | null>(null);
   /** Права ключа по ответу Roblox: показываем, что именно отмечено. */
@@ -342,10 +348,10 @@ export default function KeyCreate({ targets, nick, code, initialPlatform = "mobi
           </ol>
           <div className="wbi-stepnav">
             {/* Форма откроется рядом, а здесь человека уже ждёт поле для ключа. */}
-            <a className="wbi-bigbtn" href={KEY_FORM_URL} target="_blank" rel="noopener noreferrer" onClick={() => setAtField(true)}>
+            <a className="wbi-bigbtn" href={KEY_FORM_URL} target="_blank" rel="noopener noreferrer" onClick={() => { noteForm(); setAtField(true); }}>
               {KEY_FORM_BUTTON}
             </a>
-            <CopyKeyForm className="wbi-ghostbtn" />
+            <CopyKeyForm className="wbi-ghostbtn" onCopy={noteForm} />
           </div>
           <div className="wbi-ok">
             <b>{KEY_SAFE_TITLE}</b>
@@ -652,7 +658,7 @@ export default function KeyCreate({ targets, nick, code, initialPlatform = "mobi
               {keyLinkSteps("ты").slice(1).map((step) => <li key={step}><KeyLine line={step} /></li>)}
             </ol>
             <p className="wbi-keyhint">
-              <a href={KEY_FORM_URL} target="_blank" rel="noopener noreferrer" style={{ color: "#c9bbff", textDecoration: "underline" }}>🔑 Открыть форму ещё раз</a>
+              <a href={KEY_FORM_URL} target="_blank" rel="noopener noreferrer" onClick={noteForm} style={{ color: "#c9bbff", textDecoration: "underline" }}>🔑 Открыть форму ещё раз</a>
             </p>
           </>
         ) : (
@@ -729,7 +735,7 @@ export default function KeyCreate({ targets, nick, code, initialPlatform = "mobi
               ссылки ниже — если игра у человека всё-таки есть. */}
           {(showsPlaceHelp(error) || showsScopeFix(error)) && (
             <div style={{ marginTop: 12 }}>
-              <KeyFix error={error} scopes={scopes} platform={platform} onRetry={() => void run()} canRetry={Boolean(apiKey.trim())} />
+              <KeyFix error={error} scopes={scopes} platform={platform} onRetry={() => void run()} canRetry={Boolean(apiKey.trim())} onForm={noteForm} />
             </div>
           )}
           {verdict.needsGameLink && apiKey.trim() && (

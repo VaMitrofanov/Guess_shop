@@ -7,24 +7,26 @@ import { queueAdminDigest } from "../shared/admin-digest";
 import { reminderHelp } from "../shared/support-autonomy";
 import { Markup, type Telegraf } from "telegraf";
 import { db } from "../shared/db";
-import { CB, ADMIN_IDS, notifyUserHurdle } from "../shared/admin";
+import { CB, notifyUserHurdle } from "../shared/admin";
+import { sendAdminNotice } from "../shared/admin-notice";
+import { checkCodeStock } from "../shared/code-stock-alert";
 import { sweepSilentIntakes, type IntakeSweepDb } from "../shared/support-intake";
-import { tgDeliveryOutcome, tgSend, vkSend, stripHtml } from "../shared/notify";
+import { escapeHtml, tgDeliveryOutcome, tgSend, vkSend, stripHtml } from "../shared/notify";
 import { REVIEW_BONUS_AMOUNT, REVIEW_BONUS_EXPIRY_DAYS } from "../shared/review-eligibility";
 import { startAutoWorkers } from "./auto-workers";
 import { startPaymentOutboxWorker } from "../shared/payment-outbox";
 import { sweepStaleWebOrders } from "../shared/order-benefits";
+import { sweepOrderCards } from "../shared/order-card-live";
 import { NOT_HELD, sweepPendingHolds } from "../shared/order-hold";
 import { runRetention } from "../shared/retention";
 import { startWbDeliveryWorker } from "../shared/wb-delivery-sync";
 import { getGamepassDetails } from "../shared/roblox";
 import { expectedGamepassPrice } from "../shared/gamepass-plan";
-import { formatAdminNotice, orderRef } from "../shared/notify-format";
+import { orderRef, passRef } from "../shared/notify-format";
 import { priceWatchFlagged, priceWatchTargets, type PriceWatchPart } from "../shared/queued-price-watch";
 import { healPassByKey, passBrokenText, type HealOutcome } from "../shared/pass-self-heal";
 import { notifyBuyerViaWbChat, wbChatGamepassNudgeMessage } from "../shared/wb-chat-notify";
 import { vkDialogLink } from "../shared/vk-links";
-import { adminTargets } from "../shared/admin-route";
 import { sweepRefusedMoves, type RefusedAlertDb } from "../shared/order-status-refused";
 import { isBuyerQuietHourMsk } from "../shared/quiet-hours";
 import { AWAITING_CRON_EVERY_H, AWAITING_MAX_AGE_DAYS, AWAITING_SCHEDULE, dueReminderFilters } from "../shared/buyer-reminders";
@@ -136,74 +138,6 @@ function daysWord(n: number): string {
   if (mod10 === 1 && mod100 !== 11) return "день";
   if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return "дня";
   return "дней";
-}
-
-/* ── WB code stock alerts ─────────────────────────────────────────────────────
-   Checks available WB codes per denomination every 30 min. When a denomination
-   drops to LOW_THRESHOLD or CRITICAL_THRESHOLD, sends a one-time alert to
-   admins. Resets when stock goes back above the threshold.
-   ───────────────────────────────────────────────────────────────────────── */
-
-const LOW_THRESHOLD      = 10;
-const CRITICAL_THRESHOLD = 3;
-
-const lastAlertLevel = new Map<number, "low" | "critical" | null>();
-
-async function checkWbCodeStock(): Promise<void> {
-  const groups = await db.wbCode.groupBy({
-      by: ["denomination"],
-      where: { status: "AVAILABLE", isTest: false },
-      _count: { _all: true },
-    });
-
-  const stockMap = new Map<number, number>();
-  for (const g of groups) {
-    stockMap.set(g.denomination, typeof g._count === "number" ? g._count : g._count._all);
-  }
-
-  // Also check denominations that have 0 available (not in groupBy result)
-  const allDenoms: { denomination: number }[] = await db.wbCode.findMany({
-    distinct: ["denomination"],
-    where: { isTest: false },
-    select: { denomination: true },
-  });
-  for (const d of allDenoms) {
-    if (!stockMap.has(d.denomination)) stockMap.set(d.denomination, 0);
-  }
-
-  const alerts: string[] = [];
-
-  for (const [denom, available] of stockMap) {
-    const prev = lastAlertLevel.get(denom) ?? null;
-
-    if (available <= CRITICAL_THRESHOLD) {
-      if (prev !== "critical") {
-        alerts.push(
-          available === 0
-            ? `🔴 <b>${denom} R$</b> — закончились!`
-            : `🔴 <b>${denom} R$</b> — осталось <b>${available}</b> шт (критично)`
-        );
-        lastAlertLevel.set(denom, "critical");
-      }
-    } else if (available <= LOW_THRESHOLD) {
-      if (prev !== "low" && prev !== "critical") {
-        alerts.push(`🟡 <b>${denom} R$</b> — осталось <b>${available}</b> шт`);
-        lastAlertLevel.set(denom, "low");
-      }
-    } else {
-      if (prev != null) lastAlertLevel.set(denom, null);
-    }
-  }
-
-  if (alerts.length === 0) return;
-
-  const msg =
-    `📦 <b>Остаток карточек WB</b>\n\n` +
-    alerts.join("\n") +
-    `\n\n<i>Пополните запас в админке (Коды → загрузить CSV).</i>`;
-
-  const targets = await adminTargets("system", { loud: true });
-  await Promise.allSettled(targets.map((t) => tgSend(t.chatId, msg, t.extra)));
 }
 
 /* ── AWAITING_GAMEPASS reminders ──────────────────────────────────────────────
@@ -484,21 +418,18 @@ async function sweepStalePurchaseBatches(): Promise<void> {
       data: { finishedAt: new Date(), okCount, failCount, totalGross },
     });
 
-    const lines = items.slice(0, 40).map((it) => {
-      const mark = it.ok ? "✅" : "❌";
-      const tail = it.ok ? `− ${it.gross.toLocaleString("ru-RU")} R$` : (it.reason ?? "ошибка");
-      return `${mark} ${it.nick} · ${it.wbCode} · ${tail}`;
-    });
-    const more = items.length > 40 ? `\n…и ещё ${items.length - 40}` : "";
-    const msg =
-      `🧾 <b>Выкуп пачки завершён</b> <i>(отчёт восстановлен — TWA закрылась до финиша)</i>\n` +
-      `Аккаунт: <b>${batch.accountName ?? "—"}</b>\n` +
-      `Успешно: <b>${okCount}</b> · Ошибок: <b>${failCount}</b>\n` +
-      `Списано: <b>${totalGross.toLocaleString("ru-RU")} R$</b> (грязных)\n\n` +
-      (lines.length > 0 ? lines.join("\n") + more : "<i>покупки записаться не успели</i>");
-
-    const targets = await adminTargets("buyout", { loud: false });
-    await Promise.allSettled(targets.map((t) => tgSend(t.chatId, msg, t.extra)));
+    const lines = items.slice(0, 40).map((it) =>
+      `${it.ok ? "✅" : "❌"} ${escapeHtml(it.nick)} · <code>${escapeHtml(it.wbCode)}</code> · ${it.ok ? `− ${it.gross.toLocaleString("ru-RU")} R$` : escapeHtml(it.reason ?? "ошибка")}`);
+    if (items.length > lines.length) lines.push(`…и ещё ${items.length - lines.length}`);
+    await sendAdminNotice({
+      marker: failCount > 0 ? "action" : "done",
+      zone: "ВЫКУП",
+      title: `пачка выкуплена: ${okCount} из ${items.length}`,
+      lines: [
+        `Аккаунт <b>${escapeHtml(batch.accountName ?? "—")}</b> · списано <b>${totalGross.toLocaleString("ru-RU")} R$</b>`,
+        lines.length > 0 ? `<blockquote expandable>${lines.join("\n")}</blockquote>` : "Покупки записаться не успели: TWA закрыли раньше",
+      ],
+    }, { topic: "buyout" });
     console.log(`[BatchSweeper] финализирован осиротевший батч ${batch.id}: ok=${okCount} fail=${failCount}`);
   }
 }
@@ -612,23 +543,21 @@ async function watchQueuedGamepassPricesOnce(): Promise<void> {
       const partLine = target.partLabel
         ? `🧩 Разбивка: ${target.partLabel} · номинал <b>${target.amount} R$</b>`
         : null;
-      const text = formatAdminNotice({
+      await sendAdminNotice({
         marker: "urgent",
         zone: "ВЫКУП",
         title: pass.isActive ? "цену пасса подменили ПОСЛЕ приёма" : "пасс сняли с продажи после приёма",
         lines: [
-          orderRef({ code: order.wbCode, denomination: order.amount }, [order.robloxUsername ?? "—"]),
+          orderRef({ code: order.wbCode, denomination: order.amount }, [order.robloxUsername ? `ник <code>${escapeHtml(order.robloxUsername)}</code>` : null]),
           partLine,
           pass.isActive
-            ? `🎫 Пасс <code>${target.gamepassId}</code>: <b>${pass.price} R$</b> вместо <b>${expected} R$</b>`
-            : `🎫 Пасс <code>${target.gamepassId}</code> больше не продаётся`,
+            ? `${passRef(target.gamepassId)}: <b>${pass.price} R$</b> вместо <b>${expected} R$</b>`
+            : `${passRef(target.gamepassId)} больше не продаётся`,
         ],
         next: told
           ? `не выкупать — клиенту написали, что поправить${heal === "failed" ? " (ключом починить не вышло)" : ""}`
           : "не выкупать — написать покупателю или отклонить заказ",
-      });
-      const targets = await adminTargets("action", { loud: true, urgent: true });
-      await Promise.allSettled(targets.map((t) => tgSend(t.chatId, text, t.extra)));
+      }, { code: order.wbCode });
     }
 
     // 12 часов в очереди, пасс проверен и в порядке — одно спокойное сообщение
@@ -683,13 +612,13 @@ export function startReviewReminderCron(bot: Telegraf): void {
 
   // WB stock alert — check every 30 minutes
   setTimeout(() => {
-    checkWbCodeStock().catch(err =>
+    checkCodeStock(db as never).catch(err =>
       console.error("[StockAlert] error:", err)
     );
   }, 60_000); // 1 min after boot
 
   setInterval(() => {
-    checkWbCodeStock().catch(err =>
+    checkCodeStock(db as never).catch(err =>
       console.error("[StockAlert] error:", err)
     );
   }, 30 * 60 * 1000); // every 30 min
@@ -786,6 +715,19 @@ export function startReviewReminderCron(bot: Telegraf): void {
   setTimeout(runHoldSweep, 20_000); // 20 с после старта
   setInterval(runHoldSweep, 60 * 1000); // каждую минуту
 
+  // 🔄 Карточки «ждёт выкупа» идут за заказом: выкуплен, заморожен, куплено 1 из 2.
+  let cardSweepRunning = false;
+  const runCardSweep = () => {
+    if (cardSweepRunning) return;
+    cardSweepRunning = true;
+    sweepOrderCards(db)
+      .then((edited) => { if (edited > 0) console.log(`[OrderCards] поправлено карточек: ${edited}`); })
+      .catch((err) => console.error("[OrderCards] error:", err))
+      .finally(() => { cardSweepRunning = false; });
+  };
+  setTimeout(runCardSweep, 40_000);
+  setInterval(runCardSweep, 60 * 1000); // каждую минуту
+
   /* 💬 Нажал «Поддержка» и ничего не написал (решение владельца О2).
      Полного алерта нет — мисклик не поднимает тревогу. Через 10 минут админам
      уходит тихий одностроч «клиент застрял», один раз за ожидание; ожидание
@@ -815,10 +757,7 @@ export function startReviewReminderCron(bot: Telegraf): void {
   /* 🚫 Строгий режим статусов (с 21.12.2026, `order-status-strict.ts`): отказ
      пишет любой процесс в журнал заказа, админам шлёт этот крон — в «Сделать». */
   const runRefusedSweep = () =>
-    sweepRefusedMoves(db as unknown as RefusedAlertDb, async (html) => {
-      const targets = await adminTargets("action", { loud: true });
-      await Promise.allSettled(targets.map((t) => tgSend(t.chatId, html, t.extra)));
-    })
+    sweepRefusedMoves(db as unknown as RefusedAlertDb, sendAdminNotice)
       .then((sent) => {
         if (sent > 0) console.log(`[OrderStrict] отказов отправлено: ${sent}`);
       })
@@ -839,6 +778,7 @@ export function startReviewReminderCron(bot: Telegraf): void {
   console.log("[StaleWebOrders] Cron started ✅");
   console.log("[Retention] Cron started ✅");
   console.log("[OrderHold] Cron started ✅");
+  console.log("[OrderCards] Cron started ✅");
   console.log("[SupportIntake] Cron started ✅");
   console.log("[OrderStrict] Cron started ✅");
   console.log(`[WbDbsSync] Worker ${wbDbsStarted ? "started ✅" : "disabled"}`);

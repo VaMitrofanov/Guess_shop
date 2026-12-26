@@ -6,7 +6,7 @@ import type { Telegraf } from "telegraf";
 import { db } from "../shared/db";
 import { HOME_TOPIC_KEYS, adminTargets, adminTopicName, loadAdminRoute } from "../shared/admin-route";
 import { formatAdminNotice } from "../shared/notify-format";
-import { tgSend } from "../shared/notify";
+import { escapeHtml, tgSend } from "../shared/notify";
 import { NOTICE_STATS_STREAM, flushNoticeStats, mskDay, type NoticeDay } from "../shared/notice-stats";
 import { ratingDayLine } from "../shared/pa-rating";
 
@@ -18,6 +18,8 @@ import { ratingDayLine } from "../shared/pa-rating";
    ───────────────────────────────────────────────────────────────────────── */
 
 const HOUR_MSK = 9;
+/** Сколько видов уведов назвать: дальше — единичные. */
+const TOP_KINDS = 5;
 
 export function noticeStatsText(
   day: string,
@@ -32,12 +34,14 @@ export function noticeStatsText(
     .sort((a, b) => b.n - a.n);
   const dm = dmKeys.reduce((sum, key) => sum + (d.sent[key] ?? 0), 0);
   const total = rows.reduce((sum, r) => sum + r.n, 0);
+  const kinds = Object.entries(d.kinds ?? {}).sort((a, b) => b[1] - a[1]).slice(0, TOP_KINDS);
   return formatAdminNotice({
     marker: "progress",
     zone: "СИСТЕМА",
     title: `уведы за ${day} · ${total}`,
     lines: [
       rows.length ? rows.map((r) => `${r.name} — <b>${r.n}</b>`).join(" · ") : "В беседу ничего не ушло.",
+      kinds.length ? `Чаще всего: ${kinds.map(([kind, n]) => `${escapeHtml(kind)} — <b>${n}</b>`).join(" · ")}` : null,
       dm ? `Копии в личку — ${dm}` : null,
       d.merged || d.resurfaced
         ? `💬 Склейка: ${d.merged} сообщ. покупателей легли правкой в открытый увед${d.resurfaced ? `, ${d.resurfaced} уведов поднято заново` : ""}`

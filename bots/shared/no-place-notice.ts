@@ -5,7 +5,7 @@
  */
 
 import { UNIVERSE_WRITE } from "./key-scopes";
-import { formatAdminNotice, orderRef } from "./notify-format";
+import { orderRef, type AdminNotice } from "./notify-format";
 import { escapeHtml } from "./notify";
 import { PLACE_HELP_EVENT } from "./no-place";
 
@@ -27,8 +27,8 @@ interface PlaceHelpShown {
  * уходит короткое «застрял», если инструкцию показали `PLACE_HELP_STUCK_AFTER`
  * раз за сутки (`shouldNotifyPlaceHelp`).
  */
-export function placeHelpAdminText(a: PlaceHelpShown): string {
-  return formatAdminNotice({
+export function placeHelpNotice(a: PlaceHelpShown): AdminNotice {
+  return {
     marker: "waiting",
     zone: "ПОДДЕРЖКА",
     title: "застрял на плейсе",
@@ -40,8 +40,7 @@ export function placeHelpAdminText(a: PlaceHelpShown): string {
       ]),
       `Подсказку «нет игры — добавьте ключу ${UNIVERSE_WRITE}» показали ${PLACE_HELP_STUCK_AFTER} раза за сутки — пасс так и не создан.`,
     ],
-    next: "помочь руками",
-  });
+  };
 }
 
 /** Минимум от Prisma-клиента (db в ботах, prisma в Web). */

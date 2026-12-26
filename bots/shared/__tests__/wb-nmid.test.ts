@@ -7,7 +7,7 @@ import { readFileSync } from "fs";
 import { join } from "path";
 
 import { fitsPgInt, storableNmId, storableNmIdOrNull } from "../wb-nmid";
-import { cardKindOf } from "../wb-question-templates";
+import { cardKindOf, codeCardName } from "../wb-question-templates";
 import { toReviewRow } from "../wb-reviews-feed";
 
 describe("номер карточки в базу", () => {
@@ -31,9 +31,17 @@ describe("номер карточки в базу", () => {
     expect(cardKindOf(2401144806)).toBe("code");
   });
 
+  it("имя карточки кодов: по артикулу, без него — по номеру; у обычной карточки имени нет", () => {
+    // nmId у `1000code` в базе — 0, поэтому артикул важнее номера.
+    expect(codeCardName({ nmId: 0, vendorCode: "1000code" })).toBe("1000code");
+    expect(codeCardName({ nmId: 1447864924, vendorCode: null })).toBe("800code");
+    expect(codeCardName({ nmId: 199, vendorCode: "robux-500" })).toBeNull();
+    expect(codeCardName({})).toBeNull();
+  });
+
   it("синк пишет заказ с безопасным nmId, а неотвеченный чат подписывает артикулом", () => {
     const src = readFileSync(join(__dirname, "..", "wb-delivery-sync.ts"), "utf8");
     expect(src).toContain("const nmId = storableNmId(order.nmId);");
-    expect(src).toContain("/code$/i.test(alert.vendorCode");
+    expect(src).toContain("codeCardName(alert)");
   });
 });

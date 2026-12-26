@@ -23,8 +23,8 @@
    ───────────────────────────────────────────────────────────────────────── */
 
 import { db } from "../shared/db";
-import { adminTargets } from "../shared/admin-route";
-import { tgSend } from "../shared/notify";
+import { sendAdminNotice } from "../shared/admin-notice";
+import type { AdminNotice } from "../shared/notify-format";
 import { mskDay, spentTodayUsd } from "./ai-usage";
 
 const STREAM = "ai-budget";
@@ -71,10 +71,9 @@ async function saveAiBudget(patch: Partial<AiBudgetState>): Promise<AiBudgetStat
   return next;
 }
 
-async function alert(html: string): Promise<void> {
-  const targets = await adminTargets("action", { loud: true, urgent: true }).catch(() => []);
-  await Promise.allSettled(targets.map((t) => tgSend(t.chatId, html, { parse_mode: "HTML", ...t.extra })));
-}
+/** Об ИИ-поддержке — в «Сделать»: пока он молчит, вопросы клиентов ложатся на менеджеров. */
+const alert = (marker: AdminNotice["marker"], title: string, lines: string[]) =>
+  sendAdminNotice({ marker, zone: "ПОДДЕРЖКА", title, lines }, { topic: "action", loud: true });
 
 const usd = (n: number) => `$${n.toFixed(2)}`;
 
@@ -101,9 +100,13 @@ export async function aiCanSpend(): Promise<boolean> {
   const mark = `${mskDay()}:${level}`;
   if (!state.alerted.includes(mark)) {
     await saveAiBudget({ alerted: [...state.alerted, mark] }).catch(() => undefined);
-    void alert(level === 100
-      ? `💵 <b>Дневной лимит ИИ исчерпан: ${usd(spent)} из ${usd(state.budgetUsd)}.</b>\nДо полуночи МСК вопросы своими словами бот передаёт менеджерам. Поднять лимит: /ai_budget ${Math.ceil(state.budgetUsd * 2)}`
-      : `💵 ИИ за сегодня потратил ${usd(spent)} из ${usd(state.budgetUsd)}. Дойдёт до лимита — до полуночи МСК вопросы уйдут менеджерам. Лимит: /ai_budget`);
+    void (level === 100
+      ? alert("urgent", `лимит ИИ на сегодня исчерпан: ${usd(spent)} из ${usd(state.budgetUsd)}`, [
+          `До полуночи МСК вопросы своими словами бот передаёт менеджерам. Поднять лимит: <code>/ai_budget ${Math.ceil(state.budgetUsd * 2)}</code>`,
+        ])
+      : alert("action", `ИИ за сегодня потратил ${usd(spent)} из ${usd(state.budgetUsd)}`, [
+          "Дойдёт до лимита — до полуночи МСК вопросы уйдут менеджерам. Лимит: /ai_budget",
+        ]));
   }
   return level !== 100;
 }
@@ -127,11 +130,10 @@ export async function noteKeyError(): Promise<void> {
   const reminder = state.keyBadAt && Date.now() - Date.parse(state.keyBadAt) > 24 * 3600_000 && !state.alerted.includes(`${mskDay()}:key`);
   if (state.keyBadAt && !reminder) return;
   await saveAiBudget({ keyBadAt: state.keyBadAt ?? new Date().toISOString(), alerted: [...state.alerted, `${mskDay()}:key`] }).catch(() => undefined);
-  await alert(
-    "⚠️ <b>ИИ-поддержка встала: Anthropic не принимает ключ API (401).</b>\n" +
-    "Ключ отключили или удалили в консоли. Пока так, вопросы своими словами бот передаёт менеджерам.\n" +
-    "Что сделать: console.anthropic.com → API Keys → новый ключ → Coolify, TG_bot_AMS, переменная ANTHROPIC_API_KEY → передеплой бота.",
-  );
+  await alert("urgent", "ИИ-поддержка встала: Anthropic не принимает ключ API (401)", [
+    "Ключ отключили или удалили в консоли. Пока так, вопросы своими словами бот передаёт менеджерам",
+    "Что сделать: console.anthropic.com → API Keys → новый ключ → Coolify, TG_bot_AMS, переменная <code>ANTHROPIC_API_KEY</code> → передеплой бота",
+  ]);
 }
 
 /** Любая ошибка вызова модели: пустой баланс или отключённый ключ — одно сообщение админам. */
@@ -147,11 +149,10 @@ export async function noteCreditError(): Promise<void> {
   const reminder = state.outAt && Date.now() - Date.parse(state.outAt) > 24 * 3600_000 && !state.alerted.includes(`${mskDay()}:out`);
   if (state.outAt && !reminder) return;
   await saveAiBudget({ outAt: state.outAt ?? new Date().toISOString(), alerted: [...state.alerted, `${mskDay()}:out`] }).catch(() => undefined);
-  await alert(
-    "⚠️ <b>ИИ-поддержка встала: на счёте Anthropic нет денег.</b>\n" +
-    "Пока так, вопросы своими словами бот сразу передаёт менеджерам. Пополнить — console.anthropic.com → Billing.\n" +
-    "Проверяю баланс раз в 20 минут — как только пополните, напишу сюда сам.",
-  );
+  await alert("urgent", "ИИ-поддержка встала: на счёте Anthropic нет денег", [
+    "Пока так, вопросы своими словами бот сразу передаёт менеджерам. Пополнить: console.anthropic.com → Billing",
+    "Баланс проверяю раз в 20 минут — как только пополните, напишу сюда сам",
+  ]);
 }
 
 /** Удачный вызов модели: если баланс был пуст или ключ не работал — объявить, что ИИ снова отвечает. */
@@ -163,10 +164,10 @@ export async function noteAiOk(): Promise<void> {
     : `ключ API снова принят (не работал с ${(state.keyBadAt ?? "").slice(0, 10)})`;
   await saveAiBudget({ outAt: null, keyBadAt: null }).catch(() => undefined);
   const spent = await spentTodayUsd().catch(() => 0);
-  await alert(
-    `✅ <b>ИИ-поддержка снова отвечает</b> — ${what}.\n` +
-    `Лимит в сутки: ${usd(state.budgetUsd)}, сегодня потрачено ${usd(spent)}. Поменять: /ai_budget N`,
-  );
+  await alert("done", "ИИ-поддержка снова отвечает", [
+    `Причина: ${what}`,
+    `Лимит в сутки ${usd(state.budgetUsd)}, сегодня потрачено ${usd(spent)}. Поменять: /ai_budget N`,
+  ]);
 }
 
 export async function setAiBudget(usdPerDay: number): Promise<AiBudgetState> {

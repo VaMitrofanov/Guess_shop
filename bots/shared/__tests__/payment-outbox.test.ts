@@ -25,6 +25,7 @@ jest.mock("../notify", () => ({
 
 const cards: Record<string, unknown>[] = [];
 jest.mock("../admin-route", () => ({
+  ...jest.requireActual("../admin-route"),
   adminTargets: jest.fn(async () => (process.env.ADMIN_IDS ?? "").split(",").filter(Boolean)
     .map((id) => ({ key: id, chatId: id, extra: {}, group: false }))),
 }));

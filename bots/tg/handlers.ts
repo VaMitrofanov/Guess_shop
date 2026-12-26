@@ -17,10 +17,13 @@ import { Telegraf, Markup, type Context } from "telegraf";
 import type { User as TGUser } from "telegraf/types";
 import { orderPinMarkupTg, orderPinText, recordOrderPin } from "../shared/order-pin";
 import { db, getCustomerStatus, getGreeting, getIdleGreeting } from "../shared/db";
-import { vkSend, vkSendPhoto, stripHtml, tgSend, tgMessageId, escapeHtml } from "../shared/notify";
+import { vkSend, vkSendPhoto, stripHtml, tgSend, escapeHtml } from "../shared/notify";
 import { getSbpQrBuffer } from "../shared/sbp";
 import { grantDirectDiscountOnCompletion } from "../shared/direct-discount";
-import { sendAdminReviewCard, notifySupportShown, notifyUserHurdle, notifyAdminsRetailBuyout, sendAdminPaymentCard, CB, ADMIN_IDS, DIRECT_PACKS, directPrice, customRate, BONUS_MIN_PACK, CUSTOM_MIN, CUSTOM_MAX, ROBLOX_NICK_RE, generateDirectCode, formatUserHandleHtml, orderCode } from "../shared/admin";
+import { sendAdminOrderCard, sendAdminReviewCard, notifySupportShown, notifyUserHurdle, sendAdminPaymentCard, CB, ADMIN_IDS, DIRECT_PACKS, directPrice, customRate, BONUS_MIN_PACK, CUSTOM_MIN, CUSTOM_MAX, ROBLOX_NICK_RE, generateDirectCode, formatUserHandleHtml, orderCode } from "../shared/admin";
+import { sendAdminNotice } from "../shared/admin-notice";
+import { noteBuyoutDone } from "../shared/buyout-notice";
+import { codeActivatedNotice, directCancelledNotice, intentCancelledNotice, intentNotice, reviewByHandNotice } from "../shared/order-notices";
 import { assertOrderBuyable } from "../shared/order-hold";
 import {
   cancelIntake,
@@ -72,7 +75,7 @@ import {
 import { keyCreateSuccessText, keyCreateVerdict, keyParkedVerdict, keyStoredVerdict } from "../shared/gamepass-create-messages";
 import { brokenKeyOf, brokenKeyText, pastedKeyOrRaw } from "../shared/key-extract";
 import { BUYOUT_QUEUE_STATUSES, PROBLEM_ORDER_STATUSES, moveOrder, planOrderMove, type OrderMoveDb } from "../shared/order-status";
-import { adminTargets, adminTargetsForNotice, chronicleInChat, groupSafeMarkup, replyToRootFor } from "../shared/admin-route";
+import { adminTargets, chronicleInChat } from "../shared/admin-route";
 import { parseGamepassRef, parseGamepassUrl } from "../shared/gamepass-id";
 
 import { parkRobloxKey } from "../shared/parked-key";
@@ -96,7 +99,7 @@ function tgAdminActor(ctx: any): string {
 import { ORDER_AUDIT_TYPE } from "../shared/order-audit";
 import { countPreviousOrders } from "../shared/order-loyalty";
 import { corridorHoldText, createCorridorOverride, findUnfinishedCorridorOrder, type CorridorGuardClient } from "../shared/corridor-guard";
-import { resolveWbOrderSource, wbDbsBadgeLine, wbOrderSourceLabel } from "../shared/wb-order-source";
+import { resolveWbOrderSource, wbOrderSourceLabel } from "../shared/wb-order-source";
 import { resolveReviewEligibility, reviewIneligibleMessage, REVIEW_BONUS_AMOUNT, REVIEW_BONUS_EXPIRY_DAYS } from "../shared/review-eligibility";
 import { buildCompletedMessages, COMPLETED_IMAGE, COMPLETED_MSG1_BUTTON, completedMsg1Keyboard } from "../shared/completed-messages";
 import { copyButton, effectExtra, withoutEffectOnError, TG_REACTION, reactionPayload } from "../shared/tg-flair";
@@ -157,7 +160,8 @@ import {
   isServiceOwned,
 } from "../shared/wb-buyer-link";
 import { noteDbsBuyerSignedIn, refreshDbsCardByCode } from "../shared/wb-dbs-thread";
-import { recordOrderCardRoot, orderThreadRoots, replyToRoot } from "../shared/order-thread";
+import { goButton, stopButton } from "../shared/notice-buttons";
+import { appendToNotice } from "./notice-edit";
 import { orderCardDetails } from "../shared/admin-order-card";
 import { formatAdminNotice, orderRef } from "../shared/notify-format";
 import { TG_HELP_START } from "../shared/bot-links";
@@ -710,13 +714,11 @@ export function registerStart(bot: Telegraf): void {
     const webLogin = parseTelegramWebLoginStart(rawPayload);
     let code = rawPayload.toUpperCase();
     let sessionId: string | null = null;
-    let isGuideMode = false;
 
     if (rawPayload.toLowerCase().startsWith("wbg_")) {
       const parts = rawPayload.split("_");
       code = (parts[1] || "").toUpperCase();
       sessionId = parts[2] || null;
-      isGuideMode = true;
     } else if (rawPayload.toLowerCase().startsWith("wb_")) {
       const parts = rawPayload.split("_");
       code = (parts[1] || "").toUpperCase();
@@ -1213,51 +1215,9 @@ export function registerStart(bot: Telegraf): void {
       : false;
     // «Код активирован» — хроника, в беседы с 30.11.2026 не пишется (chronicleInChat).
     if (provisionalCreated && !foldedIntoDbsCard && provisionalOrder?.status === "AWAITING_GAMEPASS" && chronicleInChat()) {
-      try {
-        const tgDisplay = ctx.from.username ? `@${ctx.from.username}` : escapeHtml(ctx.from.first_name || "Пользователь");
-        // Единый язык уведомлений админам. Мяч на стороне покупателя — он ушёл
-        // создавать геймпасс, делать нечего: 🟡 «waiting».
-        const notifyText = formatAdminNotice({
-          marker: "waiting",
-          zone: provisionalOrder?.orderSource === "WB_DBS" ? "DBS" : "WB",
-          title: "код активирован — ждём геймпасс",
-          lines: [
-            orderRef({ code, denomination: totalAmount }, [`геймпасс ${passPrice} R$`]),
-            wbDbsBadgeLine(provisionalOrder?.orderSource).trim() || null,
-            isGuideMode ? `📖 Режим: <b>Инструкция</b>` : null,
-            `📱 TG · <a href="tg://user?id=${ctx.from.id}">${tgDisplay}</a>`,
-          ],
-          next: "покупатель присылает ссылку на геймпасс — бот напомнит трижды",
-        });
-
-        // Карточка активации — КОРЕНЬ ветки обычного WB-заказа: карточка выкупа
-        // придёт ответом на неё, а не вторым отдельным делом об одном коде.
-        const roots: Record<string, number> = {};
-        for (const t of await adminTargetsForNotice({ marker: "waiting", zone: "WB" })) {
-          try {
-            const sent = await bot.telegram.sendMessage(t.chatId, notifyText, {
-              parse_mode: "HTML",
-              link_preview_options: { is_disabled: true },
-              ...t.extra,
-            });
-            if (sent?.message_id) roots[t.key] = sent.message_id;
-          } catch { /* non-fatal */ }
-        }
-
-        const tgChatId = process.env.TG_CHAT_ID?.split(",")[0]?.trim();
-        if (tgChatId && !ADMIN_IDS.includes(tgChatId)) {
-          const sent = await tgSend(tgChatId, notifyText).catch((e) => {
-            console.warn("[TG] provisional notify to TG_CHAT_ID failed:", e?.message);
-            return null;
-          });
-          const id = tgMessageId(sent);
-          if (id) roots[tgChatId] = id;
-        }
-
-        if (provisionalOrder?.id) await recordOrderCardRoot(db, provisionalOrder.id, roots);
-      } catch (err) {
-        console.error("[TG] Admin provisional notify error:", err);
-      }
+        await sendAdminNotice(...codeActivatedNotice({
+          channel: "TG", code, amount: totalAmount, passPrice, buyer: userDisplay(ctx.from), source: provisionalOrder.orderSource,
+        }));
     }
 
     // ── Subscription gate (optional — skip if TG_CHANNEL_ID not set) ─────────────
@@ -3994,22 +3954,23 @@ async function processGamepassSubmission(
           }
         } catch { /* non-fatal */ }
       }
-      // Карточка админам — ошибки клиента не касаются.
+      // Карточка админам — та же, что у ВК и сайта. Ошибки клиента не касаются.
       try {
-        const fullOrder = await db.wbOrder.findUnique({ where: { id: info.order.id }, include: { user: true } });
-        if (fullOrder) {
-          const { text: cardText, buildReplyMarkup } = await renderOrderCard(fullOrder, info.creator ?? undefined, info.isAgeRestricted, info.replacedUrl ?? undefined, opts.viaManualLink);
-          for (const t of await adminTargets(fullOrder.isDirectOrder ? "direct" : "buyout", { loud: true, groupOnly: true })) {
-            try {
-              await bot.telegram.sendMessage(t.chatId, cardText, {
-                ...t.extra,
-                parse_mode: "HTML",
-                reply_markup: groupSafeMarkup(buildReplyMarkup(t.chatId), t) as never,
-                link_preview_options: { is_disabled: true },
-              });
-            } catch { }
-          }
-        }
+        await sendAdminOrderCard({
+          id: info.order.id,
+          amount: info.order.amount,
+          gamepassUrl: info.cleanLink,
+          platform: "TG",
+          orderSource: info.order.orderSource,
+          wbCode: info.order.wbCode,
+          userDisplay: formatUserHandleHtml(info.user),
+          createdAt: info.order.createdAt,
+          creatorName: info.creator ?? undefined,
+          isAgeRestricted: info.isAgeRestricted,
+          viaManualLink: opts.viaManualLink,
+          replacedGamepassUrl: info.replacedUrl ?? undefined,
+          heldReason: info.held,
+        });
       } catch (err) {
         console.error("[TG] Admin notify error:", err);
       }
@@ -4018,10 +3979,10 @@ async function processGamepassSubmission(
 }
 
 /**
- * Universal renderer for the admin order card.
- * Returns text and reply_markup ready for ctx.reply or edit.
+ * Карточка заказа по запросу админа в боте: поиск и «открыть заказ» в списках.
+ * Уведы о новых заказах — не отсюда, а из `order-card-live.ts`.
  */
-async function renderOrderCard(order: any, creatorName?: string, isAgeRestricted?: boolean, replacedGamepassUrl?: string, viaManualLink?: boolean) {
+async function renderOrderCard(order: any) {
   const passPrice = Math.ceil(order.amount / 0.7);
   const statusLabels: any = {
     AWAITING_GAMEPASS: "⌛ Ожидаем геймпасс",
@@ -4080,9 +4041,6 @@ async function renderOrderCard(order: any, creatorName?: string, isAgeRestricted
 
   const directTag = order.isDirectOrder ? `🔷 <b>ПРЯМОЙ ЗАКАЗ</b>\n` : ``;
 
-  const gpCreatorLine    = creatorName      ? `🎮 Создатель ГП: <b>${escapeHtml(creatorName)}</b>\n`  : "";
-  const ageRestrictLine  = isAgeRestricted  ? `🔞 <b>Игра 18+ — выкуп вручную</b>\n`      : "";
-
   // Marker: the customer picked this gamepass in the website nick-search.
   // selectedGamepassId is only ever written by /api/wb-code/select-gamepass, so
   // its presence (matching the finalized pass) means "came from site one-tap".
@@ -4091,92 +4049,64 @@ async function renderOrderCard(order: any, creatorName?: string, isAgeRestricted
     (order.gamepassUrl ?? "").includes(String(wbCode.selectedGamepassId));
   const webOneTapLine = pickedOnSite ? `🌐 <b>ONE-TAP С САЙТА</b>\n` : "";
 
-  // Поиск по нику пасс не увидел, покупатель прислал ссылку сам — почти всегда
-  // это скрытый плейс. Заказ штатный, но менеджеру стоит глянуть глазами.
-  const manualLinkLine = viaManualLink
-    ? `🔗 <b>ССЫЛКА ВРУЧНУЮ</b> — поиск по нику не нашёл геймпасс\n`
-    : "";
-
-  // The user swapped the pass on an already-queued order — not a new order.
-  const replacedLine = replacedGamepassUrl
-    ? (() => {
-        const m = replacedGamepassUrl.match(/game-pass(?:es)?\/(\d+)/);
-        return `🔁 <b>ЗАМЕНА ГЕЙМПАССА</b>${m ? ` (было: <code>${m[1]}</code>)` : ""}\n`;
-      })()
-    : "";
-
   const viaKeyLine = autoCreated > 0
     ? `🔑 <b>ПАСС СОЗДАН ПО API-КЛЮЧУ</b> — цену и «в продаже» выставили мы\n`
     : "";
-  // Разбивка: у каждой части свой номинал, и покупать их надо с РАЗНЫХ доноров —
+  // Разбивка: у каждой части свой номинал, и покупать их надо с РАЗНЫХ аккаунтов —
   // повтор одного пасса с того же аккаунта Roblox вернёт AlreadyOwned.
   const splitLines: string[] = splitRows.length > 1
     ? [
-        `🧩 <b>РАЗБИВКА: ${splitRows.length} ${splitRows.length < 5 ? "части" : "частей"}</b> — каждую покупать с ОТДЕЛЬНОГО донора`,
+        `🧩 <b>РАЗБИВКА: ${splitRows.length} ${splitRows.length < 5 ? "части" : "частей"}</b> — каждую покупать с ОТДЕЛЬНОГО аккаунта`,
         ...splitRows.map((part: { gamepassId: string; amount: number }, index: number) =>
           `   ${index + 1}. <code>${part.gamepassId}</code> · ${part.amount} R$ · пасс ${Math.ceil(part.amount / 0.7)} R$`),
       ]
     : [];
 
   // Единый язык уведомлений админам (`bots/shared/notify-format.ts`): та же
-  // шапка и тот же ключ заказа, что у карточки из `sendAdminOrderCard` и у
-  // сообщений DBS. Ключ заказа стоит первой строкой, поэтому сообщения об
-  // одном заказе узнаются глазом даже без ветки.
+  // шапка и тот же ключ заказа, что у уведов.
   const waitingBuyout = order.status === "PENDING" || order.status === "IN_PROGRESS";
   const text = formatAdminNotice({
-    marker: isAgeRestricted ? "urgent"
-      : order.status === "COMPLETED" ? "done"
+    marker: order.status === "COMPLETED" ? "done"
       : order.status === "REJECTED" ? "cancelled"
       : waitingBuyout ? "action"
       : "waiting",
     zone: order.orderSource === "WB_DBS" ? "DBS" : order.isDirectOrder ? "ПРЯМОЙ" : "WB",
-    title: replacedGamepassUrl ? "заменён геймпасс"
-      : waitingBuyout ? "заказ ждёт выкупа"
+    title: waitingBuyout ? "заказ ждёт выкупа"
       : `заказ · ${String(statusLabels[order.status] || order.status).toLowerCase()}`,
     lines: [
       orderRef({ code: order.wbCode, denomination: order.amount }, [
         splitRows.length > 1 ? `${splitRows.length} пасса на ${passPrice} R$ суммарно` : `геймпасс ${passPrice} R$`,
       ]),
       order.heldAt ? `❄️ <b>ЗАМОРОЖЕН</b> — ${escapeHtml(order.heldReason ?? "причина не указана")} · выкуп только после разморозки` : null,
-      replacedLine.trim() || null,
       viaKeyLine.trim() || null,
       directTag.trim() || null,
-      ageRestrictLine.trim() || null,
       // 17.11.2026 (владелец: «повторяющаяся из раза в раз инфа»): источник и
       // юзер — одной строкой, время оформления ушло (возраст его заменяет),
       // статус — только если заголовок его не говорит.
       [`${platformEmoji} ${wbOrderSourceLabel(order.platform, order.orderSource)}`, userLabel,
         order.createdAt ? `⏳ ${formatOrderAge(order.createdAt)}` : null].filter(Boolean).join(" · "),
-      gpCreatorLine.trim() || null,
       waitingBuyout && !reasonLine ? null : `📊 Статус: <b>${statusLabels[order.status] || order.status}</b>${reasonLine}`,
       ...splitLines,
       order.gamepassUrl ? `🔗 <a href="${order.gamepassUrl}">Открыть Gamepass</a>` : null,
-      orderCardDetails(webOneTapLine, manualLinkLine, loyaltyLine, bonusLine, order.isDirectOrder ? null : reviewLine),
+      orderCardDetails(webOneTapLine, loyaltyLine, bonusLine, order.isDirectOrder ? null : reviewLine),
     ],
-    next: isAgeRestricted ? "игра 18+ — выкупать только вручную"
-      : waitingBuyout
-        ? (splitRows.length > 1
-            ? "выкупить части с разных доноров (карточка заказа ведёт по одной) и нажать «ВЫКУПЛЕНО»"
-            : "купить геймпасс в доноре и нажать «ВЫКУПЛЕНО»")
-      : null,
   });
 
   // Action buttons for PENDING and IN_PROGRESS orders, plus a one-tap deep-link
   // into the TWA Orders screen prefocused on this order (?q=<код> — TWA ищет
-  // и по коду ВБ). Mirrors sendAdminOrderCard so every admin card —
-  // new-order notify, search result, status refresh — leads back into the app.
+  // и по коду ВБ).
   // U1: ссылка запуска TWA подписывается персонально под получателя карточки,
   // поэтому markup строится функцией, а не константой.
   const buildReplyMarkup = (viewerId: string | number) =>
     (order.status === "PENDING" || order.status === "IN_PROGRESS") ? {
       inline_keyboard: [
         [
-          { text: "✅ ВЫКУПЛЕНО", callback_data: CB.adminOk(order.id) },
-          { text: "❌ ОШИБКА", callback_data: `admin_reject_init:${order.id}` }
+          goButton({ text: "✅ ВЫКУПЛЕНО", callback_data: CB.adminOk(order.id) }),
+          stopButton({ text: "❌ ОШИБКА", callback_data: `admin_reject_init:${order.id}` }),
         ],
         [
           { text: "📋 Скрипт выкупа", callback_data: CB.purchaseScript(order.id) },
-          { text: "📊 Дашборд", web_app: { url: twaLaunchUrl(viewerId, { q: order.wbCode }) } },
+          { text: "📱 Открыть в TWA", web_app: { url: twaLaunchUrl(viewerId, { q: order.wbCode }) }, style: "primary" },
         ]
       ]
     } : undefined;
@@ -4451,7 +4381,6 @@ async function handleWbCodeTextEntry(bot: Telegraf, ctx: any, tgId: string, text
   // ── Provisional order: claim code + notify admins BEFORE subscription gate ──
   // Mirrors registerStart — user identity is captured even if they bail at the sub step.
   let provisionalCreated = false;
-  let provisionalOrderId: string | null = null;
   try {
     await db.$transaction(async (tx: any) => {
       const existingOrder = await tx.wbOrder.findUnique({ where: { wbCode: wbCode.code } });
@@ -4460,7 +4389,7 @@ async function handleWbCodeTextEntry(bot: Telegraf, ctx: any, tgId: string, text
         where: { code: wbCode.code },
         data: { userId: user.id, status: "CLAIMED", isUsed: false },
       });
-      const created = await tx.wbOrder.create({
+      await tx.wbOrder.create({
         data: {
           amount: totalAmount,
           gamepassUrl: null,
@@ -4471,7 +4400,6 @@ async function handleWbCodeTextEntry(bot: Telegraf, ctx: any, tgId: string, text
           orderSource: await resolveWbOrderSource(tx, wbCode.code),
         },
       });
-      provisionalOrderId = created.id;
       provisionalCreated = true;
     });
   } catch (err) {
@@ -4480,41 +4408,9 @@ async function handleWbCodeTextEntry(bot: Telegraf, ctx: any, tgId: string, text
 
   // «Код активирован» — хроника, в беседы с 30.11.2026 не пишется (chronicleInChat).
   if (provisionalCreated && chronicleInChat()) {
-    try {
-      const tgDisplay = ctx.from.username ? `@${ctx.from.username}` : escapeHtml(ctx.from.first_name || "Пользователь");
-      const notifySource = await resolveWbOrderSource(db, wbCode.code);
-      const notifyText = formatAdminNotice({
-        marker: "waiting",
-        zone: notifySource === "WB_DBS" ? "DBS" : "WB",
-        title: "код активирован — ждём геймпасс",
-        lines: [
-          orderRef({ code: codeInput, denomination: totalAmount }, [`геймпасс ${passPrice} R$`]),
-          wbDbsBadgeLine(notifySource).trim() || null,
-          `📱 TG · <a href="tg://user?id=${ctx.from.id}">${tgDisplay}</a>`,
-        ],
-        next: "покупатель присылает ссылку на геймпасс — бот напомнит трижды",
-      });
-
-      const chatIds = [
-        ...ADMIN_IDS,
-        ...((process.env.TG_CHAT_ID ?? "").split(",").map((s) => s.trim()).filter((s) => s && !ADMIN_IDS.includes(s))),
-      ];
-      // Карточка активации — КОРЕНЬ ветки обычного WB-заказа: карточка выкупа
-      // придёт ответом на неё, а не вторым отдельным делом об одном коде.
-      const sent = await Promise.allSettled(
-        chatIds.map((id) => tgSend(id, notifyText))
-      );
-      if (provisionalOrderId) {
-        await recordOrderCardRoot(db, provisionalOrderId, Object.fromEntries(
-          chatIds.map((id, index) => {
-            const result = sent[index];
-            return [id, result.status === "fulfilled" ? tgMessageId(result.value) : null];
-          }),
-        ));
-      }
-    } catch (err) {
-      console.error("[TG] Text-entry admin notify error:", err);
-    }
+    await sendAdminNotice(...codeActivatedNotice({
+      channel: "TG", code: codeInput, amount: totalAmount, passPrice, buyer: userDisplay(ctx.from), source: await resolveWbOrderSource(db, wbCode.code),
+    }));
   }
 
   // ── Subscription gate (order already created above) ───────────────────────
@@ -4743,18 +4639,10 @@ async function submitReviewPhotoTg(bot: Telegraf, ctx: any, user: any, orderId: 
       });
     } catch (err) {
       console.error("[TG] sendAdminReviewCard failed:", err);
-      // Fallback: send plain alert + photo directly to each admin
-      for (const t of await adminTargets("reviews", { loud: true })) {
-        try {
-          await bot.telegram.sendMessage(t.chatId,
-            `⚠️ <b>Ошибка доставки карточки отзыва — требуется ручная проверка</b>\n\n` +
-            `👤 Юзер: ${userDisplay(ctx.from)}\n` +
-            `📦 Заказ: <code>${orderId}</code>`,
-            { parse_mode: "HTML", ...t.extra }
-          );
-          await bot.telegram.sendPhoto(t.chatId, fileId, t.extra);
-        } catch {}
-      }
+      await sendAdminNotice(...reviewByHandNotice({
+        channel: "TG", buyer: userDisplay(ctx.from), code: await orderCode(orderId),
+        why: "Карточка с кнопками не ушла, скриншот — в диалоге с ботом",
+      }));
     }
 }
 
@@ -5763,11 +5651,13 @@ export function registerCallbacks(bot: Telegraf): void {
               ? await db.user.findUnique({ where: { id: order.userId } })
               : null;
             if (user) await notifyUserCompleted(bot, user, orderId, order.amount, order.isDirectOrder ?? false);
-            await notifyAdminsRetailBuyout({
+            await noteBuyoutDone(db, {
+              from: "бот",
               wbCode: order.wbCode,
               gamepassId: gpId,
-              chargedPrice: result.price ?? info.priceInRobux,
-              donorName: purchaserUsername,
+              amount: order.amount,
+              charged: result.price ?? info.priceInRobux,
+              account: purchaserUsername,
               balance: result.balance,
             });
           }
@@ -6382,22 +6272,11 @@ export function registerCallbacks(bot: Telegraf): void {
         return;
       }
 
-      /* Цена пасса в карточке заявки — обязательна. Раньше здесь была голая
-         строка без неё, а богатая карточка `sendAdminIntentCard` с проверкой
-         цены не вызывалась ниоткуда: заявка с пассом не по номиналу выглядела
-         как обычная (DIR-39544969, 08.09.2026). */
-      const gpOk = Math.abs((flow.gamepassRobux ?? flow.passPrice!) - flow.passPrice!) <= 2;
-      const passLine = flow.parts && flow.parts.length > 1
-        ? `🧩 Набор: <b>${flow.parts.map((p) => p.amount).join(" + ")} R$</b> (${flow.parts.map((p) => `${p.price} R$`).join(", ")}) — каждая часть сверена`
-        : `🎫 Пасс: <b>${flow.gamepassRobux ?? "?"} R$</b>` + (gpOk ? ` (норма)` : ` ⚠️ <b>ожидалось ${flow.passPrice} R$</b>`);
-      await Promise.allSettled((await adminTargets("direct", { loud: !gpOk || !!accepted.ownerSwitchedFrom })).map((t) => tgSend(
-        t.chatId,
-        `🔷 <b>Новая заявка · клиент выбирает оплату</b>\n` +
-        `Канал: TG · Ник: <b>${escapeHtml(recipient)}</b> · ${flow.totalAmount} R$ · ${fmtRub(flow.rublePrice!)}\n` +
-        passLine +
-        (accepted.ownerSwitchedFrom ? `\n⚠️ Назван ${escapeHtml(accepted.ownerSwitchedFrom)}, пасс принадлежит ${escapeHtml(recipient)} — робуксы владельцу пасса` : ""),
-        t.extra,
-      )));
+      // Цена пасса в уведе обязательна: заявка с пассом не по номиналу выглядела как обычная (DIR-39544969, 08.09.2026).
+      await sendAdminNotice(...intentNotice({
+        channel: "TG", buyer: userDisplay(ctx.from), nick: recipient, totalAmount: flow.totalAmount!, rublePrice: flow.rublePrice!,
+        passPrice: flow.gamepassRobux, needPrice: flow.passPrice!, parts: flow.parts, ownerSwitchedFrom: accepted.ownerSwitchedFrom,
+      }));
 
       const receiptLine = dirUser.email
         ? `\n🧾 Чек: <b>${escapeHtml(dirUser.email)}</b>`
@@ -6443,9 +6322,7 @@ export function registerCallbacks(bot: Telegraf): void {
           ...Markup.inlineKeyboard([[Markup.button.callback("💎 Заказать снова", CB.startDirect)]]),
         });
       } catch { }
-      await Promise.allSettled(
-        (await adminTargets("direct", { loud: false })).map((t) => tgSend(t.chatId, `❌ Заявка ${escapeHtml(intent.robloxUsername)} · ${intent.totalAmount} R$ отменена покупателем.`, t.extra))
-      );
+      await sendAdminNotice(...intentCancelledNotice({ channel: "TG", buyer: userDisplay(ctx.from), nick: intent.robloxUsername, totalAmount: intent.totalAmount }));
       await ctx.answerCbQuery("Заявка отменена").catch(() => {});
       pendingDirectPaymentEmail.delete(ctx.from.id);
       return;
@@ -6513,16 +6390,7 @@ export function registerCallbacks(bot: Telegraf): void {
       } catch { }
       await ctx.answerCbQuery("Заказ отменён").catch(() => {});
 
-      // Notify admins
-      const tgDisplay = ctx.from.username ? `@${ctx.from.username}` : (ctx.from.first_name || "Пользователь");
-      const adminText =
-        `❌ <b>Заказ <code>${code}</code> отменён покупателем</b>\n` +
-        `👤 ${escapeHtml(tgDisplay)}\n` +
-        `💎 ${baseAmount} R$` +
-        (refund.reverted
-          ? `\n♻️ Возвращено: ${refund.bonusRobux} R$ бонуса, ${refund.discountKopecks / 100} ₽ скидки`
-          : "");
-      await Promise.allSettled((await adminTargets("direct", { loud: false })).map((t) => tgSend(t.chatId, adminText, t.extra)));
+      await sendAdminNotice(...directCancelledNotice({ channel: "TG", buyer: userDisplay(ctx.from), code, amount: baseAmount, refund }));
       return;
     }
 
@@ -6663,11 +6531,7 @@ export function registerCallbacks(bot: Telegraf): void {
           );
         } catch { }
       }
-      try { await ctx.editMessageText(
-        (ctx.callbackQuery.message && "text" in ctx.callbackQuery.message ? ctx.callbackQuery.message.text : "") +
-        `\n\n❌ Отменён — ${adminTag}`,
-        { parse_mode: "HTML" }
-      ); } catch { }
+      await appendToNotice(ctx, `❌ Отменён — ${adminTag}`);
       await ctx.answerCbQuery("Заказ отменён").catch(() => {});
       return;
     }

@@ -1,5 +1,6 @@
 import { sendTelegramMessage, sendTelegramMessageId } from "@/lib/telegram";
 import { adminTargets } from "../../../bots/shared/admin-route";
+import { goButton } from "../../../bots/shared/notice-buttons";
 import { vkDialogLink } from "../../../bots/shared/vk-links";
 import { formatAdminNotice, mskTime } from "../../../bots/shared/notify-format";
 import { codeComponents, formatRubKopecks } from "@/lib/codes-pricing";
@@ -62,7 +63,7 @@ export async function notifyCodeAdmins(input: {
     next: input.next,
   });
   const markup = input.issueButton
-    ? { reply_markup: { inline_keyboard: [[{ text: `🎟 Выдать ${supplierLabel(input.denomination) ?? `код ${input.denomination.toLocaleString("ru-RU")} R$`}`, callback_data: `${CODE_ISSUE_CB}:${input.orderPublicId}` }]] } }
+    ? { reply_markup: { inline_keyboard: [[goButton({ text: `🎟 Выдать ${supplierLabel(input.denomination) ?? `код ${input.denomination.toLocaleString("ru-RU")} R$`}`, callback_data: `${CODE_ISSUE_CB}:${input.orderPublicId}` })]] } }
     : {};
   try {
     // Своя тема «Коды» (16.11.2026). Её ещё нет (бот не перезапускался) — адресат

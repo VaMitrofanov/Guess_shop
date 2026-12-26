@@ -1,10 +1,12 @@
 /* ─────────────────────────────────────────────────────────────────────────────
-   📊 Сколько уведов ушло админам — по темам, за сутки (16.11.2026).
+   📊 Сколько уведов ушло админам — по темам и по видам, за сутки (16.11.2026).
 
    До этого посчитать шум было не по чему: логи контейнера живут только с
    последнего рестарта. Теперь:
-   - `tgSend` отмечает каждое НОВОЕ сообщение (правки не считаются) по ключу
-     `<chat>#<тема>` или `<chat>` для лички;
+   - каждая отправка (`tgSend`, `src/lib/telegram.ts`, карточки ИИ) отмечает
+     НОВОЕ сообщение (правки не считаются) по ключу `<chat>#<тема>` или `<chat>`
+     для лички — и по виду, то есть по заголовку: иначе видно, что в теме 40
+     уведов, но не видно, каких (25.12.2026);
    - склейка разговоров (`buyer-conversation-notice.ts`) отмечает, сколько
      сообщений покупателей легло правкой в уже открытый увед вместо нового;
    - раз в 10 минут счётчики дописываются в `WbSyncCursor` `admin-notice-stats`
@@ -21,6 +23,8 @@ const KEEP_DAYS = 8;
 export interface NoticeDay {
   /** `<chat>#<тема>` или `<chat>` → новых сообщений. */
   sent: Record<string, number>;
+  /** Заголовок уведа (`noticeKind`) → новых сообщений в беседе. */
+  kinds?: Record<string, number>;
   /** Сообщений покупателя, дописанных правкой в открытый увед. */
   merged: number;
   /** Уведов, поднятых заново (старый удалён). */
@@ -53,11 +57,32 @@ function ensureTimer(): void {
   timer.unref?.();
 }
 
+/** Вид уведа — его заголовок без значка и чисел: «WB · покупатель пишет». */
+export function noticeKind(html: string): string | null {
+  // «➕ <b>Имя</b> дописал» (карточки ИИ): жирным там имя покупателя, а не заголовок.
+  if (html.startsWith("➕")) return "покупатель дописал";
+  const title = /<b>(.*?)<\/b>/.exec(html.split("\n")[0])?.[1];
+  const kind = title?.replace(/<[^>]+>/g, "").replace(/[ ·×(]*\d[\d\s.,:]*\)?/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
+  return kind || null;
+}
+
+/** Беседа админов или личка админа — остальные чаты уведами не считаются. */
+function isAdminChat(chatId: string | number): boolean {
+  const id = String(chatId);
+  if (id.startsWith("-")) return true;
+  return (process.env.ADMIN_IDS ?? "").split(",").map((s) => s.trim()).includes(id);
+}
+
 /** Новое сообщение ушло в Telegram. */
-export function countNoticeSent(chatId: string | number, threadId?: unknown, now?: Date): void {
-  const key = typeof threadId === "number" ? `${chatId}#${threadId}` : String(chatId);
+export function countNoticeSent(chatId: string | number, threadId?: unknown, html = "", now?: Date): void {
+  if (!isAdminChat(chatId)) return;
+  const inTopic = typeof threadId === "number";
+  const key = inTopic ? `${chatId}#${threadId}` : String(chatId);
   const d = today(now);
   d.sent[key] = (d.sent[key] ?? 0) + 1;
+  // Копии в личку — те же уведы: по видам считаем только беседу.
+  const kind = inTopic ? noticeKind(html) : null;
+  if (kind) d.kinds = { ...d.kinds, [kind]: (d.kinds?.[kind] ?? 0) + 1 };
   ensureTimer();
 }
 
@@ -68,10 +93,19 @@ export function countConversation(result: "opened" | "appended" | "resurfaced" |
   ensureTimer();
 }
 
+function addCounts(into: Record<string, number> = {}, from: Record<string, number> = {}): Record<string, number> {
+  const sum = { ...into };
+  for (const [k, v] of Object.entries(from)) sum[k] = (sum[k] ?? 0) + v;
+  return sum;
+}
+
 function addDay(into: NoticeDay, from: NoticeDay): NoticeDay {
-  const sent = { ...into.sent };
-  for (const [k, v] of Object.entries(from.sent)) sent[k] = (sent[k] ?? 0) + v;
-  return { sent, merged: into.merged + from.merged, resurfaced: into.resurfaced + from.resurfaced };
+  return {
+    sent: addCounts(into.sent, from.sent),
+    kinds: addCounts(into.kinds, from.kinds),
+    merged: into.merged + from.merged,
+    resurfaced: into.resurfaced + from.resurfaced,
+  };
 }
 
 /** Дописать накопленное в базу и обнулить. Ошибка — счётчики вернутся в память. */

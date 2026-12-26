@@ -145,7 +145,7 @@ describe("Карточка ведёт заказ после активации �
     const text = sentText();
     expect(text).toContain("заморожен — не выкупать");
     expect(text).toContain("спор на WB");
-    expect(text).not.toContain("нажать «ВЫКУПЛЕНО»");
+    expect(text.split("\n")[0]).not.toContain("в очереди на выкуп");
   });
 
   it("без заказа на выкуп карточка остаётся прежней", async () => {
@@ -179,5 +179,73 @@ describe("renderDbsCard", () => {
     });
     expect(text).toContain("👤 Марина Б.");
     expect(text).not.toContain("новый клиент");
+  });
+});
+
+/**
+ * Когда карточка вообще появляется (26.12.2026). С 18.12 она заводилась 179 из
+ * 209 заказов: секунда между «доставка закрыта» и «код отправлен» считалась
+ * срочной, а «ждёт выкупа» повторяло карточку из «Сделать».
+ */
+describe("Живая карточка появляется, только когда нужен человек", () => {
+  const quiet = (over: Record<string, unknown> = {}) => ({ ...deliveryRow([]), adminCardMessages: null, ...over }) as never;
+  const buyout = (over: Record<string, unknown>) => ({
+    status: "PENDING", heldAt: null, heldReason: null, gamepassUrl: "https://www.roblox.com/game-pass/1",
+    pendingAt: at("05:00"), completedAt: null, splitGamepasses: [], ...over,
+  });
+  const shown = async (delivery: never, order: Record<string, unknown> | null = null) => {
+    await refreshDbsCard(fakeDb(delivery, order).db, "mp1");
+    return tgSend.mock.calls.length > 0;
+  };
+
+  it("штатный путь — тишина", async () => {
+    expect(await shown(quiet({ gateState: "SENT" }))).toBe(false);
+    expect(await shown(quiet({ gateState: "SENT" }), buyout({ status: "AWAITING_GAMEPASS", gamepassUrl: null }))).toBe(false);
+  });
+
+  it("«ждёт выкупа» — уже карточка в «Сделать», вторую не заводим", async () => {
+    expect(await shown(quiet(), buyout({}))).toBe(false);
+  });
+
+  it("доставка закрыта секунду назад, код вот-вот уйдёт — тишина", async () => {
+    expect(await shown(quiet({ gateState: "NOT_ISSUED", completedAt: new Date() }))).toBe(false);
+  });
+
+  it("доставка закрыта, а кода нет четверть часа — карточка", async () => {
+    expect(await shown(quiet({ gateState: "NOT_ISSUED", completedAt: new Date(Date.now() - 16 * 60_000) }))).toBe(true);
+    expect(sentText()).toContain("закрыт на WB, но гейт не выдан");
+  });
+
+  it("заморозка и ошибка выкупа — карточка", async () => {
+    expect(await shown(quiet(), buyout({ heldAt: at("06:00"), heldReason: "спор на WB" }))).toBe(true);
+    tgSend.mockClear();
+    expect(await shown(quiet(), buyout({ status: "ERROR" }))).toBe(true);
+  });
+
+  it("попросили отменить заказ — карточка: нужен код доставки", async () => {
+    expect(await shown(quiet({ completedAt: null, cancelRequestedAt: at("05:00") }))).toBe(true);
+  });
+
+  it("карточка кодов без номинала — ведут руками, это не ошибка каталога", async () => {
+    expect(await shown(quiet({ denominationSnapshot: null, vendorCode: "800code" }))).toBe(false);
+    expect(await shown(quiet({ denominationSnapshot: null, vendorCode: "robux-900" }))).toBe(true);
+    expect(sentText()).toContain("номинал не найден");
+  });
+
+  it("уже открытую ведём до конца, даже если дальше всё штатно", async () => {
+    await refreshDbsCard(fakeDb(deliveryRow([]), buyout({}) as never).db, "mp1");
+    expect(tgEdit).toHaveBeenCalledTimes(1);
+    expect(sentText()).toContain("в очереди на выкуп");
+  });
+});
+
+describe("dbsRef", () => {
+  it("знает обе карточки заказа: доставку в «Ленте» и «ждёт выкупа» в «Сделать»", async () => {
+    const { dbsRef } = await import("../wb-dbs-thread");
+    const db = {
+      wbMarketplaceOrder: { findUnique: async () => ({ ...deliveryRow([]), adminCardMessages: { "-100#3": 11 } }) },
+      orderEvent: { findFirst: async () => ({ payload: { "-100#7": 22 } }) },
+    } as never;
+    expect((await dbsRef(db, "mp1", "5674129925")).cardMessages).toEqual({ "-100#3": 11, "-100#7": 22 });
   });
 });

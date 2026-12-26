@@ -11,11 +11,14 @@ jest.mock("../../shared/db", () => ({
   },
 }));
 const sent: string[] = [];
-jest.mock("../../shared/admin-route", () => ({ adminTargets: jest.fn(async () => [{ chatId: 1, extra: {} }]) }));
-jest.mock("../../shared/notify", () => ({ tgSend: jest.fn(async (_c: unknown, html: string) => { sent.push(html); }) }));
+jest.mock("../../shared/admin-notice", () => ({ sendAdminNotice: jest.fn(async (...args: Parameters<typeof noticeText>) => {
+  sent.push(noticeText(args as never));
+  return 1;
+}) }));
 
 import { aiCanSpend, budgetLevel, isCreditError, isKeyError, noteAiError, noteAiOk, noteCreditError, noteKeyError, setAiBudget } from "../ai-budget";
 import { mskDay, recordUsage, spentTodayUsd } from "../ai-usage";
+import { noticeText } from "../../shared/testing/notice";
 
 describe("дневной лимит ИИ", () => {
   it("пороги 75 % и 100 %", () => {
@@ -44,7 +47,8 @@ describe("дневной лимит ИИ", () => {
     expect(await aiCanSpend()).toBe(false);
     expect(sent).toHaveLength(2);
     expect(sent[0]).toContain("из $2.00");
-    expect(sent[1]).toContain("Дневной лимит ИИ исчерпан");
+    expect(sent[0]).toMatch(/^🟠/);
+    expect(sent[1]).toMatch(/^🔴 <b>ПОДДЕРЖКА · лимит ИИ на сегодня исчерпан: \$2\.10 из \$2\.00/);
   });
 
   it("пустой баланс — одно сообщение, пополнили — «снова отвечает»", async () => {
@@ -56,7 +60,7 @@ describe("дневной лимит ИИ", () => {
     await noteAiOk();
     await noteAiOk();
     expect(sent).toHaveLength(2);
-    expect(sent[1]).toContain("снова отвечает");
+    expect(sent[1]).toMatch(/^🟢 <b>ПОДДЕРЖКА · ИИ-поддержка снова отвечает/);
   });
 
   it("ключ отключён (401) — одно сообщение с тем, что сделать; новый ключ — «снова отвечает»", async () => {

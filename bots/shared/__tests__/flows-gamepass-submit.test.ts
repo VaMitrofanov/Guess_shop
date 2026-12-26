@@ -18,7 +18,7 @@ jest.mock("../notify", () => ({
   tgSend: jest.fn(async () => ({ ok: true })),
   escapeHtml: (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"),
 }));
-jest.mock("../admin-route", () => ({ adminTargets: jest.fn(async () => [{ key: "a", chatId: "-100", extra: {}, group: true }]) }));
+jest.mock("../admin-notice", () => ({ sendAdminNotice: jest.fn(async () => 1) }));
 jest.mock("../admin", () => ({ ROBLOX_NICK_RE: /^[A-Za-z0-9_]{3,20}$/ }));
 jest.mock("../wb-order-source", () => ({ resolveWbOrderSource: jest.fn(async () => "WB") }));
 jest.mock("../order-status", () => ({ recordOrderMove: jest.fn(async () => undefined) }));
@@ -38,8 +38,8 @@ import {
 } from "../flows/gamepass-submit";
 import { flowPlainText, type FlowScreen } from "../flows/screen";
 import { getGamepassDetails } from "../roblox";
-import { adminTargets } from "../admin-route";
-import { tgSend } from "../notify";
+import { sendAdminNotice } from "../admin-notice";
+import { noticeText } from "../testing/notice";
 import { recordOrderMove } from "../order-status";
 import { auditGamepassSubmitted } from "../order-audit";
 
@@ -265,9 +265,11 @@ describe("сценарий: проверка пасса", () => {
     await submitGamepass(f.db, ch, { ...INPUT, parts });
     await new Promise((r) => setImmediate(r));
     expect(flowPlainText(shown[0].text)).toContain("ровно 2143 R$");
-    expect(adminTargets).toHaveBeenCalledWith("action", { loud: true });
-    expect((tgSend as jest.Mock).mock.calls[0][1]).toContain("РУЧНАЯ ПРОВЕРКА");
-    expect((tgSend as jest.Mock).mock.calls[0][1]).toContain("ВК");
+    const notice = (sendAdminNotice as jest.Mock).mock.calls[0];
+    expect(notice[0]).toMatchObject({ marker: "action", title: "пасс принят без проверки цены" });
+    expect(noticeText(notice)).toContain("ВК");
+    expect(noticeText(notice)).toContain("должен стоить <b>2143 R$</b>");
+    expect(notice[1]).toMatchObject({ code: "ABC1234", rows: [[{ copy_text: { text: "555" } }]] });
     expect(log).toEqual(["clear", "after"]);
   });
 

@@ -131,10 +131,7 @@ describe("исход отмены назван честно", () => {
     expect(sync).toContain('outcome = "already_delivered"');
   });
 
-  it("потраченные робуксы — срочно", () => {
-    expect(notify).toContain('outcome === "needs_human" || outcome === "already_delivered" ? "urgent"');
-  });
-
+  // Что из этого приходит уведом и какого цвета — `bots/shared/__tests__/dbs-notices.test.ts`.
   it("аннулирование названо в уведомлении, а не спрятано", () => {
     expect(notify).toContain("аннулирован");
   });

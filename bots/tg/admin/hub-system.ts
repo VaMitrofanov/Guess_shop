@@ -8,8 +8,7 @@
  */
 
 import { db } from "../../shared/db";
-import { tgSend } from "../../shared/notify";
-import { adminTargets } from "../../shared/admin-route";
+import { sendAdminNotice } from "../../shared/admin-notice";
 import { updateCursorJson, type CursorJsonDb } from "../../shared/cursor-json";
 import {
   fetchVdsinaForecast,
@@ -74,9 +73,7 @@ async function runHostingBillingCheck(now = new Date()): Promise<void> {
 
   let sent = false;
   if (alert) {
-    const targets = await adminTargets(alert.topic, { loud: alert.kind === "pay" });
-    const results = await Promise.allSettled(targets.map((t) => tgSend(t.chatId, alert.text, t.extra)));
-    sent = results.some((r) => r.status === "fulfilled");
+    sent = await sendAdminNotice(alert.notice, alert.opts) > 0;
   }
   // Увед не ушёл — день не помечаем: попробуем на следующей проверке.
   await updateCursorJson<HostingBillingState & Record<string, unknown>>(db as unknown as CursorJsonDb, HOSTING_BILLING_STREAM, (cur) =>
@@ -90,13 +87,18 @@ async function runHostingBillingCheck(now = new Date()): Promise<void> {
 
 let _dbSizeAlertAt = 0;
 
-async function runDbSizeCheck(): Promise<string | null> {
+async function runDbSizeCheck(): Promise<void> {
   const rows = await db.$queryRaw<Array<{ size_bytes: bigint }>>`SELECT pg_database_size(current_database()) AS size_bytes`;
   const sizeMB = Number(rows[0]?.size_bytes ?? 0) / (1024 ** 2);
   const limitMB = Number(process.env.DB_SIZE_ALERT_MB) || 10_240;
-  if (sizeMB <= limitMB || Date.now() - _dbSizeAlertAt < 24 * 3_600_000) return null;
+  if (sizeMB <= limitMB || Date.now() - _dbSizeAlertAt < 24 * 3_600_000) return;
   _dbSizeAlertAt = Date.now();
-  return `🐘 База: 💾 размер <b>${(sizeMB / 1024).toFixed(2)} ГБ</b> — больше порога ${(limitMB / 1024).toFixed(1)} ГБ`;
+  await sendAdminNotice({
+    marker: "action",
+    zone: "СИСТЕМА",
+    title: `база выросла до ${(sizeMB / 1024).toFixed(1)} ГБ`,
+    lines: [`Порог — ${(limitMB / 1024).toFixed(1)} ГБ: проверить, что разрослось, пока есть место на диске`],
+  });
 }
 
 // ── Фоновый монитор ──────────────────────────────────────────────────────────
@@ -104,12 +106,7 @@ async function runDbSizeCheck(): Promise<string | null> {
 async function runServerCheck(): Promise<void> {
   await runHostingBillingCheck().catch((e) => console.error("[hosting-billing]", e instanceof Error ? e.message : e));
 
-  const alert = await runDbSizeCheck().catch(() => null);
-  if (alert) {
-    const text = `🚨 <b>СЕРВЕРНЫЙ АЛЕРТ</b>\n━━━━━━━━━━━━━━━━\n${alert}`;
-    const targets = await adminTargets("system", { loud: true });
-    await Promise.allSettled(targets.map((t) => tgSend(t.chatId, text, t.extra)));
-  }
+  await runDbSizeCheck().catch((e) => console.error("[db-size]", e instanceof Error ? e.message : e));
 }
 
 /** Запустить фоновый монитор. Один раз при старте бота. */

@@ -11,6 +11,7 @@
    ───────────────────────────────────────────────────────────────────────── */
 
 import { GAMEPASS_WRITE, UNIVERSE_WRITE } from "./key-scopes";
+import { keyOriginWords, storedKeyOrigin } from "./key-origin";
 
 /** Человеческие названия исходов ключа — `/key_stats` в боте и блок «Ключ» в TWA. */
 export const KEY_RESULT_LABEL: Record<string, string> = {
@@ -41,6 +42,7 @@ export interface OrderKeyRow {
   lastResult: string | null;
   scopes: string[];
   introspectedAt: Date | null;
+  origin?: string | null;
   lastUsedAt: Date | null;
   createdAt: Date;
   createdPasses: number;
@@ -59,6 +61,8 @@ export interface OrderKeyView {
   matchesOrderNick: boolean | null;
   state: string;
   rights: { gamePass: boolean; universe: boolean; other: string[]; checkedAt: string | null } | null;
+  /** «по ссылке» / «вручную»; `null` — ключ старше ссылки или прав не знаем. */
+  how: string | null;
   sent: { via: string | null; at: string | null; saved: boolean };
   created: { gamepassId: string; price: number | null; universeId: string | null; at: string }[];
   attempts: { at: string; via: string; result: string; ok: boolean }[];
@@ -91,6 +95,7 @@ export function buildOrderKeyView(input: {
         checkedAt: key.introspectedAt ? key.introspectedAt.toISOString() : null,
       }
       : null,
+    how: key ? keyOriginWords(storedKeyOrigin(key)) : null,
     sent: {
       via: first ? VIA_LABEL[first.via] ?? first.via : null,
       at: (first?.createdAt ?? key?.createdAt)?.toISOString() ?? null,

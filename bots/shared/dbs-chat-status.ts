@@ -20,7 +20,7 @@
 
 import { WB_REPLY_CB, type WbReplyKind } from "./wb-reply-buttons";
 import { vkCommunityDialogUrl } from "./vk-links";
-import { twaStartappUrl } from "./admin-route";
+import { twaButton, type NoticeButton } from "./notice-buttons";
 import { heldLabel } from "./notify-format";
 
 export type DbsChatStage = "before_code" | "gate_sent" | "activated" | "closed";
@@ -40,7 +40,6 @@ export interface DbsChatStatus {
   contact: { tgUsername?: string | null; vkId?: string | null } | null;
 }
 
-type InlineButton = { text: string; callback_data?: string; url?: string };
 
 function escapeHtml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -156,12 +155,11 @@ export function buildDbsChatStatus(input: {
 }
 
 /** Кнопки под уведом «покупатель пишет» — по этапу. */
-export function dbsChatMarkup(wbOrderId: string, status: Pick<DbsChatStatus, "stage" | "code" | "contact"> | null): { inline_keyboard: InlineButton[][] } {
+export function dbsChatMarkup(wbOrderId: string, status: Pick<DbsChatStatus, "stage" | "code" | "contact"> | null): { inline_keyboard: NoticeButton[][] } {
   const cb = (k: WbReplyKind) => `${WB_REPLY_CB}:${k}:${wbOrderId}`;
-  const own: InlineButton = { text: "✍️ Ответ в WB", callback_data: cb("w") };
-  const twaUrl = twaStartappUrl(status?.code);
-  const twa: InlineButton | null = twaUrl ? { text: "📱 Открыть в TWA", url: twaUrl } : null;
-  const rows: InlineButton[][] = [];
+  const own: NoticeButton = { text: "✍️ Ответ в WB", callback_data: cb("w") };
+  const twa = twaButton(status?.code || wbOrderId);
+  const rows: NoticeButton[][] = [];
   switch (status?.stage ?? "before_code") {
     case "before_code":
       rows.push([{ text: "🔑 Пришлите код", callback_data: cb("c") }, { text: "🚚 Курьера нет", callback_data: cb("r") }]);

@@ -1,8 +1,9 @@
 import type { Telegraf } from "telegraf";
 import { db } from "../shared/db";
 import { ADMIN_IDS } from "../shared/admin";
+import { sendAdminNotice } from "../shared/admin-notice";
 import { adminTargets, adminTopicName } from "../shared/admin-route";
-import { formatAdminNotice, heldLabel, orderRef, orderStatusWord } from "../shared/notify-format";
+import { heldLabel, orderRef, orderStatusWord } from "../shared/notify-format";
 import { escapeHtml, tgEdit, tgMessageId, tgSend } from "../shared/notify";
 import { flagsOf, openFlags, type OrderFlag } from "../shared/order-flags";
 
@@ -89,7 +90,8 @@ function rosterText(orders: WatchedOrder[], topic: string): string {
   return `<b>${escapeHtml(topic)} · ${orders.length}</b>\n${lines.join("\n")}\n\n<i>Снять: /unwatch КОД</i>`;
 }
 
-const NOISE = new Set(["GUIDE_OPENED", "ORDER_PIN", "ADMIN_CARD_ROOT"]);
+/** Служебные записи: покупатель тут ни при чём. */
+const NOISE = new Set(["GUIDE_OPENED", "ORDER_PIN", "ADMIN_CARD_ROOT", "ADMIN_CARD_LIVE", "ADMIN_CARD_DONE", "MANUAL_BUY_LOCK", "BUYER_REASSURED_12H"]);
 const EVENT_WORD: Record<string, string> = {
   AUDIT_NICK_ENTERED: "ввёл ник",
   AUDIT_GAMEPASS_SUBMITTED: "прислал геймпасс",
@@ -98,6 +100,7 @@ const EVENT_WORD: Record<string, string> = {
   ORDER_STATUS_CHANGED: "статус заказа изменился",
   BOT_NO_PLACE_HELP: "показали инструкцию по плейсу",
   BOT_DEAD_END: "застрял в боте",
+  KEY_STEP_VIEWED: "открыл инструкцию по ключу",
   ROBUX_QUESTION_SELF_SERVED: "спросил, где робуксы",
 };
 
@@ -135,13 +138,12 @@ async function sweep(bot: Telegraf): Promise<void> {
     if (latest) state.seen[order.id] = latest.toISOString();
     else if (!state.seen[order.id]) state.seen[order.id] = new Date().toISOString();
     if (lines.length === 0) continue;
-    const text = formatAdminNotice({
+    await sendAdminNotice({
       marker: "waiting",
       zone: "ПОДДЕРЖКА",
       title: "под наблюдением — новое",
       lines: [orderRef({ code: order.wbCode, denomination: order.amount }, [order.heldAt ? heldLabel(order.heldReason) : orderStatusWord(order.status)]), ...lines.map((l) => l.text)],
-    });
-    await tgSend(group.chatId, text, { parse_mode: "HTML", ...group.extra });
+    }, { code: order.wbCode, topic: "watch", loud: true });
   }
 
   // Живой список — одно закреплённое сообщение, правится на месте.

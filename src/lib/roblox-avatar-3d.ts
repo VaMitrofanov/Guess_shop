@@ -1,8 +1,6 @@
 import "server-only";
 
-import { sendTelegramMessage } from "@/lib/telegram";
-import { adminTargets } from "../../bots/shared/admin-route";
-import { formatAdminNotice } from "../../bots/shared/notify-format";
+import { sendAdminNotice } from "../../bots/shared/admin-notice";
 
 /* 🧊 3D-персонаж в кабинете (19.11.2026, подготовка под служебную cookie).
 
@@ -89,18 +87,14 @@ function markDead(status: number) {
 }
 
 async function alertCookieDead(status: number) {
-  const token = process.env.TG_TOKEN;
-  const targets = await adminTargets("system", { loud: false });
-  if (!token || targets.length === 0) return;
-  const text = formatAdminNotice({
+  await sendAdminNotice({
     marker: "action",
     zone: "САЙТ",
     title: "3D-персонаж выключен — служебная cookie Roblox умерла",
     lines: [
-      `Roblox ответил ${status} на запрос 3D-модели. Кабинет показывает 2D, клиенты ничего не замечают.`,
-      "Причины: смена пароля, «выйти везде», защита Roblox (новая страна/IP).",
+      `Roblox ответил ${status} на запрос 3D-модели. Кабинет показывает 2D, клиенты ничего не замечают`,
+      "Причины: смена пароля, «выйти везде», защита Roblox (новая страна/IP)",
+      "Что сделать: зайти в служебный аккаунт, взять новую <code>.ROBLOSECURITY</code> → <code>ROBLOX_AVATAR_COOKIE</code> в Coolify (Web) → пересборка",
     ],
-    next: "зайти в служебный аккаунт, взять новую .ROBLOSECURITY → ROBLOX_AVATAR_COOKIE в Coolify (Web) → пересборка",
-  });
-  await Promise.allSettled(targets.map((t) => sendTelegramMessage(token, t.chatId, text, t.extra)));
+  }, { topic: "system", loud: false });
 }

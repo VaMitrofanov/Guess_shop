@@ -25,6 +25,8 @@ import type { Telegraf } from "telegraf";
 import { db } from "../shared/db";
 import { ADMIN_IDS } from "../shared/admin";
 import { escapeHtml, tgEdit } from "../shared/notify";
+import { goButton } from "../shared/notice-buttons";
+import { countNoticeSent } from "../shared/notice-stats";
 import { adminTargets } from "../shared/admin-route";
 import { heldLabel } from "../shared/notify-format";
 import { orNullAfter } from "../shared/or-null-after";
@@ -33,6 +35,7 @@ import { recordOperatorExample } from "../shared/support-ai-learn";
 import { CATEGORY_RU, HANDOFF_TEXT, type PaAiDecision } from "../shared/pa-ai-support";
 import { loadSupportCustomer } from "../shared/support-ai-context";
 import { askWorker } from "../shared/support-ai-decide";
+import { appendToNotice } from "./notice-edit";
 import { twaOrderRows } from "./twa-order-link";
 import { resetSupportModeCache, unansweredLast, type SupportAiMode, type SupportChannelKey } from "../shared/support-ai";
 import { supportAiCallsToday } from "./support-ai-direct";
@@ -145,7 +148,7 @@ function putDraft(id: string, d: { connId: string; chatId: number; text: string 
 
 function draftButtons(id: string, hasDraft: boolean) {
   return [[
-    ...(hasDraft ? [{ text: "📤 Отправить", callback_data: `paai:send:${id}` }] : []),
+    ...(hasDraft ? [goButton({ text: "📤 Отправить", callback_data: `paai:send:${id}` })] : []),
     { text: "✋ Сам отвечу", callback_data: `paai:own:${id}` },
   ]];
 }
@@ -540,6 +543,7 @@ export async function card(
         await tgEdit(todo.chatId, previous.id, html.slice(0, 4000), { reply_markup: { inline_keyboard: keyboard } })) return;
       const sent = await bot.telegram.sendMessage(todo.chatId, html.slice(0, 4000), { ...base, ...todo.extra }).catch(() => null);
       if (sent) {
+        countNoticeSent(todo.chatId, todo.extra.message_thread_id, html);
         if (peer) {
           for (const [id, item] of openCards) if (Date.now() - item.at >= HANDOFF_QUIET_MS) openCards.delete(id);
           openCards.set(peer, { chat: String(todo.chatId), id: sent.message_id, at: Date.now() });
@@ -663,8 +667,6 @@ export function registerPaAiAdmin(bot: Telegraf): void {
     const [, act, id] = ctx.match;
     const who = ctx.from?.username ? `@${ctx.from.username}` : ctx.from?.first_name ?? "админ";
     const draft = drafts.get(id);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const original = ((ctx.callbackQuery?.message as any)?.text ?? "") as string;
     if (act === "send" && staleDrafts.has(id)) {
       await ctx.answerCbQuery("Покупатель дописал после этой карточки — ниже карточка «➕ дописал» со свежим ответом", { show_alert: true }).catch(() => undefined);
       return;
@@ -673,7 +675,7 @@ export function registerPaAiAdmin(bot: Telegraf): void {
       ownedDrafts.add(id);
       if (ownedDrafts.size > 1000) ownedDrafts.delete(ownedDrafts.values().next().value as string);
       await ctx.answerCbQuery("Ок, бот в этом чате молчит").catch(() => undefined);
-      await ctx.editMessageText(`${escapeHtml(original).slice(0, 3500)}\n\n✋ Отвечает ${escapeHtml(who)}`, { parse_mode: "HTML" }).catch(() => undefined);
+      await appendToNotice(ctx, `✋ Отвечает ${who}`);
       return;
     }
     if (!draft) {

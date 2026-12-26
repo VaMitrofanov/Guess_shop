@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
-import { sendTelegramMessage } from "@/lib/telegram";
-import { adminTargets, chronicleInChat, groupSafeMarkup, replyToRootFor } from "../../../../../bots/shared/admin-route";
+import { sendAdminNotice } from "../../../../../bots/shared/admin-notice";
+import { chronicleInChat } from "../../../../../bots/shared/admin-route";
 import {
-  placeHelpAdminText,
+  placeHelpNotice,
   recordPlaceHelp,
   shouldNotifyPlaceHelp,
   type PlaceHelpClient,
@@ -48,9 +48,7 @@ export async function POST(request: Request) {
 
   // «Застрял на плейсе» — хроника, в беседы с 30.11.2026 не пишется (chronicleInChat).
   if (chronicleInChat() && shouldNotifyPlaceHelp(`site:${code ?? ip}`)) {
-    const token = process.env.TG_TOKEN ?? "";
-    const text = placeHelpAdminText(shown);
-    if (token) await Promise.allSettled((await adminTargets("action", { loud: true })).map((t) => sendTelegramMessage(token, t.chatId, text, t.extra)));
+    await sendAdminNotice(placeHelpNotice(shown), { code });
   }
   return NextResponse.json({ ok: true });
 }

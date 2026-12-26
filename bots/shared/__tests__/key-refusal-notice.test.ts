@@ -4,12 +4,13 @@ jest.mock("../notify", () => {
 });
 jest.mock("../admin-route", () => {
   const actual = jest.requireActual("../admin-route");
-  return { ...actual, adminTargetsForNotice: jest.fn(async () => [{ chatId: "-100", key: "-100#7", extra: {} }]) };
+  return { ...actual, adminTargets: jest.fn(async () => [{ chatId: "-100", key: "-100#7", extra: {} }]) };
 });
 jest.mock("../order-thread", () => ({ orderThreadRoots: jest.fn(async () => null) }));
 
 import { tgSend } from "../notify";
-import { KEY_REFUSAL_STREAK, keyRefusalText, refusalStreak, watchKeyRefusals } from "../key-refusal-notice";
+import { KEY_REFUSAL_STREAK, keyRefusalNotice, refusalStreak, watchKeyRefusals } from "../key-refusal-notice";
+import { noticeText, telegramHtmlErrors } from "../testing/notice";
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 13, 15, min));
 const row = (result: string, min: number) => ({ result, createdAt: at(min) });
@@ -40,11 +41,12 @@ describe("серия одинаковых отказов ключа", () => {
   });
 
   it("увед: задача в «Нужно действие», понятная причина, без голых <>", () => {
-    const text = keyRefusalText({
+    const text = noticeText([keyRefusalNotice({
       via: "vk-bot", code: "RPYW7XB", denomination: 500, nick: "Maca<3456790>",
       streak: { result: "scope_wrong_universe", first: at(0), last: at(44) },
       snapshotLine: "🧾 Maca3456790 ✓ → игры нет → пасса нет → ключ 1/2 → ВК",
-    });
+    })]);
+    expect(telegramHtmlErrors(text)).toEqual([]);
     expect(text).toContain("ключ не выходит");
     expect(text).toContain("не та строка universe");
     expect(text).toContain("44 мин");

@@ -18,7 +18,7 @@ const CODE_RE = /^[A-Z0-9-]{5,16}$/;
 
 const KEY_SELECT = {
   id: true, robloxUsername: true, state: true, lastResult: true, scopes: true,
-  introspectedAt: true, lastUsedAt: true, createdAt: true, createdPasses: true, lastOrderId: true,
+  introspectedAt: true, origin: true, lastUsedAt: true, createdAt: true, createdPasses: true, lastOrderId: true,
 } as const;
 
 async function loadOrder(code: string) {

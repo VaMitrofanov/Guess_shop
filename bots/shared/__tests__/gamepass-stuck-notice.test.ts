@@ -1,5 +1,6 @@
 /** «Застрял на геймпассе» — только на третьей попытке (17.11.2026). */
-import { GAMEPASS_STUCK_AFTER, clearGamepassFails, gamepassStuckText, noteGamepassFail, resetGamepassFails } from "../gamepass-stuck-notice";
+import { GAMEPASS_STUCK_AFTER, clearGamepassFails, gamepassStuckNotice, noteGamepassFail, resetGamepassFails } from "../gamepass-stuck-notice";
+import { noticeText } from "../testing/notice";
 
 const fail = (detail = "цена 1000 вместо 1429") => ({ reason: "pass_price" as const, detail, passId: "1907029789" });
 
@@ -27,14 +28,14 @@ describe("gamepass-stuck-notice", () => {
 
   it("общий язык уведов, причины без повторов", () => {
     const at = 0;
-    const text = gamepassStuckText({
+    const text = noticeText([gamepassStuckNotice({
       via: "tg-bot", wbCode: "HZ8AJ72", denomination: 1000, buyerHtml: "@user",
       attempts: [{ ...fail("не в продаже"), at }, { ...fail(), at }, { ...fail(), at }],
-    });
-    expect(text.replace(/\u00a0/g, " ")).toBe([
+    })]);
+    expect(text).toBe([
       "🟡 <b>ПОДДЕРЖКА · застрял на геймпассе</b>",
       "<code>HZ8AJ72</code> · <b>1 000 R$</b> · @user · TG",
-      "🎫 <code>1907029789</code> · 3 попытки: не в продаже; цена 1000 вместо 1429",
+      '🎫 <a href="https://www.roblox.com/game-pass/1907029789">1907029789</a> · 3 попытки: не в продаже; цена 1000 вместо 1429',
     ].join("\n"));
   });
 });

@@ -702,6 +702,12 @@ payload и тексты ошибок не сохраняются. Client endpoin
   (`keyResultData`).
 - `RobloxApiKey.scopes String[]` и `introspectedAt` — права ключа по ответу Roblox
   (`game-pass:write`, `universe:write`, …); пусто — права ещё не читали.
+- `RobloxApiKey.origin` (миграция `20261225_key_origin`) — как сделан ключ: `link` — по нашей ссылке,
+  `manual` — вручную, пусто — ключ старше ссылки или прав не знаем. Пишется один раз
+  ([правило](../blocks/gamepass-key.md)). Миграция разметила и ключи, пришедшие после выхода ссылки.
+- События заказа `ADMIN_CARD_LIVE` / `ADMIN_CARD_DONE` (`OrderEvent`, без миграции) — карточка «ждёт выкупа» в
+  беседе: где лежит сообщение, из чего собрано и что на нём сейчас; одно на заказ
+  ([уведы](../blocks/admin-notices.md)).
 - `RobloxCreatedUniverse` (`robloxUserId`, `universeId` unique, `rootPlaceId`, `createdAt`;
   индекс `robloxUserId, createdAt`) — игра, созданная ключом. Перед созданием новой игры бот ищет
   здесь свою за 24 ч.

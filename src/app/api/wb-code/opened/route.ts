@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { GUIDE_OPENED_EVENT } from "@/lib/buyer-journey";
+import { KEY_FORM_STAGE, KEY_STEP_VIEWED_EVENT } from "../../../../../bots/shared/key-origin";
 
 /**
  * Покупатель открыл свою личную ссылку на инструкцию (28.10.2026).
@@ -14,14 +15,15 @@ import { GUIDE_OPENED_EVENT } from "@/lib/buyer-journey";
 const STAGES = new Set(["key", "passid", "place", "sale"]);
 /**
  * Шаги выпуска ключа (11.12.2026, ревью пути клиента): на каком шаге из пяти
- * человек бросает. `key-link` — экран со ссылкой на готовую форму, `key-1…5` —
- * шаги руками, `key-field` — дошёл до поля ключа. С 25.12.2026 шаги те же,
+ * человек бросает. `key-link` — экран со ссылкой на готовую форму, `key-form` —
+ * открыл форму или скопировал ссылку, `key-1…5` — шаги руками, `key-field` —
+ * дошёл до поля ключа. По ним же `key-origin.ts` отличает ключ по ссылке от
+ * сделанного вручную. С 25.12.2026 шаги те же,
  * что в ботах (`keyCreateSteps`): 3 — первое право, 4 — второе, 5 — сохранить;
  * до этого 3 было именем ключа, 4 — обоими правами. Свой рейт-лимит: шаги
  * листают быстро, и общий (раз в минуту) съел бы их.
  */
-const KEY_STEPS = new Set(["key-link", "key-1", "key-2", "key-3", "key-4", "key-5", "key-field"]);
-const KEY_STEP_VIEWED_EVENT = "KEY_STEP_VIEWED";
+const KEY_STEPS = new Set(["key-link", KEY_FORM_STAGE, "key-1", "key-2", "key-3", "key-4", "key-5", "key-field"]);
 
 export async function POST(request: Request) {
   const ip = clientIp(request);
@@ -44,7 +46,9 @@ export async function POST(request: Request) {
       select: { id: true },
     });
     if (order) {
-      const bucket = Math.floor(Date.now() / 3_600_000);
+      // Форму могут открыть, уйти в шаги руками и вернуться: важен последний раз,
+      // поэтому она отмечается раз в минуту, остальное — раз в час.
+      const bucket = Math.floor(Date.now() / (stage === KEY_FORM_STAGE ? 60_000 : 3_600_000));
       // Шаги ключа — своё событие: «Путь покупателя» в карточке их не показывает
       // (шесть строк «открыл инструкцию» подряд — шум), а разбор воронки читает.
       await prisma.orderEvent.create({

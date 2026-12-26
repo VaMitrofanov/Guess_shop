@@ -1,5 +1,7 @@
+import { sendAdminNotice } from "./admin-notice";
 import { db } from "./db";
-import { tgSend } from "./notify";
+import { formatAdminNotice, type AdminNotice } from "./notify-format";
+import { paymentWorkerNotice } from "./payment-worker-notices";
 import { PAYMENT_OUTBOX_SERVICE_KEY } from "./worker-heartbeat";
 
 const BACKLOG_SERVICE_KEY = "payment-outbox-backlog";
@@ -7,15 +9,6 @@ const STALE_MS = 5 * 60_000;
 const BACKLOG_MS = 10 * 60_000;
 const REPEAT_MS = 60 * 60_000;
 const CHECK_MS = 60_000;
-
-function adminRecipients() {
-  return [...new Set(
-    (process.env.ADMIN_IDS ?? process.env.TG_CHAT_ID ?? "")
-      .split(",")
-      .map((id) => id.trim())
-      .filter(Boolean),
-  )];
-}
 
 type WorkerAlertKind = "worker_stale" | "worker_recovered" | "backlog_stale" | "backlog_recovered";
 
@@ -38,13 +31,9 @@ async function webEmailFallback(kind: WorkerAlertKind, text: string) {
   }
 }
 
-async function fanout(kind: WorkerAlertKind, text: string) {
-  const recipients = adminRecipients();
-  if (process.env.TG_TOKEN && recipients.length > 0) {
-    const results = await Promise.all(recipients.map((id) => tgSend(id, text)));
-    if (results.some((result) => result.ok === true || Boolean(result.result))) return true;
-  }
-  return webEmailFallback(kind, text);
+/** Беседа админов, а Telegram не принял — письмо через сайт. */
+async function fanout(kind: WorkerAlertKind, notice: AdminNotice) {
+  return await sendAdminNotice(notice) > 0 || webEmailFallback(kind, formatAdminNotice(notice));
 }
 
 async function inspectHeartbeat(now: Date) {
@@ -60,7 +49,7 @@ async function inspectHeartbeat(now: Date) {
         data: { status: "HEALTHY" },
       });
       if (claimed.count === 1) {
-        const delivered = await fanout("worker_recovered", "✅ <b>PAYMENT WORKER ВОССТАНОВЛЕН</b>\nHeartbeat Telegram/outbox снова поступает.");
+        const delivered = await fanout("worker_recovered", paymentWorkerNotice.recovered());
         if (!delivered) {
           await db.serviceHeartbeat.updateMany({
             where: { serviceKey: row.serviceKey, status: "HEALTHY" },
@@ -92,7 +81,7 @@ async function inspectHeartbeat(now: Date) {
   if (claimed.count !== 1) return;
 
   const minutes = Math.max(5, Math.floor((now.getTime() - row.lastSeenAt.getTime()) / 60_000));
-  const delivered = await fanout("worker_stale", `🚨 <b>PAYMENT WORKER ОСТАНОВЛЕН</b>\nНет heartbeat Telegram/outbox уже ${minutes} мин. Проверьте TG-процесс; webhook сохраняются, но уведомления задерживаются.`);
+  const delivered = await fanout("worker_stale", paymentWorkerNotice.stale(minutes));
   if (!delivered) {
     await db.serviceHeartbeat.updateMany({
       where: { serviceKey: row.serviceKey, lastAlertAt: now },
@@ -118,7 +107,7 @@ async function inspectBacklog(now: Date) {
         where: { serviceKey: BACKLOG_SERVICE_KEY, status: "STALE" },
         data: { status: "HEALTHY" },
       });
-      if (claimed.count === 1 && !await fanout("backlog_recovered", "✅ <b>PAYMENT OUTBOX РАЗОБРАН</b>\nПросроченных PENDING-сообщений больше нет.")) {
+      if (claimed.count === 1 && !await fanout("backlog_recovered", paymentWorkerNotice.backlogCleared())) {
         await db.serviceHeartbeat.updateMany({
           where: { serviceKey: BACKLOG_SERVICE_KEY, status: "HEALTHY" },
           data: { status: "STALE" },
@@ -139,7 +128,7 @@ async function inspectBacklog(now: Date) {
     },
     data: { status: "STALE", lastAlertAt: now },
   });
-  if (claimed.count === 1 && !await fanout("backlog_stale", `🚨 <b>PAYMENT OUTBOX ЗАСТРЯЛ</b>\nСообщений PENDING старше 10 минут: ${overdue}. Требуется проверка.`)) {
+  if (claimed.count === 1 && !await fanout("backlog_stale", paymentWorkerNotice.backlog(overdue))) {
     await db.serviceHeartbeat.updateMany({
       where: { serviceKey: BACKLOG_SERVICE_KEY, lastAlertAt: now },
       data: { lastAlertAt: null },

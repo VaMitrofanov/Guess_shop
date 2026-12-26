@@ -20,9 +20,7 @@ jest.mock("../notify", () => ({
   escapeHtml: (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"),
   stripHtml: (s: string) => s.replace(/<[^>]+>/g, ""),
 }));
-jest.mock("../admin-route", () => ({
-  adminTargets: jest.fn(async () => [{ key: "a", chatId: "-100", extra: { message_thread_id: 7 }, group: true }]),
-}));
+jest.mock("../admin-notice", () => ({ sendAdminNotice: jest.fn(async () => 1) }));
 jest.mock("../cross-platform-claim", () => {
   const actual = jest.requireActual("../cross-platform-claim");
   return { ...actual, linkClaimantToCodeOwner: jest.fn(async () => undefined) };
@@ -30,10 +28,12 @@ jest.mock("../cross-platform-claim", () => {
 
 import { settleForeignCodeClaim, type CodeClaimChannel, type CodeClaimDb } from "../flows/code-claim";
 import { linkClaimantToCodeOwner } from "../cross-platform-claim";
+import { sendAdminNotice } from "../admin-notice";
 import { tgSend, vkCanReceive, vkSend } from "../notify";
 import type { FlowScreen } from "../flows/screen";
 
 const tgSendMock = tgSend as jest.Mock;
+const adminMock = sendAdminNotice as jest.Mock;
 const vkSendMock = vkSend as jest.Mock;
 const vkCanReceiveMock = vkCanReceive as jest.Mock;
 const linkMock = linkClaimantToCodeOwner as jest.Mock;
@@ -76,6 +76,7 @@ const VK_OWNER: Owner = { id: "own-vk", tgId: null, vkId: "333", name: "Софи
 
 beforeEach(() => {
   tgSendMock.mockClear();
+  adminMock.mockClear();
   vkSendMock.mockClear();
   linkMock.mockClear();
   vkCanReceiveMock.mockReset();
@@ -109,8 +110,9 @@ describe("чужой код — один сценарий", () => {
     await new Promise((r) => setImmediate(r));
     expect(shown[0].support).toEqual({ label: "💬 Оспорить — написать нам", reason: "code_claimed", hurdle: true });
     expect(remembered).toEqual(["CONF002", "CONF002"]);
-    expect(tgSendMock).toHaveBeenCalledTimes(1);
-    expect(tgSendMock.mock.calls[0][0]).toBe("-100");
+    expect(tgSendMock).not.toHaveBeenCalled();
+    expect(adminMock).toHaveBeenCalledTimes(1);
+    expect(adminMock.mock.calls[0]).toEqual([expect.objectContaining({ marker: "urgent", title: "код активируют вторым аккаунтом" }), { code: "CONF002" }]);
   });
 
   it("владелец достижим: предъявитель заводится, вопрос уходит владельцу в TG, человеку — «ждём»", async () => {

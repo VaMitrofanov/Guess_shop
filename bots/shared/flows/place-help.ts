@@ -10,9 +10,9 @@
    ───────────────────────────────────────────────────────────────────────── */
 
 import type { PrismaClient } from "@prisma/client";
-import { adminTargets, chronicleInChat } from "../admin-route";
-import { placeHelpAdminText, recordPlaceHelp, shouldNotifyPlaceHelp, type PlaceHelpClient } from "../no-place-notice";
-import { tgSend } from "../notify";
+import { sendAdminNotice } from "../admin-notice";
+import { chronicleInChat } from "../admin-route";
+import { placeHelpNotice, recordPlaceHelp, shouldNotifyPlaceHelp, type PlaceHelpClient } from "../no-place-notice";
 import type { KeyPending } from "./stray-key";
 import type { FlowVia } from "./screen";
 
@@ -36,10 +36,7 @@ export async function sendPlaceHelp(
   const shown = { via: ch.via, verdict, ...info, buyer: ch.buyer };
   void recordPlaceHelp(db as unknown as PlaceHelpClient, shown);
   if (chronicleInChat() && shouldNotifyPlaceHelp(ch.userKey)) {
-    const card = placeHelpAdminText(shown);
-    void adminTargets("action", { loud: true })
-      .then((targets) => Promise.allSettled(targets.map((t) => tgSend(t.chatId, card, t.extra))))
-      .catch(() => undefined);
+    void sendAdminNotice(placeHelpNotice(shown), { code: info.wbCode });
   }
   if (info.wbCode && info.nick && info.denomination && !ch.awaitingKey()) {
     ch.awaitKey({ wbCode: info.wbCode, denomination: info.denomination, nick: info.nick });

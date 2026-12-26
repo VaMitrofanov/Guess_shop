@@ -3,21 +3,18 @@ import {
   formatAdminNotice,
   mskTime,
   orderRef,
+  orderStatusWord,
+  passRef,
   type AdminNotice,
   type NoticeMarker,
 } from "./notify-format";
 import type { AutoReceiveSkip } from "./wb-delivery-sync";
-import { adminTargets, adminTargetsForNotice, replyToRootFor, twaStartappUrl } from "./admin-route";
+import { sendAdminNotice } from "./admin-notice";
+import { adminTargets, adminTargetsForNotice, chronicleInChat, replyToRootFor } from "./admin-route";
 import { noteAdminReply, noteBuyerMessage } from "./buyer-conversation-notice";
+import { goButton, noticeMarkup, type NoticeButton } from "./notice-buttons";
 import { rememberWbReplyMessage, wbReplyMarkup } from "./wb-reply-buttons";
 import { dbsChatMarkup, loadDbsChatStatus, type DbsChatStatus, type DbsChatTone } from "./dbs-chat-status";
-
-const ADMIN_IDS: string[] = [...new Set(
-  (process.env.ADMIN_IDS ?? process.env.TG_CHAT_ID ?? "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean),
-)];
 
 /**
  * Всё, что нужно сообщению, чтобы выглядеть частью того же заказа, что и живая
@@ -37,45 +34,17 @@ export type DbsRef = {
   cardMessages?: Record<string, number> | null;
 };
 
-/**
- * Сообщение о заказе уходит ответом на его живую карточку: Telegram рисует
- * цитату сверху, и три сообщения об одном заказе перестают читаться как три
- * разных дела, а тап по цитате прыгает на карточку.
- *
- * `allow_sending_without_reply` обязателен: карточку могли удалить или
- * переслать заново (`pushDbsCard` так и делает, когда Telegram отказался
- * редактировать), и на исчезнувший корень Telegram ответил бы отказом —
- * уведомление о деньгах не имеет права потеряться из-за оформления.
- */
-function threadTo(ref: DbsRef | null | undefined, adminId: string): Record<string, unknown> {
-  const rootId = ref?.cardMessages?.[adminId];
-  return rootId ? { reply_to_message_id: rootId, allow_sending_without_reply: true } : {};
-}
-
 /** Шапка заказа для сообщения — тот же формат, что и в живой карточке. */
 function refLine(ref: DbsRef, extra?: Array<string | null | undefined | false>): string {
   return orderRef(ref, extra);
 }
 
-type InlineButton = { text: string; callback_data: string };
+/** По чему TWA открывает заказ: код, а пока его нет — номер WB. */
+const twaKey = (code: string | null | undefined, wbOrderId: string | null | undefined): string | null => code || wbOrderId || null;
 
-function broadcast(notice: AdminNotice, ref?: DbsRef | null, extraRow?: InlineButton[]) {
-  const text = formatAdminNotice(notice);
-  // Провал доставки обязан быть слышен: раньше ответ Telegram не читался, и
-  // потерянное уведомление не оставляло следа (разбор 27.09).
-  void adminTargetsForNotice(notice).then((targets) => Promise.allSettled(targets.map(async (t) => {
-    // 📱 У каждого уведа о заказе — «Открыть в TWA» (16.11.2026).
-    const twaUrl = twaStartappUrl(ref?.code);
-    const rows: Array<Array<InlineButton | { text: string; url: string }>> = [];
-    if (extraRow?.length) rows.push(extraRow);
-    if (twaUrl) rows.push([{ text: "📱 Открыть в TWA", url: twaUrl }]);
-    const markup = rows.length ? { reply_markup: { inline_keyboard: rows } } : {};
-    const reply = await tgSend(t.chatId, text, { parse_mode: "HTML", ...markup, ...replyToRootFor(ref?.cardMessages, t), ...t.extra });
-    if (reply?.ok !== true) {
-      console.warn(`[dbs-notify] «${notice.title}» не доставлено chat_id=${t.chatId}: ${JSON.stringify(reply).slice(0, 200)}`);
-    }
-  }).map((p) => p.catch((err) =>
-    console.warn(`[dbs-notify] «${notice.title}» упало: ${err instanceof Error ? err.message : err}`)))));
+/** Увед о заказе DBS: ответом на его карточку, с «Открыть в TWA» (`admin-notice.ts`). */
+function broadcast(notice: AdminNotice, ref?: DbsRef | null, row: NoticeButton[] = []) {
+  void sendAdminNotice(notice, { code: twaKey(ref?.code, ref?.wbOrderId), roots: ref?.cardMessages, rows: [row] });
 }
 
 // Отдельных сообщений на «заказ принят», «ушёл автозапрос», «доставка закрыта»
@@ -143,11 +112,11 @@ export function noteDbsAdminReply(wbOrderId: string, actor: string, what: string
   return noteAdminReply(`dbs:${wbOrderId}`, actor, what).catch(() => false);
 }
 
-/** ИИ в чате WB передал вопрос человеку — с сутью и готовым черновиком. */
 /** Префикс кнопки «📤 Отправить» ответа ИИ в чат WB (27.11.2026); дальше — `wbEventId`. */
 export { WB_AI_SEND_CB } from "./wb-ai-cards";
 import { WB_AI_SEND_CB } from "./wb-ai-cards";
 
+/** ИИ в чате WB передал вопрос человеку — с сутью и готовым ответом. */
 export function notifyDbsAiEscalation(ref: DbsRef, input: { text: string; summary: string; draft: string; category: string; sendKey?: string }, who: string[] = []) {
   broadcast({
     marker: "action",
@@ -161,8 +130,7 @@ export function notifyDbsAiEscalation(ref: DbsRef, input: { text: string; summar
       // Владелец 27.11.2026: не «черновик», а ответ воркера — подошёл, жмёте «Отправить».
       input.draft ? `🤖 Ответ: ${escapeHtml(input.draft.slice(0, 1200))}` : null,
     ],
-    next: input.draft && input.sendKey ? "подошёл ответ — «📤 Отправить», нет — ответьте сами" : "ответить из консоли DBS или из кабинета WB",
-  }, ref, input.draft && input.sendKey ? [{ text: "📤 Отправить", callback_data: `${WB_AI_SEND_CB}${input.sendKey}`.slice(0, 64) }] : undefined);
+  }, ref, input.draft && input.sendKey ? [goButton({ text: "📤 Отправить", callback_data: `${WB_AI_SEND_CB}${input.sendKey}`.slice(0, 64) })] : []);
 }
 
 /** Новые находки сверки денег WB с выдачей — одним сообщением на проход. */
@@ -244,7 +212,7 @@ export function notifyWbBuyerClaim(input: {
   buyerName: string | null;
   reason: string | null;
   hold?: ClaimHoldOutcome;
-  /** Чем найти заявку в кабинете WB: номер заявки, артикул, даты, цена (`claimSearchLines`). */
+  /** Чем найти заявку в кабинете WB: номер заявки, артикул, даты, цена (`claimSearchLines`), уже HTML. */
   search?: string[];
   /** Кто это: TG/ВК, ник Roblox, прошлые заказы (`identityLinesFor`). */
   who?: string[];
@@ -262,7 +230,7 @@ export function notifyWbBuyerClaim(input: {
     lines: [
       refLine(ref),
       input.reason ? `💬 <i>${escapeHtml(input.reason)}</i>` : null,
-      ...(input.who ?? []),
+      ...(input.who ?? []).map((line) => escapeHtml(line)),
       ...(input.search?.length ? ["", "🔎 <b>Найти в кабинете WB</b> (Возвраты → Заявки покупателей):", ...input.search] : []),
       claimHoldLine(input.hold),
     ],
@@ -378,9 +346,6 @@ export function notifyBuyoutGateReviewDeleted(input: {
         ? "🔓 Заморозку гейта снял сам гейт, на заказе пометка «🗑 Был плохой отзыв, удалён»"
         : "❄️ Заморозку ставил не гейт — снимать или нет, решает человек",
     ],
-    next: input.released
-      ? "выкупать можно; перед выкупом бот покажет пометку"
-      : "проверить карточку и решить, размораживать ли",
   }, ref);
 }
 
@@ -406,8 +371,13 @@ type WbCancellationFacts = {
   completedAt?: Date | null;
 };
 
-/** A WB cancellation is never routine: the buyer's money went back, and
- * whatever we opened on the back of that order has to stop. */
+/**
+ * Заказ отменён на WB: деньги вернулись покупателю.
+ *
+ * Зовём, только если автоматика не справилась: робуксы уже ушли, выкуп в
+ * работе или код отменённого заказа остался рабочим. Остальное закрывается само
+ * и видно в карточке заказа — за 60 дней это 193 отмены из 196 (26.12.2026).
+ */
 export function notifyDbsOrderCancelled(
   ref: DbsRef,
   wbStatus: string,
@@ -415,47 +385,31 @@ export function notifyDbsOrderCancelled(
   outcome: WbCancellationOutcome,
   facts: WbCancellationFacts = {},
 ) {
-  const activationCode = ref.code ?? null;
-  const code = activationCode ? `<code>${escapeHtml(activationCode)}</code>` : "—";
-  /* Аннулирование — единственная часть отмены, которую человек мог бы забыть
-     сделать руками, поэтому оно названо прямо, а не спрятано в «ничего не
-     нужно». */
-  const revokedTail = facts.revoked ? ` Код ${code} аннулирован — предъявить его больше нельзя.` : "";
-  const next = (() => {
-    switch (outcome) {
-      case "already_delivered": {
-        const spent = facts.amount ? ` (${facts.amount} R$` + (facts.completedAt ? `, выкуп ${mskTime(facts.completedAt)}` : "") + ")" : "";
-        return `<b>робуксы уже выданы</b>${spent} — деньги вернулись покупателю.`
-          + " Оспорить заявку в кабинете WB: выдача подтверждена";
-      }
-      case "rejected":
-        return `выкуп ${code} закрыт автоматически (был ${escapeHtml(internalStatus ?? "—")}) — делать ничего не нужно.${revokedTail}`;
-      case "already_rejected":
-        return `выкуп ${code} был закрыт и раньше — делать ничего не нужно.${revokedTail}`;
-      case "needs_human":
-        return `<b>разобрать вручную во вкладке «Заказы»</b>: выкуп ${code} в статусе <b>${escapeHtml(internalStatus ?? "—")}</b>, робуксы могли уйти`;
-      default:
-        if (!activationCode) return "гейт не выпускался — делать ничего не нужно";
-        return `гейт ${code} выдан и не активирован.${revokedTail || " <b>Код остался рабочим — аннулируйте его в консоли DBS.</b>"}`;
-    }
-  })();
+  const urgent = outcome === "needs_human" || outcome === "already_delivered";
+  // Аннулирование — единственная часть отмены, которую можно забыть сделать руками.
+  const codeLives = !urgent && Boolean(ref.code) && !facts.revoked;
+  if (!urgent && !codeLives && !chronicleInChat()) return;
+  const spent = facts.amount ? ` (${facts.amount} R$${facts.completedAt ? `, выкуп ${mskTime(facts.completedAt)}` : ""})` : "";
+  const buyout = escapeHtml(orderStatusWord(internalStatus ?? "—"));
   broadcast({
-    marker: outcome === "needs_human" || outcome === "already_delivered" ? "urgent" : "cancelled",
+    marker: urgent ? "urgent" : codeLives ? "action" : "cancelled",
     zone: "DBS",
-    title: "заказ отменён на WB",
-    lines: [refLine(ref, [`<i>${escapeHtml(wbStatus)}</i>`])],
-    next,
+    title: codeLives ? "заказ отменён на WB, а код остался рабочим" : "заказ отменён на WB",
+    lines: [
+      refLine(ref, [`<i>${escapeHtml(wbStatus)}</i>`]),
+      outcome === "rejected" ? `Выкуп закрыт сам, был: ${buyout}` : null,
+      codeLives ? "Код не аннулировался — аннулировать в консоли DBS" : facts.revoked ? "Код аннулирован" : null,
+    ],
+    next: outcome === "already_delivered"
+      ? `<b>робуксы уже выданы</b>${spent} — деньги вернулись покупателю. Оспорить заявку в кабинете WB: выдача подтверждена`
+      : `<b>разобрать вручную</b>: выкуп — <b>${buyout}</b>, робуксы могли уйти`,
   }, ref);
 }
 
 /**
- * Заявка на возврат решена.
- *
- * Про открытие заявки мы узнали в прошлой волне, а про исход — ниоткуда:
- * статус DBS меняется только в момент возврата денег, и до него проходило от
- * полутора суток (`XKFFJUU`) до восьми (`BJUM4MN`). Решение в пользу продавца
- * при этом не меняет НИЧЕГО — и именно поэтому о нём надо сказать: иначе заказ
- * так и лежит «со спором», хотя спора уже нет.
+ * Заявка на возврат решена в пользу покупателя: отмена придёт только с возвратом
+ * денег, через полтора-восемь суток (`XKFFJUU`, `BJUM4MN`). Решение в нашу
+ * пользу ничего не меняет — о нём не пишем (15.11.2026).
  */
 export function notifyWbClaimResolved(input: {
   wbOrderId: string;
@@ -464,36 +418,28 @@ export function notifyWbClaimResolved(input: {
   buyerName: string | null;
   refunded: boolean;
 }): void {
-  const ref: DbsRef = {
-    wbOrderId: input.wbOrderId,
-    code: input.code,
-    denomination: input.denomination,
-    buyerName: input.buyerName,
-  };
-  // 15.11.2026: зовём только когда деньги уходят покупателю.
   if (!input.refunded) return;
   broadcast({
-    marker: input.refunded ? "urgent" : "progress",
+    marker: "urgent",
     zone: "DBS",
-    title: input.refunded ? "заявка решена в пользу покупателя" : "заявка на возврат закрыта",
-    lines: [refLine(ref)],
-    next: input.refunded
-      ? "деньги уходят покупателю, отмена придёт следом"
-      : "деньги остаются у нас; заказ остаётся замороженным — если покупатель ждёт робуксы, снять заморозку в карточке",
-  }, ref);
+    title: "заявка решена в пользу покупателя",
+    lines: [refLine(input)],
+    next: "деньги уходят покупателю, отмена придёт следом",
+  }, input);
 }
 
-/** Почему закрытие доставки не состоялось — человеческим языком.
+/**
+ * Почему доставка не закрылась — причины, с которыми справится только человек.
  *
- * Раньше пропуск был молчаливым `return`, и отличить его от недошедшего
- * уведомления было невозможно. Теперь каждая причина названа и к каждой
- * приложено действие. */
-const SKIP_REASON: Record<Exclude<AutoReceiveSkip, null>, { marker: "action" | "urgent"; text: string }> = {
+ * Остальных здесь нет намеренно (26.12.2026): «WB ещё не перевёл в доставку»
+ * повторяется само, а не выйдет за два часа — позовёт
+ * `notifyDbsDeliveryStuck`; отказ WB и режим отмены шлют свой увед.
+ */
+const SKIP_REASON: Partial<Record<Exclude<AutoReceiveSkip, null>, { marker: "action" | "urgent"; text: string }>> = {
   flag_off: {
     marker: "action",
     text: "автозакрытие выключено флагом — включить <code>WB_DBS_AUTO_RECEIVE</code> и <code>WB_DBS_MUTATIONS_ENABLED</code> на TG",
   },
-  test_order: { marker: "action", text: "тестовый заказ — закрытие не выполняется" },
   no_secret: { marker: "urgent", text: "код доставки не сохранился — ввести его вручную в консоли DBS" },
   already_closed: { marker: "action", text: "заказ уже закрыт на WB — проверить кабинет" },
   too_many_attempts: {
@@ -504,27 +450,6 @@ const SKIP_REASON: Record<Exclude<AutoReceiveSkip, null>, { marker: "action" | "
   order_too_old: {
     marker: "urgent",
     text: "заказ старше 4 ч, есть заявка или просьба об отмене — <b>закрыть доставку вручную</b> или отклонить",
-  },
-  wb_not_in_delivery: {
-    marker: "action",
-    text: "WB ещё не перевёл заказ в доставку — закрытие повторится само на следующем цикле",
-  },
-  wb_rejected: {
-    marker: "urgent",
-    text: "WB отклонил код — повторяем сами до 6 ч",
-  },
-  wb_unknown: {
-    marker: "urgent",
-    text: "<b>исход неизвестен — сверить кабинет WB</b>, повторять вслепую нельзя",
-  },
-  // Обычный путь — отдельные сообщения режима отмены; это запасной текст.
-  cancel_requested: {
-    marker: "urgent",
-    text: "заказ в режиме отмены — отклонить в кабинете WB кодом из консоли DBS",
-  },
-  grace: {
-    marker: "action",
-    text: "пауза 2 минуты перед закрытием — вдруг покупатель следом пишет «отмена»; закроется само",
   },
 };
 
@@ -541,7 +466,7 @@ function ageLabel(hours: number): string {
 
 export function notifyDbsCodeCaptured(
   ref: DbsRef,
-  skip: AutoReceiveSkip = null,
+  skip: Exclude<AutoReceiveSkip, null>,
   held?: HeldDeliveryCode,
 ) {
   if (skip === "order_too_old" && held) {
@@ -557,26 +482,16 @@ export function notifyDbsCodeCaptured(
         "⚠️ есть заявка WB или покупатель просил отмену",
         `🔑 <code>${escapeHtml(held.deliveryCode)}</code>`,
       ],
-      next: null,
-    }, ref);
-    return;
-  }
-  if (!skip) {
-    broadcast({
-      marker: "progress",
-      zone: "DBS",
-      title: "код доставки получен",
-      lines: [refLine(ref)],
-      next: "закрываю доставку на WB и отправляю гейт",
     }, ref);
     return;
   }
   const reason = SKIP_REASON[skip];
+  if (!reason) return;
   broadcast({
     marker: reason.marker,
     zone: "DBS",
     title: "код получен, но доставка не закрыта",
-    lines: [refLine(ref)],
+    lines: [refLine(ref), reason.marker === "action" ? reason.text : null],
     next: reason.text,
   }, ref);
 }
@@ -616,11 +531,9 @@ export function notifyDbsCodeRecheck(ref: DbsRef, askedBuyer: boolean, nextTryAt
     title: "WB тянет с кодом — продолжаем повторы",
     lines: [
       refLine(ref),
+      askedBuyer ? null : "Попросить покупателя перепроверить код <b>не вышло</b> — написать ему в чат WB",
       nextTryAt ? `Следующая попытка ~<b>${mskTime(nextTryAt)}</b> МСК` : "Расписание повторов заканчивается",
     ],
-    next: askedBuyer
-      ? "покупателя попросили перепроверить код; код остаётся у нас, повторы идут сами"
-      : "<b>сообщение покупателю не ушло</b> — проверить чат WB; повторы идут сами",
   }, ref);
 }
 
@@ -640,10 +553,6 @@ export function notifyDbsCodeRejected(ref: DbsRef, askedBuyer: boolean) {
 
 /* ── Режим отмены (27.10.2026) ───────────────────────────────────────────── */
 
-function cancelWho(by: string): string {
-  return `оператор (${escapeHtml(by)})`;
-}
-
 /** Отмена включена. Код доставки, если он уже у нас, — прямо в сообщении:
  * без него отказ в кабинете WB не оформить. */
 export function notifyDbsCancelRequested(ref: DbsRef, input: {
@@ -659,15 +568,15 @@ export function notifyDbsCancelRequested(ref: DbsRef, input: {
     title: "запрошена отмена заказа",
     lines: [
       refLine(ref),
-      `Кто: ${cancelWho(input.by)}`,
-      input.deliveryCode ? `🔑 <code>${escapeHtml(input.deliveryCode)}</code>` : null,
+      `Кто: оператор (${escapeHtml(input.by)})`,
       input.buyoutDone ? "<b>Выкуп уже сделан — робуксы ушли</b>" : null,
-    ].filter((line): line is string => Boolean(line)),
-    next: input.deliveryCode
-      ? "отклонить заказ в кабинете WB этим кодом"
-      : input.askedBuyer
-        ? "покупателя попросили прислать код доставки — придёт сюда же, доставку бот НЕ закроет"
-        : "<b>сообщение покупателю не ушло</b> — попросить код доставки вручную",
+      input.deliveryCode
+        ? `🔑 <code>${escapeHtml(input.deliveryCode)}</code>`
+        : input.askedBuyer
+          ? "Код доставки у покупателя попросили — придёт сюда же, доставку бот не закроет"
+          : "Попросить у покупателя код доставки <b>не вышло</b> — написать ему в чат WB",
+    ],
+    next: input.deliveryCode ? "отклонить заказ в кабинете WB этим кодом" : null,
   }, ref);
 }
 
@@ -682,15 +591,14 @@ export function notifyDbsCancelCode(ref: DbsRef, deliveryCode: string) {
   }, ref);
 }
 
-/** Отмену сняли: дальше заказ идёт обычным путём. */
-
 /** WB даёт около часа на закрытие доставки с момента прихода кода. Пропущенное
  * окно не отыгрывается, поэтому это единственное сообщение, которое кричит. */
 export function notifyDbsDeliveryStuck(ref: DbsRef, supplierStatus: string, codeReceivedAt: Date) {
   broadcast({
     marker: "urgent",
     zone: "DBS",
-    title: "доставка не закрыта двадцать минут",
+    // Сколько на самом деле: до 26.12.2026 здесь стояло «двадцать минут», а зовём через два часа.
+    title: `доставка не закрыта ${ageLabel(Math.max(1, Math.floor((Date.now() - codeReceivedAt.getTime()) / 3_600_000)))}`,
     lines: [
       refLine(ref, [`WB держит статус «${escapeHtml(supplierStatus)}»`]),
       // Про «окно примерно до +1 ч» здесь больше не пишем: 22.08 заказ
@@ -712,9 +620,9 @@ export function notifyDbsBuyerFoundLate(ref: DbsRef, who: string, hoursAgo: numb
     title: "покупатель нашёлся сам, нужна привязка",
     lines: [
       refLine(ref),
-      `Прислал свой код доставки в бота: ${who} (заказ получен ${hoursAgo} ч назад)`,
+      `Прислал свой код доставки в бота: ${escapeHtml(who)} (заказ получен ${hoursAgo} ч назад)`,
+      "Окно автопривязки прошло: консоль DBS → «Привязать покупателя»",
     ],
-    next: "консоль DBS → «Привязать покупателя» — окно автопривязки уже прошло",
   }, ref);
 }
 
@@ -745,7 +653,6 @@ export function notifyDbsUnknownDeliveryCode(who: string, digits: string) {
       `👤 ${escapeHtml(who)}`,
       `🔢 <code>${escapeHtml(digits)}</code> — в базе нет`,
     ],
-    next: "найти заказ по коду в кабинете WB и привязать покупателя в консоли DBS",
   });
 }
 
@@ -770,9 +677,8 @@ export function notifyDbsChatGamepassAttached(
     lines: [
       // 17.11.2026: код и номинал уже в шапке, «сверили у Roblox» — всегда.
       refLine({ ...ref, code: ref.code ?? info.wbCode, denomination: ref.denomination ?? info.amount }),
-      `🎫 <code>${escapeHtml(info.gamepassId)}</code> · <b>${info.price} R$</b> · 🎮 <b>${escapeHtml(info.nick)}</b>`,
+      `${passRef(info.gamepassId)} · <b>${info.price} R$</b> · 🎮 <b>${escapeHtml(info.nick)}</b>`,
     ],
-    next: "карточка выкупа придёт следом — выкупить и нажать «ВЫКУПЛЕНО»",
   }, ref);
 }
 
@@ -792,11 +698,9 @@ export function notifyDbsChatGamepassRejected(
     title: "покупатель прислал геймпасс в чат WB, но он не подошёл",
     lines: [
       refLine(ref),
-      `🎫 Pass ID: <code>${escapeHtml(info.gamepassId)}</code>`,
+      `${passRef(info.gamepassId)} · нужен за <b>${info.expectedPrice} R$</b>`,
       `❌ ${escapeHtml(info.reason)}`,
-      `💰 Нужен пасс за <b>${info.expectedPrice} R$</b>`,
     ],
-    next: "ответить покупателю в чате WB",
   }, ref);
 }
 
@@ -806,8 +710,7 @@ export function notifyDbsBuyerUnlinked(ref: DbsRef) {
     marker: "action",
     zone: "DBS",
     title: "выкуп открыт, но покупатель не привязан",
-    lines: [refLine(ref)],
-    next: "покупатель не получит уведомлений — привязать его в консоли DBS, когда он напишет",
+    lines: [refLine(ref), "О выкупе бот ему не напишет — привязать в консоли DBS, когда покупатель объявится"],
   }, ref);
 }
 
@@ -868,10 +771,8 @@ export function dbsStepsLine(steps: NonNullable<DbsCardState["steps"]>): string 
 }
 
 /** Кнопка карточки — только «Открыть в TWA» (решение владельца 15.11.2026). */
-export function dbsCardMarkup(state: Pick<DbsCardState, "activationCode" | "wbOrderId">): Record<string, unknown> {
-  const key = state.activationCode || state.wbOrderId;
-  if (!key || !/^[A-Za-z0-9_-]{1,64}$/.test(key)) return {};
-  return { reply_markup: { inline_keyboard: [[{ text: "📱 Открыть в TWA", url: `https://t.me/RobloxBankBot?startapp=${encodeURIComponent(key)}` }]] } };
+export function dbsCardMarkup(state: Pick<DbsCardState, "activationCode" | "wbOrderId">) {
+  return noticeMarkup(twaKey(state.activationCode, state.wbOrderId));
 }
 
 export function renderDbsCard(state: DbsCardState): string {

@@ -46,31 +46,12 @@ describe("Отправитель читает исход, а не выбрасы
 });
 
 describe("След доставки читается глазами", () => {
-  // Формулировки строки аудита живут в общем ядре: веб и боты закрывают один
-  // и тот же заказ, и разные слова об одном событии читались бы как разные
-  // события. `src/lib/notice-delivery.ts` их переэкспортирует.
-  const noticeLib = read("bots/shared/notice-delivery.ts");
-  const webLib = read("src/lib/notice-delivery.ts");
-
-  it("недоставка называется прямо, а не «отправлено»", () => {
-    expect(noticeLib).toContain("[УВЕД-НЕ-ДОШЛО ${stamp}]");
-    expect(noticeLib).toContain("покупатель НЕ знает, что заказ закрыт");
-  });
-
-  it("частичная доставка отличается от полной", () => {
-    expect(noticeLib).toContain("второе сообщение (бонус/отзыв) не дошло");
-    expect(noticeLib).toContain("покупатель извещён о выкупе");
-  });
-
-  it("недоставка будит админов, а не только пишется в заметку", () => {
-    expect(noticeLib).toContain("покупатель НЕ извещён о выкупе");
-    expect(noticeLib).toContain("написать покупателю лично");
-    expect(webLib).toContain("покупатель НЕ извещён о выкупе");
-  });
-
-  it("веб не держит собственную копию строки аудита", () => {
-    expect(webLib).toContain("completedNoticeAuditLine");
-    expect(webLib).not.toContain("[УВЕД-НЕ-ДОШЛО ${stamp}]");
+  // Слова, заметка и увед — в общем ядре: сайт и боты закрывают один и тот же
+  // заказ (поведение — `bots/shared/__tests__/notice-delivery.test.ts`).
+  it("сайт — тонкая обёртка над ядром, своей копии нет", () => {
+    const webLib = read("src/lib/notice-delivery.ts");
+    expect(webLib).toContain('from "../../bots/shared/notice-delivery"');
+    expect(webLib.split("\n").length).toBeLessThan(15);
   });
 
   it("у карточки заказа есть кнопка повторить уведомление", () => {
@@ -86,13 +67,6 @@ describe("След доставки читается глазами", () => {
  * самый, которым человеку пришла ссылка на гейт. */
 describe("Запасной канал: чат Wildberries", () => {
   const rescue = read("bots/shared/wb-chat-notify.ts");
-  const notice = read("bots/shared/notice-delivery.ts");
-  const web = read("src/lib/notice-delivery.ts");
-
-  it("зовётся ТОЛЬКО когда основное сообщение не дошло", () => {
-    expect(notice).toContain("const rescue = input.result.delivered\n    ? null");
-    expect(web).toContain("const rescue = input.result.delivered\n    ? null");
-  });
 
   it("в отменённый заказ «выкуплено» не пишем — деньги вернулись", () => {
     expect(rescue).toContain('if (order.cancelledAt) return { sent: false, reason: "cancelled" };');
@@ -101,12 +75,6 @@ describe("Запасной канал: чат Wildberries", () => {
   it("уважает флаг отправки и ключ шифрования", () => {
     expect(rescue).toContain('process.env.WB_CHAT_SEND_ENABLED !== "true"');
     expect(rescue).toContain("wbDeliveryCryptoReady()");
-  });
-
-  it("спасённое уведомление перестаёт быть красным", () => {
-    expect(notice).toContain('marker: rescued ? "action"');
-    expect(web).toContain('marker: rescued ? "action"');
-    expect(notice).toContain("чат WB: о выкупе сказали там");
   });
 });
 

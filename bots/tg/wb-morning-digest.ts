@@ -70,7 +70,7 @@ async function tick(): Promise<void> {
   await db.wbSyncCursor.upsert({ where: { stream: STREAM }, create: { stream: STREAM, metadata: { day } }, update: { metadata: { day } } });
   const label = msk.toLocaleDateString("ru-RU", { day: "numeric", month: "long", timeZone: "UTC" });
   const text = morningDigestText(await counts(), label);
-  const markup = { reply_markup: { inline_keyboard: [[{ text: "📱 Открыть TWA", url: "https://t.me/RobloxBankBot?startapp" }]] } };
+  const markup = { reply_markup: { inline_keyboard: [[{ text: "📱 Открыть TWA", url: "https://t.me/RobloxBankBot?startapp", style: "primary" }]] } };
   for (const t of await adminTargets("action", { loud: true })) {
     await tgSend(t.chatId, text, { parse_mode: "HTML", ...markup, ...t.extra }).catch(() => undefined);
   }

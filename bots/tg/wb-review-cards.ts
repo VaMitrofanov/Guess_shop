@@ -22,11 +22,13 @@
 import { type Telegraf } from "telegraf";
 import { db } from "../shared/db";
 import { ADMIN_IDS } from "../shared/admin";
-import { adminTargets } from "../shared/admin-route";
+import { sendAdminNotice } from "../shared/admin-notice";
+import { goButton, noticeMarkup, type NoticeButton } from "../shared/notice-buttons";
 import { escapeHtml } from "../shared/notify";
 import { guardDecision, plain } from "../shared/pa-ai-support";
 import { decideSupport } from "../shared/support-ai";
 import { reviewOrderInfo } from "../shared/wb-review-order";
+import { appendToNotice } from "./notice-edit";
 import { answerReview, getFeedbackById, getUnansweredFeedbacksRaw, type WbFeedbackRaw } from "./admin/wb-client";
 
 const STREAM = "wb-review-cards";
@@ -38,7 +40,7 @@ export const COMPLAINT_WAIT_MS = 72 * 3600_000;
 const KEEP_MS = 30 * 86_400_000;
 
 type Status = "new" | "complained" | "answered" | "skipped" | "deleted";
-interface Item { status: Status; draft: string; stars: number; at: string; complainedAt?: string; by?: string }
+interface Item { status: Status; draft: string; stars: number; at: string; code?: string | null; complainedAt?: string; by?: string }
 type Items = Record<string, Item>;
 
 const isAdmin = (id: number | undefined) => id !== undefined && ADMIN_IDS.map(String).includes(String(id));
@@ -65,8 +67,6 @@ function reviewText(f: WbFeedbackRaw): string {
     .map((s) => (s ?? "").trim()).filter(Boolean).join("\n");
 }
 
-const starsLine = (n: number) => "★".repeat(n) + "☆".repeat(5 - n);
-
 /** Публичный ответ и оценка жалобы — от ИИ; сбой модели — `null` (карточка без черновика). */
 async function draftFor(f: WbFeedbackRaw, orderContext: string): Promise<{ reply: string; complaint: string } | null> {
   const text = reviewText(f) || "(отзыв без текста, только оценка)";
@@ -82,17 +82,15 @@ async function draftFor(f: WbFeedbackRaw, orderContext: string): Promise<{ reply
   return reply ? { reply, complaint: raw.summary.trim() } : null;
 }
 
-function buttons(id: string) {
-  return {
-    inline_keyboard: [
-      [{ text: "🚩 Пожаловался — напомнить через 3 дня", callback_data: `wbrv:later:${id}` }],
-      [{ text: "📝 Ответить сейчас", callback_data: `wbrv:now:${id}` }, { text: "🙈 Не отвечать", callback_data: `wbrv:skip:${id}` }],
-    ],
-  };
-}
+const buttons = (id: string): NoticeButton[][] => [
+  [{ text: "🚩 Пожаловался — напомнить через 3 дня", callback_data: `wbrv:later:${id}` }],
+  [goButton({ text: "📝 Ответить сейчас", callback_data: `wbrv:now:${id}` }), { text: "🙈 Не отвечать", callback_data: `wbrv:skip:${id}` }],
+];
+
+const quote = (text: string, max = 900) => `<blockquote expandable>${escapeHtml(text.slice(0, max))}${text.length > max ? "…" : ""}</blockquote>`;
 
 /** Проход: новые плохие отзывы → карточки; жалобы старше 3 дней → ответ. */
-export async function runWbReviewCards(bot: Telegraf, now = Date.now()): Promise<void> {
+export async function runWbReviewCards(now = Date.now()): Promise<void> {
   if (process.env.WB_REVIEW_CARDS === "off") return;
   const items = await load();
   let dirty = false;
@@ -106,25 +104,19 @@ export async function runWbReviewCards(bot: Telegraf, now = Date.now()): Promise
     const draft = await draftFor(f, info.context);
     const text = reviewText(f);
     const stars = f.productValuation ?? 1;
-    const msg = [
-      `⭐ <b>Плохой отзыв на WB · ${stars}/5</b> ${starsLine(stars)}`,
-      `👤 <b>${escapeHtml(f.userName ?? "Покупатель")}</b> · 🏷 <code>${escapeHtml(f.productDetails?.supplierArticle ?? String(f.productDetails?.nmId ?? "—"))}</code>`,
-      ...info.lines,
-      "",
-      text ? `💬 «${escapeHtml(text.slice(0, 900))}${text.length > 900 ? "…" : ""}»` : "<i>(без текста — только оценка)</i>",
-      "",
-      f.isAbleSupplierFeedbackValuation === false ? "🚫 WB не даёт пожаловаться на этот отзыв" : draft?.complaint ? `🚩 ${escapeHtml(draft.complaint)}` : null,
-      draft ? `\n✍️ <b>Ответ, который уйдёт:</b>\n${escapeHtml(draft.reply)}` : "\n✍️ <i>ИИ не ответил — ответьте в кабинете WB.</i>",
-    ].filter((l) => l !== null).join("\n");
-    for (const t of await adminTargets("reviews", { loud: true })) {
-      await bot.telegram.sendMessage(t.chatId, msg.slice(0, 4000), {
-        parse_mode: "HTML",
-        link_preview_options: { is_disabled: true },
-        ...(draft ? { reply_markup: buttons(f.id) } : {}),
-        ...t.extra,
-      }).catch((e: unknown) => console.warn("[wb-review-cards] карточка не ушла:", e instanceof Error ? e.message : e));
-    }
-    items[f.id] = { status: draft ? "new" : "skipped", draft: draft?.reply ?? "", stars, at: new Date(now).toISOString() };
+    await sendAdminNotice({
+      marker: "action",
+      zone: "ОТЗЫВ",
+      title: `плохой отзыв на WB: ${stars}/5`,
+      lines: [
+        ...info.lines,
+        `👤 <b>${escapeHtml(f.userName ?? "Покупатель")}</b> · 🏷 <code>${escapeHtml(f.productDetails?.supplierArticle ?? String(f.productDetails?.nmId ?? "—"))}</code>${text ? "" : " · без текста"}`,
+        text && quote(text),
+        f.isAbleSupplierFeedbackValuation === false ? "🚫 WB не даёт пожаловаться на этот отзыв" : draft?.complaint && `🚩 ${escapeHtml(draft.complaint)}`,
+        draft ? `✍️ Ответ, который уйдёт:\n${quote(draft.reply, 1500)}` : "✍️ ИИ не ответил — ответьте в кабинете WB",
+      ],
+    }, { code: info.code, rows: draft ? buttons(f.id) : [] });
+    items[f.id] = { status: draft ? "new" : "skipped", draft: draft?.reply ?? "", stars, code: info.code, at: new Date(now).toISOString() };
     dirty = true;
   }
 
@@ -135,22 +127,21 @@ export async function runWbReviewCards(bot: Telegraf, now = Date.now()): Promise
     if (fb === null) {
       it.status = "deleted";
       dirty = true;
-      await notify(bot, `✅ <b>Отзыв ${it.stars}★ снят по жалобе</b> — отвечать не пришлось.`);
+      await sendAdminNotice({ marker: "done", zone: "ОТЗЫВ", title: `отзыв ${it.stars}★ снят по жалобе` }, { code: it.code });
       continue;
     }
     if (fb.answer?.text) { it.status = "answered"; dirty = true; continue; }
     // 28.11.2026 владелец: автоответы на отзывы выключены — только напоминание с кнопкой.
     it.status = "new";
     dirty = true;
-    await notify(bot, `⏰ <b>Жалоба на отзыв ${it.stars}★ не сработала за 3 дня</b> — отзыв на месте. Ответ сам не уйдёт:\n${escapeHtml(it.draft)}`, buttons(id));
+    await sendAdminNotice({
+      marker: "action",
+      zone: "ОТЗЫВ",
+      title: `жалоба не помогла: отзыв ${it.stars}★ на месте`,
+      lines: ["Прошло 3 дня. Ответ сам не уйдёт — только по кнопке:", quote(it.draft, 1500)],
+    }, { code: it.code, rows: buttons(id) });
   }
   if (dirty) await save(items);
-}
-
-async function notify(bot: Telegraf, html: string, markup?: ReturnType<typeof buttons>): Promise<void> {
-  for (const t of await adminTargets("reviews", { loud: false })) {
-    await bot.telegram.sendMessage(t.chatId, html, { parse_mode: "HTML", ...(markup ? { reply_markup: markup } : {}), ...t.extra }).catch(() => undefined);
-  }
 }
 
 export function registerWbReviewCards(bot: Telegraf): void {
@@ -158,8 +149,6 @@ export function registerWbReviewCards(bot: Telegraf): void {
     if (!isAdmin(ctx.from?.id)) return ctx.answerCbQuery("Только для админов").catch(() => undefined);
     const [, act, id] = ctx.match;
     const who = ctx.from?.username ? `@${ctx.from.username}` : ctx.from?.first_name ?? "админ";
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const original = ((ctx.callbackQuery?.message as any)?.text ?? "") as string;
     const items = await load();
     const it = items[id];
     if (!it || it.status === "answered" || it.status === "skipped" || it.status === "deleted") {
@@ -186,6 +175,6 @@ export function registerWbReviewCards(bot: Telegraf): void {
     it.by = who;
     await save(items);
     await ctx.answerCbQuery("Готово").catch(() => undefined);
-    await ctx.editMessageText(`${escapeHtml(original).slice(0, 3700)}\n\n${escapeHtml(note)}`, { parse_mode: "HTML" }).catch(() => undefined);
+    await appendToNotice(ctx, note, noticeMarkup(it.code));
   });
 }

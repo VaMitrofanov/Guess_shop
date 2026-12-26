@@ -38,8 +38,8 @@ jest.mock("@/lib/roblox-api-key-store", () => ({
   listRobloxApiKeys: (...args: unknown[]) => mockList(...args),
   forgetRobloxApiKey: (...args: unknown[]) => mockForget(...args),
 }));
-jest.mock("@/lib/telegram", () => ({
-  sendTelegramMessageId: (...args: unknown[]) => mockSend(...args),
+jest.mock("../../bots/shared/admin-notice", () => ({
+  sendAdminNotice: (...args: unknown[]) => mockSend(...args),
 }));
 jest.mock("@/lib/gamepass-key-create", () => ({
   createPassesWithKey: (...args: unknown[]) => mockCreatePasses(...args),
@@ -58,6 +58,7 @@ jest.mock("@/lib/prisma", () => ({
 }));
 
 import { DELETE, POST } from "@/app/api/account/roblox-key/route";
+import { noticeText, telegramHtmlErrors } from "../../bots/shared/testing/notice";
 
 const KEY = "Oc567XuPVUmyo8yc0PP27WLic2c3NZcAhUStwG1vt9m8+PhA";
 const realEnv = process.env;
@@ -201,10 +202,16 @@ describe("POST /api/account/roblox-key", () => {
 
     expect(body.ok).toBe(true);
     expect(body.applied).toMatchObject({ ref: "JS6NQB9", created: [], error: "bad_scope" });
-    const text = String(mockSend.mock.calls[0][2]);
+    expect(mockSend).toHaveBeenCalledTimes(1);
+    const args = mockSend.mock.calls[0] as Parameters<typeof noticeText>[0];
+    expect(args[0]).toMatchObject({ marker: "action", title: "ключ из кабинета не создал пасс — заказ ждёт" });
+    // Ответом на карточку заказа и с «Открыть в TWA».
+    expect(args[1]).toEqual({ code: "JS6NQB9" });
+    const text = noticeText(args);
     expect(text).toContain("bad_scope");
-    expect(text).toContain("JS6NQB9");
+    expect(text).toContain("@guess");
     expect(text).not.toContain(KEY);
+    expect(telegramHtmlErrors(text)).toEqual([]);
   });
 
   test("ключ не принят Roblox — не сохраняем и не уведомляем", async () => {

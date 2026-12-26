@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { resolveWbOrderSource, wbDbsBadgeLine, wbOrderSourceLabel } from "../../bots/shared/wb-order-source";
+import { orderZone } from "../../bots/shared/admin-order-card";
+import { codeActivatedNotice } from "../../bots/shared/order-notices";
+import { resolveWbOrderSource, wbOrderSourceLabel } from "../../bots/shared/wb-order-source";
 
 function read(relative: string) {
   return readFileSync(resolve(__dirname, "../..", relative), "utf8");
@@ -51,10 +53,16 @@ describe("DBS visibility in admin cards", () => {
     expect(wbOrderSourceLabel("TG", null)).toBe("TG");
   });
 
-  it("adds a standalone badge only for DBS", () => {
-    expect(wbDbsBadgeLine("WB_DBS")).toContain("WB DBS");
-    expect(wbDbsBadgeLine("WB")).toBe("");
-    expect(wbDbsBadgeLine(null)).toBe("");
+  /** С 26.12.2026 источник стоит в шапке уведа («🟠 DBS · …»), отдельной строки нет. */
+  it("names DBS in the notice zone", () => {
+    expect(orderZone("WB_DBS")).toBe("DBS");
+    expect(orderZone("DIRECT")).toBe("ПРЯМОЙ");
+    expect(orderZone("WB")).toBe("WB");
+    expect(orderZone(null)).toBe("WB");
+    const activated = (source: string | null) =>
+      codeActivatedNotice({ channel: "TG", code: "ZM4XAW3", amount: 500, passPrice: 715, buyer: "Аня", source })[0].zone;
+    expect(activated("WB_DBS")).toBe("DBS");
+    expect(activated("WB")).toBe("WB");
   });
 
   /** Every admin surface must show it, or the orders blend together again. */
@@ -63,8 +71,10 @@ describe("DBS visibility in admin cards", () => {
     for (const file of ["bots/shared/admin-order-card.ts", "bots/tg/handlers.ts"]) {
       expect(read(file)).toContain("wbOrderSourceLabel(order.platform");
     }
-    for (const file of ["bots/tg/handlers.ts", "bots/vk/handlers.ts"]) {
-      expect(read(file)).toContain("wbDbsBadgeLine(");
+    for (const file of ["bots/tg/handlers.ts", "bots/vk/handlers.ts", "src/auth.ts"]) {
+      const calls = read(file).split("...codeActivatedNotice({").slice(1).map((rest) => rest.slice(0, rest.indexOf("}));")));
+      expect(calls.length).toBeGreaterThan(0);
+      for (const call of calls) expect(call).toContain("source:");
     }
     // No card may print the bare platform as the source any more.
     for (const file of ["bots/shared/admin.ts", "bots/tg/handlers.ts"]) {

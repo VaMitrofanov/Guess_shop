@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
-import { sendTelegramMessage } from "@/lib/telegram";
-import { adminTargets } from "../../bots/shared/admin-route";
+import { sendAdminNotice } from "../../bots/shared/admin-notice";
+import type { AdminNotice } from "../../bots/shared/notify-format";
+import { paymentWorkerNotice } from "../../bots/shared/payment-worker-notices";
 
 export const PAYMENT_OUTBOX_SERVICE_KEY = "tg-payment-outbox";
 const PAYMENT_OUTBOX_BACKLOG_KEY = "payment-outbox-backlog";
@@ -16,16 +17,8 @@ export function heartbeatHealth(lastSeenAt: Date | null, now = new Date()): Hear
   return now.getTime() - lastSeenAt.getTime() > HEARTBEAT_STALE_MS ? "stale" : "fresh";
 }
 
-async function fanout(text: string) {
-  const token = process.env.TG_TOKEN?.trim();
-  const recipients = await adminTargets("system", { loud: true });
-  if (!token || recipients.length === 0) {
-    console.error("[WorkerWatchdog] TG_TOKEN or ADMIN_IDS/TG_CHAT_ID is not configured");
-    return false;
-  }
-  const results = await Promise.all(recipients.map((t) => sendTelegramMessage(token, t.chatId, text, t.extra)));
-  return results.some(Boolean);
-}
+/** Дошёл ли увед хоть куда-то; нет — отметка «предупредили» снимается, повторим через минуту. */
+const fanout = async (notice: AdminNotice) => await sendAdminNotice(notice) > 0;
 
 async function inspectPaymentWorkerHeartbeat(now = new Date()) {
   const cutoff = new Date(now.getTime() - HEARTBEAT_STALE_MS);
@@ -46,7 +39,7 @@ async function inspectPaymentWorkerHeartbeat(now = new Date()) {
       where: { serviceKey: PAYMENT_OUTBOX_SERVICE_KEY },
     }));
     if (row.status === "STALE" && row.lastAlertAt?.getTime() === now.getTime()) {
-      await fanout("🚨 <b>PAYMENT WORKER НЕ ЗАПУЩЕН</b>\nHeartbeat процесса Telegram/outbox отсутствует. Уведомления об оплате могут не доставляться.");
+      await fanout(paymentWorkerNotice.missing());
     }
     return "missing" as const;
   }
@@ -59,7 +52,7 @@ async function inspectPaymentWorkerHeartbeat(now = new Date()) {
         data: { status: "HEALTHY" },
       });
       if (claimed.count === 1) {
-        const delivered = await fanout("✅ <b>PAYMENT WORKER ВОССТАНОВЛЕН</b>\nHeartbeat Telegram/outbox снова поступает.");
+        const delivered = await fanout(paymentWorkerNotice.recovered());
         if (!delivered) {
           await prisma.serviceHeartbeat.updateMany({
             where: { serviceKey: row.serviceKey, status: "HEALTHY" },
@@ -92,7 +85,7 @@ async function inspectPaymentWorkerHeartbeat(now = new Date()) {
     });
     if (claimed.count === 1) {
       const minutes = Math.max(5, Math.floor((now.getTime() - row.lastSeenAt.getTime()) / 60_000));
-      const delivered = await fanout(`🚨 <b>PAYMENT WORKER ОСТАНОВЛЕН</b>\nНет heartbeat Telegram/outbox уже ${minutes} мин. Проверьте TG-процесс; банковские webhook сохраняются, но уведомления задерживаются.`);
+      const delivered = await fanout(paymentWorkerNotice.stale(minutes));
       if (!delivered) {
         await prisma.serviceHeartbeat.updateMany({
           where: { serviceKey: row.serviceKey, lastAlertAt: now },
@@ -136,7 +129,7 @@ async function inspectPaymentOutboxBacklog(now = new Date()) {
         data: { status: "STALE", lastAlertAt: now },
       });
       if (claimed.count === 1) {
-        const delivered = await fanout(`🚨 <b>PAYMENT OUTBOX ЗАСТРЯЛ</b>\nСообщений PENDING старше 10 минут: ${overdue}. Webhook банка сохраняется, но уведомления требуют проверки.`);
+        const delivered = await fanout(paymentWorkerNotice.backlog(overdue));
         if (!delivered) {
           await prisma.serviceHeartbeat.updateMany({
             where: { serviceKey: PAYMENT_OUTBOX_BACKLOG_KEY, lastAlertAt: now },
@@ -154,7 +147,7 @@ async function inspectPaymentOutboxBacklog(now = new Date()) {
       data: { status: "HEALTHY" },
     });
     if (claimed.count === 1) {
-      const delivered = await fanout("✅ <b>PAYMENT OUTBOX РАЗОБРАН</b>\nПросроченных PENDING-сообщений больше нет.");
+      const delivered = await fanout(paymentWorkerNotice.backlogCleared());
       if (!delivered) {
         await prisma.serviceHeartbeat.updateMany({
           where: { serviceKey: PAYMENT_OUTBOX_BACKLOG_KEY, status: "HEALTHY" },

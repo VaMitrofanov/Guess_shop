@@ -50,7 +50,8 @@ describe("countPreviousOrders", () => {
 describe("считают все карточки одним счётом", () => {
   test.each([
     "bots/tg/handlers.ts",
-    "bots/vk/handlers.ts",
+    // Карточка «ждёт выкупа» из любого канала (25.12.2026).
+    "bots/shared/order-card-live.ts",
     "src/app/api/wb-code/select-gamepass/route.ts",
   ])("%s не заводит свой фильтр статусов", (file) => {
     const source = read(file);

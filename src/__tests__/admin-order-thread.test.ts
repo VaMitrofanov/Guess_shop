@@ -40,11 +40,12 @@ describe("Сообщения о заказе встают в его ветку",
   it("обращение в поддержку — ответом на карточку заказа", () => {
     expect(admin).toContain("const roots = await orderThreadRoots(db, code);");
     // 16.11.2026: отправка ушла в склейку обращений; ветка — в extra цели.
-    expect(admin).toContain("extra: { reply_markup: groupSafeMarkup(reply_markup(t.chatId), t), ...replyToRootFor(roots, t), ...t.extra }");
+    expect(admin).toContain("extra: { ...noticeMarkup(code), ...replyToRootFor(roots, t), ...t.extra }");
   });
 
-  it("подтверждённый выкуп — туда же", () => {
-    expect(admin).toContain("const roots = await orderThreadRoots(db, input.wbCode);");
+  // Все обычные уведы (выкуп, ключ, доставка, отмена) — одним отправителем.
+  it("увед с кодом заказа — туда же", () => {
+    expect(read("bots/shared/admin-notice.ts")).toContain("orderThreadRoots(adminRouteDb(), opts.code)");
   });
 
   it("скрины оплаты и отзыва — тоже шаги заказа, а не отдельная переписка", () => {
@@ -62,9 +63,8 @@ describe("Сообщения о заказе встают в его ветку",
 });
 
 describe("Карточка догоняет заказ на каждом громком шаге", () => {
-  it("ссылка получена — карточку обновляют оба отправителя карточки выкупа", () => {
-    expect(read("src/lib/admin-card.ts")).toContain('if (wbRef.source === "WB_DBS") await refreshDbsCardByCode(prisma, order.wbCode);');
-    expect(read("bots/shared/admin.ts")).toContain('if (wbRef.source === "WB_DBS") await refreshDbsCardByCode(db, order.wbCode);');
+  it("ссылка получена — живую карточку DBS обновляет общий отправитель карточки выкупа", () => {
+    expect(read("bots/shared/order-card-live.ts")).toContain('if (wbRef.source === "WB_DBS") await refreshDbsCardByCode(db as never, input.wbCode);');
   });
 
   it("выкуплен — и с сайта, и из кнопки в Telegram", () => {

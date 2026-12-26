@@ -20,7 +20,8 @@
 
 import { escapeHtml, tgSend, tgEdit, tgMessageId } from "./notify";
 import { formatAdminNotice, mskTime, orderRef } from "./notify-format";
-import { adminTargetsForNotice, replyToRootFor, twaStartappUrl } from "./admin-route";
+import { adminTargetsForNotice, replyToRootFor } from "./admin-route";
+import { goButton, twaButton, type NoticeButton } from "./notice-buttons";
 import type { DbsRef } from "./wb-delivery-admin-notify";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -40,7 +41,6 @@ export const MANUAL_TTL_MS = 24 * 3600_000;
 export const ACCOUNT_HANDOFF_TEXT =
   "Поможем с геймпассом. Откройте инструкцию выше и напишите, на каком шаге остановились. Пароль и код для входа не присылайте.";
 
-type Btn = { text: string; callback_data: string } | { text: string; url: string };
 export type CardRef = { c: string; m: number };
 
 /** Ряд «✋ Веду сам» или «🤖 Вернуть воркеру» — по текущему режиму. */
@@ -50,20 +50,19 @@ export function manualRow(orderId: string, manual: boolean): Array<{ text: strin
     : [{ text: "✋ Веду сам", callback_data: `${WB_AI_MANUAL_CB}${orderId}` }];
 }
 
-export function escalationKeyboard(input: { orderId: string; sendKey?: string; draft: string; category: string; manual: boolean; code?: string | null }): Btn[][] {
-  const rows: Btn[][] = [];
-  if (input.draft && input.sendKey) rows.push([{ text: "📤 Отправить", callback_data: `${WB_AI_SEND_CB}${input.sendKey}`.slice(0, 64) }]);
+export function escalationKeyboard(input: { orderId: string; sendKey?: string; draft: string; category: string; manual: boolean; code?: string | null }): NoticeButton[][] {
+  const rows: NoticeButton[][] = [];
+  if (input.draft && input.sendKey) rows.push([goButton({ text: "📤 Отправить", callback_data: `${WB_AI_SEND_CB}${input.sendKey}`.slice(0, 64) })]);
   if (input.category === "gamepass_problem" && input.sendKey) {
     rows.push([{ text: "🤝 Помочь с пассом", callback_data: `${WB_AI_ACCOUNT_CB}${input.sendKey}`.slice(0, 64) }]);
   }
   rows.push(manualRow(input.orderId, input.manual));
-  const twa = twaStartappUrl(input.code);
-  const actions: Btn[] = twa ? [{ text: "Открыть заказ", url: twa }] : [];
   if (input.sendKey && Buffer.byteLength(WB_AI_DONE_CB + input.sendKey) <= 64) {
-    actions.push({ text: "Ответить", callback_data: WB_AI_REPLY_CB + input.sendKey },
-      { text: "✅ Решено", callback_data: WB_AI_DONE_CB + input.sendKey });
+    rows.push([{ text: "Ответить", callback_data: WB_AI_REPLY_CB + input.sendKey },
+      { text: "✅ Решено", callback_data: WB_AI_DONE_CB + input.sendKey }]);
   }
-  if (actions.length) rows.push(actions);
+  const twa = twaButton(input.code);
+  if (twa) rows.push([twa]);
   return rows;
 }
 
@@ -88,7 +87,6 @@ export async function sendAiEscalationCard(
       input.summary ? `🧾 ${escapeHtml(input.summary.slice(0, 350))}` : null,
       input.draft ? `<blockquote expandable>Черновик · ${escapeHtml(input.draft.slice(0, 1200))}</blockquote>` : null,
     ],
-    next: input.draft && input.sendKey ? "подошёл ответ — «📤 Отправить», нет — ответьте сами" : "ответить из консоли DBS или из кабинета WB",
   };
   const text = formatAdminNotice(notice);
   const keyboard = escalationKeyboard({ orderId, sendKey: input.sendKey, draft: input.draft, category: input.category, manual: input.manual, code: ref.code });
@@ -108,7 +106,7 @@ export async function sendAiEscalationCard(
   return out;
 }
 
-async function tgEditMarkup(chatId: string, messageId: number, keyboard: Btn[][]): Promise<void> {
+async function tgEditMarkup(chatId: string, messageId: number, keyboard: NoticeButton[][]): Promise<void> {
   const bridgeUrl = process.env.VALIDATOR_SOURCE_URL?.trim();
   const key = process.env.VALIDATOR_KEY?.trim();
   const payload = { chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: keyboard } };
@@ -131,7 +129,7 @@ async function tgEditMarkup(chatId: string, messageId: number, keyboard: Btn[][]
 }
 
 /** Клавиатура закрытой карточки: факт вместо «Отправить» + режим. */
-export function closedKeyboard(orderId: string, label: string, manual: boolean): Btn[][] {
+export function closedKeyboard(orderId: string, label: string, manual: boolean): NoticeButton[][] {
   return [[{ text: label.slice(0, 60), callback_data: WB_AI_NOOP_CB }], manualRow(orderId, manual)];
 }
 

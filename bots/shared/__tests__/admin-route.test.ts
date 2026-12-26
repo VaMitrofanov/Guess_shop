@@ -1,6 +1,6 @@
 /**
  * Уведомления админам — в беседу по темам (14.11.2026). Беседы нет — личка,
- * тема выключена — тишина, кнопки web_app в беседе — ссылкой startapp.
+ * тема выключена — тишина.
  */
 
 export {};
@@ -108,27 +108,7 @@ describe("копии в личку общего аккаунта (@RobloxBank_PA
   });
 });
 
-describe("кнопки и ветки в беседе", () => {
-  it("web_app → ссылка startapp с кодом заказа; callback-кнопки не трогаем", async () => {
-    const { adminTargets, groupSafeMarkup } = await load(GROUP);
-    const [t] = await adminTargets("buyout");
-    const kb = groupSafeMarkup({
-      inline_keyboard: [
-        [{ text: "✅ ВЫКУПЛЕНО", callback_data: "admin_ok:1" }],
-        [{ text: "📊 Дашборд", web_app: { url: "https://robloxbank.ru/twa?q=ZZF7T5B&k=secret" } }],
-      ],
-    }, t) as { inline_keyboard: Array<Array<Record<string, unknown>>> };
-    expect(kb.inline_keyboard[0][0]).toEqual({ text: "✅ ВЫКУПЛЕНО", callback_data: "admin_ok:1" });
-    expect(kb.inline_keyboard[1][0]).toEqual({ text: "📊 Дашборд", url: "https://t.me/RobloxBankBot?startapp=ZZF7T5B" });
-  });
-
-  it("в личке кнопки остаются как были", async () => {
-    const { adminTargets, groupSafeMarkup } = await load(null);
-    const [t] = await adminTargets("buyout");
-    const markup = { inline_keyboard: [[{ text: "📊", web_app: { url: "https://robloxbank.ru/twa?q=X1" } }]] };
-    expect(groupSafeMarkup(markup, t)).toBe(markup);
-  });
-
+describe("ветки в беседе", () => {
   it("ответ на корень — только в той же теме", async () => {
     const { adminTargets, replyToRootFor } = await load(GROUP);
     const [feed] = await adminTargets("feed");
@@ -136,6 +116,7 @@ describe("кнопки и ветки в беседе", () => {
     const roots = { "-1001#11": 500 };
     expect(replyToRootFor(roots, feed)).toEqual({ reply_to_message_id: 500, allow_sending_without_reply: true });
     expect(replyToRootFor(roots, action)).toEqual({});
+    expect(replyToRootFor(null, feed)).toEqual({});
   });
 });
 

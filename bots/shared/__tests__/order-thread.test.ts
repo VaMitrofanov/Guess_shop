@@ -100,22 +100,20 @@ describe("корень ветки читается", () => {
    отвечает на вопрос «к чему пришивать» один раз и для всех.
    ────────────────────────────────────────────────────────────────────────── */
 describe("единый корень ветки заказа", () => {
-  it("у DBS-заказа корень — живая карточка", async () => {
-    wbMarketplaceOrder.findFirst.mockResolvedValue({
-      wbOrderId: "5674129925",
-      adminCardMessages: { "85137352": 2902 },
-    });
-    await expect(thread.orderThreadRoots(db, "NGS22UR")).resolves.toEqual({ "85137352": 2902 });
-    // Карточка активации при живой карточке даже не запрашивается.
-    expect(orderEvent.findFirst).not.toHaveBeenCalled();
+  it("у DBS-заказа карточки две, в разных темах — отдаём обе", async () => {
+    wbMarketplaceOrder.findFirst.mockResolvedValue({ wbOrderId: "5674129925", adminCardMessages: { "-100#9": 2902 } });
+    orderEvent.findFirst.mockResolvedValue({ payload: { "-100#7": 3100 } });
+    // До 26.12.2026 живая карточка («Лента») вытесняла «ждёт выкупа» («Сделать»),
+    // и увед в «Сделать» ложился мимо карточки заказа.
+    await expect(thread.orderThreadRoots(db, "NGS22UR")).resolves.toEqual({ "-100#9": 2902, "-100#7": 3100 });
   });
 
-  it("без доставки корнем становится карточка активации кода", async () => {
+  it("без доставки корень — карточка «ждёт выкупа»", async () => {
     orderEvent.findFirst.mockResolvedValue({ payload: { "85137352": 1234 } });
     await expect(thread.orderThreadRoots(db, "9DVCQRM")).resolves.toEqual({ "85137352": 1234 });
   });
 
-  it("DBS-заказ без сохранённой карточки падает на карточку активации", async () => {
+  it("DBS-заказ без живой карточки — карточка «ждёт выкупа»", async () => {
     wbMarketplaceOrder.findFirst.mockResolvedValue({ wbOrderId: "5674129925", adminCardMessages: null });
     orderEvent.findFirst.mockResolvedValue({ payload: { "85137352": 1234 } });
     await expect(thread.orderThreadRoots(db, "NGS22UR")).resolves.toEqual({ "85137352": 1234 });
@@ -125,14 +123,5 @@ describe("единый корень ветки заказа", () => {
     await expect(thread.orderThreadRoots(db, null)).resolves.toBeNull();
     expect(wbMarketplaceOrder.findFirst).not.toHaveBeenCalled();
     expect(orderEvent.findFirst).not.toHaveBeenCalled();
-  });
-
-  it("ответ на корень всегда допускает отправку без него: корень могли удалить", () => {
-    expect(thread.replyToRoot({ "85137352": 2902 }, "85137352")).toEqual({
-      reply_to_message_id: 2902,
-      allow_sending_without_reply: true,
-    });
-    expect(thread.replyToRoot({ "85137352": 2902 }, "7788")).toEqual({});
-    expect(thread.replyToRoot(null, "85137352")).toEqual({});
   });
 });

@@ -22,10 +22,20 @@ export type CardKind = "gamepass" | "code";
 
 /** Карточки с выдачей кодом (остальные наши — пополнение через геймпасс). */
 // 1447864924 — 800code; 2401144806 — 1000code (владелец 12.12.2026: «это коды на вб»).
-export const CODE_CARD_NM_IDS: ReadonlySet<number> = new Set([1447864924, 2401144806]);
+const CODE_CARD_NM_IDS: ReadonlySet<number> = new Set([1447864924, 2401144806]);
 
 export function cardKindOf(nmId: number | null | undefined): CardKind {
   return nmId && CODE_CARD_NM_IDS.has(nmId) ? "code" : "gamepass";
+}
+
+/**
+ * «800code», «1000code» — карточка кодов: заказ ведут руками, бот молчит
+ * намеренно. `null` — обычная карточка. По артикулу — потому что nmId у
+ * `1000code` не влезает в базу и записан нулём (12.12.2026).
+ */
+export function codeCardName(order: { nmId?: number | null; vendorCode?: string | null }): string | null {
+  if (/code$/i.test(order.vendorCode ?? "")) return order.vendorCode!;
+  return cardKindOf(order.nmId) === "code" ? "800code" : null;
 }
 
 /** Номинал из названия карточки («Карта пополнения 500 Robux …»). */

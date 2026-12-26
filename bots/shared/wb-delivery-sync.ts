@@ -53,6 +53,7 @@ import {
   wbSecretHmac,
 } from "./wb-delivery-crypto";
 import {
+  GATE_NOT_ISSUED_ALERT_MS,
   canAutoRejectInternalOrder,
   canCaptureDeliveryCode,
   canReceiveWbOrder,
@@ -78,8 +79,9 @@ import {
 } from "./wb-delivery-policy";
 import { AUTO_RECEIVE_HELD, deliveryCodeAckText, loadAutoReceiveSignals } from "./wb-auto-receive-signals";
 import { collectManualChatAlerts } from "./wb-manual-chat-alert";
-import { CODE_CARD_NM_IDS } from "./wb-question-templates";
+import { codeCardName } from "./wb-question-templates";
 import { fitsPgInt, storableNmId } from "./wb-nmid";
+import { sendAdminNotice } from "./admin-notice";
 import type { ClaimHoldOutcome, WbCancellationOutcome } from "./wb-delivery-admin-notify";
 import {
   notifyDbsBuyerMessage,
@@ -328,16 +330,18 @@ const reportedBigNmIds = new Set<number>();
 function noteUnstorableNmId(order: WbDbsOrder): void {
   if (fitsPgInt(order.nmId) || reportedBigNmIds.has(order.nmId)) return;
   reportedBigNmIds.add(order.nmId);
-  const codes = CODE_CARD_NM_IDS.has(order.nmId) || /code$/i.test(order.article ?? "");
+  const codes = Boolean(codeCardName({ nmId: order.nmId, vendorCode: order.article }));
   console.warn(`[WbDbsSync] nmId=${order.nmId} (${order.article ?? "?"}) больше int4 — пишем заказ с nmId=0${codes ? ", карточка кодов: ведётся вручную, как 800code" : ""}`);
   if (codes) return;
-  void (async () => {
-    const { adminTargets } = await import("./admin-route");
-    const { tgSend } = await import("./notify");
-    const html = `⚠️ <b>Новая карточка WB с длинным номером</b>\nnmId <code>${order.nmId}</code>, артикул <code>${escapeHtml(order.article ?? "?")}</code>.\nНомер не влезает в базу — номинал для её заказов берём только по артикулу. Если заказы пришли без номинала — нужна миграция nmId → BigInt.`;
-    const targets = await adminTargets("action", { loud: true });
-    await Promise.allSettled(targets.map((t) => tgSend(t.chatId, html, { parse_mode: "HTML", ...t.extra })));
-  })().catch(() => {});
+  void sendAdminNotice({
+    marker: "action",
+    zone: "WB",
+    title: "новая карточка с длинным номером",
+    lines: [
+      `nmId <code>${order.nmId}</code> · артикул <code>${escapeHtml(order.article ?? "?")}</code>`,
+      "Номер не влезает в базу: номинал её заказов берём только по артикулу. Придут без номинала — нужна миграция nmId → BigInt",
+    ],
+  });
 }
 
 async function upsertMarketplaceOrder(
@@ -1067,9 +1071,6 @@ async function dispatchBasketOrphans(db: Db) {
   }
 }
 
-/** Сколько закрытый заказ может стоять без кода, прежде чем звать человека. */
-const GATE_NOT_ISSUED_ALERT_MS = 15 * 60_000;
-
 /**
  * Доставка закрыта, деньги у нас, а кода у покупателя нет — и выдача сама не
  * справилась. До 12.11.2026 такой заказ молчал: три покупательницы корзин
@@ -1324,8 +1325,7 @@ async function alertManualOrderChats(db: Db) {
       try { deliveryCode = decryptWbSecret(alert.deliveryCodeEncrypted, "delivery-code"); } catch { deliveryCode = null; }
     }
     notifyDbsManualChatWaiting(await dbsRef(db, alert.orderId, alert.wbOrderId), {
-      // Карточку кодов узнаём и по артикулу: у `1000code` nmId в базе 0 (12.12.2026).
-      product: /code$/i.test(alert.vendorCode ?? "") ? alert.vendorCode! : CODE_CARD_NM_IDS.has(alert.nmId) ? "800code" : "ручной заказ",
+      product: codeCardName(alert) ?? "ручной заказ",
       firstAt: alert.firstAt,
       texts: alert.texts,
       deliveryCode,

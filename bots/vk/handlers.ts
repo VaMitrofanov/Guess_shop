@@ -13,8 +13,10 @@ import type { MessageContext } from "vk-io";
 import { handleContactPayloadVk, offerInBotVk } from "./order-contacts-vk";
 import { orderPinText, recordOrderPin } from "../shared/order-pin";
 import { db, getCustomerStatus, getGreeting, getIdleGreeting } from "../shared/db";
-import { sendAdminOrderCard, sendAdminReviewCard, sendAdminPaymentCard, notifySupportShown, DIRECT_PACKS, directPrice, customRate, BONUS_MIN_PACK, CUSTOM_MIN, CUSTOM_MAX, ROBLOX_NICK_RE } from "../shared/admin";
-import { vkGetName, vkSend, vkSendPhoto, stripHtml, tgSend, tgMessageId, escapeHtml } from "../shared/notify";
+import { orderCode, sendAdminOrderCard, sendAdminReviewCard, sendAdminPaymentCard, notifySupportShown, DIRECT_PACKS, directPrice, customRate, BONUS_MIN_PACK, CUSTOM_MIN, CUSTOM_MAX, ROBLOX_NICK_RE } from "../shared/admin";
+import { sendAdminNotice } from "../shared/admin-notice";
+import { codeActivatedNotice, directCancelledNotice, intentCancelledNotice, intentNotice, reviewByHandNotice } from "../shared/order-notices";
+import { vkGetName, vkSend, vkSendPhoto, stripHtml, tgSend, escapeHtml } from "../shared/notify";
 import { getState, setState, clearState, getQuestPlan, setQuestPlan, clearQuestPlan, heldGameKeys, keyOwnerSwitch, keyAsks } from "./session";
 import { STEP_SCREENSHOT_TEXT, keyStepForAi, keyWaitOffersStoredRetry, keyWaitRepromptText, textStepForAi, type TextStep } from "../shared/key-wait";
 import {
@@ -69,7 +71,7 @@ import { keyCreateSuccessText, keyCreateVerdict, keyParkedVerdict, keyStoredVerd
 import { brokenKeyOf, brokenKeyText, pastedKeyOrRaw } from "../shared/key-extract";
 import { MANAGER_WINDOW_MS } from "../shared/key-quiet";
 import { planOrderMove } from "../shared/order-status";
-import { adminTargets, adminTargetsForNotice, chronicleInChat } from "../shared/admin-route";
+import { chronicleInChat } from "../shared/admin-route";
 import { parseGamepassRef, parseGamepassUrl } from "../shared/gamepass-id";
 import { enforceVkInlineKbLimits, vkButtonLabel } from "../shared/vk-kb";
 import { tryVkCodesShop } from "./codes-shop";
@@ -84,12 +86,10 @@ import { classifyBuyerInput, errText, recordBuyerDeadEnd, type BuyerStepClient }
 /** Узкие представления `db` для шага геймпасса — без `any`. */
 const stepDb = db as unknown as BuyerStepClient;
 import { REVOKED_CODE_REFUSAL, isRevokedCode } from "../shared/wb-code-revocation";
-import { ORDER_AUDIT_TYPE } from "../shared/order-audit";
-import { countPreviousOrders } from "../shared/order-loyalty";
 import { corridorHoldText, createCorridorOverride, findUnfinishedCorridorOrder, type CorridorGuardClient } from "../shared/corridor-guard";
 import { VK_HELP_REF } from "../shared/bot-links";
 import { issueBindToken } from "../shared/bot-bind";
-import { resolveWbOrderSource, wbDbsBadgeLine } from "../shared/wb-order-source";
+import { resolveWbOrderSource } from "../shared/wb-order-source";
 import { resolveReviewEligibility, reviewIneligibleMessage, REVIEW_BONUS_AMOUNT, REVIEW_BONUS_EXPIRY_DAYS } from "../shared/review-eligibility";
 import {
   buildRobuxEtaReply, buildRobuxEtaShort, isRepeatEtaQuestion, NO_ROBUX_BUTTON,
@@ -158,8 +158,6 @@ import {
 } from "../shared/wb-buyer-link";
 import { noteDbsBuyerSignedIn } from "../shared/wb-dbs-thread";
 import { KEY_FORM_BUTTON, KEY_FORM_URL } from "../shared/key-steps";
-import { recordOrderCardRoot } from "../shared/order-thread";
-import { formatAdminNotice, orderRef } from "../shared/notify-format";
 
 import { confirmXlink, parseXlinkPayload } from "../shared/cross-platform-claim";
 import { xlinkLinkedText, xlinkOwnerConfirmedText } from "../shared/cross-platform-notify";
@@ -2020,9 +2018,9 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
     const kb = Keyboard.builder();
     kb.textButton({ label: "💎 Заказать снова", payload: { command: "start_direct" }, color: "positive" });
     await ctx.reply({ message: "❌ Заявка отменена.", keyboard: kb.inline() });
-    await Promise.allSettled(
-      (await adminTargets("direct", { loud: false })).map((t) => tgSend(t.chatId, `❌ Заявка ${escapeHtml(intent.robloxUsername)} · ${intent.totalAmount} R$ отменена покупателем (VK).`, t.extra))
-    );
+    await sendAdminNotice(...intentCancelledNotice({
+      channel: "VK", buyer: vkUserDisplay(await vkGetName(vkUserId), vkUserId), nick: intent.robloxUsername, totalAmount: intent.totalAmount,
+    }));
     return;
   }
   if (msgPayload?.command === "edit_nick") {
@@ -2070,13 +2068,9 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
         .textButton({ label: "💎 Заказать напрямую", payload: { command: "start_direct" }, color: "positive" })
         .inline(),
     });
-    // Notify admins via TG
-    const fullName = await vkGetName(vkUserId);
-    const adminText =
-      `❌ <b>Заказ <code>${ucdOrder.wbCode}</code> отменён покупателем</b>\n` +
-      `👤 ${vkDialogLink(vkUserId, escapeHtml(fullName))} (VK)\n` +
-      `💎 ${baseAmount} R$`;
-    await Promise.allSettled((await adminTargets("direct", { loud: false })).map((t) => tgSend(t.chatId, adminText, t.extra)));
+    await sendAdminNotice(...directCancelledNotice({
+      channel: "VK", buyer: vkUserDisplay(await vkGetName(vkUserId), vkUserId), code: ucdOrder.wbCode, amount: baseAmount,
+    }));
     return;
   }
 
@@ -2712,7 +2706,6 @@ async function handleRefActivation(
   // ── Provisional order: claim code + notify admins BEFORE subscription gate ──
   // Mirrors TG flow — user identity is captured even if they skip the sub check.
   let provisionalCreated = false;
-  let provisionalOrderId: string | null = null;
   /** Заказ существовал и висел на служебном аккаунте — мы его перевесили. */
   let adoptedExistingOrder = false;
   try {
@@ -2743,7 +2736,7 @@ async function handleRefActivation(
         where: { code: wbCode.code },
         data: { userId: user.id, status: "CLAIMED", isUsed: false },
       });
-      const created = await tx.wbOrder.create({
+      await tx.wbOrder.create({
         data: {
           amount: totalAmount,
           gamepassUrl: null,
@@ -2757,7 +2750,6 @@ async function handleRefActivation(
           // второй заказ обычно для другого аккаунта Roblox (кейс 21.08).
         },
       });
-      provisionalOrderId = created.id;
       provisionalCreated = true;
     });
   } catch (err) {
@@ -2779,37 +2771,9 @@ async function handleRefActivation(
 
   // «Код активирован» — хроника, в беседы с 30.11.2026 не пишется (chronicleInChat).
   if (provisionalCreated && !foldedIntoDbsCard && chronicleInChat()) {
-    try {
-      const notifySource = await resolveWbOrderSource(db, wbCode.code);
-      // Единый язык уведомлений админам. Мяч на стороне покупателя: 🟡 «waiting».
-      const notifyText = formatAdminNotice({
-        marker: "waiting",
-        zone: notifySource === "WB_DBS" ? "DBS" : "WB",
-        title: "код активирован — ждём геймпасс",
-        lines: [
-          orderRef({ code, denomination: totalAmount }, [`геймпасс ${passPrice} R$`]),
-          wbDbsBadgeLine(notifySource).trim() || null,
-          isGuideMode ? `📖 Режим: <b>Инструкция</b>` : null,
-          `📘 VK · ${vkDialogLink(vkUserId, escapeHtml(fullName))}`,
-        ],
-        next: "покупатель присылает ссылку на геймпасс — бот напомнит трижды",
-      });
-
-      const targets = await adminTargetsForNotice({ marker: "waiting", zone: "WB" });
-      // Карточка активации — КОРЕНЬ ветки обычного WB-заказа: карточка выкупа
-      // придёт ответом на неё, а не вторым отдельным делом об одном коде.
-      const sent = await Promise.allSettled(targets.map((t) => tgSend(t.chatId, notifyText, t.extra)));
-      if (provisionalOrderId) {
-        await recordOrderCardRoot(db, provisionalOrderId, Object.fromEntries(
-          targets.map((t, index) => {
-            const result = sent[index];
-            return [t.key, result.status === "fulfilled" ? tgMessageId(result.value) : null];
-          }),
-        ));
-      }
-    } catch (err) {
-      console.error("[VK] Admin provisional notify error:", err);
-    }
+    await sendAdminNotice(...codeActivatedNotice({
+      channel: "VK", code, amount: totalAmount, passPrice, buyer: vkUserDisplay(fullName, vkUserId), source: await resolveWbOrderSource(db, wbCode.code),
+    }));
   }
 
   // ── Subscription gate (after order is created so admin always gets the lead) ──
@@ -2963,22 +2927,6 @@ async function afterVkGamepassAccepted(
 
   // Имя для карточки (не блокирует — запасной вариант «VK #id»).
   const vkName = user.name ?? await vkGetName(vkUserId);
-  // Прежние заказы — без текущего (по коду): иначе заказ, уже поднятый сайтом
-  // минуту назад, считал бы сам себя → ложный «ПОВТОРНЫЙ КЛИЕНТ».
-  const previousOrderCount = await countPreviousOrders(db as unknown as Parameters<typeof countPreviousOrders>[0], { userId: user.id, excludeWbCode: wbCode });
-  // Пасс создан нашим ботом по ключу покупателя? Спрашиваем события заказа.
-  const autoCreatedCount = await db.orderEvent.count({
-    where: { orderId: order.id, type: ORDER_AUDIT_TYPE.GAMEPASS_AUTOCREATED },
-  }).catch(() => 0);
-  // Пасс выбран на сайте? selectedGamepassId пишет только /api/wb-code/select-gamepass.
-  let viaWebOneTap = false;
-  try {
-    const codeRow = await db.wbCode.findFirst({
-      where: { code: { equals: wbCode, mode: "insensitive" } },
-      select: { selectedGamepassId: true },
-    });
-    viaWebOneTap = !!codeRow?.selectedGamepassId && info.cleanLink.includes(String(codeRow.selectedGamepassId));
-  } catch { /* non-fatal — marker just won't show */ }
 
   await sendAdminOrderCard({
     id:                  order.id,
@@ -2988,17 +2936,11 @@ async function afterVkGamepassAccepted(
     wbCode,
     userDisplay:         vkUserDisplay(vkName, vkUserId),
     createdAt:           order.createdAt,
-    // Бонус на заказы по коду WB не тратится — «🎁 Использован бонус» не рисуем.
-    previousOrderCount,
     creatorName:         info.creator ?? undefined,
     isAgeRestricted:     info.isAgeRestricted,
-    viaWebOneTap,
     viaManualLink,
     replacedGamepassUrl: info.replacedUrl ?? undefined,
     heldReason:          info.held,
-    // Признак «пасс создан по ключу» — из СОБЫТИЙ заказа, а не со слов клиента.
-    viaKey:              autoCreatedCount > 0,
-    splitParts:          info.parts ? info.parts.map((part) => ({ gamepassId: part.gamepassId, amount: part.amount })) : undefined,
   });
 }
 
@@ -4597,19 +4539,11 @@ async function handleVkDirectSubmit(ctx: MessageContext, vkUserId: number): Prom
     return;
   }
 
-  // Цена пасса в карточке заявки обязательна — см. тот же комментарий в TG.
-  const gpExpected = expectedGamepassPrice(state.totalAmount);
-  const gpOk = Math.abs((state.gamepassRobux ?? gpExpected) - gpExpected) <= 2;
-  await Promise.allSettled((await adminTargets("direct", { loud: !gpOk || !!accepted.ownerSwitchedFrom })).map((t) => tgSend(
-    t.chatId,
-    `🔷 <b>Новая заявка · клиент выбирает оплату</b>\n` +
-    `Канал: VK · Ник: <b>${escapeHtml(recipient)}</b> · ${state.totalAmount} R$ · ${fmtRub(state.rublePrice)}\n` +
-    (state.parts && state.parts.length > 1
-      ? `🧩 Набор: <b>${state.parts.map((p) => p.amount).join(" + ")} R$</b> (${state.parts.map((p) => `${p.price} R$`).join(", ")}) — каждая часть сверена`
-      : `🎫 Пасс: <b>${state.gamepassRobux ?? "?"} R$</b>` + (gpOk ? ` (норма)` : ` ⚠️ <b>ожидалось ${gpExpected} R$</b>`)) +
-    (accepted.ownerSwitchedFrom ? `\n⚠️ Назван ${escapeHtml(accepted.ownerSwitchedFrom)}, пасс принадлежит ${escapeHtml(recipient)} — робуксы владельцу пасса` : ""),
-    t.extra,
-  )));
+  // Цена пасса в уведе обязательна — см. тот же комментарий в TG.
+  await sendAdminNotice(...intentNotice({
+    channel: "VK", buyer: vkUserDisplay(user.name ?? await vkGetName(vkUserId), vkUserId), nick: recipient, totalAmount: state.totalAmount, rublePrice: state.rublePrice,
+    passPrice: state.gamepassRobux, needPrice: expectedGamepassPrice(state.totalAmount), parts: state.parts, ownerSwitchedFrom: accepted.ownerSwitchedFrom,
+  }));
 
   const receiptLine = user.email
     ? `\n🧾 Чек: ${user.email}`
@@ -4681,19 +4615,9 @@ async function handleReviewScreenshot(
         "📸 Скриншот получили, но не смогли обработать его автоматически.\n" +
         "Менеджер проверит вручную — это займёт немного времени. 🙌"
       );
-      try {
-        for (const t of await adminTargets("reviews", { loud: true })) {
-          await tgSend(
-            t.chatId,
-            `⚠️ <b>VK отзыв: не удалось извлечь фото — нужна ручная проверка</b>\n` +
-            `VK ID: <code>${vkUserId}</code> (${vkDialogLink(vkUserId, "диалог")})\n\n` +
-            `Пользователь прислал скрин отзыва, авто-извлечение URL не сработало. Проверьте диалог и начисли бонус вручную.`,
-            t.extra,
-          );
-        }
-      } catch (err) {
-        console.error("[VK] admin notify for unextractable review photo failed:", err);
-      }
+      await sendAdminNotice(...reviewByHandNotice({
+        channel: "VK", buyer: vkUserDisplay(await vkGetName(vkUserId), vkUserId), why: "ВК не отдал фото — скриншот смотрите в диалоге",
+      }));
       return;
     }
     if (knownOrderId) {
@@ -4724,19 +4648,9 @@ async function handleReviewScreenshot(
       "Свяжитесь с нами напрямую: https://t.me/RobloxBank_PA — " +
       "укажите свой VK ID, и мы разберёмся вручную."
     );
-    try {
-      for (const t of await adminTargets("reviews", { loud: true })) {
-        await tgSend(
-          t.chatId,
-          `⚠️ <b>Скриншот ВБ отзыва — пользователь не найден в БД</b>\n` +
-          `VK ID: <code>${vkUserId}</code> (${vkDialogLink(vkUserId, "диалог")})\n\n` +
-          `Пользователь отправил скрин, но записи в базе нет. Нужна ручная проверка.`,
-          t.extra,
-        );
-      }
-    } catch (err) {
-      console.error("[VK] admin notify for unknown reviewer failed:", err);
-    }
+    await sendAdminNotice(...reviewByHandNotice({
+      channel: "VK", buyer: vkUserDisplay(await vkGetName(vkUserId), vkUserId), why: "Клиента нет в базе — заказ ищите по диалогу", photoUrl: url,
+    }));
     return;
   }
 
@@ -4798,18 +4712,9 @@ async function handleReviewScreenshot(
     });
   } catch (err) {
     console.error("[VK] sendAdminReviewCard failed:", err);
-    // Fallback: plain alert so admins can approve manually
-    for (const t of await adminTargets("reviews", { loud: true })) {
-      try {
-        await tgSend(t.chatId,
-          `⚠️ <b>Ошибка доставки карточки отзыва — требуется ручная проверка</b>\n\n` +
-          `👤 Юзер: ${vkUserDisplay(reviewerName, vkUserId)}\n` +
-          `📦 Заказ: <code>${orderId}</code>\n` +
-          `🖼 Фото: ${url}`,
-          t.extra,
-        );
-      } catch {}
-    }
+    await sendAdminNotice(...reviewByHandNotice({
+      channel: "VK", buyer: vkUserDisplay(reviewerName, vkUserId), code: await orderCode(orderId), why: "Карточка с кнопками не ушла", photoUrl: url,
+    }));
   }
 }
 

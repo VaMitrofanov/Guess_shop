@@ -25,10 +25,12 @@
    Ключ не логируется и не попадает ни в одно сообщение.
    ───────────────────────────────────────────────────────────────────────── */
 
+import type { NoticeArgs } from "./admin-notice";
 import { createPassesByKey, recordAutocreateTrace } from "./gamepass-autocreate";
 import { createTargetsFor } from "./gamepass-plan";
 import { withKeyClaim } from "./key-claim";
 import { factsOf, introspectApiKey, keyScopeList } from "./key-introspect";
+import { keyExpiredNotice, keyPartialNotice, keyStaleNotice } from "./key-notices";
 import { keyComplete } from "./key-scopes";
 import { keyFixText } from "./key-steps";
 import { keyResultData, rememberRobloxApiKey } from "./roblox-api-key-store";
@@ -195,8 +197,8 @@ export function orderTakesParkedKey(order: {
 export interface ParkedSweepDeps {
   /** Сообщение покупателю (без HTML). `wbCode` — для запасного канала, чата WB. */
   sendBuyer: (user: { tgId: string | null; vkId: string | null }, text: string, wbCode: string) => Promise<void>;
-  /** Алерт владельцу/админам (HTML Telegram). */
-  alertAdmins: (html: string) => Promise<void>;
+  /** Увед админам (`sendAdminNotice`). */
+  alertAdmins: (...notice: NoticeArgs) => Promise<unknown>;
   /** Карточка выкупа (как у бота после привязки). */
   orderCard?: (order: KeyOrder & { gamepassUrl: string }, opts: { heldReason: string | null; parts: number }) => Promise<void>;
   now?: () => Date;
@@ -208,8 +210,6 @@ export interface ParkedSweepResult {
   stale: number;
   expired: number;
 }
-
-const esc = (s: string) => s.replace(/[<>&]/g, (c) => (c === "<" ? "&lt;" : c === ">" ? "&gt;" : "&amp;"));
 
 /** Поля заказа, которые нужны `applyKeyToOrder` и уведомлениям после него. */
 export const KEY_ORDER_SELECT = {
@@ -346,17 +346,13 @@ async function applyRow(
   if (applied.kind === "failed") {
     if (isKeyFault(applied.error)) {
       await db.robloxApiKey.update({ where: { id: row.id }, data: keyResultData(`${STALE_PREFIX}${applied.error}`) });
-      await deps.alertAdmins(
-        `🔑 <b>Ключ покупателя устарел</b> — ${esc(order.wbCode)}\nОтложенный ключ ника <code>${esc(row.robloxUsername)}</code> больше не работает (${esc(String(applied.error))}): его перевыпустили или удалили. Нужен новый ключ или пасс от покупателя.`,
-      ).catch(() => {});
+      await deps.alertAdmins(...keyStaleNotice({ order, nick: row.robloxUsername, error: applied.error })).catch(() => {});
     }
     return applied;
   }
   const { complete, created, targets, headUrl } = applied;
   if (!complete) {
-    await deps.alertAdmins(
-      `🔑 <b>Отложенный ключ сработал не полностью</b> — ${esc(order.wbCode)}\nСоздано ${created.length} из ${targets.length}; головной пасс привязан, дособерите заказ.`,
-    ).catch(() => {});
+    await deps.alertAdmins(...keyPartialNotice({ order, nick: row.robloxUsername, from: "отложенный", created: created.length, needed: targets.length })).catch(() => {});
     return applied;
   }
   const heldReason = isOrderHeld(order) ? (order.heldReason ?? "заморожен") : null;
@@ -385,7 +381,7 @@ export async function runParkedKeySweep(db: Db, deps: ParkedSweepDeps): Promise<
     const parkedAt = row.lastUsedAt ? new Date(row.lastUsedAt) : now;
     if (now.getTime() - parkedAt.getTime() > PARKED_MAX_AGE_MS) {
       await db.robloxApiKey.update({ where: { id: row.id }, data: keyResultData(PARKED_GAVE_UP) });
-      await deps.alertAdmins(`⏳ <b>Отложенный ключ ждёт больше 30 дней</b>\nНик <code>${esc(row.robloxUsername)}</code> — пасс так и не удалось создать (${esc(String(row.lastResult).slice(PARKED_PREFIX.length))}). Больше не пробуем.`).catch(() => {});
+      await deps.alertAdmins(...keyExpiredNotice({ nick: row.robloxUsername, error: String(row.lastResult).slice(PARKED_PREFIX.length) })).catch(() => {});
       result.expired += 1;
       continue;
     }

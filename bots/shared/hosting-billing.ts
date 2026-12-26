@@ -21,6 +21,9 @@
      «Сделать», со звуком. Не смогли спросить — раз в сутки тихо в «Систему».
    ───────────────────────────────────────────────────────────────────────── */
 
+import type { NoticeOptions } from "./admin-notice";
+import type { AdminNotice } from "./notify-format";
+
 export const VDSINA_API = "https://userapi.vdsina.ru";
 export const HOSTING_BILLING_STREAM = "hosting-billing";
 export const VDSINA_ALERT_DAYS_DEFAULT = 5;
@@ -128,18 +131,18 @@ function whenText(days: number, forecast: string): string {
   return `денег хватит до ${fmtDay(forecast)} — осталось ${days} дн.`;
 }
 
-/** Увед «пора пополнить» (HTML Telegram). */
-export function vdsinaPayAlertText(data: VdsinaForecast, days: number): string {
-  const forecast = data.forecast ?? "";
-  const balance = data.real != null
-    ? `Баланс: ${rub(data.real)}${data.bonus ? ` (+ бонусы ${rub(data.bonus)})` : ""}.`
-    : null;
-  return [
-    `💳 <b>Хостинг РФ (VDSina): ${whenText(days, forecast)}</b>`,
-    "На этом сервере сайт и ВК-бот: кончатся деньги — VDSina его выключит.",
-    ...(balance ? [balance] : []),
-    `Пополнить: ${VDSINA_CABINET_URL} → «Финансы».`,
-  ].join("\n");
+/** Увед «пора пополнить». */
+export function vdsinaPayNotice(data: VdsinaForecast, days: number): AdminNotice {
+  return {
+    marker: days <= 1 ? "urgent" : "action",
+    zone: "СИСТЕМА",
+    title: "пополнить хостинг РФ (VDSina)",
+    lines: [
+      `💳 <b>${whenText(days, data.forecast ?? "")}</b>`,
+      data.real != null && `Баланс: ${rub(data.real)}${data.bonus ? ` (+ бонусы ${rub(data.bonus)})` : ""}`,
+      "На этом сервере сайт и ВК-бот: кончатся деньги — VDSina его выключит",
+    ],
+  };
 }
 
 const FAIL_TEXT: Record<Exclude<VdsinaFailReason, "no_token">, string> = {
@@ -149,13 +152,15 @@ const FAIL_TEXT: Record<Exclude<VdsinaFailReason, "no_token">, string> = {
 };
 
 /** Увед «не смог проверить оплату» (тихо, в «Систему»). */
-export function vdsinaFailText(reason: Exclude<VdsinaFailReason, "no_token">): string {
-  return `⚠️ <b>Оплату хостинга РФ проверить не вышло</b>\n${FAIL_TEXT[reason]}`;
+export function vdsinaFailNotice(reason: Exclude<VdsinaFailReason, "no_token">): AdminNotice {
+  return { marker: "waiting", zone: "СИСТЕМА", title: "оплату хостинга РФ проверить не вышло", lines: [FAIL_TEXT[reason]] };
 }
 
-export type HostingAlert =
-  | { kind: "pay"; topic: "action"; text: string }
-  | { kind: "fail"; topic: "system"; text: string };
+export interface HostingAlert {
+  kind: "pay" | "fail";
+  notice: AdminNotice;
+  opts: NoticeOptions;
+}
 
 /**
  * Решить, что сказать после проверки. Чистая функция: состояние — из потока,
@@ -171,12 +176,16 @@ export function hostingAlertPlan(
   if (moscowHour(now) < 10) return null;
   if (!check.ok) {
     if (check.reason === "no_token" || state.lastFailDay === today) return null;
-    return { kind: "fail", topic: "system", text: vdsinaFailText(check.reason) };
+    return { kind: "fail", notice: vdsinaFailNotice(check.reason), opts: {} };
   }
   if (!check.data.forecast || state.lastAlertDay === today) return null;
   const days = daysUntilForecast(check.data.forecast, now);
   if (days > thresholdDays) return null;
-  return { kind: "pay", topic: "action", text: vdsinaPayAlertText(check.data, days) };
+  return {
+    kind: "pay",
+    notice: vdsinaPayNotice(check.data, days),
+    opts: { topic: "action", rows: [[{ text: "💳 Открыть кабинет VDSina", url: VDSINA_CABINET_URL }]] },
+  };
 }
 
 /** Новое состояние потока после проверки и (если был) уведа. */

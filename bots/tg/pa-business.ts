@@ -251,10 +251,10 @@ export function registerPaBusiness(bot: Telegraf): void {
 
     if (text) {
       // 🎟 Пасс в поддержку → сам в заказ, если заказ ждёт пасс (17.11.2026).
-      if (await attachPassFromSupport(bot, api, { ...m, text }).catch(failed("pa-gamepass", false))) {
+      if (await attachPassFromSupport(api, { ...m, text }).catch(failed("pa-gamepass", false))) {
         return handledHere(text, "Бот сам принял геймпасс в заказ");
       }
-      const keyReply = await acceptKeyFromSupport(bot, api, { ...m, text }).catch(failed("pa-key", null));
+      const keyReply = await acceptKeyFromSupport(api, { ...m, text }).catch(failed("pa-key", null));
       if (keyReply) return handledHere(maskPastedKey(text), "Бот сам разобрал присланный ключ Roblox", keyReply);
     }
     if (text || photoFileId) {

@@ -53,7 +53,10 @@ const SURVEY: Record<string, string> = {
 };
 
 /** Служебные записи, которые ничего не говорят о заказе. */
-const SERVICE = new Set(["ADMIN_CARD_ROOT", "ORDER_PIN", "POST_PURCHASE_TG_NOTIFICATIONS_OPENED", "POST_PURCHASE_VK_COMMUNITY_OPENED"]);
+const SERVICE = new Set([
+  "ADMIN_CARD_ROOT", "ADMIN_CARD_LIVE", "ADMIN_CARD_DONE", "ORDER_PIN", "MANUAL_BUY_LOCK",
+  "POST_PURCHASE_TG_NOTIFICATIONS_OPENED", "POST_PURCHASE_VK_COMMUNITY_OPENED",
+]);
 
 type P = Record<string, unknown>;
 const s = (v: unknown) => (v === null || v === undefined ? "" : String(v));

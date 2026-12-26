@@ -1,25 +1,21 @@
 /* ─────────────────────────────────────────────────────────────────────────────
-   След доставки уведомления о выкупе — сторона ботов.
+   След доставки «заказ выкуплен» — одно ядро на сайт и ботов (26.12.2026; до
+   этого жило двумя зеркалами, которые «менять синхронно»).
 
-   Зеркало `src/lib/notice-delivery.ts` (bots/ и src/ не импортируют друг друга,
-   менять СИНХРОННО). Причина появления одна: по 49ANALQ покупательница не
-   узнала о выкупе, а система считала письмо отправленным — отказ Telegram
-   глотался `catch {}` и не оставлял следа ни в заказе, ни в алертах.
+   Разбор `49ANALQ` (08.09.2026). Заказ выкупили 5 сентября, покупательница об
+   этом не узнала и через три дня пришла с «долго в обработке»: отказ Telegram
+   глотался на трёх уровнях и не оставлял следа ни в заказе, ни в уведах. Теперь
+   исход — строка в заметке заказа, а недоставка — увед.
 
-   12.09.2026 добавлен запасной канал: если ни TG, ни VK не приняли сообщение,
-   покупателю DBS пишем в чат Wildberries. Там доставка стопроцентная — этим
-   каналом человеку пришла сама ссылка на гейт.
+   12.09.2026: 24,5 % VK-покупателей не разрешили сообществу писать вовсе,
+   поэтому у недоставки есть запасной канал — чат Wildberries.
    ───────────────────────────────────────────────────────────────────────── */
 
-import { tgSend } from "./notify";
-import { formatAdminNotice, orderRef } from "./notify-format";
+import { queueAdminDigest } from "./admin-digest";
+import { sendAdminNotice } from "./admin-notice";
+import { escapeHtml } from "./notify";
+import { orderRef } from "./notify-format";
 import { notifyBuyerViaWbChat, wbChatCompletedMessage, type WbChatNoticeResult } from "./wb-chat-notify";
-
-/** Список админов читается здесь, а не импортом из `admin.ts`: тот тянет за
- *  собой базу, и маленький модуль следа доставки становился бы неподъёмным. */
-function adminIds(): string[] {
-  return (process.env.ADMIN_IDS ?? "").split(",").map((v) => v.trim()).filter(Boolean);
-}
 
 export interface CompletedNoticeResult {
   delivered: boolean;
@@ -55,7 +51,10 @@ type NoticeDb = {
     update: (args: unknown) => Promise<unknown>;
   };
   wbMarketplaceOrder: unknown;
+  adminDigestItem: unknown;
 };
+
+const NOTE_LIMIT = 2000;
 
 /**
  * Последняя попытка достучаться: чат Wildberries.
@@ -77,7 +76,13 @@ export async function rescueCompletedNotice(
   });
 }
 
-/** Записать исход и, если человек ничего не получил, разбудить админов. */
+/**
+ * Записать исход и, если человек ничего не получил, разбудить админов.
+ *
+ * Никогда не бросает: заказ уже выкуплен, и запись о письме не имеет права
+ * ломать закрытие. Будим только когда человек правда не знает: сказали через чат
+ * WB или не дошло одно второе сообщение — строкой в суточную сводку.
+ */
 export async function recordCompletedNotice(
   db: NoticeDb,
   input: {
@@ -105,7 +110,7 @@ export async function recordCompletedNotice(
     if (!current.split("\n").includes(line)) {
       await db.wbOrder.update({
         where: { id: input.orderId },
-        data: { adminNote: (current ? `${current}\n${line}` : line).slice(-2000) },
+        data: { adminNote: (current ? `${current}\n${line}` : line).slice(-NOTE_LIMIT) },
       });
     }
   } catch (error) {
@@ -114,29 +119,21 @@ export async function recordCompletedNotice(
 
   if (input.result.delivered && input.result.bonusDelivered) return;
 
-  const failedAll = !input.result.delivered;
-  const text = formatAdminNotice({
-    // Красный — только когда человек и правда остался без ответа. Спасённое
-    // чатом WB уведомление это уже не «деньги взяли и молчим».
-    marker: rescued ? "action" : failedAll ? "urgent" : "action",
-    zone: "ВЫКУП",
-    title: rescued
-      ? "покупателю сказали через чат WB"
-      : failedAll ? "покупатель НЕ извещён о выкупе" : "бонусное сообщение не дошло",
-    lines: [
-      orderRef({ code: input.wbCode, denomination: input.amount }, [input.userDisplay]),
-      rescued
-        ? "📵 Telegram/VK не принял — ушло в чат Wildberries"
-        : failedAll
-          ? `📵 Telegram/VK не принял сообщение о выкупе${rescue ? ` · чат WB тоже не сработал (${rescue.reason})` : ""}`
-          : "📵 не дошло второе сообщение — питч отзыва или бонус",
-    ],
-    next: rescued
-      ? "ничего: человек узнал о выкупе, бонус и отзыв предложить вручную"
-      : failedAll
-        ? "написать покупателю лично: он не знает, что заказ закрыт"
-        : "предложить отзыв вручную, если он нужен",
-  });
+  if (rescued || input.result.delivered) {
+    const what = rescued ? "TG/VK не принял «выкуплено» — сказали в чат WB" : "второе сообщение (отзыв, бонус) не дошло";
+    await queueAdminDigest(db as never, `📵 <code>${escapeHtml(input.wbCode)}</code> · ${what}`);
+    return;
+  }
 
-  await Promise.allSettled(adminIds().map((id) => tgSend(id, text)));
+  // Человек заплатил, заказ закрыт, а он об этом не знает.
+  await sendAdminNotice({
+    marker: "urgent",
+    zone: "ВЫКУП",
+    title: "покупатель НЕ извещён о выкупе",
+    lines: [
+      orderRef({ code: input.wbCode, denomination: input.amount }, [escapeHtml(input.userDisplay)]),
+      `📵 Telegram/VK не принял сообщение о выкупе${rescue ? ` · чат WB тоже не сработал (${rescue.reason})` : ""}`,
+    ],
+    next: "написать покупателю лично: он не знает, что заказ закрыт",
+  }, { code: input.wbCode });
 }

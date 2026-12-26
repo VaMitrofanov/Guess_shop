@@ -16,6 +16,8 @@
    принимает ключ поддержка @RobloxBank_PA (`bots/tg/pa-key.ts`).
    ───────────────────────────────────────────────────────────────────────── */
 
+import { sendAdminNotice, type NoticeArgs } from "./admin-notice";
+import { keyFailedNotice, keyPartialNotice } from "./key-notices";
 import { escapeHtml, tgDeliveryOutcome, tgSend, vkCanReceive, vkSend } from "./notify";
 import { notifyBuyerViaWbChat } from "./wb-chat-notify";
 import { gamepassAutocreateEnabled } from "./gamepass-autocreate-flag";
@@ -257,22 +259,14 @@ export interface WbChatKeyDeps {
   sendWb?: (wbCode: string, text: string) => Promise<boolean>;
   channel?: typeof buyerBotChannel;
   sendBot?: typeof sendToBotChannel;
-  /** Админам (HTML Telegram): пассы созданы не все (`partial`) или ключ не сработал (`failed`). */
-  alertAdmins?: (html: string, about: "partial" | "failed") => Promise<void>;
+  /** Увед админам: пассы созданы не все (`partial`) или ключ не сработал (`failed`). */
+  alertAdmins?: (about: "partial" | "failed", ...notice: NoticeArgs) => Promise<unknown>;
   /** Карточка выкупа после привязки пасса. */
   orderCard?: (order: KeyOrder & { gamepassUrl: string }, opts: { heldReason: string | null; parts: number }) => Promise<void>;
   apply?: typeof applyKeyToOrder;
   park?: typeof parkRobloxKey;
   /** Ник владельца ключа — когда в заказе его нет. */
   ownerOfKey?: typeof keyOwnerName;
-}
-
-const esc = (s: string) => s.replace(/[<>&]/g, (c) => (c === "<" ? "&lt;" : c === ">" ? "&gt;" : "&amp;"));
-
-export async function alertKeyAdmins(html: string): Promise<void> {
-  const { adminTargets } = await import("./admin-route");
-  const targets = await adminTargets("action", { loud: true });
-  await Promise.allSettled(targets.map((t) => tgSend(t.chatId, html, { parse_mode: "HTML", ...t.extra })));
 }
 
 async function defaultOrderCard(order: KeyOrder & { gamepassUrl: string }, opts: { heldReason: string | null; from: string }): Promise<void> {
@@ -313,7 +307,7 @@ export async function applyKeyInChat(
   deps: Pick<WbChatKeyDeps, "alertAdmins" | "orderCard" | "apply" | "park" | "ownerOfKey"> = {},
 ): Promise<ChatKeyResult> {
   const { nick, order } = input;
-  const alert = deps.alertAdmins ?? alertKeyAdmins;
+  const alert = deps.alertAdmins ?? ((_about: string, ...notice: NoticeArgs) => sendAdminNotice(...notice));
   const apply = deps.apply ?? applyKeyToOrder;
   let applied: Awaited<ReturnType<typeof applyKeyToOrder>> = { kind: "failed", error: undefined };
   let usedKey = input.keys[0];
@@ -327,7 +321,7 @@ export async function applyKeyInChat(
   if (applied.kind === "applied") {
     const heldReason = isOrderHeld(order) ? (order.heldReason ?? "заморожен") : null;
     if (!applied.complete) {
-      await alert(`🔑 <b>Ключ ${input.from} сработал не полностью</b> — ${esc(order.wbCode)}\nСоздано ${applied.created.length} из ${applied.targets.length}; головной пасс привязан, дособерите заказ.`, "partial").catch(() => {});
+      await alert("partial", ...keyPartialNotice({ order, nick, from: input.from, created: applied.created.length, needed: applied.targets.length })).catch(() => {});
       return { outcome: "partial", text: wbKeyTexts.partial() };
     }
     const card = deps.orderCard ?? ((o: KeyOrder & { gamepassUrl: string }, opts: { heldReason: string | null; parts: number }) => defaultOrderCard(o, { heldReason: opts.heldReason, from: input.from }));
@@ -353,7 +347,7 @@ export async function applyKeyInChat(
   }
   const parked = await park({ nick, error });
   if (!parked && !isKeyFault(error) && error !== "nick_not_found") {
-    await alert(`🔑 <b>Ключ ${input.from} не сработал</b> — ${esc(order.wbCode)}\nНик <code>${esc(nick)}</code>, отказ <code>${esc(String(error ?? "?"))}</code>. Покупателю ответили «передали коллеге».`, "failed").catch(() => {});
+    await alert("failed", ...keyFailedNotice({ order, nick, from: input.from, error })).catch(() => {});
   }
   return {
     outcome: parked ? "parked" : isKeyFault(error) ? "key_fault" : "failed",

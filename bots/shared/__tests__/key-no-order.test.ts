@@ -3,7 +3,9 @@ import { QUEST, keyManualScreen, keyStartScreen } from "../gamepass-quest";
 import { KEY_FORM_URL } from "../key-steps";
 import { join } from "path";
 import { createHash } from "crypto";
-import { checkKeyWithoutOrder, keyNoOrderAdminText, keyNoOrderBuyerText, noOrderKeyCheck, NO_ORDER_PARK_REASON } from "../key-no-order";
+import { checkKeyWithoutOrder, keyNoOrderBuyerText, noOrderKeyCheck, NO_ORDER_PARK_REASON } from "../key-no-order";
+import { keyNoOrderNotice } from "../key-notices";
+import { noticeText } from "../testing/notice";
 import { KEY_ALBUM_DIR, KEY_ALBUM_FRAMES, keyAlbumBuffers } from "../key-album";
 import { keyWorthParking } from "../parked-key";
 
@@ -84,7 +86,7 @@ describe("ключ без заказа", () => {
   });
 
   test("менеджеру: ник, сохранён ли ключ и сам ключ, HTML без голых < >", () => {
-    const t = keyNoOrderAdminText({ via: "vk-bot", buyer: "vk.com/id1", nick: "a<b", key: "KEY+/=", saved: true });
+    const t = noticeText(keyNoOrderNotice({ via: "vk-bot", buyer: "vk.com/id1", nick: "a<b", key: "KEY+/=", saved: true }));
     expect(t).toContain("a&lt;b");
     expect(t).toContain("<code>KEY+/=</code>");
     expect(t).toContain("пасс создастся сам");
@@ -100,7 +102,7 @@ describe("ключ без заказа", () => {
     expect(body).toContain("checkKeyWithoutOrder(key, nick, verifyGamePassKeyBridgeFirst)");
     expect(body).toContain("NO_ORDER_PARK_REASON");
     expect(flow).toContain("quietKeyBuyerText(");
-    expect(body).toContain("tellManager(ch, keyNoOrderAdminText(");
+    expect(body).toContain("tellManager(ch, keyNoOrderNotice(");
     expect(body).toContain("keyNoOrderBuyerText(");
     for (const [file, ensure] of [["../../tg/handlers.ts", "ensureTgBuyer(ctx)"], ["../../vk/handlers.ts", "ensureVkBuyer(vkUserId)"]] as const) {
       const src = readFileSync(join(__dirname, file), "utf8");

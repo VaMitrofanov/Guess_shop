@@ -24,6 +24,7 @@ import { adminTargets } from "../shared/admin-route";
 import { tgDeliveryOutcome, tgSend } from "../shared/notify";
 import { fetchGateFeedbacks } from "../shared/wb-delivery-api";
 import { loadKeyOutcomes, recordKeyOutcome, setKeyOutcomeSink, summarizeKeyOutcomes } from "../shared/key-outcomes";
+import { keyOriginStats } from "../shared/key-origin";
 import { watchKeyRefusals } from "../shared/key-refusal-notice";
 import { KEY_RESULT_LABEL } from "../shared/order-key-view";
 
@@ -213,13 +214,25 @@ export function registerCodesShop(bot: Telegraf): void {
   });
   bot.command("key_stats", async (ctx) => {
     if (!ADMIN_IDS.includes(String(ctx.from.id))) return;
-    const sum = summarizeKeyOutcomes(await loadKeyOutcomes(db as never, 7), 7);
+    const [outcomes, keys] = await Promise.all([
+      loadKeyOutcomes(db as never, 7),
+      db.robloxApiKey.findMany({
+        where: { origin: { not: null }, createdAt: { gte: new Date(Date.now() - 7 * 86_400_000) } },
+        select: { origin: true, createdPasses: true },
+      }),
+    ]);
+    const sum = summarizeKeyOutcomes(outcomes, 7);
     if (sum.total === 0) {
       await ctx.reply("🔑 За 7 дней попыток ключа ещё не было (учёт ведётся с 15.11.2026).");
       return;
     }
     const lines = sum.failures.map(([result, n]) => `• ${KEY_RESULT_LABEL[result] ?? result} — ${n}`);
-    await ctx.reply(`🔑 Ключ Roblox за 7 дней: ${sum.total} попыток, сработал ${sum.ok} (${Math.round((sum.ok / sum.total) * 100)}%)${lines.length ? `\n\nОтказы:\n${lines.join("\n")}` : ""}`);
+    const origins = keyOriginStats(keys);
+    await ctx.reply([
+      `🔑 Ключ Roblox за 7 дней: ${sum.total} попыток, сработал ${sum.ok} (${Math.round((sum.ok / sum.total) * 100)}%)`,
+      ...(origins.length ? ["", ...origins] : []),
+      ...(lines.length ? ["", "Отказы:", ...lines] : []),
+    ].join("\n"));
   });
 
   startCodesWorkers();

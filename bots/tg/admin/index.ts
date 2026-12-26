@@ -11,7 +11,6 @@
  * `hub-*.ts` but are now orphaned; only the background monitors below are wired.
  */
 
-import type { Telegraf } from "telegraf";
 import { ADMIN_IDS } from "../../shared/admin";
 import { twaLaunchUrl, twaLinkAuthEnabled } from "../../shared/twa-link";
 import { buildAdminKeyboard } from "./menu";
@@ -22,15 +21,15 @@ import { initLogCapture, startServerMonitor } from "./hub-system";
 export { buildAdminKeyboard };
 
 /**
- * Register admin background monitors on the bot.
+ * Start admin background monitors.
  * Call this from bot.ts BEFORE registerCallbacks (order matters).
  */
-export function registerAdminHubs(bot: Telegraf): void {
+export function registerAdminHubs(): void {
   // Capture logs for the System screen (TWA reads them via /api/twa/system).
   initLogCapture();
 
   // WB background monitor — pushes stock/price alerts every 15 min.
-  startWbMonitor(bot);
+  startWbMonitor();
 
   // Server monitor — checks Hetzner/VDSina every 30 min.
   startServerMonitor();

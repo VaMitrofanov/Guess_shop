@@ -56,8 +56,9 @@ export type AdminNotice = {
   /** Факты: заказ, суммы, имена. Пустые строки отбрасываются. */
   lines?: Array<string | null | undefined | false>;
   /**
-   * Что произойдёт дальше само или что сделать человеку. Единственная строка,
-   * которую читают на бегу, поэтому она всегда последняя и всегда одна.
+   * Последняя строка «👉 …» — печатается ТОЛЬКО у 🔴 (владелец 15.11.2026: «мы
+   * и так знаем, что делать»). Факт, без которого увед не понять, — в `lines`:
+   * до 26.12.2026 «сообщение покупателю не ушло» лежало здесь и не печаталось.
    */
   next?: string | null;
 };
@@ -110,6 +111,13 @@ export function orderRef(
   ].filter((part): part is string => Boolean(part)).join(" · ");
 }
 
+/** Пасс — ссылкой на Roblox: цену и «в продаже» проверяют одним нажатием.
+ *  Нужен сам номер — рядом кнопка «📋» (`copy_text`). */
+export function passRef(id: string | number | null | undefined): string {
+  const digits = String(id ?? "").replace(/\D/g, "");
+  return digits ? `🎫 <a href="https://www.roblox.com/game-pass/${digits}">${digits}</a>` : "🎫 —";
+}
+
 /** Номинал в одном формате во всех сообщениях. 15.11.2026, владелец: рубли из
  *  шапки убраны — «номер WB оставить, остальное убирай»; цена есть в карточке. */
 function denomLine(denomination: number | null | undefined, _priceKopecks?: number | null): string | null {
@@ -139,6 +147,23 @@ export function mskTime(date: Date): string {
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+/**
+ * Время, которое идёт само: «5 минут назад» пересчитывает Telegram у того, кто
+ * смотрит (Bot API 9.5), тап — скопировать или поставить напоминание. Возраст
+ * числом застывал на отправке: «🟢 2 мин» висело и через сутки. Внутри тега —
+ * запасной текст, поэтому дата, а не возраст: дата не устаревает. Вкладывать в
+ * `<b>`, `<blockquote>` и другие теги нельзя.
+ */
+export function liveTime(at: Date | string): string {
+  const date = new Date(at);
+  return `<tg-time unix="${Math.floor(date.getTime() / 1000)}" format="r">${mskDayTime(date)}</tg-time>`;
+}
+
+/** «25.12 18:55» по Москве. */
+export function mskDayTime(date: Date): string {
+  return `${date.toLocaleDateString("ru-RU", { timeZone: "Europe/Moscow", day: "2-digit", month: "2-digit" })} ${mskTime(date)}`;
 }
 
 /**

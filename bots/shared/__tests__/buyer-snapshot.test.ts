@@ -7,6 +7,7 @@ import {
   loadSnapshotFocusMany,
   snapshotForAi,
   snapshotNoticeLine,
+  winningAttempt,
   type BuyerSnapshotInput,
   type SnapshotBit,
 } from "../buyer-snapshot";
@@ -102,6 +103,41 @@ describe("снимок «У клиента сейчас»", () => {
     expect(s.focus).toBe("ключ 1/2 — нет universe:write · пасса нет · игр нет · ВК");
     expect(s.history[0]).toMatchObject({ text: "ключ · ВК · нет плейса и права universe", warn: true });
     expect(s.problem).toBe(true);
+  });
+
+  it("способ ключа рядом с правами: по ссылке / вручную, и с какой попытки", () => {
+    const later = new Date("2026-12-25T15:55:00Z");
+    const link = buildBuyerSnapshot(base({ key: { ...base().key!, origin: "link", createdAt: later } }));
+    expect(link.line).toBe("Player_2014 ✓ · пасс 1 429 наш · ключ 2/2 по ссылке · TG");
+    expect(link.focus).toBe("пасс 1 429 наш · ключ 2/2 по ссылке · TG");
+    const row = link.rows.find((r) => r.key === "key")!;
+    expect(row.note).toMatch(/^сделан по ссылке · прислан в Telegram/);
+    expect(briefText(row.brief)).toBe("2 из 2 прав · по ссылке · сохранён");
+
+    const manual = buildBuyerSnapshot(base({
+      key: { ...base().key!, origin: "manual", createdAt: later },
+      keyOutcomes: ["ok", "bad_scope", "scope_wrong_universe"].map((result, i) => ({ via: "tg-bot", result, createdAt: at(11, 3 - i) })),
+    }));
+    expect(manual.line).toBe("Player_2014 ✓ · пасс 1 429 наш · ключ 2/2 вручную · с 3-й попытки · TG");
+
+    const waits = buildBuyerSnapshot(base({
+      order: { ...base().order, status: "AWAITING_GAMEPASS", gamepassId: null },
+      created: [],
+      key: { ...base().key!, origin: "manual", state: "parked", lastResult: "parked:no_universe", scopes: ["game-pass:write"], createdPasses: 0, createdAt: later },
+      keyOutcomes: [{ via: "vk-bot", result: "no_universe", createdAt: at(8, 5) }],
+    }));
+    expect(waits.line).toContain("ключ вручную: нет плейса и права universe");
+    expect(waits.focus.startsWith("ключ вручную: нет плейса и права universe")).toBe(true);
+  });
+
+  it("с какой попытки сработал ключ: отказы только последнего захода", () => {
+    const of = (...results: string[]) => winningAttempt(results.map((result) => ({ result })));
+    expect(of("ok")).toBe(1);
+    expect(of("ok", "bad_key", "bad_scope")).toBe(3);
+    expect(of("ok", "bad_key", "ok", "bad_scope")).toBe(2);
+    expect(of("bad_key", "ok")).toBe(1);
+    expect(of("bad_key")).toBeNull();
+    expect(of()).toBeNull();
   });
 
   it("строка списка: проблема первой и не выкидывается, даже длинная", () => {

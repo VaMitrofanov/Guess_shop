@@ -1,3 +1,6 @@
+import { countNoticeSent } from "../../bots/shared/notice-stats";
+import { plainNotice } from "../../bots/shared/notify";
+
 /**
  * Sends a Telegram message, routing through the Singapore bridge when
  * VALIDATOR_SOURCE_URL is set (Russia cannot reach api.telegram.org directly).
@@ -49,6 +52,8 @@ async function sendTelegramRaw(
   chatId: string,
   text: string,
   extra?: TelegramSendExtra,
+  /** Второй заход тем же текстом без разметки — третьего не бывает. */
+  retried = false,
 ): Promise<unknown | null> {
   // Поля пересылаются как есть: мост в Сингапуре отдаёт тело Telegram без
   // изменений, поэтому одна и та же форма работает на обоих путях.
@@ -92,8 +97,11 @@ async function sendTelegramRaw(
         return null;
       }
       console.error(`[telegram] error for chat_id=${chatId}: HTTP ${res.status} — ${body}`);
+      // Кривая разметка — Telegram отвергает сообщение целиком. Уходит текстом (`plainNotice`).
+      if (!retried && body.includes("can't parse entities")) return sendTelegramRaw(token, chatId, plainNotice(text), extra, true);
       return null;
     }
+    countNoticeSent(chatId, extra?.message_thread_id, text);
     // Тело читается всегда: `message_id` нужен корню ветки заказа, а мост в
     // Сингапуре отдаёт ответ Telegram без изменений. Разбор обёрнут в try
     // отдельно от отправки: HTTP 200 с нечитаемым телом — это всё ещё
@@ -108,14 +116,4 @@ async function sendTelegramRaw(
     console.error(`[telegram] fetch exception for chat_id=${chatId}:`, err);
     return null;
   }
-}
-
-/** Unique Telegram admin recipients; prevents duplicate fan-out from repeated env IDs. */
-export function telegramAdminRecipients(): string[] {
-  return [...new Set(
-    (process.env.ADMIN_IDS ?? process.env.TG_CHAT_ID ?? "")
-      .split(",")
-      .map((value) => value.trim())
-      .filter(Boolean),
-  )];
 }

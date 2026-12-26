@@ -20,6 +20,7 @@ import { z } from "zod";
 import type { Telegraf } from "telegraf";
 import { db } from "../shared/db";
 import { ADMIN_IDS } from "../shared/admin";
+import { goButton } from "../shared/notice-buttons";
 import { escapeHtml } from "../shared/notify";
 import { customerContext, PA_AI_STRONG_MODEL, PA_AI_SYSTEM, type PaAiOrder } from "../shared/pa-ai-support";
 import { GAMEPASS_WRITE, UNIVERSE_WRITE } from "../shared/key-scopes";
@@ -102,7 +103,7 @@ async function postJudge(bot: Telegraf, j: Judge, day: string): Promise<void> {
     ...(j.issues.length ? ["", "<b>Где ответил плохо:</b>", ...j.issues.slice(0, 6).map((x, i) => `${i + 1}. <i>${escapeHtml(x.where)}</i>\n   ❌ ${escapeHtml(x.problem)}\n   ✅ ${escapeHtml(x.better)}`)] : ["", "Явных промахов нет."]),
     ...(j.rules.length ? ["", "<b>Предлагаю правила:</b>", ...j.rules.slice(0, 3).map((r, i) => `${i + 1}. ${escapeHtml(r.text)}\n   <i>почему: ${escapeHtml(r.why)}</i>`)] : []),
   ].join("\n");
-  const buttons = j.rules.slice(0, 3).map((_r, i) => [{ text: `✅ Правило ${i + 1} — в правила ИИ`, callback_data: `aijr:${day}:${i}` }]);
+  const buttons = j.rules.slice(0, 3).map((_r, i) => [goButton({ text: `✅ Правило ${i + 1} — в правила ИИ`, callback_data: `aijr:${day}:${i}` })]);
   await card(bot, html.slice(0, 4000), buttons.length ? buttons : undefined, "test");
   const row = await db.wbSyncCursor.findUnique({ where: { stream: STREAM } }).catch(() => null);
   const meta = (row?.metadata ?? {}) as { proposals?: Record<string, string[]> };

@@ -15,7 +15,8 @@
 import { readFileSync } from "fs";
 import { join } from "path";
 
-import { buildKeyCreatedAdminCard, passNeedsHands } from "@/lib/gamepass-key-admin-notify";
+import { keyCreatedNotice, passNeedsHands } from "@/lib/gamepass-key-admin-notify";
+import { noticeText, telegramHtmlErrors } from "../../bots/shared/testing/notice";
 
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
 const route = read("src/app/api/twa/orders/route.ts");
@@ -149,6 +150,7 @@ describe("ключ не вытекает наружу", () => {
 });
 
 describe("карточка админам «реально ли создалось»", () => {
+  const card = (input: Parameters<typeof keyCreatedNotice>[0]) => noticeText(keyCreatedNotice(input));
   const base = {
     wbCode: "VGAA3F2",
     amount: 1000,
@@ -158,38 +160,38 @@ describe("карточка админам «реально ли создалос
   };
 
   it("называет каждый пасс и то, что про него сказал Roblox", () => {
-    const text = buildKeyCreatedAdminCard({
+    const text = card({
       ...base,
       passes: [{ gamepassId: "123", price: 1429, live: { price: 1429, isForSale: true } }],
     });
-    expect(text).toContain("<code>123</code>");
-    expect(text).toContain("1429 R$");
+    // Номер — ссылкой: открыть пасс и посмотреть самому, одним тапом.
+    expect(text).toContain('<a href="https://www.roblox.com/game-pass/123">123</a> · 1429 R$');
     expect(text).toContain("✅ в продаже, цена сходится");
-    expect(text).toContain("🔵");
+    expect(text).toMatch(/^🔵/);
   });
 
   it("пасс не в продаже — это требует рук, а не «всё хорошо»", () => {
     const pass = { gamepassId: "123", price: 1429, live: { price: 1429, isForSale: false } };
     expect(passNeedsHands(pass)).toBe(true);
-    const text = buildKeyCreatedAdminCard({ ...base, passes: [pass] });
+    const text = card({ ...base, passes: [pass] });
     expect(text).toContain("НЕ в продаже");
-    expect(text).toContain("🟠");
+    expect(text).toMatch(/^🟠 <b>ВЫКУП · ключ вставил админ — проверьте пассы/);
   });
 
   it("другая цена — тоже руки: выкуп такой пасс не возьмёт", () => {
     const pass = { gamepassId: "123", price: 1429, live: { price: 100, isForSale: true } };
     expect(passNeedsHands(pass)).toBe(true);
-    expect(buildKeyCreatedAdminCard({ ...base, passes: [pass] })).toContain("цена 100 R$ вместо 1429 R$");
+    expect(card({ ...base, passes: [pass] })).toContain("цена 100 R$ вместо 1429 R$");
   });
 
   it("молчание Roblox не выдаётся за успех", () => {
     const pass = { gamepassId: "123", price: 1429, live: null };
     expect(passNeedsHands(pass)).toBe(true);
-    expect(buildKeyCreatedAdminCard({ ...base, passes: [pass] })).toContain("Roblox не ответил");
+    expect(card({ ...base, passes: [pass] })).toContain("Roblox не ответил");
   });
 
   it("неполный набор видно в карточке", () => {
-    const text = buildKeyCreatedAdminCard({
+    const text = card({
       ...base,
       attached: false,
       error: "bad_scope",
@@ -197,11 +199,13 @@ describe("карточка админам «реально ли создалос
     });
     expect(text).toContain("создан не полностью");
     expect(text).toContain("НЕ привязываем");
-    expect(text).toContain("привяжи руками");
+    expect(text).toContain("привяжите руками");
+    expect(text).toContain("bad_scope");
+    expect(telegramHtmlErrors(text)).toEqual([]);
   });
 
   it("ключа в карточке нет ни при каком исходе", () => {
-    const text = buildKeyCreatedAdminCard({
+    const text = card({
       ...base,
       passes: [{ gamepassId: "123", price: 1429, live: null }],
     });

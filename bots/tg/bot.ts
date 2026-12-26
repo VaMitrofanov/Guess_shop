@@ -80,7 +80,7 @@ bot.catch((err: any, ctx: any) => {
 // fire before the generic text handler in handlers.ts.
 // Сообщения аккаунта поддержки (Telegram Business) — до всех веток бота и мимо них.
 registerPaBusiness(bot);
-registerAdminHubs(bot);
+registerAdminHubs();
 // 🎟 Коды и приглашения (15.11.2026) — до /start и текста: свои кнопки, /codes,
 // /invite и `/start r_<код>`; остальное уходит дальше через next().
 registerCodesShop(bot);

@@ -14,7 +14,8 @@
 import { startIdeasWorker } from "./ideas-worker";
 import type { Telegraf } from "telegraf";
 import { db } from "../shared/db";
-import { ADMIN_IDS, sendAdminOrderCard } from "../shared/admin";
+import { sendAdminOrderCard } from "../shared/admin";
+import { sendAdminNotice } from "../shared/admin-notice";
 import { tgSend, tgDeliveryOutcome, vkSend, vkCanReceive, escapeHtml } from "../shared/notify";
 
 import { searchGamepassesByNick } from "../shared/gamepass-search";
@@ -32,7 +33,7 @@ import { notifyWbReconcile } from "../shared/wb-delivery-admin-notify";
 import { questionsAutoreplyEnabled, runWbQuestionsSweep } from "../shared/wb-questions-sweep";
 import { runSupportHarvest } from "../shared/support-ai-harvest";
 import { queueAdminDigest } from "../shared/admin-digest";
-import { adminTargets, type AdminTopic } from "../shared/admin-route";
+import { orderRef, passRef } from "../shared/notify-format";
 import { flushPaOutbox, paDeskClient, paDeskMode, runPaDeskSweep } from "./pa-desk-worker";
 import { applyPaQuickPlan, dumpPaQuickReplies, syncPaQuickReplies } from "./pa-quick-replies";
 import { runWbChatAiSweep } from "../shared/wb-chat-ai";
@@ -44,12 +45,6 @@ import { rbxrubyTick } from "../shared/codes-bot-api";
 const expectedPrice = (amount: number) => Math.ceil(amount / 0.7);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const jitter = (min: number, max: number) => min + Math.floor(Math.random() * (max - min));
-
-async function alertAdmins(html: string, topic: AdminTopic = "action"): Promise<void> {
-  const targets = await adminTargets(topic, { loud: topic === "action" });
-  await Promise.allSettled(targets.map((t) => tgSend(t.chatId, html, { parse_mode: "HTML", ...t.extra })));
-}
-
 
 // ── One-shot adminNote annotation (best-effort, dedup by marker) ─────────────
 
@@ -73,7 +68,7 @@ async function alertAdmins(html: string, topic: AdminTopic = "action"): Promise<
 
 const gpWatchTickRunning = { v: false };
 
-export async function runGpWatchTick(bot: Telegraf): Promise<void> {
+export async function runGpWatchTick(): Promise<void> {
   if (gpWatchTickRunning.v) return;
   gpWatchTickRunning.v = true;
   try {
@@ -177,18 +172,22 @@ export async function runGpWatchTick(bot: Telegraf): Promise<void> {
       }
 
       if (alertAdmin) {
-        const pingLine =
-          delivered === "skip"        ? "клиенту НЕ отправлял (режим admin) — оповести из карточки TWA" :
-          delivered === "unreachable" ? "📵 клиенту написать нельзя (заблокировал бота / закрыл сообщения) — подтвердите пасс сами или напишите в чат WB" :
-                                        `клиент оповещён (${String(delivered).toUpperCase()}), ждём ✅/❌`;
-        await alertAdmins(
-          `👁 <b>GP-watch: нашёл геймпасс по вероятному нику</b>\n` +
-          `Заказ <code>${order.wbCode}</code> · ник <b>${escapeHtml(order.probableNick!)}</b>\n` +
-          `«${escapeHtml(pass.name)}» · <b>${pass.robux} R$</b> (ожидалось ${want})\n` +
-          `${pingLine}\n` +
-          `📊 TWA: поиск <code>${order.wbCode}</code>`,
-          delivered === "skip" || delivered === "unreachable" ? "action" : "feed",
-        );
+        const nick = escapeHtml(order.probableNick!);
+        if (delivered === "tg" || delivered === "vk") {
+          // Клиента спросили, ответит он кнопкой — делать нечего.
+          await queueAdminDigest(db, `👁 <code>${escapeHtml(order.wbCode)}</code> · нашли пасс ${pass.robux} R$ у ${nick}, спросили клиента`);
+        } else {
+          await sendAdminNotice({
+            marker: "action",
+            zone: "WB",
+            title: "нашли пасс — подтвердите сами",
+            lines: [
+              orderRef({ code: order.wbCode, denomination: order.amount }, [`ник <code>${nick}</code>`]),
+              `${passRef(pass.gamepassId)} · ${pass.robux} R$ · «${escapeHtml(pass.name)}»`,
+              delivered === "unreachable" ? "📵 Клиенту не написать: заблокировал бота или закрыл сообщения" : "Клиенту не писали: в настройках GP-watch — «только админам»",
+            ],
+          }, { code: order.wbCode, rows: [[{ text: `📋 ${pass.gamepassId}`, copy_text: { text: String(pass.gamepassId) } }]] });
+        }
       }
       await sleep(jitter(1500, 4000));
     }
@@ -220,8 +219,8 @@ export function startAutoWorkers(bot: Telegraf): void {
   // GP-watcher: hourly cadence (owner 2026-07-04: «каждые 15 мин — часто,
   // я бы сделал каждый час хотя бы»). Boot tick stays at +70s so a fresh
   // deploy proves the worker alive within минуты, не через час.
-  setTimeout(() => runGpWatchTick(bot).catch((e) => console.error("[gp-watch] boot:", e)), 70_000);
-  setInterval(() => runGpWatchTick(bot).catch((e) => console.error("[gp-watch] tick:", e)), 60 * 60 * 1000);
+  setTimeout(() => runGpWatchTick().catch((e) => console.error("[gp-watch] boot:", e)), 70_000);
+  setInterval(() => runGpWatchTick().catch((e) => console.error("[gp-watch] tick:", e)), 60 * 60 * 1000);
 
   // 👁 Автоподхват (11.12.2026): ник в заказе есть, а пасс так и не прислали —
   // ищем на аккаунте пасс на сумму или набор из выставленных (`gp-autopickup.ts`).
@@ -238,7 +237,7 @@ export function startAutoWorkers(bot: Telegraf): void {
   const keyDeps: ParkedSweepDeps = {
     // Нет бота или он не дошёл (вход через VK ID без диалога) — чат WB (29.11.2026).
     sendBuyer: async (user, text, wbCode) => { await sendBuyerAnywhere(db, user, text, wbCode); },
-    alertAdmins: (html) => alertAdmins(html),
+    alertAdmins: sendAdminNotice,
     orderCard: async (order, opts) => {
       await sendAdminOrderCard({
         id: order.id, amount: order.amount, gamepassUrl: order.gamepassUrl,
@@ -273,8 +272,8 @@ export function startAutoWorkers(bot: Telegraf): void {
 
   // Срок токена WB: раз в час, первый прогон через 2 минуты после старта
   // (01.11.2026 токен истёк молча — бот 7 часов не видел заказы DBS).
-  setTimeout(() => runWbTokenWatch(alertAdmins).catch((e) => console.error("[wb-token] boot:", e)), 120_000);
-  setInterval(() => runWbTokenWatch(alertAdmins).catch((e) => console.error("[wb-token] tick:", e)), 60 * 60 * 1000);
+  setTimeout(() => runWbTokenWatch().catch((e) => console.error("[wb-token] boot:", e)), 120_000);
+  setInterval(() => runWbTokenWatch().catch((e) => console.error("[wb-token] tick:", e)), 60 * 60 * 1000);
 
   // Обращения покупателей: отметки BUYER_CANCEL/BUYER_HELP (с 03.11 без заморозки и пуша).
   const buyerSweep = () => runBuyerContactSweep(db)

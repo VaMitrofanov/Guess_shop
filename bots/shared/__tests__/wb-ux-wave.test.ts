@@ -37,7 +37,7 @@ describe("карточка DBS в 3 строки", () => {
   });
   it("единственная кнопка — «Открыть в TWA» по коду", () => {
     const m = dbsCardMarkup(state) as { reply_markup: { inline_keyboard: Array<Array<{ text: string; url: string }>> } };
-    expect(m.reply_markup.inline_keyboard.flat()).toEqual([{ text: "📱 Открыть в TWA", url: "https://t.me/RobloxBankBot?startapp=ZT8BW8D" }]);
+    expect(m.reply_markup.inline_keyboard.flat()).toEqual([{ text: "📱 Открыть в TWA", url: "https://t.me/RobloxBankBot?startapp=ZT8BW8D", style: "primary" }]);
   });
 });
 

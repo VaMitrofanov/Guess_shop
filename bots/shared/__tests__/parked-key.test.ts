@@ -118,7 +118,7 @@ describe("отложенный ключ (8L3JCD5)", () => {
     const d = deps();
     const r = await runParkedKeySweep(db, d);
     expect(r.stale).toBe(1);
-    expect(d.alertAdmins.mock.calls[0][0]).toContain("устарел");
+    expect(d.alertAdmins.mock.calls[0]).toEqual([expect.objectContaining({ marker: "action", title: "ключ покупателя устарел" }), { code: expect.any(String) }]);
     expect(db.robloxApiKey.update.mock.calls[0][0].data.lastResult).toBe("stale:bad_key");
   });
 

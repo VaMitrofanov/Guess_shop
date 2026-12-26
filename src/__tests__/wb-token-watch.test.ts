@@ -1,4 +1,5 @@
 jest.mock("../../bots/shared/db", () => ({ db: {} }));
+import { formatAdminNotice } from "../../bots/shared/notify-format";
 import { wbTokenExpiry, wbTokenLevel, wbTokenNotice, wbTokenShouldWarn } from "../../bots/shared/wb-token-watch";
 
 const jwt = (exp: number) => `x.${Buffer.from(JSON.stringify({ exp })).toString("base64url")}.sig`;
@@ -36,9 +37,14 @@ describe("сторож срока токена WB", () => {
   });
 
   it("сообщение не содержит токена и говорит, что делать", () => {
-    const text = wbTokenNotice("WB_API_TOKEN", at(0), 0);
-    expect(text).toContain("истёк");
-    expect(text).toContain("Доступ к API");
-    expect(text).not.toMatch(/eyJ/);
+    const expired = formatAdminNotice(wbTokenNotice("WB_API_TOKEN", at(0), 0));
+    expect(expired).toMatch(/^🔴 .*истёк/);
+    const soon = formatAdminNotice(wbTokenNotice("WB_API_TOKEN", at(6), 7));
+    expect(soon).toMatch(/^🟠 .*истекает через 7 дн\./);
+    // Что делать — видно и до срока, а не только когда бот уже ослеп.
+    for (const text of [expired, soon]) {
+      expect(text).toContain("Доступ к API");
+      expect(text).not.toMatch(/eyJ/);
+    }
   });
 });

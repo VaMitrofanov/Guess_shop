@@ -134,7 +134,8 @@ describe("ключ обрабатывается раньше ника и ссы�
 
 describe("маркеры в карточке админа", () => {
   test("🔑 берётся из событий заказа, а не со слов клиента", () => {
-    for (const source of [TG, VK]) {
+    // Карточку «ждёт выкупа» шлют три процесса, событие читает одна функция (25.12.2026).
+    for (const source of [TG, read("bots/shared/order-card-live.ts")]) {
       expect(source).toContain("ORDER_AUDIT_TYPE.GAMEPASS_AUTOCREATED");
     }
     expect(TG).toContain("ПАСС СОЗДАН ПО API-КЛЮЧУ");
@@ -142,8 +143,8 @@ describe("маркеры в карточке админа", () => {
     expect(read("bots/shared/admin-order-card.ts")).toContain("ПАСС СОЗДАН ПО API-КЛЮЧУ");
   });
 
-  test("разбивка называет главное: части идут с РАЗНЫХ доноров", () => {
-    expect(TG).toContain("ОТДЕЛЬНОГО донора");
+  test("разбивка называет главное: части идут с РАЗНЫХ аккаунтов", () => {
+    expect(TG).toContain("ОТДЕЛЬНОГО аккаунта");
     // Карточка выкупа в беседе (16.11.2026, вариант A) — одной строкой.
     expect(read("bots/shared/admin-order-card.ts")).toContain("— с разных аккаунтов");
   });

@@ -8,14 +8,15 @@
  * разошлись: «ССЫЛКА ВРУЧНУЮ» и «ССЫЛКА ВРУЧНУЮ С САЙТА», зона WB у DBS-заказа
  * с сайта, разный вид разбивки. Новая строка попадала бы только в одну.
  *
- * Здесь только текст и ID для кнопки копирования — без базы и без Telegram.
- * Отправку (куда, в какую ветку, какие кнопки) каждый делает сам:
- * `sendAdminOrderCard` (боты) и `sendWebOrderCard` (сайт).
+ * Здесь только текст и ID для кнопок копирования — без базы и без Telegram.
+ * Отправка тоже одна, и дальше карточка сама идёт за заказом —
+ * `order-card-live.ts` (с 25.12.2026).
  */
 
 import { escapeHtml } from "./notify";
-import { formatAdminNotice, orderRef } from "./notify-format";
-import { formatOrderAge } from "./order-age";
+import { formatAdminNotice, liveTime, orderRef, type AdminNotice, type NoticeMarker } from "./notify-format";
+import { orderAgeMark } from "./order-age";
+import type { NoticeButton } from "./notice-buttons";
 import { wbOrderSourceLabel } from "./wb-order-source";
 
 export interface AdminOrderCardInput {
@@ -46,7 +47,7 @@ export interface AdminOrderCardInput {
   /** Пасс прислан в чат WB (`true`) или в поддержку @RobloxBank_PA (`"support"`). */
   viaChat?: boolean | "support";
   /** Заказ закрывается несколькими пассами; каждую часть покупает отдельный аккаунт. */
-  splitParts?: { gamepassId: string; amount: number }[];
+  splitParts?: { gamepassId: string; amount: number; bought?: boolean }[];
   /** Строка оплаты прямого заказа. */
   paidLine?: string | null;
   /** Заголовок вместо «ждёт выкупа». */
@@ -63,10 +64,26 @@ export interface AdminOrderCardContext {
   /** `WbOrder.orderSource`: WB / WB_DBS / DIRECT … */
   orderSource: string | null | undefined;
   now?: Date | number;
+  /** Заказ ушёл дальше «ждёт выкупа» — карточка правится на месте. */
+  state?: OrderCardNow | null;
 }
 
-const passIdOf = (url: string) => url.match(/game-pass(?:es)?\/(\d+)/)?.[1] ?? null;
+/** Где заказ сейчас (`cardNow` в `order-card-live.ts`). */
+export interface OrderCardNow {
+  marker: NoticeMarker;
+  title: string;
+  /** Причина — строкой под кодом заказа. Обычный текст, не HTML. */
+  note?: string | null;
+  /** `open` — покупать; `paused` — пока нельзя; `closed` — выкуплен или отклонён, остаётся коротко. */
+  stage: "open" | "paused" | "closed";
+}
+
+export const passIdOf = (url: string | null | undefined): string | null => url?.match(/game-pass(?:es)?\/(\d+)/)?.[1] ?? null;
 const grossOf = (amount: number) => Math.ceil(amount / 0.7);
+
+/** Область заказа в шапке уведа. */
+export const orderZone = (orderSource: string | null | undefined): AdminNotice["zone"] =>
+  orderSource === "WB_DBS" ? "DBS" : orderSource === "DIRECT" ? "ПРЯМОЙ" : "WB";
 
 export function orderCardDetails(...rows: (string | null | undefined)[]): string | null {
   const body = rows.map(row => row?.trim()).filter(Boolean).join("\n");
@@ -75,6 +92,7 @@ export function orderCardDetails(...rows: (string | null | undefined)[]): string
 
 export function buildAdminOrderCardText(order: AdminOrderCardInput, ctx: AdminOrderCardContext): string {
   const orderSource = ctx.orderSource ?? null;
+  const { state } = ctx;
   const prev = order.previousOrderCount ?? 0;
   const loyaltyLine =
     prev >= 5 ? `👑 <b>VIP КЛИЕНТ (${prev} заказов)</b>` : prev >= 1 ? `🔄 <b>ПОВТОРНЫЙ КЛИЕНТ</b>` : null;
@@ -105,13 +123,15 @@ export function buildAdminOrderCardText(order: AdminOrderCardInput, ctx: AdminOr
   const partIds = parts.map((part) => part.gamepassId);
   const partGroups = [...new Set(partIds)].map((id) => {
     const count = partIds.filter((x) => x === id).length;
-    return `<code>${id}</code>${count > 1 ? ` ×${count}` : ""}`;
+    const bought = parts.every((part) => part.gamepassId !== id || part.bought);
+    return `${bought ? "✅ " : ""}<code>${id}</code>${count > 1 ? ` ×${count}` : ""}`;
   });
   const sameNominal = parts.length > 1 && parts.every((part) => part.amount === parts[0].amount);
+  const passId = passIdOf(order.gamepassUrl);
   const passLine = parts.length > 1
     ? `🧩 ${parts.length} ${parts.length < 5 ? "части" : "частей"}${sameNominal ? ` по ${grossOf(parts[0].amount)} R$` : ""} — с разных аккаунтов · ${partGroups.join(", ")}` +
       (sameNominal ? "" : ` · ${parts.map((part) => grossOf(part.amount)).join(" + ")} R$`)
-    : `🎫 <code>${passIdOf(order.gamepassUrl) ?? "—"}</code> · пасс ${grossOf(order.amount)} R$ · <a href="${order.gamepassUrl}">открыть</a>`;
+    : passId ? `🎫 <code>${passId}</code> · пасс ${grossOf(order.amount)} R$ · <a href="${order.gamepassUrl}">открыть</a>` : null;
 
   const platformEmoji = order.platform === "VK" ? "📘" : "📱";
   const whoLine = [
@@ -119,20 +139,34 @@ export function buildAdminOrderCardText(order: AdminOrderCardInput, ctx: AdminOr
     order.userDisplay,
     order.creatorName ? `🎮 ${escapeHtml(order.creatorName)}` : null,
     order.bonusApplied && order.bonusApplied > 0 ? `🎁 бонус ${order.bonusApplied} R$` : null,
-    `⏳ ${formatOrderAge(order.createdAt ?? new Date(), ctx.now ?? Date.now())}`,
+    // Возраст идёт сам: Telegram пересчитывает его у каждого, кто смотрит. Закрытому заказу он не нужен.
+    state?.stage === "closed" ? null
+      : `⏳ ${orderAgeMark(order.createdAt ?? new Date(), ctx.now ?? Date.now())}${liveTime(order.createdAt ?? new Date())}`,
   ].filter(Boolean).join(" · ");
+
+  const orderLine = orderRef({ wbOrderId: ctx.wbOrderId, code: order.wbCode, denomination: order.amount, buyerName: null });
+  const heldLine = order.heldReason ? `❄️ <b>ЗАМОРОЖЕН</b> — ${escapeHtml(order.heldReason)}` : null;
+  if (state && state.stage !== "open") {
+    return formatAdminNotice({
+      marker: state.marker,
+      zone: orderZone(orderSource),
+      title: escapeHtml(state.title),
+      lines: [orderLine, state.stage === "paused" ? heldLine : null, state.note ? escapeHtml(state.note) : null, whoLine, passLine],
+    });
+  }
 
   return formatAdminNotice({
     marker: order.isAgeRestricted ? "urgent" : "action",
-    zone: orderSource === "WB_DBS" ? "DBS" : orderSource === "DIRECT" ? "ПРЯМОЙ" : "WB",
-    title: order.heldReason
+    zone: orderZone(orderSource),
+    title: state?.title ?? (order.heldReason
       ? "пасс на замороженном заказе"
       : order.replacedGamepassUrl
         ? "заменён геймпасс"
-        : order.title ?? "ждёт выкупа",
+        : order.title ?? "ждёт выкупа"),
     lines: [
-      orderRef({ wbOrderId: ctx.wbOrderId, code: order.wbCode, denomination: order.amount, buyerName: null }),
-      order.heldReason ? `❄️ <b>ЗАМОРОЖЕН</b> — ${escapeHtml(order.heldReason)}` : null,
+      orderLine,
+      heldLine,
+      state?.note ? `🔁 ${escapeHtml(state.note)}` : null,
       replacedLine,
       viaKeyLine,
       order.isAgeRestricted ? `🔞 <b>Игра 18+ — выкуп вручную</b>` : null,
@@ -145,17 +179,30 @@ export function buildAdminOrderCardText(order: AdminOrderCardInput, ctx: AdminOr
       ? "проверить причину заморозки; выкуп — только после разморозки"
       : order.isAgeRestricted
         ? "игра 18+ — выкупать только вручную"
-        : "скопировать ID → купить в аккаунте → «Выкуплено» в TWA",
+        : null,
   });
 }
 
-/** Что копирует кнопка «📋»: ID пасса или ID всех частей построчно. */
-export function adminOrderCardCopy(order: Pick<AdminOrderCardInput, "gamepassUrl" | "splitParts">): {
-  text: string;
-  label: string;
-} | null {
-  const parts = order.splitParts ?? [];
-  if (parts.length > 1) return { text: parts.map((part) => part.gamepassId).join("\n"), label: `📋 ID ×${parts.length}` };
+/**
+ * Кнопки «📋»: по одной на пасс, который ещё покупать. Части набора покупают по
+ * очереди с разных аккаунтов — один общий список ID приходилось резать руками.
+ * Подпись — ID или цена части; повтор пасса — одна кнопка с «×2».
+ */
+export function orderCardCopies(order: Pick<AdminOrderCardInput, "gamepassUrl" | "splitParts">): NoticeButton[] {
+  if ((order.splitParts?.length ?? 0) > 1) {
+    const parts = order.splitParts!.filter((part) => !part.bought);
+    const ids = [...new Set(parts.map((part) => part.gamepassId))];
+    const prices = ids.map((id) => grossOf(parts.find((part) => part.gamepassId === id)!.amount));
+    return ids.map((id, i) => {
+      const count = parts.filter((part) => part.gamepassId === id).length;
+      // Одинаковая цена у двух пассов — отличаем по концу ID.
+      const twin = prices.filter((price) => price === prices[i]).length > 1;
+      return {
+        text: `📋 ${prices[i]} R$${twin ? ` · …${id.slice(-4)}` : ""}${count > 1 ? ` ×${count}` : ""}`,
+        copy_text: { text: id },
+      };
+    });
+  }
   const id = passIdOf(order.gamepassUrl);
-  return id ? { text: id, label: `📋 ${id}` } : null;
+  return id ? [{ text: `📋 ${id}`, copy_text: { text: id } }] : [];
 }

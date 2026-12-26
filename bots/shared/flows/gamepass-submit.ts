@@ -17,7 +17,7 @@
    ───────────────────────────────────────────────────────────────────────── */
 
 import type { PrismaClient, User, WbOrder } from "@prisma/client";
-import { adminTargets } from "../admin-route";
+import { sendAdminNotice } from "../admin-notice";
 import { ROBLOX_NICK_RE } from "../admin";
 import { acceptDirectSelection } from "../direct-plan";
 import { passChecklist, passNotSoldDetail, priceMismatchMessage, SALE_TOGGLE_STEPS } from "../gamepass-acceptance";
@@ -25,7 +25,8 @@ import { isAllowedPartAmount, netFromPrice, type PlanPart } from "../gamepass-pl
 import { clearGamepassFails, reportGamepassFail, type GamepassFailReason } from "../gamepass-stuck-notice";
 import { heldOrderBuyerText, isOrderHeld } from "../held-order-notice";
 import { noteProbableNick } from "../nick";
-import { escapeHtml, tgSend } from "../notify";
+import { escapeHtml } from "../notify";
+import { orderRef, passRef } from "../notify-format";
 import { auditGamepassSubmitted, type OrderAuditClient } from "../order-audit";
 import { recordOrderMove, type OrderMoveDb } from "../order-status";
 import { getGamepassDetails, getGamepassProductInfo } from "../roblox";
@@ -473,13 +474,15 @@ export async function submitGamepass(db: PrismaClient, ch: GamepassSubmitChannel
       rows: [[statusButton]],
       support: { label: "💬 Вопросы по заказу?", reason: "roblox_down", hurdle: true },
     });
-    const alert =
-      `⚠️ <b>РУЧНАЯ ПРОВЕРКА</b> — ${ch.platform === "TG" ? "TG" : "ВК"} · <code>${escapeHtml(wbCode)}</code>\n` +
-      `Roblox API недоступен — геймпасс принят без автоматической проверки цены.\n` +
-      `Pass ID: <code>${escapeHtml(passId)}</code> · Ожидаемая цена: ${expectedPrice} R$`;
-    void adminTargets("action", { loud: true })
-      .then((targets) => Promise.allSettled(targets.map((t) => tgSend(t.chatId, alert, t.extra))))
-      .catch(() => undefined);
+    void sendAdminNotice({
+      marker: "action",
+      zone: "WB",
+      title: "пасс принят без проверки цены",
+      lines: [
+        orderRef({ code: wbCode, denomination }, [ch.platform === "TG" ? "TG" : "ВК"]),
+        `${passRef(passId)} · должен стоить <b>${expectedPrice} R$</b> · Roblox не отвечал`,
+      ],
+    }, { code: wbCode, rows: [[{ text: `📋 ${passId}`, copy_text: { text: passId } }]] });
   }
 
   // Набор: выше проверен только головной пасс. Остальные части — тем же

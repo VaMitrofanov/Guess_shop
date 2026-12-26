@@ -32,12 +32,14 @@ import type { Telegraf } from "telegraf";
 import { z } from "zod";
 import { db } from "../shared/db";
 import { ADMIN_IDS } from "../shared/admin";
+import { goButton, stopButton } from "../shared/notice-buttons";
 import { escapeHtml } from "../shared/notify";
 import { curateExamples, keyOf, loadExampleLibrary, stems, type OperatorExample } from "../shared/support-ai-learn";
 import type { SupportChannel } from "../shared/pa-ai-support";
 import { card, loadSettings, saveSettings } from "./pa-ai";
 import { decideSupportDirect } from "./support-ai-direct";
 import { recordUsage, usageLine } from "./ai-usage";
+import { appendToNotice } from "./notice-edit";
 import { aiCanSpend, noteAiError, noteAiOk } from "./ai-budget";
 
 export const TEACHER_MODEL = "claude-opus-5-5";
@@ -354,8 +356,8 @@ export async function runTeacher(bot: Telegraf, opts: { force?: boolean } = {}):
       : `🗑 Убрать правило №${p.rule} («${escapeHtml((rules[(p.rule ?? 0) - 1] ?? "").slice(0, 160))}»)`;
     const body = `${what}\n\n${p.text ? `<b>${escapeHtml(p.text)}</b>\n\n` : ""}<i>${escapeHtml(p.why)}</i>`;
     const buttons = [[
-      ...(examPassed === false ? [] : [{ text: "✅ Принять", callback_data: `aiteach:ok:${run.id}:${i}` }]),
-      { text: "❌ Нет", callback_data: `aiteach:no:${run.id}:${i}` },
+      ...(examPassed === false ? [] : [goButton({ text: "✅ Принять", callback_data: `aiteach:ok:${run.id}:${i}` })]),
+      stopButton({ text: "❌ Нет", callback_data: `aiteach:no:${run.id}:${i}` }),
     ]];
     await card(bot, body, buttons, "digest", true);
   }
@@ -386,10 +388,7 @@ export function registerAiTeacher(bot: Telegraf): void {
     p.status = act === "ok" ? "ok" : "no";
     await writeMeta(meta);
     await ctx.answerCbQuery(act === "ok" ? "Принято — воркер учтёт в течение минуты" : "Отклонено").catch(() => undefined);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const msg = ctx.callbackQuery?.message as any;
-    const old = (msg?.text ?? "") as string;
-    await ctx.editMessageText(`${escapeHtml(old)}\n\n${act === "ok" ? "✅ Принято" : "❌ Отклонено"} · ${escapeHtml(who)}`, { parse_mode: "HTML" }).catch(() => undefined);
+    await appendToNotice(ctx, `${act === "ok" ? "✅ Принято" : "❌ Отклонено"} · ${who}`);
   });
 
   bot.command("ai_teach", async (ctx) => {

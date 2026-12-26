@@ -75,7 +75,8 @@ export async function reviewOrderInfo(db: Db, fb: WbFeedback & { lastOrderShkId?
     `📦 <code>${escapeHtml(code)}</code> · <b>${escapeHtml(head)}</b>${order?.heldAt ? " ❄️" : ""}${claim === "open" ? " · ↩ возврат открыт" : claim === "approved" ? " · ↩ возврат одобрен" : ""}${mp.cancelledAt ? " · отменён" : ""}`,
     [order ? `${order.amount} R$` : null, `WB #<code>${escapeHtml(mp.wbOrderId)}</code>`, order?.robloxUsername ? `ник <code>${escapeHtml(order.robloxUsername)}</code>` : null, shk]
       .filter(Boolean).join(" · "),
-    ...who,
+    // Имя покупателя — обычный текст, строки карточки — HTML.
+    ...who.map((line) => escapeHtml(line)),
   ].filter(Boolean);
   const context = [
     `Заказ ${code}: ${order ? `${order.amount} R$, ${status}` : "покупатель ещё не вводил код заказа"}`,

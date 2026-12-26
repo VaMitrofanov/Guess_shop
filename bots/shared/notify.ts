@@ -58,22 +58,30 @@ export function tgDeliveryOutcome(sent: unknown): TgDeliveryOutcome {
   return "transient";
 }
 
+/** «can't parse entities» — в тексте сломан HTML (голый `<`, незакрытый тег). */
+export function isMarkupRefusal(reply: unknown): boolean {
+  const body = (reply ?? {}) as TelegramReply;
+  return body.ok !== true && /can't parse entities/i.test(telegramDescription(body));
+}
+
+/** Тот же текст без разметки — запасная отправка, когда HTML не принят. */
+export const plainNotice = (html: string): string =>
+  escapeHtml(stripHtml(html).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&"));
+
 /** Send a text message to a Telegram chat. Returns the sent message object. */
 export async function tgSend(
   chatId: string | number,
   text: string,
   extra: Record<string, unknown> = {}
 ): Promise<Record<string, unknown>> {
-  const reply = await tgSendRaw(chatId, text, extra);
-  // Счётчик уведов админам (`notice-stats.ts`): беседы и личка админов, не клиенты.
-  if ((reply as TelegramReply)?.ok === true && isAdminChat(chatId)) countNoticeSent(chatId, extra.message_thread_id);
+  let reply = await tgSendRaw(chatId, text, extra);
+  // Кривая разметка — Telegram отвергает сообщение целиком. Уходит текстом.
+  if (isMarkupRefusal(reply)) {
+    console.error(`[notify] Telegram не разобрал разметку, шлю текстом: ${stripHtml(text).split("\n")[0].slice(0, 120)}`);
+    reply = await tgSendRaw(chatId, plainNotice(text), extra);
+  }
+  if ((reply as TelegramReply)?.ok === true) countNoticeSent(chatId, extra.message_thread_id, text);
   return reply;
-}
-
-function isAdminChat(chatId: string | number): boolean {
-  const id = String(chatId);
-  if (id.startsWith("-")) return true;
-  return (process.env.ADMIN_IDS ?? "").split(",").map((s) => s.trim()).includes(id);
 }
 
 async function tgSendRaw(

@@ -8,8 +8,11 @@ describe("карточки воркера", () => {
     const kb = escalationKeyboard({ orderId: "o1", sendKey: "e1", draft: "текст", category: "gamepass_problem", manual: false });
     expect(kb.map((r) => r[0].text)).toEqual(["📤 Отправить", "🤝 Помочь с пассом", "✋ Веду сам", "Ответить"]);
     expect(kb.at(-1)?.[1]).toEqual({ text: "✅ Решено", callback_data: "wbaid:e1" });
+    expect(kb[0][0].style).toBe("success");
     const next = escalationKeyboard({ orderId: "o", code: "ABC123", sendKey: "e2", draft: "", category: "other", manual: false });
-    expect(next.at(-1)?.map(b => b.text)).toEqual(["Открыть заказ", "Ответить", "✅ Решено"]);
+    expect(next.at(-2)?.map(b => b.text)).toEqual(["Ответить", "✅ Решено"]);
+    // Как в остальных уведах: своим рядом, последней, синяя.
+    expect(next.at(-1)).toEqual([expect.objectContaining({ text: "📱 Открыть в TWA", style: "primary" })]);
   });
   it("в ручном режиме — «Вернуть воркеру»", () => {
     expect(manualRow("o1", true)[0].text).toBe("🤖 Вернуть воркеру");

@@ -1,4 +1,4 @@
-import { formatAdminNotice, orderRef } from "./notify-format";
+import { orderRef, type AdminNotice } from "./notify-format";
 import type { ConflictReason } from "./cross-platform-claim";
 
 /* ─────────────────────────────────────────────────────────────────────────────
@@ -61,55 +61,27 @@ const CONFLICT_WHY: Record<ConflictReason, string> = {
 };
 
 /**
- * Алерт админам. Красный остался ровно за настоящим вторым аккаунтом:
- * до 12.09.2026 под него попадал и сам владелец при повторном входе (4 из 4
- * срабатываний за сутки были ложными), и сигнал перестал что-либо значить.
+ * Алерт админам — только про настоящий второй аккаунт: до 12.09.2026 сюда
+ * попадал и сам владелец при повторном входе (4 из 4 срабатываний за сутки были
+ * ложными), и сигнал перестал что-либо значить.
  */
-export function xlinkAdminNotice(input: {
-  kind: "linked" | "asked" | "conflict";
+export function xlinkConflictNotice(input: {
   code: string;
-  denomination?: number | null;
+  denomination: number | null;
   ownerLabel: string;
   claimantLabel: string;
   platform: PlatformKey;
-  reason?: ConflictReason;
-}): string {
-  const ref = orderRef({ code: input.code, denomination: input.denomination ?? undefined }, [input.ownerLabel]);
-  if (input.kind === "conflict") {
-    return formatAdminNotice({
-      marker: "urgent",
-      zone: "САЙТ",
-      title: "код активируют вторым аккаунтом",
-      lines: [
-        ref,
-        `👤 Пытался: ${input.claimantLabel} (${PLATFORM_WORD[input.platform]})`,
-        `🕵️ ${CONFLICT_WHY[input.reason ?? "owner_has_same_platform"]}`,
-      ],
-      next: "проверить, кому код принадлежит, и при подтверждении заморозить его",
-    });
-  }
-  if (input.kind === "asked") {
-    return formatAdminNotice({
-      marker: "waiting",
-      zone: "САЙТ",
-      title: "просят открыть заказ со второй площадки",
-      lines: [
-        ref,
-        `👤 Просит: ${input.claimantLabel} (${PLATFORM_WORD[input.platform]})`,
-        `📨 Подтверждение ушло владельцу — ждём его «да»`,
-      ],
-      next: "ничего: владелец решает сам, вмешиваться только по его просьбе",
-    });
-  }
-  return formatAdminNotice({
-    marker: "done",
+  reason: ConflictReason;
+}): AdminNotice {
+  return {
+    marker: "urgent",
     zone: "САЙТ",
-    title: "покупатель перешёл на вторую площадку",
+    title: "код активируют вторым аккаунтом",
     lines: [
-      ref,
-      `👤 Теперь и в ${PLATFORM_WORD[input.platform]}: ${input.claimantLabel}`,
-      `🔗 Аккаунты связаны по коду — спросить владельца было нельзя (нет диалога)`,
+      orderRef(input, [input.ownerLabel]),
+      `👤 Пытался: ${input.claimantLabel} (${PLATFORM_WORD[input.platform]})`,
+      `🕵️ ${CONFLICT_WHY[input.reason]}`,
     ],
-    next: null,
-  });
+    next: "проверить, кому код принадлежит, и при подтверждении заморозить его",
+  };
 }

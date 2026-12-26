@@ -362,6 +362,10 @@ export const WB_RECEIVE_MAX_ATTEMPTS = WB_RECEIVE_RETRY_DELAYS_MIN.length + 1;
  * случае делает ровно одно: приносит код доставки в админку. */
 export const WB_AUTO_RECEIVE_ORDER_AGE_MS = 4 * 60 * 60_000;
 
+/** Доставка закрыта, а код активации не выдан: столько ждём автоматику, потом
+ *  зовём человека. Обычно код уходит через секунду. */
+export const GATE_NOT_ISSUED_ALERT_MS = 15 * 60_000;
+
 type WbOrderPlacement = {
   /** Слово самого WB о том, когда заказ оформлен. */
   wbCreatedAt?: Date | string | null;

@@ -13,10 +13,11 @@
  *  - Analytics: activation bar chart (unchanged from v1)
  */
 
-import { type Telegraf } from "telegraf";
 
-import { ADMIN_IDS } from "../../shared/admin";
-import { adminTargets } from "../../shared/admin-route";
+import { queueAdminDigest } from "../../shared/admin-digest";
+import { sendAdminNotice } from "../../shared/admin-notice";
+import { db } from "../../shared/db";
+import { escapeHtml } from "../../shared/notify";
 
 import {
   getStocksWithRunway,
@@ -26,20 +27,6 @@ import {
   getFbsOrders,
 } from "./wb-client";
 import { runWbReviewCards } from "../wb-review-cards";
-
-// ── Formatting helpers ───────────────────────────────────────────────────────
-
-
-function stars(n?: number): string {
-  if (!n) return "";
-  return "★".repeat(n) + "☆".repeat(5 - n);
-}
-
-/** Escape user-supplied text (review bodies, author names) for HTML parse_mode. */
-function escapeHtmlWb(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
-
 
 // ── Main Hub ─────────────────────────────────────────────────────────────────
 
@@ -52,7 +39,7 @@ function escapeHtmlWb(s: string): string {
  *  - Low stock:    immediate — each newly-critical article fires once.
  *  - Reviews:      immediate — fires once per cycle if count increased.
  */
-export function startWbMonitor(bot: Telegraf, intervalMs = 15 * 60 * 1000): void {
+export function startWbMonitor(intervalMs = 15 * 60 * 1000): void {
   setInterval(async () => {
     try {
       const [fbs, stocks, reviews] = await Promise.all([
@@ -73,28 +60,22 @@ export function startWbMonitor(bot: Telegraf, intervalMs = 15 * 60 * 1000): void
       const newFbs    = fbsCount - prev.fbsCount;
       const digestBatch = flushFbsDigest(newFbs);
       if (digestBatch > 0) {
-        const orderWord = digestBatch === 1 ? "заказ" : digestBatch < 5 ? "заказа" : "заказов";
-        for (const t of await adminTargets("feed", { loud: false })) {
-          await bot.telegram.sendMessage(t.chatId,
-            `🛒 <b>FBS: +${digestBatch} ${orderWord} за час</b>\nВсего в работе: <b>${fbsCount}</b>`,
-            { parse_mode: "HTML", ...t.extra }
-          ).catch(() => {});
-        }
+        // Делать нечего — строкой в суточную сводку.
+        await queueAdminDigest(db, `🛒 FBS +${digestBatch}, всего в работе ${fbsCount}`);
       }
 
       // ── Low stock: immediate, one message per newly-critical article ─────
       const newLowStock = lowStockArticles.filter(a => !prev.lowStockArticles.includes(a));
       if (newLowStock.length > 0) {
-        const detail = newLowStock.map(a => {
-          const s = stocks?.find(st => st.article === a);
-          return `  • <code>${a}</code> — ${s?.quantity ?? "?"} шт (${s?.runwayDays ?? "?"}д)`;
-        }).join("\n");
-        for (const t of await adminTargets("system", { loud: true })) {
-          await bot.telegram.sendMessage(t.chatId,
-            `⚠️ <b>Low Stock Alert (${newLowStock.length} арт.)</b>\n${detail}\nПора заказывать поставку.`,
-            { parse_mode: "HTML", ...t.extra }
-          ).catch(() => {});
-        }
+        await sendAdminNotice({
+          marker: "action",
+          zone: "СИСТЕМА",
+          title: "на складе WB кончается товар",
+          lines: newLowStock.map(a => {
+            const s = stocks?.find(st => st.article === a);
+            return `<code>${escapeHtml(a)}</code> — ${s?.quantity ?? "?"} шт., хватит на ${s?.runwayDays ?? "?"} дн.`;
+          }),
+        });
       }
 
       // ── Reviews: immediate, with the content inlined ─────────────────────
@@ -111,32 +92,23 @@ export function startWbMonitor(bot: Telegraf, intervalMs = 15 * 60 * 1000): void
         const cards = process.env.WB_REVIEW_CARDS !== "off";
         const shown = reviews.slice(0, Math.min(newReviews, 3))
           .filter(r => !(cards && r.kind === "review" && (r.stars ?? 5) <= 3));
-        const reviewWord = shown.length === 1 ? "отзыв/вопрос" : shown.length < 5 ? "отзыва/вопроса" : "отзывов/вопросов";
-        const body = shown.map(r => {
-          const icon   = r.kind === "review" ? "⭐" : "❓";
-          const rating = r.kind === "review" && r.stars
-            ? `\n⭐ Оценка: <b>${r.stars}/5</b>  ${stars(r.stars)}`
-            : "";
-          const prod = r.article ? `\n🏷 Товар: <code>${r.article}</code>` : "";
-          const txt  = (r.text ?? "").trim();
-          const quote = txt
-            ? `\n💬 «${escapeHtmlWb(txt).slice(0, 700)}${txt.length > 700 ? "…" : ""}»`
-            : `\n<i>(без текста — только оценка)</i>`;
-          return `${icon} <b>${escapeHtmlWb(r.author)}</b>${rating}${prod}${quote}`;
-        }).join("\n\n");
-        const more = !cards && newReviews > shown.length ? `\n\n<i>…ещё ${newReviews - shown.length} — ответь на WB</i>` : "";
-        const msg =
-          `⭐ <b>${shown.length} ${shown.length === 1 ? "новый" : "новых"} ${reviewWord} на Wildberries</b>\n` +
-          `━━━━━━━━━━━━━━━━\n\n${body}${more}`;
-        for (const t of shown.length ? await adminTargets("reviews", { loud: true }) : []) {
-          await bot.telegram.sendMessage(t.chatId, msg, {
-            parse_mode: "HTML",
-            link_preview_options: { is_disabled: true },
-            ...t.extra,
-          }).catch(() => {});
-        }
+        const waits = shown.some(r => r.kind === "question" || (r.stars ?? 5) <= 3);
+        const lines = shown.map(r => {
+          const what = r.kind === "question" ? "❓ вопрос" : `⭐ <b>${r.stars ?? "—"}/5</b>`;
+          const txt = (r.text ?? "").trim();
+          return `${what} · ${escapeHtml(r.author)}${r.article ? ` · <code>${escapeHtml(r.article)}</code>` : ""}` +
+            (txt ? `\n<blockquote expandable>${escapeHtml(txt.slice(0, 900))}${txt.length > 900 ? "…" : ""}</blockquote>` : " · без текста");
+        });
+        if (!cards && newReviews > shown.length) lines.push(`<i>…и ещё ${newReviews - shown.length} на WB</i>`);
+        // Хороший отзыв — просто новость (🟢, без звука); вопрос или плохая оценка ждут ответа.
+        if (shown.length) await sendAdminNotice({
+          marker: waits ? "action" : "done",
+          zone: "ОТЗЫВ",
+          title: shown.length > 1 ? `новых на WB: ${shown.length}` : shown[0].kind === "question" ? "вопрос на WB" : "новый отзыв на WB",
+          lines,
+        });
       }
-      await runWbReviewCards(bot).catch((e: unknown) => console.error("[wb-review-cards]", e instanceof Error ? e.message : e));
+      await runWbReviewCards().catch((e: unknown) => console.error("[wb-review-cards]", e instanceof Error ? e.message : e));
     } catch (err) {
       console.error("WB monitor error:", err);
     }

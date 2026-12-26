@@ -16,6 +16,9 @@
    (сделали мы) · none (нет / не знаем). Сам ключ сюда не попадает никогда —
    только права «N/2» и где прислан.
 
+   25.12.2026 — способ ключа рядом с правами: «ключ 2/2 по ссылке» / «вручную»
+   (`key-origin.ts`) и с какой попытки он сработал.
+
    14.12.2026 — карточка с кольцами (холст, страница 3, «да» владельца 13.12):
    у строки есть долька кольца пути (`step`) — точка строки того же цвета, что
    её долька; короткий вид (`brief`) — одна строка с красным там, где мешает;
@@ -26,6 +29,7 @@
 import { escapeHtml } from "./notify";
 import { GAMEPASS_WRITE, UNIVERSE_WRITE } from "./key-scopes";
 import { keyResultLabel } from "./order-key-view";
+import { keyOriginWords, storedKeyOrigin } from "./key-origin";
 import { ORDER_AUDIT_TYPE } from "./order-audit";
 
 export type SnapshotTone = "ok" | "warn" | "ours" | "none";
@@ -90,6 +94,8 @@ export interface SnapshotKeyRow {
   lastResult: string | null;
   scopes: string[];
   introspectedAt: Date | null;
+  /** По ссылке или вручную (`key-origin.ts`); нет — не знаем. */
+  origin?: string | null;
   createdPasses: number;
   createdAt: Date;
 }
@@ -208,6 +214,18 @@ export function attemptsWord(n: number): string {
   return `${n} ${word}`;
 }
 
+/**
+ * С какой попытки ключ сработал: сколько отказов подряд было перед последним
+ * успехом. `null` — успеха ещё не было. `outcomes` — свежие первыми.
+ */
+export function winningAttempt(outcomes: ReadonlyArray<Pick<SnapshotKeyOutcome, "result">>): number | null {
+  const won = outcomes.findIndex((o) => o.result === "ok");
+  if (won < 0) return null;
+  const before = outcomes.slice(won + 1);
+  const previousWin = before.findIndex((o) => o.result === "ok");
+  return 1 + (previousWin < 0 ? before.length : previousWin);
+}
+
 const grossOf = (amount: number) => Math.ceil(amount / 0.7);
 /** Причина отказа ключа без пояснения в скобках — для строки и подписи. */
 const shortLabel = (result: string) => keyResultLabel(result).replace(/\s*\([^)]*\)\s*$/, "");
@@ -242,6 +260,9 @@ export function buildBuyerSnapshot(input: BuyerSnapshotInput): BuyerSnapshot {
   const lastOutcome = input.keyOutcomes[0] ?? null;
   const attempts = input.keyOutcomes.length;
   const ourUniverse = input.createdUniverse ?? null;
+  // Способ: по нашей ссылке или вручную. Не знаем (ключ старше ссылки) — молчим.
+  const keyHow = key ? keyOriginWords(storedKeyOrigin(key)) : null;
+  const wonAt = winningAttempt(input.keyOutcomes);
 
   // ✓ после ника — его подтвердил Roblox: владелец ключа или присланного пасса.
   const confirmedBy = !nick
@@ -395,6 +416,7 @@ export function buildBuyerSnapshot(input: BuyerSnapshotInput): BuyerSnapshot {
         : "права не проверены"
       : lastRefusal ? "не сохранён" : null,
     note: [
+      keyHow ? `сделан ${keyHow}` : null,
       keyVia ? `прислан ${keyVia}` : null,
       key ? (keyDead ? "Roblox его больше не принимает" : keyParkedWhy ? `сохранён, ждёт: ${keyParkedWhy}` : "сохранён") : null,
       key && key.createdPasses > 0 ? `создал ${key.createdPasses} ${key.createdPasses === 1 ? "пасс" : key.createdPasses < 5 ? "пасса" : "пассов"}` : null,
@@ -407,6 +429,7 @@ export function buildBuyerSnapshot(input: BuyerSnapshotInput): BuyerSnapshot {
       ? bits(
         keyKnowsRights ? `${keyRights} из 2 прав` : "права не проверены",
         ...(keyKnowsRights ? keyMissing.map((s) => ({ text: `нет ${s}`, warn: true })) : []),
+        keyHow,
         keyStateBit,
         attempts > 1 ? attemptsWord(attempts) : null,
       )
@@ -447,7 +470,9 @@ export function buildBuyerSnapshot(input: BuyerSnapshotInput): BuyerSnapshot {
 
   /* Строка: ник → игра → пасс → ключ → связь; неизвестное не пишем. */
   const keyWords = key
-    ? keyDead ? "ключ не работает" : keyParkedWhy ? `ключ: ${keyParkedWhy}` : keyKnowsRights ? `ключ ${keyRights}/2` : "ключ есть"
+    ? keyDead ? "ключ не работает"
+      : keyParkedWhy ? `ключ${keyHow ? ` ${keyHow}` : ""}: ${keyParkedWhy}`
+        : keyKnowsRights ? `ключ ${keyRights}/2${keyHow ? ` ${keyHow}` : ""}` : "ключ есть"
     : lastRefusal ? `ключ: ${shortLabel(lastRefusal.result)}` : passProblem ? "ключа нет" : null;
   const shortContact = [
     input.contact.tg ? "TG" : null,
@@ -467,6 +492,7 @@ export function buildBuyerSnapshot(input: BuyerSnapshotInput): BuyerSnapshot {
     { text: gameWords, keep: 3 },
     { text: passWords, keep: 1 },
     { text: keyWords ?? "", keep: 2 },
+    { text: key && !keyDead && !keyParkedWhy && wonAt && wonAt > 1 ? `с ${wonAt}-й попытки` : "", keep: 5 },
     { text: shortContact, keep: 4 },
   ];
   const line = fitLine(parts, LINE_MAX);
@@ -475,8 +501,8 @@ export function buildBuyerSnapshot(input: BuyerSnapshotInput): BuyerSnapshot {
   /* Строка списка: причина проблемы первой, дальше пасс → ключ → игра → связь. */
   const keyProblemWords = key
     ? keyDead ? "ключ не работает"
-      : keyParkedWhy ? `ключ: ${keyParkedWhy}`
-        : keyKnowsRights && keyRights < 2 ? `ключ ${keyRights}/2 — нет ${keyMissing.join(", ")}` : null
+      : keyParkedWhy ? `ключ${keyHow ? ` ${keyHow}` : ""}: ${keyParkedWhy}`
+        : keyKnowsRights && keyRights < 2 ? `ключ ${keyRights}/2${keyHow ? ` ${keyHow}` : ""} — нет ${keyMissing.join(", ")}` : null
     : lastRefusal && !passValue ? `ключ: ${shortLabel(lastRefusal.result)}${attempts > 1 ? ` · ${attemptsWord(attempts)}` : ""}` : null;
   const focusParts: Array<{ text: string; keep: number }> = [
     { text: keyOtherAccount && key ? `ключ от ${key.robloxUsername}` : notFound ? "Roblox не знает ник" : "", keep: 0 },
@@ -542,7 +568,7 @@ export function snapshotForAi(snapshot: BuyerSnapshot | null | undefined): strin
 const AUDIT_TYPES = [ORDER_AUDIT_TYPE.NICK_ENTERED, ORDER_AUDIT_TYPE.GAMEPASS_SUBMITTED, ORDER_AUDIT_TYPE.GAMEPASS_AUTOCREATED];
 
 const KEY_SELECT = {
-  robloxUsername: true, state: true, lastResult: true, scopes: true, introspectedAt: true, createdPasses: true, createdAt: true,
+  robloxUsername: true, state: true, lastResult: true, scopes: true, introspectedAt: true, origin: true, createdPasses: true, createdAt: true,
 } as const;
 
 // Клиенты Prisma ботов и сайта разные по типу, но одинаковые по форме.
@@ -765,7 +791,7 @@ export async function loadSnapshotFocusMany(db: Db, orders: SnapshotListOrder[],
         },
         parts: o.splitGamepasses ?? [],
         ...parseAuditEvents(eventsBy.get(o.id) ?? []),
-        key: key ? { robloxUsername: key.robloxUsername, state: key.state, lastResult: key.lastResult, scopes: key.scopes ?? [], introspectedAt: key.introspectedAt, createdPasses: key.createdPasses, createdAt: key.createdAt } : null,
+        key: key ? { robloxUsername: key.robloxUsername, state: key.state, lastResult: key.lastResult, scopes: key.scopes ?? [], introspectedAt: key.introspectedAt, origin: key.origin ?? null, createdPasses: key.createdPasses, createdAt: key.createdAt } : null,
         keyOutcomes,
         account: null,
         contact: {

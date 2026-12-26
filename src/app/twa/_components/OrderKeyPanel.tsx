@@ -111,6 +111,7 @@ export default function OrderKeyPanel({ code, token }: { code: string; token: st
           <span style={{ fontSize: 14, color: C.textTertiary }}>Roblox, {mskShort(view.rights.checkedAt)}</span>
         </Row>
       )}
+      {view.how && <Row label="Сделан"><span>{view.how}</span></Row>}
       <Row label="Прислан">
         <span>{[view.sent.via, mskShort(view.sent.at), view.sent.saved ? "сохранён" : "не сохранён"].filter(Boolean).join(" · ")}</span>
       </Row>

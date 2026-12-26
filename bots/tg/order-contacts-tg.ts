@@ -15,7 +15,8 @@
 import type { Telegraf } from "telegraf";
 import { db } from "../shared/db";
 import { escapeHtml } from "../shared/notify";
-import { heldLabel } from "../shared/notify-format";
+import { sendAdminNotice } from "../shared/admin-notice";
+import { heldLabel, orderRef } from "../shared/notify-format";
 import { notifyContactOwner } from "../shared/order-contacts-notify";
 import {
   CONTACT_CB, DECLINE_LABEL, STALE_OFFER_TEXT,
@@ -29,7 +30,6 @@ import {
 } from "../shared/order-contacts";
 import { tgSend, vkSend } from "../shared/notify";
 import { effectExtra, withoutEffectOnError } from "../shared/tg-flair";
-import { card } from "./pa-ai";
 import { ocrImageText } from "../shared/pending-ocr";
 import { paRecentCustomerText, pinPaOrdersNow } from "./pa-desk-worker";
 
@@ -65,6 +65,12 @@ function codeOfferKeyboard(orders: FoundCodeOrder[]) {
 const nameAsked = new Map<string, number>();
 const NAME_ASK_QUIET_MS = 7 * 24 * 3600_000;
 
+/** Вопрос по `/привязать` клиенту не ушёл — сказать оператору почему. */
+const operatorResult = (who: Who, why: string) => sendAdminNotice({
+  marker: "waiting", zone: "ПОДДЕРЖКА", title: "/привязать — вопрос клиенту не ушёл",
+  lines: [`👤 ${escapeHtml(tgLabel(who))}: ${why}`],
+}, { topic: "action", loud: true });
+
 /* ── Поддержка @RobloxBank_PA ───────────────────────────────────────────── */
 
 /**
@@ -81,7 +87,7 @@ export async function offerFromSupport(bot: Telegraf, api: Api, m: {
   let clues = m.operator?.clues ?? (m.text ? extractOrderClues(m.text) : { codes: [], passIds: [], nicks: [] });
   const sender = await db.user.findUnique({ where: { tgId: String(m.from.id) }, select: { id: true } });
   const miss = async (why: string) => {
-    if (m.operator) await card(bot, `🔗 /привязать в чате <b>${escapeHtml(tgLabel(m.from))}</b>: ${why}.`).catch(() => undefined);
+    if (m.operator) await operatorResult(m.from, why);
     return false;
   };
 
@@ -125,7 +131,7 @@ export async function offerFromSupport(bot: Telegraf, api: Api, m: {
     const plan = await planCodeContact(db, { senderUserId: sender?.id ?? null, orders: found });
     if (plan.kind === "none") return false;
     if (plan.kind === "known") {
-      if (m.operator) await card(bot, `🔗 /привязать: покупка кода на ${found[0].amount} R$ уже привязана к этому аккаунту.`).catch(() => undefined);
+      if (m.operator) await operatorResult(m.from, `покупка кода на ${found[0].amount} R$ уже привязана к этому аккаунту`);
       return false;
     }
     if (byName) {
@@ -163,11 +169,16 @@ export async function offerFromSupport(bot: Telegraf, api: Api, m: {
     await read();
     if (plan.reason !== "ambiguous") {
       const o = plan.orders[0];
-      await card(bot,
-        `🔗 <b>${escapeHtml(tgLabel(m.from))}</b> пишет в поддержку с другого аккаунта и назвал заказ <b>${o.wbCode}</b> (${o.amount} R$).\n` +
-        `Подключить сам бот не смог: ${plan.reason === "held" ? heldLabel(o.heldReason) : plan.reason === "revoked" ? "по коду возврат WB" : "у заказа уже 5 аккаунтов"}.\n` +
-        (m.text ? `💬 «${escapeHtml(m.text.slice(0, 300))}»` : "📸 по скриншоту"),
-      ).catch(() => undefined);
+      await sendAdminNotice({
+        marker: "action",
+        zone: "ПОДДЕРЖКА",
+        title: "о заказе пишут с другого аккаунта",
+        lines: [
+          orderRef({ code: o.wbCode, denomination: o.amount }, [escapeHtml(tgLabel(m.from))]),
+          `⚠️ Подключить сам бот не смог: ${plan.reason === "held" ? heldLabel(o.heldReason) : plan.reason === "revoked" ? "по коду возврат WB" : "у заказа уже 5 аккаунтов"}`,
+          m.text ? `<blockquote expandable>${escapeHtml(m.text.slice(0, 300))}</blockquote>` : "📸 По скриншоту",
+        ],
+      }, { code: o.wbCode });
     }
     console.log(`[order-contacts] поддержка: не подключаем (${plan.reason})`);
     return true;
@@ -299,7 +310,12 @@ export function registerOrderContactActions(bot: Telegraf): void {
           const notice = codeOwnerNoticeText(res.order, { platform: "TG", label: from.first_name || label });
           if (owner?.tgId) await tgSend(owner.tgId, notice, { link_preview_options: { is_disabled: true } }).catch(() => undefined);
           else if (owner?.vkId) await vkSend(owner.vkId, notice).catch(() => undefined);
-          await card(bot, `🔗 К покупке кода на <b>${res.order.amount} R$</b> (${escapeHtml(res.order.publicId)}) подключён Telegram <b>${escapeHtml(label)}</b> — ${offer.clue === "name" ? "по совпадению имени" : "по номеру заказа"}.`).catch(() => undefined);
+          await sendAdminNotice({
+            marker: "progress",
+            zone: "ПРЯМОЙ",
+            title: "к покупке кода подключён ещё один аккаунт",
+            lines: [`🎟 <code>${escapeHtml(res.order.publicId)}</code> · ${res.order.amount} R$ · 📱 TG ${escapeHtml(label)} · ${offer.clue === "name" ? "по совпадению имени" : "по номеру заказа"}`],
+          }, { topic: "codes" });
         }
         if (connId) void pinPaOrdersNow(tgId).catch((e) => console.warn("[pa-pin] сразу после привязки кода:", e instanceof Error ? e.message : e));
         console.log(`[order-contacts] подключён TG-аккаунт к заказу кода ${res.order.publicId} (${offer.clue})`);

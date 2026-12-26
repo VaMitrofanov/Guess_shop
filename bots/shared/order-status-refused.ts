@@ -7,7 +7,8 @@
    ───────────────────────────────────────────────────────────────────────── */
 
 import { escapeHtml } from "./notify";
-import { orderStatusWord } from "./notify-format";
+import type { NoticeOptions } from "./admin-notice";
+import { orderRef, orderStatusWord, type AdminNotice } from "./notify-format";
 import { ORDER_STATUS_REFUSED_EVENT } from "./order-status-strict";
 
 export const REFUSED_ALERT_STREAM = "status-refused-alert";
@@ -25,14 +26,19 @@ export type RefusedAlertDb = {
   };
 };
 
-/** Карточка отказа (HTML Telegram). */
-export function refusedAlertText(input: { wbCode: string | null; from: string | null; to: string; actor: string; reason?: string | null }): string {
+/** Увед об отказе. */
+export function refusedNotice(input: { wbCode: string | null; from: string | null; to: string; actor: string; reason?: string | null }): AdminNotice {
   const from = input.from ? orderStatusWord(input.from) : "—";
-  return [
-    `🚫 <b>Строгий режим: переход не выполнен</b>${input.wbCode ? ` — <code>${escapeHtml(input.wbCode)}</code>` : ""}`,
-    `${escapeHtml(from)} → ${escapeHtml(orderStatusWord(input.to))} · ${escapeHtml(input.actor)}${input.reason ? ` · ${escapeHtml(input.reason)}` : ""}`,
-    "Заказ остался, где был; строгость снята до новой чистой недели — повтор пройдёт. Законный путь — добавить в ORDER_TRANSITIONS.",
-  ].join("\n");
+  return {
+    marker: "action",
+    zone: "ВЫКУП",
+    title: "статус заказа не сменился",
+    lines: [
+      orderRef({ code: input.wbCode }, [`${escapeHtml(from)} → ${escapeHtml(orderStatusWord(input.to))}`]),
+      `🚫 Строгий режим не знает такого перехода · ${escapeHtml(input.actor)}${input.reason ? ` · ${escapeHtml(input.reason)}` : ""}`,
+      "Повторите — второй раз пройдёт: строгость снята до новой чистой недели. Переход законный — добавить в <code>ORDER_TRANSITIONS</code>",
+    ],
+  };
 }
 
 function payloadOf(raw: unknown): { from: string | null; to: string; actor: string; reason: string | null } | null {
@@ -47,8 +53,8 @@ function payloadOf(raw: unknown): { from: string | null; to: string; actor: stri
   };
 }
 
-/** Новые отказы → карточки; возвращает, сколько отправлено. */
-export async function sweepRefusedMoves(db: RefusedAlertDb, send: (html: string) => Promise<void>, now = new Date()): Promise<number> {
+/** Новые отказы → уведы; возвращает, сколько отправлено. */
+export async function sweepRefusedMoves(db: RefusedAlertDb, send: (notice: AdminNotice, opts: NoticeOptions) => Promise<unknown>, now = new Date()): Promise<number> {
   const row = await db.wbSyncCursor.findUnique({ where: { stream: REFUSED_ALERT_STREAM }, select: { cursor: true } });
   const parsed = row?.cursor ? new Date(row.cursor) : null;
   const since = parsed && !Number.isNaN(parsed.getTime()) ? parsed : new Date(now.getTime() - FIRST_LOOKBACK_MS);
@@ -63,7 +69,8 @@ export async function sweepRefusedMoves(db: RefusedAlertDb, send: (html: string)
   for (const ev of events) {
     const p = payloadOf(ev.payload);
     if (p) {
-      await send(refusedAlertText({ wbCode: ev.order?.wbCode ?? null, ...p })).catch(() => undefined);
+      const wbCode = ev.order?.wbCode ?? null;
+      await send(refusedNotice({ wbCode, ...p }), { code: wbCode }).catch(() => undefined);
       sent += 1;
     }
     last = ev.createdAt;

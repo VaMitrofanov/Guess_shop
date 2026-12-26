@@ -7,11 +7,10 @@
  * functions run when the user answers.
  */
 import { db } from "./db";
-import { ADMIN_IDS } from "./admin";
-import { tgSend, escapeHtml } from "./notify";
+import { sendAdminOrderCard } from "./admin";
+import { escapeHtml } from "./notify";
 import { searchGamepassesByNick } from "./gamepass-search";
 import { assertOwnsOrder, type Actor } from "./ownership";
-import { adminTargets } from "./admin-route";
 import { queueAdminDigest } from "./admin-digest";
 import { moveOrder, type OrderMoveDb } from "./order-status";
 
@@ -35,7 +34,8 @@ export async function confirmGpWatch(orderId: string, actor: Actor): Promise<GpW
     // как подтверждённый клиентом и уходил в очередь на реальный выкуп.
     const owned = await assertOwnsOrder<{
       id: string; wbCode: string; amount: number; status: string; probableNick: string | null;
-    }>(actor, orderId, { id: true, wbCode: true, amount: true, status: true, probableNick: true });
+      platform: string | null; orderSource: string; createdAt: Date;
+    }>(actor, orderId, { id: true, wbCode: true, amount: true, status: true, probableNick: true, platform: true, orderSource: true, createdAt: true });
     if (!owned.ok) return { status: owned.reason === "forbidden" ? "forbidden" : "error" };
     const order = owned.entity;
     const probableNick = order.probableNick;
@@ -44,6 +44,7 @@ export async function confirmGpWatch(orderId: string, actor: Actor): Promise<GpW
     const outcome = await searchGamepassesByNick(probableNick, want);
     if (outcome.status !== "ok" || outcome.matches.length === 0) return { status: "gone" };
     const pass = outcome.matches[0];
+    const gamepassUrl = `https://www.roblox.com/game-pass/${pass.gamepassId}`;
 
     // Atomic promotion — guards against the manager attaching a gamepass first.
     const claim = await moveOrder(db as unknown as OrderMoveDb, {
@@ -51,23 +52,20 @@ export async function confirmGpWatch(orderId: string, actor: Actor): Promise<GpW
       reason: "клиент подтвердил найденный пасс",
       data: {
         pendingAt: new Date(),
-        gamepassUrl: `https://www.roblox.com/game-pass/${pass.gamepassId}`,
+        gamepassUrl,
         robloxUsername: probableNick, // now confirmed by the customer → authoritative
         rejectionReason: null,
       },
     });
     if (claim.count === 0) return { status: "already" };
 
-    // 15.11.2026: делать ничего не нужно — строкой в часовую сводку «Ленты».
-    if (process.env.ADMIN_DIGEST !== "off") {
-      await queueAdminDigest(db as never, `👁 GP-watch · <code>${order.wbCode}</code> · ${escapeHtml(probableNick)} · ${pass.robux} R$ → к выкупу`);
-    } else {
-      await Promise.allSettled((await adminTargets("feed", { loud: false })).map((t) => tgSend(t.chatId,
-        `👁 <b>GP-WATCH подтверждён</b> · <code>${order.wbCode}</code>\n` +
-        `Ник: <b>${escapeHtml(probableNick)}</b> · геймпасс <b>${escapeHtml(pass.name)}</b> · ${pass.robux} R$\n` +
-        `Заказ → PENDING (в очереди «К выкупу»).`,
-        { parse_mode: "HTML", ...t.extra })));
-    }
+    // Заказ встал в очередь — карточка та же, что у любого другого пасса.
+    // Раньше об этом была только строка в суточной сводке.
+    await sendAdminOrderCard({
+      id: order.id, amount: order.amount, gamepassUrl, platform: order.platform === "VK" ? "VK" : "TG",
+      orderSource: order.orderSource, wbCode: order.wbCode, userDisplay: "подтвердил найденный пасс",
+      createdAt: order.createdAt, creatorName: probableNick,
+    }).catch((err: unknown) => console.warn("[gp-watch] карточка не ушла:", err instanceof Error ? err.message : err));
 
     return { status: "ok", passName: pass.name, robux: pass.robux, nick: probableNick, wbCode: order.wbCode };
   } catch (err: any) {
@@ -105,12 +103,8 @@ export async function declineGpWatch(
         adminNote: `${prefix}[НИК-ОТКАЗ ${stamp}] юзер отклонил GP-watch`.slice(0, 2000),
       },
     });
-    // П3: менеджер должен узнать об отказе сразу (симметрично алерту «нашёл ГП»).
-    await Promise.allSettled((await adminTargets("action", { loud: true })).map((t) => tgSend(t.chatId,
-      `❌ <b>GP-watch: клиент отверг ник</b> · <code>${order.wbCode}</code>\n` +
-      (order.probableNick ? `Предложенный ник: <b>${escapeHtml(order.probableNick)}</b>\n` : "") +
-      `Бот попросил прислать правильный ник; заказ помечен бейджем в TWA («Ждут ссылку»).`,
-      { parse_mode: "HTML", ...t.extra })));
+    // Делать нечего: бот уже просит правильный ник, в TWA — бейдж «Ждут ссылку».
+    await queueAdminDigest(db as never, `👁 <code>${escapeHtml(order.wbCode)}</code> · ник ${order.probableNick ? escapeHtml(order.probableNick) : "по пассу"} — не клиента, ждём правильный`);
     return { wbCode: order.wbCode, amount: order.amount };
   } catch (err: any) {
     console.error("[gp-watch] decline error:", err?.message ?? err);

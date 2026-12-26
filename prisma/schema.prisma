@@ -1395,6 +1395,8 @@ model RobloxApiKey {
   scopes         String[]  @default([])
   /// Когда Roblox последний раз ответил списком прав.
   introspectedAt DateTime?
+  /// Как сделан: `link` — по нашей ссылке, `manual` — вручную (`key-origin.ts`). Пишется один раз.
+  origin         String?
   lastUsedAt     DateTime?
   useCount       Int       @default(0)
   /// Сколько геймпассов этим ключом уже создано.

@@ -27,6 +27,7 @@ import {
   wbDeliveryCryptoReady,
   wbSecretHmac,
 } from "./wb-delivery-crypto";
+import { KEY_LINK_SINCE, KEY_STEP_VIEWED_EVENT, keyOriginOf, type KeyOrigin } from "./key-origin";
 
 /**
  * Клиент Prisma приходит снаружи: у веба это `@/lib/prisma`, у ботов —
@@ -42,6 +43,8 @@ export type RobloxApiKeyClient = {
     update: (args: any) => Promise<any>;
     deleteMany?: (args: any) => Promise<{ count: number }>;
   };
+  /** Шаги ключа, открытые на сайте, — для `origin`. Нет — судим по правам. */
+  orderEvent?: { findMany?(args: object): Promise<{ payload?: unknown }[]> };
 };
 
 const PURPOSE = "roblox-api-key" as const;
@@ -120,6 +123,24 @@ export function robloxApiKeyStoreReady(): boolean {
   return wbDeliveryCryptoReady();
 }
 
+/** По ссылке или вручную — по правам и открытым шагам (`key-origin.ts`). */
+async function originAtFirstSight(db: RobloxApiKeyClient, input: RememberKeyInput, createdAt: Date): Promise<KeyOrigin | null> {
+  if (!Array.isArray(input.scopes) || createdAt < KEY_LINK_SINCE) return null;
+  const viewed = input.orderId && db.orderEvent?.findMany
+    ? await db.orderEvent.findMany({
+      where: { orderId: input.orderId, type: KEY_STEP_VIEWED_EVENT, createdAt: { gte: KEY_LINK_SINCE } },
+      orderBy: { createdAt: "desc" },
+      take: 20,
+      select: { payload: true },
+    }).catch(() => [])
+    : [];
+  return keyOriginOf({
+    scopes: input.scopes,
+    createdAt,
+    stages: viewed.map((event) => String((event?.payload as { stage?: unknown } | null)?.stage ?? "")),
+  });
+}
+
 /**
  * Запомнить ключ (или обновить след у уже известного).
  *
@@ -136,9 +157,12 @@ export async function rememberRobloxApiKey(db: RobloxApiKeyClient, input: Rememb
   }
   try {
     const keyHmac = wbSecretHmac(key, PURPOSE);
-    const existing = await db.robloxApiKey.findUnique({ where: { keyHmac }, select: { id: true, createdPasses: true } });
+    const existing = await db.robloxApiKey.findUnique({ where: { keyHmac }, select: { id: true, createdPasses: true, origin: true, createdAt: true } });
     const now = new Date();
     const scopeData = Array.isArray(input.scopes) ? { scopes: input.scopes, introspectedAt: now } : {};
+    // Способ решаем один раз: права потом правят, а ключ остаётся сделанным так же.
+    const origin = existing?.origin ? null : await originAtFirstSight(db, input, existing?.createdAt ?? now);
+    const originData = origin ? { origin } : {};
     if (existing) {
       await db.robloxApiKey.update({
         where: { id: existing.id },
@@ -148,6 +172,7 @@ export async function rememberRobloxApiKey(db: RobloxApiKeyClient, input: Rememb
           lastOrderId: input.orderId ?? undefined,
           ...keyResultData(input.result),
           ...scopeData,
+          ...originData,
           lastUsedAt: now,
           useCount: { increment: 1 },
           createdPasses: { increment: input.createdPasses ?? 0 },
@@ -166,6 +191,7 @@ export async function rememberRobloxApiKey(db: RobloxApiKeyClient, input: Rememb
         lastOrderId: input.orderId ?? null,
         ...keyResultData(input.result),
         ...scopeData,
+        ...originData,
         lastUsedAt: now,
         useCount: 1,
         createdPasses: input.createdPasses ?? 0,

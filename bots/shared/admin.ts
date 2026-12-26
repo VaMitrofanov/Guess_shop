@@ -7,21 +7,19 @@
  * by the TG bot).
  */
 
-import { queueAdminDigest } from "./admin-digest";
 import { tgSend, tgSendPhoto, tgEdit, tgDelete, escapeHtml } from "./notify";
 import { hiddenCount, noteBuyerMessage, type ConversationView } from "./buyer-conversation-notice";
 import { downloadPhoto } from "./telegram-photo";
 import { db } from "./db";
-import { adminOrderCardCopy, buildAdminOrderCardText } from "./admin-order-card";
-import { resolveWbOrderRef } from "./wb-order-source";
-import { orderCardRoots, orderThreadRoots, replyToRoot } from "./order-thread";
-import { refreshDbsCardByCode } from "./wb-dbs-thread";
+import { deliverOrderCard, type OrderCard } from "./order-card-live";
+import { orderThreadRoots } from "./order-thread";
 import { heldCustomerFor } from "./order-hold";
-import { twaLaunchUrl } from "./twa-link";
+import { sendAdminNotice } from "./admin-notice";
+import { goButton, noticeMarkup, stopButton } from "./notice-buttons";
 import { formatAdminNotice, mskTime, orderRef, orderStatusWord } from "./notify-format";
 import { getGamepassDetails } from "./roblox";
 import { vkDialogLink } from "./vk-links";
-import { adminTargets, adminTargetsForNotice, groupSafeMarkup, replyToRootFor, type AdminTopic } from "./admin-route";
+import { adminTargets, adminTargetsForNotice, replyToRootFor, type AdminTopic } from "./admin-route";
 export {
   BONUS_MIN_PACK,
   CUSTOM_MAX,
@@ -64,7 +62,6 @@ export function generateDirectCode(): string {
 
 export { SUPPORT_CONTEXT_LABELS } from "./support-context-labels";
 import { SUPPORT_CONTEXT_LABELS } from "./support-context-labels";
-import { loadSnapshotNoticeLine } from "./buyer-snapshot";
 import { AWAITING_SCHEDULE } from "./buyer-reminders";
 
 export interface SupportAlertPayload {
@@ -335,12 +332,6 @@ export async function sendAdminSupportAlert(p: SupportAlertPayload): Promise<voi
     });
   };
 
-  // Кнопка ведёт в дашборд, уже наведённый на этот заказ: последний шаг, ради
-  // которого иначе пришлось бы копировать код и искать его руками.
-  const reply_markup = (adminId: string) => (code
-    ? { inline_keyboard: [[{ text: "📊 Открыть заказ", web_app: { url: twaLaunchUrl(adminId, { q: code }) } }]] }
-    : undefined);
-
   // Обращение по заказу встаёт в ту же ветку, что и карточки этого заказа:
   // «клиент пишет» и «вот его заказ» — одно дело, а не два.
   const roots = await orderThreadRoots(db, code);
@@ -356,7 +347,7 @@ export async function sendAdminSupportAlert(p: SupportAlertPayload): Promise<voi
     targets: targets.map((t) => ({
       key: t.key,
       chatId: t.chatId,
-      extra: { reply_markup: groupSafeMarkup(reply_markup(t.chatId), t), ...replyToRootFor(roots, t), ...t.extra },
+      extra: { ...noticeMarkup(code), ...replyToRootFor(roots, t), ...t.extra },
     })),
     io: {
       send: async (t, text) => {
@@ -421,7 +412,7 @@ export async function notifyUserHurdle(p: SupportAlertPayload): Promise<void> {
   // ❄️ Тупик замороженного клиента — это не «человеку нужна помощь», а «сейчас
   // он придёт в поддержку по заказу, который выкупать нельзя».
   const held = await heldCustomerFor(db, { tgId: p.tgId, vkId: p.vkId });
-  const text = formatAdminNotice({
+  await sendAdminNotice({
     // Мяч на стороне клиента: он ещё не попросил помощи, мы только видим тупик.
     marker: held ? "urgent" : "waiting",
     zone: "ПОДДЕРЖКА",
@@ -435,12 +426,8 @@ export async function notifyUserHurdle(p: SupportAlertPayload): Promise<void> {
       held ? `❄️ ${escapeHtml(held.reason)}` : null,
       `📍 Этап: <b>${label}</b>`,
     ],
-    next: held
-      ? "не обещать выкуп — заказ заморожен"
-      : "ничего, если сам справится; кнопка поддержки у него уже есть",
-  });
-  const targets = await adminTargetsForNotice({ marker: held ? "urgent" : "waiting", zone: "ПОДДЕРЖКА" });
-  await Promise.allSettled(targets.map((t) => tgSend(t.chatId, text, t.extra)));
+    next: held ? "не обещать выкуп — заказ заморожен" : null,
+  }, { code: p.wbCode });
 }
 
 /**
@@ -520,7 +507,7 @@ export async function notifyBotError(p: {
     const input = p.input?.trim()
       ? `💬 Прислал: <i>${escapeHtml(p.input.trim().slice(0, 120))}</i>`
       : null;
-    const text = formatAdminNotice({
+    await sendAdminNotice({
       marker: "urgent",
       zone: "СИСТЕМА",
       title: `${p.platform}-бот упал на сообщении`,
@@ -535,8 +522,6 @@ export async function notifyBotError(p: {
       ],
       next: "юзер получил «Произошла ошибка» — написать ему и проверить ветку",
     });
-    const targets = await adminTargets("system", { loud: true, urgent: true });
-    await Promise.allSettled(targets.map((t) => tgSend(t.chatId, text, t.extra)));
   } catch (alertErr) {
     console.error("[admin] notifyBotError failed:", alertErr);
   }
@@ -551,48 +536,6 @@ export const ADMIN_IDS: string[] = (
       .filter(Boolean),
   )]
 );
-
-interface RetailBuyoutAdminAlert {
-  wbCode: string;
-  gamepassId: string;
-  chargedPrice: number;
-  donorName?: string | null;
-  balance?: number | null;
-}
-
-/** Notify every Telegram admin after a manual bot buyout is confirmed. */
-export async function notifyAdminsRetailBuyout(input: RetailBuyoutAdminAlert): Promise<void> {
-  // 15.11.2026: выкуп подтвердил сам админ — отдельной карточки нет, строка в
-  // суточную сводку «Ленты» (как у выкупа из TWA, `src/lib/buyout-admin-notify.ts`).
-  if (process.env.ADMIN_DIGEST !== "off") {
-    await queueAdminDigest(db as never, [
-      "✅ выкуп",
-      `<code>${escapeHtml(input.wbCode)}</code>`,
-      `−${input.chargedPrice.toLocaleString("ru-RU")} R$`,
-      "бот",
-    ].join(" · "));
-    return;
-  }
-  const donorLine = input.donorName ? `\nДонор: <b>${escapeHtml(input.donorName)}</b>` : "";
-  const balanceLine = Number.isFinite(input.balance)
-    ? `\nОстаток: <b>${Number(input.balance).toLocaleString("ru-RU")} R$</b>`
-    : "";
-  const text = formatAdminNotice({
-    marker: "done",
-    zone: "ВЫКУП",
-    title: "выкуп подтверждён",
-    lines: [
-      orderRef({ code: input.wbCode }, [`геймпасс <code>${escapeHtml(input.gamepassId)}</code>`]),
-      `💸 Списано: <b>${input.chargedPrice.toLocaleString("ru-RU")} R$</b>` + donorLine.replace("\n", " · ") + balanceLine.replace("\n", " · "),
-      `📱 Источник: Telegram`,
-    ],
-    next: null,
-  });
-  const roots = await orderThreadRoots(db, input.wbCode);
-  const targets = await adminTargets("direct", { loud: false });
-  await Promise.allSettled(targets.map((t) =>
-    tgSend(t.chatId, text, { parse_mode: "HTML", ...replyToRootFor(roots, t), ...t.extra })));
-}
 
 // ── Unified user-handle formatting ─────────────────────────────────────────────
 
@@ -762,9 +705,6 @@ export const CB = {
   paymentNo:           (orderId: string, userId: string) => `pay_no:${orderId}:${userId}`, // 59 b
 
   // ── Direct intent (new pre-order flow) ─────────────────────────────────
-  sendIntentQr:       (id: string) => `sqi:${id}`,              // ≤29 b
-  sendIntentDetails:  (id: string) => `spi:${id}`,              // ≤29 b
-  cancelIntent:       (id: string) => `cai:${id}`,              // ≤29 b
   userCancelIntent:   (id: string) => `uci:${id}`,              // ≤29 b
   directNickOk:       "dir_nick_ok",                             // 11 b
   directNickNew:      "dir_nick_new",                            // 12 b
@@ -827,44 +767,6 @@ export const CB = {
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
-interface OrderCardPayload {
-  id:                  string;
-  amount:              number;
-  gamepassUrl:         string;
-  platform:            "TG" | "VK";
-  /** `WbOrder.orderSource`; resolved from the code when the caller omits it. */
-  orderSource?:        string | null;
-  wbCode:              string;
-  userDisplay:         string; // e.g. "@username" or "VK: https://vk.com/id123"
-  createdAt?:          Date;
-  bonusApplied?:       number;
-  /** Number of WbOrders placed BEFORE this one. Used to render loyalty badge. */
-  previousOrderCount?: number;
-  /** Roblox username of the gamepass creator, as returned by the validation API. */
-  creatorName?:        string;
-  /** true when the gamepass is in an 18+ age-restricted game. */
-  isAgeRestricted?:    boolean;
-  /** true when the customer picked this gamepass via the website nick-search (one-tap). */
-  viaWebOneTap?:       boolean;
-  /** true when the customer pasted the gamepass link/ID because the nick search found nothing. */
-  viaManualLink?:      boolean;
-  /** Заказ заморожен: пасс принят, но в очередь выкупа он не встанет. */
-  heldReason?:         string | null;
-  /** Old gamepassUrl when the user swapped the pass on an already-queued order (🔁 marker). */
-  replacedGamepassUrl?: string;
-  /** Пасс(ы) создал наш бот по Open Cloud-ключу покупателя — цену и «в продаже» выставили мы. */
-  viaKey?:             boolean;
-  /** Покупатель прислал пасс в чат Wildberries (`true`) или в поддержку @RobloxBank_PA
-   *  (`"support"`, 17.11.2026), автоматика подставила его сама. */
-  viaChat?:            boolean | "support";
-  /** Заказ закрывается несколькими пассами: каждую часть покупает ОТДЕЛЬНЫЙ донор. */
-  splitParts?:         { gamepassId: string; amount: number }[];
-  /** Оплата прямого заказа (эквайринг/перевод) — строка «💳 оплачено …» в карточке (21.11.2026). */
-  paidLine?:           string | null;
-  /** Заголовок вместо «ждёт выкупа»: «оплачен — к выкупу». */
-  title?:              string;
-}
-
 interface ReviewCardPayload {
   orderId:     string;
   userId:      string;   // DB User.id
@@ -877,25 +779,6 @@ interface ReviewCardPayload {
 }
 
 
-interface DirectIntentCardPayload {
-  intentId:             string;
-  userId:               string;
-  amount:               number;
-  bonus:                number;
-  totalAmount:          number;
-  rublePrice:           number;
-  robloxUsername:        string;
-  gamepassUrl:          string;
-  gamepassName?:        string;
-  /** Actual price of the picked gamepass — may differ from ceil(totalAmount/0.7). */
-  gamepassRobux?:       number;
-  userDisplay:          string;
-  tgId?:                string;
-  platform:             "TG" | "VK";
-  createdAt:            Date;
-  previousOrdersCount?: number;
-}
-
 interface PaymentScreenshotCardPayload {
   orderId:     string;
   userId:      string;
@@ -906,125 +789,9 @@ interface PaymentScreenshotCardPayload {
 
 // ── Senders ───────────────────────────────────────────────────────────────────
 
-/**
- * Broadcast a new-order card to all Telegram admins.
- * Each admin gets an independent message with [✅ ВЫКУПЛЕНО] / [❌ ОШИБКА] buttons.
- */
-/** Возвращает, сколько получателей Telegram принял (0 — карточка не дошла никуда). */
-export async function sendAdminOrderCard(order: OrderCardPayload): Promise<number> {
-  // Одним запросом: откуда продажа, номер заказа на WB и id живой карточки DBS
-  // у каждого админа. Номер WB нужен шапке, id карточки — ветке: без них
-  // карточка выкупа выглядела отдельным делом, хотя это тот же самый заказ.
-  const wbRef = await resolveWbOrderRef(db, order.wbCode);
-  // У DBS-заказа корень ветки — живая карточка; у обычного WB-заказа её нет, и
-  // корнем становится карточка активации кода («⌛ Ожидаем ссылку»).
-  const threadRoots = wbRef.cardMessages ? null : await orderCardRoots(db, order.wbCode);
-  const orderSource = order.orderSource ?? wbRef.source;
-  // 🧾 У клиента сейчас — одной строкой из снимка (`buyer-snapshot.ts`, 13.12.2026).
-  const snapshotLine = await loadSnapshotNoticeLine(db, { code: order.wbCode });
-  // Текст карточки — общий с сайтом (bots/shared/admin-order-card.ts, с 12.12.2026).
-  const text = buildAdminOrderCardText({ ...order, snapshotLine }, { wbOrderId: wbRef.wbOrderId, orderSource });
-
-  // Кнопки: копия ID (Telegram копирует сам, без бота) и заказ в TWA. В беседе
-  // `web_app` превращается в ссылку `t.me/<бот>?startapp=<код>` (groupSafeMarkup).
-  const copy = adminOrderCardCopy(order);
-  const reply_markup = (adminId: string) => ({
-    inline_keyboard: [
-      [
-        ...(copy ? [{ text: copy.label, copy_text: { text: copy.text } }] : []),
-        { text: "📱 Открыть в TWA", web_app: { url: twaLaunchUrl(adminId, { q: order.wbCode }) } },
-      ],
-    ],
-  });
-
-  // Ответ на живую карточку DBS: Telegram рисует цитату сверху, и карточка
-  // выкупа читается как продолжение того же заказа, а не как новое дело.
-  // `allow_sending_without_reply` — карточку могли удалить или переслать заново.
-  const targets = await adminTargets(orderSource === "DIRECT" ? "direct" : "buyout", { loud: true, groupOnly: true });
-  const sent = await Promise.allSettled(
-    targets.map((t) => {
-      const rootId = wbRef.cardMessages?.[t.key] ?? threadRoots?.[t.key];
-      return tgSend(t.chatId, text, {
-        reply_markup: groupSafeMarkup(reply_markup(t.chatId), t),
-        ...(rootId ? { reply_to_message_id: rootId, allow_sending_without_reply: true } : {}),
-        ...t.extra,
-      });
-    })
-  );
-
-  // Живая карточка DBS обязана догнать заказ: ссылка получена — значит её
-  // заголовок больше не «покупатель активирует код в боте».
-  if (wbRef.source === "WB_DBS") await refreshDbsCardByCode(db, order.wbCode);
-  return sent.filter((r) => r.status === "fulfilled" && (r.value as { ok?: boolean })?.ok === true).length;
-}
-
-
-/**
- * Notify all admins about a new direct intent (pre-order).
- * Admin can send QR / payment details or reject.
- */
-export async function sendAdminIntentCard(payload: DirectIntentCardPayload): Promise<void> {
-  const dateStr = new Date(payload.createdAt).toLocaleString("ru-RU", {
-    timeZone: "Europe/Moscow", day: "2-digit", month: "2-digit",
-    year: "numeric", hour: "2-digit", minute: "2-digit",
-  }) + " МСК";
-  const bonusLine = payload.bonus > 0
-    ? `🎁 Бонус: <b>+${payload.bonus} R$</b>\n`
-    : "";
-
-  const prev = payload.previousOrdersCount ?? 0;
-  const loyaltyLine =
-    prev >= 5 ? `👑 <b>VIP КЛИЕНТ (${prev} заказов)</b>\n` :
-    prev >= 1 ? `🔄 <b>ПОВТОРНЫЙ КЛИЕНТ (${prev} заказ${prev === 1 ? "" : prev < 5 ? "а" : "ов"})</b>\n` :
-    `🆕 <b>НОВЫЙ КЛИЕНТ</b>\n`;
-
-  const expectedPassPrice = Math.ceil(payload.totalAmount / 0.7);
-  // Show the ACTUAL picked gamepass price; the flow allows picking a pass with a
-  // "wrong" price, and the manager must see the mismatch before sending реквизиты.
-  const actualPassPrice = payload.gamepassRobux ?? expectedPassPrice;
-  const priceMismatch = Math.abs(actualPassPrice - expectedPassPrice) > 2
-    ? ` ⚠️ <b>ожидалось ${expectedPassPrice} R$</b>`
-    : "";
-  const gpName = payload.gamepassName ? ` · "${escapeHtml(payload.gamepassName)}"` : "";
-
-  // Заявка (intent) кода не имеет — идентификатор для менеджера: ник + сумма.
-  const text = formatAdminNotice({
-    // Цена пасса разошлась с номиналом — это уже не рутина: отправив реквизиты,
-    // мы согласимся выкупить не то, за что человек заплатит.
-    marker: priceMismatch ? "urgent" : "action",
-    zone: "ПРЯМОЙ",
-    title: "заявка — ждёт реквизиты",
-    lines: [
-      orderRef({ denomination: payload.totalAmount }, [escapeHtml(payload.robloxUsername)]),
-      loyaltyLine.trim() || null,
-      `👤 Юзер: ${payload.userDisplay}`,
-      bonusLine.trim() || null,
-      `🎫 Геймпасс: <b>${actualPassPrice} R$</b>${priceMismatch}${gpName}`,
-      `🔗 <a href="${payload.gamepassUrl}">Открыть Gamepass</a>`,
-      `💰 К оплате: <b>${payload.rublePrice} ₽</b>`,
-      `📅 ${dateStr}`,
-    ],
-    next: priceMismatch
-      ? "цена пасса не сходится с номиналом — разобраться ДО отправки реквизитов"
-      : "отправить QR или реквизиты кнопкой ниже",
-  });
-
-  const reply_markup = {
-    inline_keyboard: [
-      [
-        { text: "📷 QR (СБП)", callback_data: CB.sendIntentQr(payload.intentId) },
-      ],
-      [
-        { text: "💳 Реквизиты", callback_data: CB.sendIntentDetails(payload.intentId) },
-        { text: "❌ Отклонить",  callback_data: CB.cancelIntent(payload.intentId) },
-      ],
-    ],
-  };
-
-  const targets = await adminTargets("direct", { loud: true });
-  await Promise.allSettled(
-    targets.map((t) => tgSend(t.chatId, text, { reply_markup, ...t.extra }))
-  );
+/** Карточка «ждёт выкупа» из ботов — та же отправка, что у сайта. Возвращает, сколько получателей её приняли. */
+export function sendAdminOrderCard(order: OrderCard): Promise<number> {
+  return deliverOrderCard(db, order);
 }
 
 /**
@@ -1144,17 +911,15 @@ export async function sendAdminPaymentCard(payload: PaymentScreenshotCardPayload
       orderRef({ code, denomination: payload.amount ?? null }, [payload.userDisplay]),
       passLine?.text ?? null,
     ],
-    next: passLine?.alarm
-      ? "НЕ принимать оплату вслепую: разобраться с пассом"
-      : "сверить сумму и нажать «Оплата принята»",
+    next: passLine?.alarm ? "НЕ принимать оплату вслепую: разобраться с пассом" : null,
   });
 
-  const reply_markup = {
-    inline_keyboard: [[
-      { text: "✅ Оплата принята", callback_data: CB.paymentOk(payload.orderId, payload.userId) },
-      { text: "❌ Отклонить",      callback_data: CB.paymentNo(payload.orderId, payload.userId) },
-    ]],
-  };
+  const accept = { text: "✅ Оплата принята", callback_data: CB.paymentOk(payload.orderId, payload.userId) };
+  const { reply_markup } = noticeMarkup(code, [[
+    // Пасс не сходится — «принять» без цвета: сначала разобраться.
+    passLine?.alarm ? accept : goButton(accept),
+    stopButton({ text: "❌ Отклонить", callback_data: CB.paymentNo(payload.orderId, payload.userId) }),
+  ]]);
 
   const delivered = await broadcastPhotoCard(
     payload.photoFileId, caption, reply_markup, "скрин оплаты",
@@ -1208,15 +973,12 @@ export async function sendAdminReviewCard(payload: ReviewCardPayload): Promise<v
     zone: "ОТЗЫВ",
     title: payload.granted ? "отзыв подтверждён WB — бонус начислен" : "скриншот отзыва",
     lines: [orderRef({ code }, [payload.userDisplay]), ...(payload.wbLine ? [escapeHtml(payload.wbLine)] : [])],
-    next: payload.granted ? null : "проверить скрин и начислить +100 R$",
   });
 
-  const reply_markup = payload.granted ? { inline_keyboard: [] as never[] } : {
-    inline_keyboard: [[
-      { text: "🎁 Начислить +100 R$", callback_data: CB.reviewOk(payload.orderId, payload.userId) },
-      { text: "❌ Отклонить",         callback_data: CB.reviewNo(payload.orderId, payload.userId) },
-    ]],
-  };
+  const { reply_markup } = noticeMarkup(code, payload.granted ? [] : [[
+    goButton({ text: "🎁 Начислить +100 R$", callback_data: CB.reviewOk(payload.orderId, payload.userId) }),
+    stopButton({ text: "❌ Отклонить", callback_data: CB.reviewNo(payload.orderId, payload.userId) }),
+  ]]);
 
   const delivered = await broadcastPhotoCard(
     payload.photoSource, caption, reply_markup, "скрин отзыва",

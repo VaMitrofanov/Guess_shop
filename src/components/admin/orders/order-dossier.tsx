@@ -63,6 +63,11 @@ const EVENT_LABELS: Record<string, string> = {
   AUDIT_GAMEPASS_SUBMITTED: "Покупатель прислал ссылку на геймпасс",
   AUDIT_GAMEPASS_AUTOCREATED: "🔑 Пасс создан ботом по API-ключу покупателя",
   ADMIN_CARD_ROOT: "Карточка заказа в админке",
+  ADMIN_CARD_LIVE: "Карточка «ждёт выкупа» в беседе",
+  ADMIN_CARD_DONE: "Карточка в беседе закрыта",
+  KEY_STEP_VIEWED: "Покупатель открыл инструкцию по ключу",
+  MANUAL_BUY_LOCK: "Заказ открыли для ручного выкупа",
+  BUYER_REASSURED_12H: "Покупателю написали: заказ в работе",
   WB_GATE_ISSUED: "Гейт выдан покупателю",
   REVIEW_BONUS_GRANTED: "Начислен бонус за отзыв",
 };

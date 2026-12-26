@@ -7,11 +7,13 @@
 import type { Telegraf } from "telegraf";
 import { db } from "../shared/db";
 import { ADMIN_IDS } from "../shared/admin";
+import { sendAdminNotice } from "../shared/admin-notice";
 import { escapeHtml } from "../shared/notify";
+import { orderRef, passRef } from "../shared/notify-format";
 import { changeOrderNick, type NickChangeResult } from "../shared/order-nick-change";
+import { appendToNotice } from "./notice-edit";
 
 const STREAM = "nick-proposals";
-let botRef: Telegraf | null = null;
 
 interface NickProposal { id: string; orderId: string; wbCode: string; from: string | null; to: string; at: string; done?: string }
 
@@ -25,23 +27,28 @@ async function writeAll(items: NickProposal[]) {
   await db.wbSyncCursor.upsert({ where: { stream: STREAM }, create: { stream: STREAM, metadata }, update: { metadata } });
 }
 
-/** Карточка-факт админам: воркер сменил ник (без кнопок — делать ничего не нужно). */
+/**
+ * Факт админам: воркер сменил ник. Делать ничего не нужно, но робуксы теперь
+ * уйдут на другой аккаунт — поэтому не в сводку, а тихо в «Сделать», к карточке заказа.
+ */
 export async function notifyNickChanged(r: Extract<NickChangeResult, { kind: "changed" }>, wbCode: string, who: string, why: string): Promise<void> {
-  if (!botRef) return;
-  const { card } = await import("./pa-ai");
-  await card(botRef, [
-    `✏️ <b>Ник в заказе сменён</b> · ${escapeHtml(wbCode)}`,
-    `${escapeHtml(r.from ?? "—")} → <b>${escapeHtml(r.to)}</b> · ${escapeHtml(who)}`,
-    r.detached ? `Пасс прежнего ника снят (${escapeHtml(r.detached)}) — заказ снова ждёт пасс.` : "",
-    r.attachedPassId ? `На новом нике нашёлся пасс ${escapeHtml(r.attachedPassId)} — поставлен, заказ в очереди.` : "",
-    why ? `🧾 ${escapeHtml(why.slice(0, 300))}` : "",
-  ].filter(Boolean).join("\n"), undefined, "support", true);
+  await sendAdminNotice({
+    marker: "progress",
+    zone: "ПОДДЕРЖКА",
+    title: "ник в заказе сменён",
+    lines: [
+      orderRef({ code: wbCode }, [escapeHtml(who)]),
+      `✏️ <code>${escapeHtml(r.from ?? "—")}</code> → <code>${escapeHtml(r.to)}</code>`,
+      r.detached && `${passRef(r.detached)} — пасс прежнего ника, снят${r.attachedPassId ? "" : " — заказ снова ждёт пасс"}`,
+      r.attachedPassId && `${passRef(r.attachedPassId)} — пасс нового ника, поставлен: заказ в очереди`,
+      why && `<blockquote>${escapeHtml(why.slice(0, 300))}</blockquote>`,
+    ],
+  }, { code: wbCode, topic: "action", loud: false });
 }
 
 const isAdmin = (id: number | undefined) => id !== undefined && ADMIN_IDS.map(String).includes(String(id));
 
 export function registerNickProposals(bot: Telegraf): void {
-  botRef = bot;
   bot.action(/^nickch:(ok|no):(\w+)$/, async (ctx) => {
     if (!isAdmin(ctx.from?.id)) return ctx.answerCbQuery("Только для админов").catch(() => undefined);
     const [, act, id] = ctx.match;
@@ -62,8 +69,6 @@ export function registerNickProposals(bot: Telegraf): void {
     p.done = `${act}:${who}`;
     await writeAll(items);
     await ctx.answerCbQuery(line.slice(0, 60)).catch(() => undefined);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const old = ((ctx.callbackQuery?.message as any)?.text ?? "") as string;
-    await ctx.editMessageText(`${escapeHtml(old)}\n\n${escapeHtml(line)} · ${escapeHtml(who)}`, { parse_mode: "HTML" }).catch(() => undefined);
+    await appendToNotice(ctx, `${line} · ${who}`);
   });
 }

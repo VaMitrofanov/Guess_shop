@@ -16,9 +16,7 @@
    ───────────────────────────────────────────────────────────────────────── */
 
 jest.mock("../admin", () => ({ ROBLOX_NICK_RE: /^[A-Za-z0-9_]{3,20}$/ }));
-jest.mock("../admin-route", () => ({
-  adminTargets: jest.fn(async () => [{ key: "a", chatId: "-100", extra: {}, group: true }]),
-}));
+jest.mock("../admin-notice", () => ({ sendAdminNotice: jest.fn(async () => 1) }));
 jest.mock("../notify", () => ({
   tgSend: jest.fn(async () => ({ ok: true })),
   escapeHtml: (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"),
@@ -54,8 +52,9 @@ import { loadRobloxApiKeyForUser } from "../roblox-api-key-store";
 import { recordBuyerDeadEnd } from "../buyer-step";
 import { searchGamepassesByNick } from "../gamepass-search";
 import { planFromOwned } from "../gamepass-plan";
-import { tgSend } from "../notify";
+import { sendAdminNotice } from "../admin-notice";
 import { fakeKey, seenFromPhoto } from "../testing/fake-key";
+import { noticeText } from "../testing/notice";
 import type { FlowBubble, FlowScreen } from "../flows/screen";
 import type { QuestScreen } from "../gamepass-quest";
 import type { StoredQuestPlan } from "../quest-steps";
@@ -68,7 +67,7 @@ const ownerMock = keyOwnerName as jest.Mock;
 const loadKeyMock = loadRobloxApiKeyForUser as jest.Mock;
 const deadEndMock = recordBuyerDeadEnd as jest.Mock;
 const searchMock = searchGamepassesByNick as jest.Mock;
-const tgSendMock = tgSend as jest.Mock;
+const adminMock = sendAdminNotice as jest.Mock;
 
 const KEY = "k".repeat(120);
 const DB = {} as never;
@@ -205,7 +204,7 @@ describe("ввод ключа: ключ не целый", () => {
     await handleKeyInput(DB, ch, CUT, PENDING);
     await new Promise((r) => setImmediate(r));
     expect(shown).toEqual([{ text: expect.stringContaining("на связи менеджер") }]);
-    expect(tgSendMock.mock.calls[0][1]).toContain("Ключ прислан не целиком");
+    expect(noticeText(adminMock.mock.calls[0] as never)).toContain("Ключ прислан не целиком");
     expect(log).toEqual([]);
   });
 
@@ -287,7 +286,7 @@ describe("ввод ключа: создание", () => {
     await handleKeyInput(DB, ch, KEY, PENDING);
     await new Promise((r) => setImmediate(r));
     expect(bubbles).toEqual([{ kind: "say", text: expect.stringContaining("Ключ получили") }]);
-    expect(tgSendMock).toHaveBeenCalledWith("-100", expect.stringContaining("Ключ при менеджере не сработал"), {});
+    expect(adminMock).toHaveBeenCalledWith(expect.objectContaining({ marker: "action", title: "ключ не сработал — ответьте клиенту" }), expect.objectContaining({ code: "ABC1234" }));
   });
 });
 

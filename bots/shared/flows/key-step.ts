@@ -30,7 +30,7 @@
 import { KEY_FORM_BUTTON, KEY_FORM_URL } from "../key-steps";
 import type { PrismaClient } from "@prisma/client";
 import { ROBLOX_NICK_RE } from "../admin";
-import { adminTargets } from "../admin-route";
+import { sendAdminNotice } from "../admin-notice";
 import { classifyBuyerInput, recordBuyerDeadEnd, type BuyerStepClient } from "../buyer-step";
 import { gamepassAutocreateEnabled } from "../gamepass-autocreate-flag";
 import {
@@ -60,10 +60,11 @@ import { ownedFromSearch, searchGamepassesByNick, type GamepassSearchOutcome } f
 import type { HeldApiKeyStore, KeyOwnerSwitchStore } from "../held-api-key";
 import { brokenKeyOf, brokenKeyText, brokenKeyTitle, pastedKeyOrRaw } from "../key-extract";
 import { keyAlreadyServed, withKeyClaim } from "../key-claim";
-import { quietKeyAdminText, quietKeyBuyerText } from "../key-quiet";
+import { quietKeyNotice } from "../key-notices";
+import { quietKeyBuyerText } from "../key-quiet";
 import { KEY_WAIT_MAX_MISSES, keyWaitOffersStoredRetry, keyWaitRepromptText, type KeyAskStore } from "../key-wait";
 import { noteProbableNick } from "../nick";
-import { escapeHtml, tgSend } from "../notify";
+import { escapeHtml } from "../notify";
 import { parkRobloxKey } from "../parked-key";
 import type { StoredQuestPlan } from "../quest-steps";
 import { keyOwnerName } from "../roblox";
@@ -163,10 +164,7 @@ export async function quietKey(
 ): Promise<boolean> {
   if (!(await ch.managerOnLine())) return false;
   await bubble.say(escapeHtml(quietKeyBuyerText(ch.platform === "TG" ? "tg" : "vk")));
-  const card = quietKeyAdminText({ via: ch.via, wbCode: info.wbCode, nick: info.nick, buyer: ch.buyer, code: info.code, title: info.title, text: info.text });
-  void adminTargets("action", { loud: true })
-    .then((targets) => Promise.allSettled(targets.map((t) => tgSend(t.chatId, card, t.extra))))
-    .catch(() => undefined);
+  void sendAdminNotice(...quietKeyNotice({ ...info, via: ch.via, buyer: ch.buyer }));
   console.log(`${tagOf(ch)} при менеджере: ${info.code ?? "?"} — клиенту «менеджер на связи», причина в беседу (${idField(ch)}=${ch.id})`);
   return true;
 }

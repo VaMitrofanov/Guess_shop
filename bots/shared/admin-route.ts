@@ -50,9 +50,9 @@ export const ADMIN_TOPICS: Record<AdminTopic, { title: string; icon: string; col
   cases: { title: "Особые и Уебки", icon: "❗️", color: 0xFF93B2, silent: false, hello: "Договорённости и особые случаи по заказам, плюс «Уебки» — проблемные покупатели: всё, что они делают, приходит сюда. Поставить: /watch КОД причина · снять: /unwatch КОД · список: /watchlist" },
   direct: { title: "Прямые и коды", icon: "💰", color: 0xFFD67E, silent: false, hello: "Деньги мимо WB — прямые заказы (бот, сайт) и коды Robux: заявки, оплаты, скриншоты, выдача и открытие кодов, возвраты. Выдать код: кнопка «🎟 Выдать код» под уведом → пришлите код ответом. /codes — кто ждёт код." },
   action: { title: "Сделать", icon: "🔥", color: 0xFB6F5F, silent: false, hello: "Только задачи для человека: ИИ передал вам (из всех каналов — бот, ВК, чаты WB, @RobloxBank_PA), карточки к выкупу руками, код не дошёл, возврат, пасс подменили. Хроника «покупатель сделал Х» сюда не идёт — она в карточке заказа и в TWA." },
-  buyout: { title: "К выкупу", icon: "💸", color: 0x8EEE98, silent: false, hello: "Карточки заказов WB к выкупу с кнопками «Выкупить», «ВЫКУПЛЕНО», «ОШИБКА». Прямые заказы — в «Прямые заказы»." },
+  buyout: { title: "К выкупу", icon: "💸", color: 0x8EEE98, silent: false, hello: "Карточки заказов WB к выкупу: скопировать ID пасса, открыть заказ в TWA. Прямые заказы — в «Прямые заказы»." },
   reviews: { title: "Отзывы и вопросы", icon: "⭐️", color: 0xCB86DB, silent: false, hello: "Отзывы и вопросы с Wildberries, скриншоты отзывов за бонус." },
-  feed: { title: "Лента и система", icon: "📰", color: 0x6FB9F0, silent: true, hello: "Тихая лента: живые карточки DBS (правятся на месте), раз в сутки в 09:00 МСК — сводка того, где делать ничего не нужно, и система (бот, сервер, токены WB). Звук — только на срочном." },
+  feed: { title: "Лента и система", icon: "📰", color: 0x6FB9F0, silent: true, hello: "Тихая лента: живая карточка заказа DBS — когда в нём что-то пошло не так, раз в сутки в 09:00 МСК — сводка того, где делать ничего не нужно, и система (бот, сервер, токены WB). Звук — только на срочном." },
   system: { title: "Система", icon: "💻", color: 0xFB6F5F, silent: true, hello: "Упал бот, сервер, токены WB, кончаются карточки. Звук — только на срочном." },
   // 16.11.2026: алерт «оплачен — выдать код» терялся в «Нужно действие» (а потом
   // и вовсе не доходил — CODE-827TX8XJ). У кодов — своя тема, со звуком.
@@ -112,7 +112,7 @@ export interface AdminTarget {
   chatId: string;
   /** В беседе: тема и звук. Подмешивать в extra отправки. */
   extra: Record<string, unknown>;
-  /** Это беседа: кнопки `web_app` туда нельзя, их надо заменить ссылкой. */
+  /** Это беседа, а не личка. */
   group: boolean;
 }
 
@@ -143,6 +143,8 @@ let routeDb: CursorDb | null = null;
 export function registerAdminRouteDb(db: unknown): void {
   routeDb = db as CursorDb;
 }
+/** Та же база — отправителям, которым нужен заказ (`admin-notice.ts`). */
+export const adminRouteDb = (): unknown => routeDb;
 const CACHE_MS = 60_000;
 let cache: { at: number; cfg: RouteConfig } | null = null;
 
@@ -280,30 +282,11 @@ export function replyToRootFor(roots: Record<string, number> | null | undefined,
 
 const BOT_USERNAME = "RobloxBankBot";
 
-/** Ссылка, открывающая заказ в TWA из любой переписки — беседы или лички. */
+/**
+ * Ссылка, открывающая заказ в TWA из любой переписки: `t.me/<бот>?startapp=<код>`
+ * поднимает главное мини-приложение бота (BotFather → Main Mini App), вход — по
+ * initData нажавшего. Кнопку `web_app` Telegram в беседу не пускает вовсе.
+ */
 export function twaStartappUrl(code: string | null | undefined): string | null {
   return code && /^[A-Za-z0-9_-]{1,64}$/.test(code) ? `https://t.me/${BOT_USERNAME}?startapp=${encodeURIComponent(code)}` : null;
-}
-
-/**
- * Кнопки под беседу. `web_app` Telegram пускает только в личку — в беседе
- * сообщение с ним не уйдёт вовсе. Меняем на ссылку `t.me/<бот>?startapp=<код>`:
- * она открывает главное мини-приложение бота (BotFather → Main Mini App), и
- * TWA сам открывает заказ по коду. Вход — по initData нажавшего, так что одна
- * кнопка годится всем админам. Код берём из `?q=` старой ссылки.
- */
-export function groupSafeMarkup(markup: unknown, target: AdminTarget): unknown {
-  if (!target.group || !markup || typeof markup !== "object") return markup;
-  const kb = (markup as { inline_keyboard?: unknown[][] }).inline_keyboard;
-  if (!Array.isArray(kb)) return markup;
-  const rows = kb.map((row) => (Array.isArray(row) ? row : []).map((btn) => {
-    const b = btn as { text?: string; web_app?: { url?: string } };
-    if (!b?.web_app) return btn;
-    let code = "";
-    try { code = new URL(String(b.web_app.url)).searchParams.get("q") ?? ""; } catch { /* битая ссылка */ }
-    return code && /^[A-Za-z0-9_-]{1,64}$/.test(code)
-      ? { text: b.text, url: `https://t.me/${BOT_USERNAME}?startapp=${encodeURIComponent(code)}` }
-      : null;
-  }).filter(Boolean)).filter((row) => row.length > 0);
-  return { ...(markup as object), inline_keyboard: rows };
 }

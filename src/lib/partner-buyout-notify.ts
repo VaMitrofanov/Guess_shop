@@ -1,5 +1,5 @@
 import { sendTelegramMessage } from "@/lib/telegram";
-import { adminTargets, groupSafeMarkup, replyToRootFor } from "../../bots/shared/admin-route";
+import { adminTargets } from "../../bots/shared/admin-route";
 import { formatAdminNotice } from "../../bots/shared/notify-format";
 
 /**
@@ -93,7 +93,7 @@ export function buildPartnerBuyoutCard(input: PartnerBuyoutCardInput): string {
   const moreLine = n > MAX_ITEM_LINES ? `…и ещё ${n - MAX_ITEM_LINES}` : null;
 
   const failLine =
-    input.failCount && input.failCount > 0 ? `⚠️ Ошибок в пачке: <b>${input.failCount}</b>\n` : "";
+    input.failCount && input.failCount > 0 ? `⚠️ Ошибок в пачке: <b>${input.failCount}</b> — эти геймпассы не выкуплены\n` : "";
   const operatorLine = input.operator ? `👤 Оператор: ${escapeHtml(input.operator)}\n` : "";
 
   const itemRates = [...new Set(input.items
@@ -121,7 +121,6 @@ export function buildPartnerBuyoutCard(input: PartnerBuyoutCardInput): string {
       moreLine,
       `⏰ ${dateStr}`,
     ],
-    next: failed ? "разобрать ошибки пачки — часть геймпассов не выкуплена" : null,
   });
 }
 
@@ -136,8 +135,8 @@ export async function notifyPartnerBuyout(
   input: PartnerBuyoutCardInput,
 ): Promise<{ admins: number; sent: number }> {
   const token = process.env.TG_TOKEN;
-  // Выкуп партнёра — отчёт о сделанном: тихо в «💸 К выкупу».
-  const targets = await adminTargets("buyout", { loud: false });
+  // Выкуп партнёра — отчёт о сделанном: тихо в «💸 К выкупу». С ошибками — работа, со звуком.
+  const targets = await adminTargets("buyout", { loud: Boolean(input.failCount) });
   const adminIds = targets.map((t) => t.chatId);
 
   if (!token || adminIds.length === 0) {
