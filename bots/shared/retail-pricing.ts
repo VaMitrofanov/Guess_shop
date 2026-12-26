@@ -23,6 +23,11 @@ export const ACQUIRING_MIN_RUB = 3.49;
 
 export const CUSTOM_MIN = 100;
 export const CUSTOM_MAX = 100_000;
+
+export function isRetailAmount(amount: number): boolean {
+  return Number.isInteger(amount) && amount >= CUSTOM_MIN && amount <= CUSTOM_MAX;
+}
+
 /** Minimum pack that can receive an active R$ bonus (zero = every pack). */
 export const BONUS_MIN_PACK = 0;
 

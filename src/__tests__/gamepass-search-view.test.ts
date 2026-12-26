@@ -1,3 +1,4 @@
+import { isRetailAmount } from "../lib/retail-pricing";
 import {
   gamepassPriceMatches,
   rankSellableGamepasses,
@@ -5,6 +6,11 @@ import {
 } from "../lib/gamepass-search-view";
 
 describe("search-first gamepass results", () => {
+  test("accepts only whole amounts in the checkout range", () => {
+    for (const value of [100, 1000, 10001, 100000]) expect(isRetailAmount(value)).toBe(true);
+    for (const value of [NaN, 0, 99, 100.5, 100001, Infinity]) expect(isRetailAmount(value)).toBe(false);
+  });
+
   test("keeps every sellable pass and ranks the ready price first", () => {
     const passes = rankSellableGamepasses([
       { id: "wrong", price: 900, isForSale: true },

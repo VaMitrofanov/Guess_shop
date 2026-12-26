@@ -1,13 +1,13 @@
 
+import { isRetailAmount } from "./retail-pricing";
+import { expectedGamepassPrice } from "./gamepass-plan";
+
 type SearchableGamepass = {
   price: number;
   isForSale?: boolean;
 };
 
 const GAMEPASS_PRICE_TOLERANCE = 2;
-
-const SITE_MIN_ROBUX = 100;
-const SITE_MAX_ROBUX = 100_000;
 
 /**
  * Converts an existing Roblox pass price back into the exact net amount the
@@ -17,8 +17,7 @@ export function robuxForGamepassPrice(price: number): number | null {
   const gross = Math.trunc(Number(price));
   if (!Number.isFinite(gross) || gross <= 0) return null;
   const net = Math.floor((gross * 7) / 10);
-  if (net < SITE_MIN_ROBUX || net > SITE_MAX_ROBUX) return null;
-  return Math.abs(Math.ceil(net / 0.7) - gross) <= GAMEPASS_PRICE_TOLERANCE ? net : null;
+  return isRetailAmount(net) && gamepassPriceMatches(gross, expectedGamepassPrice(net)) ? net : null;
 }
 
 export function gamepassPriceMatches(

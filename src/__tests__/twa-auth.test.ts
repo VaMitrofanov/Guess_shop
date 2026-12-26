@@ -38,6 +38,53 @@ async function loadAuth() {
   return import("../lib/twa-auth");
 }
 
+describe("Telegram Mini App initData", () => {
+  const previous = process.env.TG_TOKEN;
+  const now = 1_800_000_000;
+  const token = "test-mini-app";
+  beforeEach(() => {
+    process.env.TG_TOKEN = token;
+    jest.spyOn(Date, "now").mockReturnValue(now * 1000);
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+    if (previous === undefined) delete process.env.TG_TOKEN;
+    else process.env.TG_TOKEN = previous;
+  });
+
+  function fixture(date: string, id: unknown = ADMIN_ID) {
+    const user = JSON.stringify({ id, first_name: "Admin" });
+    const key = crypto.createHmac("sha256", "WebAppData").update(token).digest();
+    const hash = crypto.createHmac("sha256", key).update(`auth_date=${date}\nuser=${user}`).digest("hex");
+    return new URLSearchParams({ user, hash, auth_date: date }).toString();
+  }
+
+  test("accepts fresh signed data, rejects duplicates and malformed users", async () => {
+    const { validateInitData } = await loadAuth();
+    const data = fixture(String(now));
+    expect(validateInitData(data)).toEqual({ valid: true, userId: ADMIN_ID, firstName: "Admin" });
+    expect(validateInitData(data + "&hash=duplicate").valid).toBe(false);
+    expect(validateInitData(fixture(String(now), "invalid")).valid).toBe(false);
+    expect(validateInitData(data.replace("Admin", "Other")).valid).toBe(false);
+  });
+
+  test.each(["", "invalid", now + "abc", String(now + 31), String(now - 86401)])("rejects auth_date %s", async (date) => {
+    const { validateInitData } = await loadAuth();
+    expect(validateInitData(fixture(date)).valid).toBe(false);
+  });
+
+  test("does not start verification without the bot token", async () => {
+    const { validateInitData } = await loadAuth();
+    const data = fixture(String(now));
+    const hmac = jest.spyOn(crypto, "createHmac");
+    delete process.env.TG_TOKEN;
+    expect(validateInitData(data).valid).toBe(false);
+    process.env.TG_TOKEN = "  ";
+    expect(validateInitData(data).valid).toBe(false);
+    expect(hmac).not.toHaveBeenCalled();
+  });
+});
+
 describe("verifyTwaToken", () => {
   it("принимает свой же свежий токен", async () => {
     const { signTwaToken, verifyTwaToken } = await loadAuth();

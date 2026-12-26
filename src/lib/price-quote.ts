@@ -1,10 +1,12 @@
 import { PriceQuoteStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { expectedGamepassPrice } from "@/lib/gamepass-plan";
 import {
   BONUS_MIN_PACK,
   CUSTOM_MAX,
   CUSTOM_MIN,
   directPrice,
+  isRetailAmount,
   RETAIL_PRICING_POLICY_VERSION,
 } from "@/lib/retail-pricing";
 
@@ -47,7 +49,7 @@ export function calculatePriceQuote(
   now = new Date(),
   options: { useBonus?: boolean } = {},
 ): CalculatedPriceQuote {
-  if (!Number.isInteger(requestedRobux) || requestedRobux < CUSTOM_MIN || requestedRobux > CUSTOM_MAX) {
+  if (!isRetailAmount(requestedRobux)) {
     throw new RangeError(`Robux amount must be an integer between ${CUSTOM_MIN} and ${CUSTOM_MAX}`);
   }
 
@@ -66,7 +68,7 @@ export function calculatePriceQuote(
     policyVersion: RETAIL_PRICING_POLICY_VERSION,
     requestedRobux,
     bonusRobux,
-    gamepassPriceRobux: Math.ceil((requestedRobux + bonusRobux) / 0.7),
+    gamepassPriceRobux: expectedGamepassPrice(requestedRobux + bonusRobux),
     baseAmountKopecks,
     discountKopecks,
     finalAmountKopecks: baseAmountKopecks - discountKopecks,

@@ -1,5 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
+import { telemetryRoute } from "./telemetry-route";
 
 /* 📊 Посетители сайта (18.11.2026): своя аналитика из `PerformanceSample`
    (surface = "site-visit", metric = "<устройство>:<источник>", rating = встроенный
@@ -38,7 +39,9 @@ export async function loadVisitReport(days: number): Promise<VisitReport> {
   const all = rows.find((r) => r.dim === "all");
   return {
     days, visits: all?.visits ?? 0, visitors: all?.visitors ?? 0,
-    device: pick("device"), app: pick("app"), ref: pick("ref"), routes: pick("route").slice(0, 12), daily: pick("day"),
+    device: pick("device"), app: pick("app"), ref: pick("ref"),
+    routes: pick("route").slice(0, 12).map((row) => ({ ...row, key: telemetryRoute(row.key) })),
+    daily: pick("day"),
   };
 }
 
