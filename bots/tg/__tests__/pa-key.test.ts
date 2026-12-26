@@ -86,7 +86,7 @@ describe("ключ не сработал", () => {
     mockManager.mockResolvedValue(true);
     expect(await send(KEY)).toBe(quietKeyBuyerText("pa"));
     expect(mockNotice).toHaveBeenCalledTimes(1);
-    expect(noticeText(mockNotice.mock.calls[0] as never)).toMatch(/ответьте клиенту[\s\S]*ABC1234[\s\S]*Не хватает права/);
+    expect(noticeText(mockNotice.mock.calls[0] as never)).toMatch(/ответьте клиенту[\s\S]*ABC1234[\s\S]*Не хватает двух прав[\s\S]*credentials\?prefill=1/);
   });
 });
 

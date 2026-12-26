@@ -10,6 +10,8 @@
    ───────────────────────────────────────────────────────────────────────── */
 
 import type { NoticeArgs } from "./admin-notice";
+import { keyFixShort } from "./key-steps";
+import { showsPlaceHelp, showsScopeFix } from "./no-place";
 import { COPY_TEXT_MAX } from "./notice-buttons";
 import { escapeHtml } from "./notify";
 import { orderRef } from "./notify-format";
@@ -38,7 +40,11 @@ export function quietKeyNotice(input: {
   title: string;
   /** Ответ, который бот дал бы клиенту сам. */
   text: string;
+  /** Права ключа по ответу Roblox — назвать ровно то, чего не хватает. */
+  scopes?: readonly string[] | null;
 }): NoticeArgs {
+  // Не хватает прав — ответ сразу со ссылкой, где они уже стоят (решение 25.12.2026: новый ключ первым).
+  const answer = showsPlaceHelp(input.code) || showsScopeFix(input.code) ? keyFixShort(input.code, input.scopes) : input.text;
   return [{
     marker: "action",
     zone: "ПОДДЕРЖКА",
@@ -47,11 +53,11 @@ export function quietKeyNotice(input: {
       orderRef({ code: input.wbCode }, [nickPart(input.nick), input.buyer ? escapeHtml(input.buyer) : null, KEY_VIA_RU[input.via]]),
       `🔑 <b>${escapeHtml(input.title)}</b>${input.code ? ` · <code>${escapeHtml(input.code)}</code>` : ""}`,
       "Бот сказал только «ключ получили, менеджер на связи». Готовый ответ:",
-      `<blockquote>${escapeHtml(input.text)}</blockquote>`,
+      `<blockquote>${escapeHtml(answer)}</blockquote>`,
     ],
   }, {
     code: input.wbCode,
-    rows: input.text.length <= COPY_TEXT_MAX ? [[{ text: "📋 Скопировать ответ", copy_text: { text: input.text } }]] : [],
+    rows: answer.length <= COPY_TEXT_MAX ? [[{ text: "📋 Скопировать ответ", copy_text: { text: answer } }]] : [],
   }];
 }
 

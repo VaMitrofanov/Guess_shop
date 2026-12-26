@@ -151,7 +151,8 @@ export function buildAdminOrderCardText(order: AdminOrderCardInput, ctx: AdminOr
       marker: state.marker,
       zone: orderZone(orderSource),
       title: escapeHtml(state.title),
-      lines: [orderLine, state.stage === "paused" ? heldLine : null, state.note ? escapeHtml(state.note) : null, whoLine, passLine],
+      // «Заморожен» уже в заголовке — строкой только причина.
+      lines: [orderLine, state.stage === "paused" && order.heldReason ? `❄️ ${escapeHtml(order.heldReason)}` : null, state.note ? escapeHtml(state.note) : null, whoLine, passLine],
     });
   }
 

@@ -159,7 +159,7 @@ export async function routeOffKey(ch: KeyStepChannel, step: KeyPending, text: st
  */
 export async function quietKey(
   ch: KeyStepChannel,
-  info: { wbCode: string | null; nick: string | null; code: string | null; title: string; text: string },
+  info: { wbCode: string | null; nick: string | null; code: string | null; title: string; text: string; scopes?: readonly string[] | null },
   bubble: Pick<FlowBubble, "say">,
 ): Promise<boolean> {
   if (!(await ch.managerOnLine())) return false;
@@ -339,7 +339,7 @@ export async function handleKeyInput(db: PrismaClient, ch: KeyStepChannel, raw: 
   else ch.held.drop(ch.id);
   // О чём просим — для повтора на «не то» и для ИИ (`key-wait.ts`).
   ch.asks.remember(ch.id, verdict);
-  const info = { wbCode: pending.wbCode, nick: pending.nick, code: outcome.error ?? null, title: verdict.title, text: verdict.text };
+  const info = { wbCode: pending.wbCode, nick: pending.nick, code: outcome.error ?? null, title: verdict.title, text: verdict.text, scopes: outcome.keyScopes };
   if (!verdict.switchTo && await quietKey(ch, info, bubble)) return;
   await bubble.quest(questKeyFailScreen({ verdict, wbCode: pending.wbCode, nick: pending.nick, scopes: outcome.keyScopes }));
   if (verdict.placeHelp) await ch.placeHelp(verdict.placeHelp, pending);
@@ -413,7 +413,7 @@ export async function runStoredKey(db: PrismaClient, ch: KeyStepChannel, opts: {
     }
     // О чём просим — для повтора на «не то» и для ИИ (`key-wait.ts`).
     ch.asks.remember(ch.id, verdict);
-    const info = { wbCode: quest.wbCode, nick: quest.nick, code: outcome.error ?? null, title: verdict.title, text: verdict.text };
+    const info = { wbCode: quest.wbCode, nick: quest.nick, code: outcome.error ?? null, title: verdict.title, text: verdict.text, scopes: outcome.keyScopes };
     if (await quietKey(ch, info, bubble)) return;
     await bubble.quest(questKeyFailScreen({ verdict, wbCode: quest.wbCode, nick: quest.nick, scopes: outcome.keyScopes }));
     if (verdict.placeHelp) await ch.placeHelp(verdict.placeHelp, step);

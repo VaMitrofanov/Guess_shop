@@ -285,6 +285,8 @@ export interface ChatKeyResult {
   text: string;
   /** Код отказа Roblox. */
   error?: string | null;
+  /** Права ключа по ответу Roblox. */
+  scopes?: readonly string[] | null;
   /** Сколько пассов создано. */
   passes?: number;
 }
@@ -353,6 +355,7 @@ export async function applyKeyInChat(
     outcome: parked ? "parked" : isKeyFault(error) ? "key_fault" : "failed",
     text: wbKeyFailText(error, nick, parked, scopes),
     error: error ?? null,
+    scopes,
   };
 }
 

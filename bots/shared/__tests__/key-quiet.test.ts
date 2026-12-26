@@ -4,6 +4,7 @@
  */
 
 import { quietKeyNotice } from "../key-notices";
+import { KEY_FORM_URL } from "../key-steps";
 import { MANAGER_WINDOW_MS, operatorWroteRecently, quietKeyBuyerText } from "../key-quiet";
 import { OPERATOR_MARK, transcriptTurns } from "../pa-desk";
 import { noticeText } from "../testing/notice";
@@ -42,14 +43,32 @@ describe("тексты", () => {
   });
 
   it("менеджеру — причина и готовый текст, HTML экранирован", () => {
-    const notice = quietKeyNotice({ via: "vk-bot", wbCode: "ABC1234", nick: "a<b>", buyer: "vk.com/id1", code: "scope_wrong_universe", title: "Выбрана не та строка universe", text: "x < y" });
+    const notice = quietKeyNotice({ via: "vk-bot", wbCode: "ABC1234", nick: "a<b>", buyer: "vk.com/id1", code: "bad_key", title: "Ключ не принят", text: "x < y" });
     const t = noticeText(notice);
     expect(t).toContain("ABC1234");
     expect(t).toContain("a&lt;b&gt;");
     expect(t).toContain("<blockquote>x &lt; y</blockquote>");
-    expect(t).toContain("scope_wrong_universe");
+    expect(t).toContain("bad_key");
     // Готовый ответ копируется кнопкой — без тегов и экранирования.
     expect(notice[1]?.rows).toEqual([[{ text: "📋 Скопировать ответ", copy_text: { text: "x < y" } }]]);
+  });
+
+  it("не хватает прав — готовый ответ со ссылкой, где они уже стоят, и целиком в кнопке", () => {
+    const answerOf = (code: string, scopes?: string[]) => {
+      const notice = quietKeyNotice({ via: "tg-bot", wbCode: "ABC1234", code, title: "Нет права", text: "добавьте право руками", scopes });
+      const copy = notice[1]!.rows![0][0].copy_text!.text;
+      // Менеджер видит ровно то, что скопирует.
+      expect(noticeText(notice)).toContain(`<blockquote>${copy.replace(/&/g, "&amp;")}</blockquote>`);
+      expect(copy.length).toBeLessThanOrEqual(256);
+      expect(copy).toContain(KEY_FORM_URL);
+      expect(copy).not.toContain("добавьте право руками");
+      return copy;
+    };
+    for (const code of ["bad_scope", "bad_scope_write", "no_universe", "games_hidden", "scope_wrong_universe"]) answerOf(code);
+    // Права известны — называем только то, чего нет.
+    expect(answerOf("bad_scope", ["universe:write"])).toContain("Не хватает одного права: game-pass:write.");
+    expect(answerOf("no_universe", ["game-pass:write"])).toContain("Не хватает одного права: universe:write.");
+    expect(answerOf("bad_scope", [])).toContain("Не хватает двух прав: game-pass:write и universe:write.");
   });
 
   it("ответ длиннее 256 знаков Telegram в кнопку не берёт — остаётся цитатой", () => {

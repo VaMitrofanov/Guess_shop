@@ -242,6 +242,14 @@ export function keyFixText(code: string | null | undefined, scopes?: readonly st
   ].join("\n");
 }
 
+/**
+ * То же самое коротко — менеджеру под «📋 Скопировать ответ»: Telegram берёт в
+ * кнопку не больше 256 знаков, а одна ссылка занимает 116.
+ */
+export function keyFixShort(code: string | null | undefined, scopes?: readonly string[] | null): string {
+  return `${keyPlain(scopeHelp(code, "вы", scopes).missing)} Сделайте новый ключ по ссылке — права там уже стоят:\n${KEY_FORM_URL}\nИмя — 1, нажмите Create.`;
+}
+
 /** Права ключа галочками. Пусто — списка нет или всё на месте. */
 export function keyRights(scopes: readonly string[] | null | undefined): { right: string; ok: boolean; instead?: string }[] {
   const facts = factsFromList(scopes);

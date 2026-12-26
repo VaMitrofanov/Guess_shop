@@ -138,7 +138,7 @@ async function replyToKey(m: SupportKeyMessage, managerOnLine: Promise<boolean>)
   };
 }
 
-type KeyTrouble = { title: string; text: string; code?: string | null; wbCode?: string; nick?: string | null };
+type KeyTrouble = { title: string; text: string; code?: string | null; scopes?: readonly string[] | null; wbCode?: string; nick?: string | null };
 
 /** В чате поддержки «напишем сюда» неправда: о выкупе пишет бот или чат WB. */
 const forSupport = (text: string) => text.split("напишем сюда").join("напишем");
@@ -179,7 +179,7 @@ async function applyToOrders(
       return {
         outcome: `${result.outcome}:${result.error ?? "?"}, готово ${done} из ${targets.length}`,
         text,
-        trouble: trouble({ title: keyResultLabel(result.error), code: result.error, text, wbCode: order.wbCode, nick }),
+        trouble: trouble({ title: keyResultLabel(result.error), code: result.error, scopes: result.scopes, text, wbCode: order.wbCode, nick }),
       };
     }
     done += 1;

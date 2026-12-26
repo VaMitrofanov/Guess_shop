@@ -187,7 +187,8 @@ describe("догоняет заказ", () => {
     Object.assign(orders.o1, { heldAt: new Date(), heldReason: "возврат <WB>" });
     await sweepOrderCards(db);
     expect(shown().text).toMatch(/^🟡 <b>WB · заморожен/);
-    expect(shown().text).toContain("возврат &lt;WB&gt;");
+    expect(shown().text).toContain("❄️ возврат &lt;WB&gt;");
+    expect(shown().text.match(/заморожен/gi)).toHaveLength(1);
     expect(shown().buttons).toEqual(["📱 Открыть в TWA"]);
     Object.assign(orders.o1, { heldAt: null, heldReason: null });
     await sweepOrderCards(db);
