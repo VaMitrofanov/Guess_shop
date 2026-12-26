@@ -21,7 +21,7 @@
 | Геймпасс и ключ Roblox | [blocks/gamepass-key.md](blocks/gamepass-key.md) | [roblox-gamepass-autocreate.md](roblox-gamepass-autocreate.md) — история |
 | ИИ поддержки, «Фичи и баги» | [blocks/support-ai.md](blocks/support-ai.md) | [bots.md](bots.md) |
 | Выкуп (руками, RBXRUBY) | — | [rbxruby-buyout.md](rbxruby-buyout.md), [twa-admin.md](twa-admin.md) |
-| WB DBS и чат WB | — | [wb-dbs-delivery-plan.md](wb-dbs-delivery-plan.md) |
+| WB DBS и чат WB | [blocks/wb-sync.md](blocks/wb-sync.md) | история — [wb-dbs-delivery-plan.md](wb-dbs-delivery-plan.md) |
 | Уведы админам | [blocks/admin-notices.md](blocks/admin-notices.md) | [bots.md](bots.md) — темы беседы |
 | Платформа ботов (сессии, темы) | — | [bots.md](bots.md) |
 | Рабочие места (TWA и /admin) | — | [twa-admin.md](twa-admin.md) |

@@ -19,10 +19,10 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 describe("Покупатель отмену не включает", () => {
-  const sync = readFileSync(join(process.cwd(), "bots/shared/wb-delivery-sync.ts"), "utf8");
+  const sync = readFileSync(join(process.cwd(), "bots/shared/wb-sync/chats.ts"), "utf8");
 
   it("команда читается только из сообщений продавца", () => {
-    expect(sync).toContain("!isBuyerSender(event.sender) && rawText\n      && !order.cancelledAt ? detectWbOperatorCommand(rawText)");
+    expect(sync).toContain("!isBuyerSender(event.sender) && rawText\n    && !order.cancelledAt ? detectWbOperatorCommand(rawText)");
     expect(sync).not.toContain("detectWbCancelIntent");
   });
 
@@ -67,18 +67,20 @@ describe("Сообщение покупателю (кнопка в TWA)", () => 
 });
 
 describe("Воркер: порядок проверок", () => {
-  const sync = readFileSync(join(process.cwd(), "bots/shared/wb-delivery-sync.ts"), "utf8");
+  const chats = readFileSync(join(process.cwd(), "bots/shared/wb-sync/chats.ts"), "utf8");
+  const codes = readFileSync(join(process.cwd(), "bots/shared/wb-sync/codes.ts"), "utf8");
 
   it("«отмена» разбирается до захвата кода в том же сообщении", () => {
-    expect(sync.indexOf("detectWbOperatorCommand(rawText)")).toBeLessThan(sync.indexOf("await captureDeliveryCode(db, order, deliveryCode"));
+    const capture = chats.indexOf("await captureDeliveryCode(db, order, deliveryCode");
+    expect(capture).toBeGreaterThan(chats.indexOf("detectWbOperatorCommand(rawText)"));
   });
 
   it("свип автозакрытия и алерт «застрял» не трогают режим отмены", () => {
-    expect(sync.match(/cancelRequestedAt: null,/g)?.length).toBeGreaterThanOrEqual(2);
+    expect(codes.match(/cancelRequestedAt: null,/g)?.length).toBeGreaterThanOrEqual(2);
   });
 
   it("отмена проверяется раньше паузы и окна", () => {
-    const fn = sync.slice(sync.indexOf("async function tryAutoReceive"));
+    const fn = codes.slice(codes.indexOf("async function tryAutoReceive"));
     expect(fn.indexOf('skip: "cancel_requested"')).toBeLessThan(fn.indexOf('skip: "grace"'));
   });
 });

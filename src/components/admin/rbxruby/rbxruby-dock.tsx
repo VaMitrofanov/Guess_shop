@@ -5,7 +5,8 @@ import RbxrubyPanel from "./rbxruby-panel";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
-import { RBXRUBY_MODE_LABEL, fmtUsd, secondsTo, type RbxrubyOverviewView } from "@/lib/rbxruby-view";
+import { RBXRUBY_MODE_LABEL, fmtUsd, rbxrubyIdle, secondsTo, type RbxrubyOverviewView } from "@/lib/rbxruby-view";
+import { useRbxrubyPoll } from "@/lib/use-rbxruby-poll";
 import styles from "./rbxruby.module.css";
 
 const API = "/api/admin/rbxruby";
@@ -27,12 +28,13 @@ export default function RbxrubyDock() {
   const load = useCallback(() => {
     fetch(API, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((d) => d && setData(d)).catch(() => {});
   }, []);
+  // Закрытый пульт на экране не виден — и сервер не спрашивает.
+  useRbxrubyPoll(load, 15_000, { idle: rbxrubyIdle(data), enabled: open });
   useEffect(() => {
-    load();
-    const t = setInterval(load, 15_000);
+    if (!open) return;
     const c = setInterval(() => setNow(Date.now()), 1000);
-    return () => { clearInterval(t); clearInterval(c); };
-  }, [load]);
+    return () => clearInterval(c);
+  }, [open]);
   // Высота пульта → `--rbx-dock` на <html>: панель пачки, тосты и панель выкупа
   // поднимаются над ним, а не прячутся под него (29.11.2026).
   const shown = open && Boolean(data?.configured) && !path?.startsWith("/admin/rbxruby");
@@ -72,10 +74,10 @@ export default function RbxrubyDock() {
   }, [open]);
 
   useEffect(() => {
-    const show = () => { void load(); setOpen(true); };
+    const show = () => setOpen(true);
     window.addEventListener("admin:buyout-panel", show);
     return () => window.removeEventListener("admin:buyout-panel", show);
-  }, [load]);
+  }, []);
   if (!shown || !data) return null;
   const live = data.mode === "on" && !data.envOff;
   const left = secondsTo(data.nextTickAt, now);

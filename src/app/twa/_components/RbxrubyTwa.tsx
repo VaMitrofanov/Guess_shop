@@ -11,11 +11,12 @@ import { useRbxrubyBoard } from "@/lib/use-rbxruby-board";
 import { RaiseIcon } from "@/components/icons/order-marks";
 import { SERVICE_HEX, SpanRing, TimerRing } from "@/components/wait-ring";
 import { rbxrubyTheory } from "@/lib/home-sections";
-import {
+import { rbxrubyIdle,
   LANES, LANE_LABEL, MARKET_SCALE, MARKET_TICKS, NOMINALS, RATE_PRESETS,
   RB_BUYNOW, agoLabel, ageLabel, availableAt, boardFeedMatches, canBuyNowCard, boardFoundCount, boardQuery, filterBoard, biggestNominalFor, boardPlanText, episodeLabel, fmtUsd, hhmm, laneLabel, minutesLabel, partAmountLabel, partsLabel, secondsTo, stockSpark, timesLabel,
   type RbxrubyBoardCardView, type RbxrubyBoardView, type RbxrubyOverviewView, type RbxrubyOrderView, type RbxrubySettingsView,
 } from "@/lib/rbxruby-view";
+import { useRbxrubyPoll } from "@/lib/use-rbxruby-poll";
 
 /* 🤖 RBXRUBY в TWA (28.11.2026): раздел «Автовыкуп» (29.11 — «Выкупить сейчас», очередь, рынок,
    лента; правила шторкой), пульт над меню, блок в карточке заказа.
@@ -638,37 +639,7 @@ function stockSparkMax(history: RbxrubyOverviewView["history"], w: number, h: nu
   return stockSpark(history.map((p) => ({ ...p, usable: p.maxInstant })), w, h);
 }
 
-/* ── Виджет главной и кнопка у прямых (29.11.2026) ───────────────────────── */
-
-/** Главная: карточка «Автовыкуп» — тап открывает шторку пульта (событие `rbxruby:open`). */
-export function RbxrubyWidgetTwa({ token }: { token: string }) {
-  const [d, setD] = useState<RbxrubyOverviewView | null>(null);
-  useEffect(() => {
-    let alive = true;
-    const load = () => fetch(API, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null)).then((x) => { if (alive && x) setD(x); }).catch(() => {});
-    load();
-    const t = setInterval(load, 20_000);
-    return () => { alive = false; clearInterval(t); };
-  }, [token]);
-  if (!d || !d.configured) return null;
-  const live = d.mode === "on" && !d.envOff;
-  return (
-    <button type="button" className="twa-press-sm" onClick={() => { haptic.select(); window.dispatchEvent(new Event("rbxruby:open")); }}
-      style={{ display: "flex", alignItems: "center", gap: 12, width: "100%", font: "inherit", textAlign: "left", color: C.textPrimary,
-        padding: "12px 14px", borderRadius: 18, border: "1px solid #1f5a37", background: "linear-gradient(160deg,#0f2a1c,#111a15)" }}>
-      <style>{CSS}</style>
-      {live ? <span className="rbx-live" aria-hidden="true" /> : <span style={{ width: 9, height: 9, borderRadius: "50%", background: C.textTertiary }} />}
-      <span style={{ flex: 1, display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
-        <b style={{ fontSize: 16 }}>Автовыкуп · {live ? "вкл" : d.mode === "dry" ? "тест" : "пауза"} · до {d.settings.maxRate}</b>
-        <span style={{ fontSize: 14, color: "#7fd8a3", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-          сегодня {num(d.today.robux)} R$ · −${d.today.saved.toFixed(2)} · {fmtUsd(d.balance)}{d.active.length ? ` · в работе ${d.active.length}` : ""}
-        </span>
-      </span>
-      <span style={{ fontSize: 22, color: "#7fd8a3" }} aria-hidden="true">›</span>
-    </button>
-  );
-}
+/* ── Кнопка у прямых (29.11.2026) ─────────────────────────────────────────── */
 
 /** Прямой заказ на главной: «RBXRUBY · $X» под строкой. */
 export function RbxrubyDirectTwa({ token, orderId, code, onDone }: { token: string; orderId: string; code: string; onDone: () => void }) {
@@ -701,11 +672,8 @@ export function RbxrubyDockTwa({ token }: { token: string }) {
     fetch(API, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null)).then((d) => d && setData(d)).catch(() => {});
   }, [token]);
-  useEffect(() => {
-    load();
-    const t = setInterval(load, 15_000);
-    return () => clearInterval(t);
-  }, [load]);
+  // Закрытая шторка на экране не видна — и сервер не спрашивает.
+  useRbxrubyPoll(load, 15_000, { idle: rbxrubyIdle(data), enabled: open });
   useEffect(() => {
     if (!arm) return;
     const t = setTimeout(() => setArm(false), 4000);
@@ -881,10 +849,10 @@ export function RbxrubyOrderSection({ token, orderId, orderStatus, onChanged, on
   }, [data?.state?.state, load]);
   // Пока заказ в очереди — раз в 15 с: RBXRUBY мог забрать его после открытия карточки.
   useEffect(() => {
-    if (orderStatus !== "PENDING" && orderStatus !== "IN_PROGRESS") return;
-    const t = setInterval(load, 15000);
+    if (data?.idle || (orderStatus !== "PENDING" && orderStatus !== "IN_PROGRESS")) return;
+    const t = setInterval(() => { if (!document.hidden) load(); }, 15000);
     return () => clearInterval(t);
-  }, [orderStatus, load]);
+  }, [orderStatus, data?.idle, load]);
   // Выкуп закончился (или карточка открыта из устаревшего списка) — обновить заказ.
   useEffect(() => {
     if (!data) return;

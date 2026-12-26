@@ -6,6 +6,7 @@ import {
   cancelAtRbxruby,
   invalidateRbxrubyBoard,
   rbxrubyBoard,
+  rbxrubyMode,
   rbxrubyOverview,
   reorderRaised,
   rbxrubyStates,
@@ -37,8 +38,9 @@ export async function GET(req: NextRequest) {
   if (!actor) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const orderId = req.nextUrl.searchParams.get("orderId");
   if (orderId) {
-    const [states, timeline] = await Promise.all([rbxrubyStates([orderId]), rbxrubyTimeline(orderId)]);
-    return NextResponse.json({ state: states[orderId] ?? null, timeline }, { headers: noStore });
+    const [states, timeline, mode] = await Promise.all([rbxrubyStates([orderId]), rbxrubyTimeline(orderId), rbxrubyMode()]);
+    const state = states[orderId] ?? null;
+    return NextResponse.json({ state, timeline, idle: mode === "off" && state?.state !== "open" }, { headers: noStore });
   }
   if (req.nextUrl.searchParams.get("view") === "board") {
     // `fresh=1` — сразу после действия (в т.ч. «Поднять» в роуте заказов): мимо кэша.

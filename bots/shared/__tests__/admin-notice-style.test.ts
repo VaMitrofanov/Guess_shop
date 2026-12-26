@@ -127,7 +127,6 @@ const OWN_DELIVERY: Record<string, string> = {
   "bots/tg/wb-morning-digest.ts": "утренняя сводка",
   "src/lib/codes/admin-notify.ts": "коды: повтор простым текстом, если Telegram не принял",
   "src/lib/partner-buyout-notify.ts": "сводка партнёра",
-  "src/lib/rbxruby-buyout.ts": "RBXRUBY — перевести на общий отправитель",
 };
 
 it("обычный увед не выбирает получателей сам", () => {

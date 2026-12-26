@@ -17,7 +17,7 @@ function read(relative: string) {
  * правилу, иначе кнопка оператора обходит то, что чинили в автоматике. */
 describe("гейт уходит только за закрытой доставкой", () => {
   it("правило одно и то же для воркера и для консоли", () => {
-    expect(read("bots/shared/wb-delivery-sync.ts")).toContain("if (!canSendWbGate(order)) return;");
+    expect(read("bots/shared/wb-sync/gates.ts")).toContain("if (!canSendWbGate(order)) return;");
     expect(read("src/lib/wb-delivery-workflow.ts")).toContain("if (!canSendWbGate(order)) {");
   });
 

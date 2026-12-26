@@ -320,7 +320,7 @@ describe("заказа по коду нет — создаём из чата", (
 });
 
 describe("воркер зовёт разбор", () => {
-  const sync = fs.readFileSync(path.join(process.cwd(), "bots/shared/wb-delivery-sync.ts"), "utf8");
+  const sync = fs.readFileSync(path.join(process.cwd(), "bots/shared/wb-sync/chats.ts"), "utf8");
 
   test("пасс разбирается и после закрытия доставки (31.10.2026)", () => {
     // `completedAt` у DBS — «доставка закрыта»: с ним в условии подстановка
@@ -330,7 +330,7 @@ describe("воркер зовёт разбор", () => {
     expect(line).not.toContain("completedAt");
   });
 
-  const source = fs.readFileSync(path.join(process.cwd(), "bots/shared/wb-delivery-sync.ts"), "utf8");
+  const source = fs.readFileSync(path.join(process.cwd(), "bots/shared/wb-sync/chats.ts"), "utf8");
 
   test("только на сообщениях покупателя и только когда в тексте что-то есть", () => {
     expect(source).toContain("findGamepassRefsInChatText(rawText, order.nmId).length");

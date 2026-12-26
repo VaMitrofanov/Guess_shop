@@ -40,8 +40,8 @@ describe("номер карточки в базу", () => {
   });
 
   it("синк пишет заказ с безопасным nmId, а неотвеченный чат подписывает артикулом", () => {
-    const src = readFileSync(join(__dirname, "..", "wb-delivery-sync.ts"), "utf8");
-    expect(src).toContain("const nmId = storableNmId(order.nmId);");
-    expect(src).toContain("codeCardName(alert)");
+    const src = (name: string) => readFileSync(join(__dirname, "..", "wb-sync", name), "utf8");
+    expect(src("orders.ts")).toContain("const nmId = storableNmId(order.nmId);");
+    expect(src("chats.ts")).toContain("codeCardName(alert)");
   });
 });

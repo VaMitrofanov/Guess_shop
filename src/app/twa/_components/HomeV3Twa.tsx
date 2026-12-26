@@ -11,8 +11,9 @@ import { FavoriteIcon, RaiseIcon } from "@/components/icons/order-marks";
 import { favoriteCard, favoritesUrl, FAVORITES_HOME_LIMIT, type FavoriteOrderRow } from "@/lib/favorites-view";
 import type { FirstInLine } from "@/types/first-in-line";
 import type { PendingCodeOrders } from "@/lib/code-orders-pending";
-import { fmtUsd, RB_BUYNOW, stockSpark, type RbxrubyOverviewView } from "@/lib/rbxruby-view";
+import { fmtUsd, RB_BUYNOW, rbxrubyIdle, stockSpark, type RbxrubyOverviewView } from "@/lib/rbxruby-view";
 import { useRbxrubyPlan } from "@/lib/use-rbxruby-plan";
+import { useRbxrubyPoll } from "@/lib/use-rbxruby-poll";
 import { HOME_RATES, homeBackground, homeTodo, rateCalc, type HomeStrip } from "@/lib/home-sections";
 import { SECTION_COLORS, type SectionId } from "@/lib/section-colors";
 import type { FirstFilter } from "@/lib/first-in-line-view";
@@ -74,14 +75,9 @@ export default function HomeV3Twa({
   const [rbx, setRbx] = useState<RbxrubyOverviewView | null>(null);
   const [open, setOpen] = useState<SectionId | null>(null);
 
-  useEffect(() => {
-    let alive = true;
-    const load = () => fetch(API, { headers: auth, cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null)).then((x) => { if (alive && x) setRbx(x); }).catch(() => undefined);
-    void load();
-    const t = window.setInterval(load, 20_000);
-    return () => { alive = false; window.clearInterval(t); };
-  }, [auth]);
+  const loadRbx = useCallback(() => fetch(API, { headers: auth, cache: "no-store" })
+    .then((r) => (r.ok ? r.json() : null)).then((x) => { if (x) setRbx(x); }).catch(() => undefined), [auth]);
+  useRbxrubyPoll(loadRbx, 20_000, { idle: rbxrubyIdle(rbx) });
 
   const ids = useMemo(() => (first?.rows ?? []).map((r) => r.id), [first]);
   const plan = useRbxrubyPlan(ids, API, auth);

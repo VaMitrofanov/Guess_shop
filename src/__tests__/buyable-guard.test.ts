@@ -91,21 +91,22 @@ describe("пути выкупа под гардом", () => {
 });
 
 describe("события «деньги уходят» ставят заморозку", () => {
-  const sync = read("bots/shared/wb-delivery-sync.ts");
+  const sync = read("bots/shared/wb-sync/claims.ts");
+  const orders = read("bots/shared/wb-sync/orders.ts");
 
   it("заявка на возврат на WB", () => {
-    const claims = block(sync, "async function syncBuyerClaims", "async function remindUnopenedGates");
+    const claims = block(sync, "async function syncBuyerClaims", "function claimSearchLines");
     expectGuardBefore(claims, "notifyWbBuyerClaim(", "claimHold(");
     expect(sync).toContain('holdForProblem(db, { wbCode: code, kind: refunded ? "WB_CLAIM_REFUNDED" : kind');
   });
 
   it("отказ в возврате заморозку не снимает", () => {
-    const claims = block(sync, "async function syncBuyerClaims", "async function remindUnopenedGates");
+    const claims = block(sync, "async function syncBuyerClaims", "function claimSearchLines");
     expect(claims).not.toContain("releaseByCode");
   });
 
   it("отмена на WB — на всех исходах, кроме выкупленного", () => {
-    const cancel = block(sync, "async function propagateCancellation", "async function syncStatuses");
+    const cancel = block(orders, "async function propagateCancellation", "async function syncStatuses");
     expect(cancel).toContain('kind: "WB_CANCELLED"');
     expect(cancel).toContain('outcome !== "already_delivered"');
   });

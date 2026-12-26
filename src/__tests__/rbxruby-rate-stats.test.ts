@@ -1,6 +1,6 @@
 /**
  * 📈 «Сколько раз курс был ниже 3» (30.11.2026): эпизод — подряд идущие тики с продавцом
- * дешевле порога, который берёт пасс за 500 (715 R$) целиком; пауза > 5 мин — новый эпизод.
+ * дешевле порога, который берёт пасс за 500 (715 R$) целиком; пауза > 12 мин — новый эпизод.
  */
 import { buysByRate, mskDay, summarizeRate, trackRate, type RateStats } from "@/lib/rbxruby-rate-stats";
 
@@ -34,7 +34,14 @@ describe("trackRate", () => {
     expect(s.days["2026-11-30"].low).toBe(3.2);
   });
 
-  it("пауза больше 5 минут рвёт эпизод", () => {
+  it("на паузе снимок раз в 10 минут: минуты те же, эпизод один", () => {
+    const s = run([[0, dear], [10, cheap], [20, cheap], [30, cheap], [40, dear]]);
+    const day = s.days["2026-11-30"];
+    expect(day).toMatchObject({ episodes: 1, below: 30, ticks: 41 });
+    expect(s.episodes[0]).toMatchObject({ ticks: 30 });
+  });
+
+  it("пауза больше 12 минут рвёт эпизод", () => {
     const s = run([[0, cheap], [1, cheap], [20, cheap]]);
     expect(s.days["2026-11-30"].episodes).toBe(2);
     expect(s.episodes).toHaveLength(1);

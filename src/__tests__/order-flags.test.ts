@@ -76,7 +76,7 @@ describe("срез «С пометками»", () => {
     expect(buildTabWhere("FLAGGED")).toMatchObject({ flaggedAt: { not: null }, heldAt: null });
   });
   it("висяк гейта ставит пометку, а не заморозку", () => {
-    const src = readFileSync(join(process.cwd(), "bots/shared/wb-delivery-sync.ts"), "utf8");
+    const src = readFileSync(join(process.cwd(), "bots/shared/wb-sync/reviews.ts"), "utf8");
     expect(src).toContain('if (decision?.rule === "stale")');
     expect(src).toContain('setFlag(db, { wbCode, kind: "STALE" })');
   });

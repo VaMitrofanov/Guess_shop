@@ -16,8 +16,9 @@ import { FavoriteIcon, RaiseIcon } from "@/components/icons/order-marks";
 import { favoriteCard, favoritesUrl, FAVORITES_HOME_LIMIT, type FavoriteOrderRow } from "@/lib/favorites-view";
 import type { FirstInLine } from "@/types/first-in-line";
 import type { PendingCodeOrders } from "@/lib/code-orders-pending";
-import { fmtUsd, hhmm, RB_BUYNOW, stockSpark, type RbxrubyOverviewView } from "@/lib/rbxruby-view";
+import { fmtUsd, hhmm, RB_BUYNOW, rbxrubyIdle, stockSpark, type RbxrubyOverviewView } from "@/lib/rbxruby-view";
 import { useRbxrubyPlan } from "@/lib/use-rbxruby-plan";
+import { useRbxrubyPoll } from "@/lib/use-rbxruby-poll";
 import { HOME_RATES, homeBackground, homeTodo, rateCalc, type HomeStrip } from "@/lib/home-sections";
 import { SECTION_COLORS, type SectionId } from "@/lib/section-colors";
 import type { FirstFilter } from "@/lib/first-in-line-view";
@@ -66,16 +67,16 @@ export default function HomeV3({
   const [creating, setCreating] = useState(false);
   const [q, setQ] = useState("");
 
+  const loadRbx = useCallback(() => fetch("/api/admin/rbxruby", { cache: "no-store" })
+    .then((r) => (r.ok ? r.json() : null)).then((x) => { if (x) setRbx(x); }).catch(() => undefined), []);
+  useRbxrubyPoll(loadRbx, 20_000, { idle: rbxrubyIdle(rbx) });
   useEffect(() => {
     let alive = true;
-    const load = () => fetch("/api/admin/rbxruby", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null)).then((x) => { if (alive && x) setRbx(x); }).catch(() => undefined);
     const loadWb = () => fetch("/api/twa/wb-summary", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null)).then((x) => { if (!alive) return; setBalance(x?.wbBalance ?? null); if (x?.openClaims) setClaims(x.openClaims.total); }).catch(() => { if (alive) setBalance(null); });
-    void load(); void loadWb();
-    const t = window.setInterval(load, 20_000);
+    void loadWb();
     const wbTimer = window.setInterval(loadWb, 300_000);
-    return () => { alive = false; window.clearInterval(t); window.clearInterval(wbTimer); };
+    return () => { alive = false; window.clearInterval(wbTimer); };
   }, []);
 
   const ids = useMemo(() => (first?.rows ?? []).map((r) => r.id), [first]);

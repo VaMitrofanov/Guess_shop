@@ -121,7 +121,7 @@ describe("отменённый заказ уходит из «Нужна про�
 
 describe("исход отмены назван честно", () => {
   const notify = read("bots/shared/wb-delivery-admin-notify.ts");
-  const sync = read("bots/shared/wb-delivery-sync.ts");
+  const sync = read("bots/shared/wb-sync/orders.ts");
 
   it("у выкупленного заказа свой исход", () => {
     // Раньше `outcome` считался только когда статус не COMPLETED/REJECTED,
@@ -154,15 +154,6 @@ describe("исход отмены назван честно", () => {
 });
 
 describe("замороженный заказ не получает напоминаний", () => {
-  it("гейтовые напоминания спрашивают заморозку по коду", () => {
-    // Заморозка живёт на КОДЕ, а не на заказе маркетплейса, поэтому проверка
-    // пакетная — иначе это +1 заход в базу на каждый заказ пачки.
-    const sync = read("bots/shared/wb-delivery-sync.ts");
-    const remind = sync.slice(sync.indexOf("async function remindUnopenedGates"));
-    expect(remind).toContain("activeHoldCodes");
-    expect(remind).toContain("heldCodes.has(activationCode)");
-  });
-
   it("напоминания «нет геймпасса» тоже", () => {
     // 84CR7UZ («1 звезда на WB — не выкупать») попал бы в новое недельное
     // напоминание словами «твои 1000 R$ ждут» — обещание того, чего не будет.

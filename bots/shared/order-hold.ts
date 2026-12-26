@@ -389,27 +389,15 @@ export async function sweepPendingHolds(db: any): Promise<number> {
   }
   if (holds.length === 0) return 0;
 
-  let applied = 0;
-  for (const hold of holds) {
-    const order = await db.wbOrder.findUnique({
-      where:  { wbCode: hold.wbCode },
-      select: { id: true, adminNote: true, heldAt: true },
-    });
-    if (!order || order.heldAt) continue;
-    await stampHoldOnOrder(db, order, hold);
-    applied++;
-  }
-  return applied;
-}
-
-/** Активные заморозки для набора кодов — пакетная проверка автовыкупа. */
-export async function activeHoldCodes(db: any, codes: string[]): Promise<Set<string>> {
-  if (codes.length === 0) return new Set();
-  const rows = await db.orderHold.findMany({
-    where:  { wbCode: { in: codes }, releasedAt: null },
-    select: { wbCode: true },
+  // Заказы без пометки ищем одним запросом на все коды: раньше это был запрос на
+  // каждую заморозку каждую минуту, хотя новых пометок почти никогда нет.
+  const byCode = new Map(holds.map((h: { wbCode: string }) => [h.wbCode, h]));
+  const orders = await db.wbOrder.findMany({
+    where:  { wbCode: { in: [...byCode.keys()] }, heldAt: null },
+    select: { id: true, wbCode: true, adminNote: true },
   });
-  return new Set(rows.map((r: { wbCode: string }) => r.wbCode));
+  for (const order of orders) await stampHoldOnOrder(db, order, byCode.get(order.wbCode) as { reason: string; createdBy: string });
+  return orders.length;
 }
 
 /* ── Автозаморозка проблемных заказов (24.10.2026) ─────────────────────────

@@ -3,11 +3,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
-import {
+import { rbxrubyIdle,
   LANES, LANE_LABEL, NOMINALS, RATE_PRESETS, RBXRUBY_MODE_LABEL,
   ageLabel, availableAt, fmtUsd, partAmountLabel, hhmm, marketVerdict, nextLine, secondsTo, stockSpark,
   type RbxrubyOverviewView, type RbxrubyOrderView, type RbxrubySettingsView,
 } from "@/lib/rbxruby-view";
+import { useRbxrubyPoll } from "@/lib/use-rbxruby-poll";
 import styles from "./rbxruby.module.css";
 
 const num = (n: number) => n.toLocaleString("ru-RU");
@@ -68,12 +69,11 @@ export default function RbxrubyPanel({ onToast, onChanged }: { onToast: (text: s
   const load = useCallback(() => {
     fetch(API, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((d) => d && apply(d)).catch(() => {});
   }, [apply]);
+  useRbxrubyPoll(load, 10_000, { idle: rbxrubyIdle(data) });
   useEffect(() => {
-    load();
-    const t = setInterval(load, 10_000);
     const c = setInterval(() => setNow(Date.now()), 1000);
-    return () => { clearInterval(t); clearInterval(c); };
-  }, [load]);
+    return () => clearInterval(c);
+  }, []);
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(null), 6000);
@@ -395,10 +395,10 @@ export function RbxrubyOrderBox({ orderId, orderStatus, rebuy, onToast, onChange
     return () => clearInterval(t);
   }, [data?.state?.state, load]);
   useEffect(() => {
-    if (orderStatus !== "PENDING" && orderStatus !== "IN_PROGRESS") return;
-    const t = setInterval(load, 15000);
+    if (data?.idle || (orderStatus !== "PENDING" && orderStatus !== "IN_PROGRESS")) return;
+    const t = setInterval(() => { if (!document.hidden) load(); }, 15000);
     return () => clearInterval(t);
-  }, [orderStatus, load]);
+  }, [orderStatus, data?.idle, load]);
   useEffect(() => {
     if (!data) return;
     const st = data.state?.state ?? null;

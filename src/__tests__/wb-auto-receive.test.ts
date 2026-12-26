@@ -21,23 +21,20 @@ import {
 } from "../../bots/shared/wb-delivery-policy";
 import { deliveryCodeAckText } from "../../bots/shared/wb-auto-receive-signals";
 
-const worker = readFileSync(resolve(__dirname, "../../bots/shared/wb-delivery-sync.ts"), "utf8");
-const autoReceive = worker.slice(
-  worker.indexOf("async function tryAutoReceive"),
-  worker.indexOf("async function askBuyerToRecheckCode"),
-);
-const recheck = worker.slice(
-  worker.indexOf("async function askBuyerToRecheckCode"),
-  worker.indexOf("const MAX_CODE_RETRY_REQUESTS"),
-);
-const retrySweep = worker.slice(
-  worker.indexOf("async function retryAutoReceive"),
-  worker.indexOf("async function dispatchGatesForClosedOrders"),
-);
-const autoShip = worker.slice(
-  worker.indexOf("async function tryAutoShip"),
-  worker.indexOf("async function alertStuckDeliveries"),
-);
+const read = (file: string) => readFileSync(resolve(__dirname, "../../bots/shared", file), "utf8");
+const codes = read("wb-sync/codes.ts");
+/** Текст функции верхнего уровня: от имени до закрывающей скобки в начале строки. */
+const fn = (source: string, name: string) => {
+  const from = source.indexOf(`async function ${name}(`);
+  if (from < 0) throw new Error(`нет функции ${name}`);
+  return source.slice(from, source.indexOf("\n}\n", from) + 2);
+};
+const autoReceive = fn(codes, "tryAutoReceive");
+const recheck = fn(codes, "askBuyerToRecheckCode");
+const retrySweep = fn(codes, "retryAutoReceive");
+const capture = fn(codes, "captureDeliveryCode");
+const autoShip = fn(read("wb-sync/orders.ts"), "tryAutoShip");
+const cycle = fn(read("wb-delivery-sync.ts"), "runWbDeliverySync");
 
 describe("automatic WB delivery close", () => {
   it("is off unless both its own flag and the mutations flag are set", () => {
@@ -48,7 +45,6 @@ describe("automatic WB delivery close", () => {
   /** WB's one-hour window is the only deadline here that cannot be recovered
    * from, so closing the delivery must not queue behind anything. */
   it("closes the delivery before the gate is minted", () => {
-    const capture = worker.slice(worker.indexOf("async function captureDeliveryCode"));
     const receive = capture.indexOf("await tryAutoReceive(");
     const gate = capture.indexOf("await tryAutoGate(");
     expect(receive).toBeGreaterThan(-1);
@@ -60,12 +56,11 @@ describe("automatic WB delivery close", () => {
    * Гейт обязан ждать закрытия доставки, иначе случайный набор цифр в чате
    * открывает выдачу. */
   it("hands out the gate only once the delivery is actually closed", () => {
-    const capture = worker.slice(worker.indexOf("async function captureDeliveryCode"));
     // Не «не упало», а «закрыто»: исход попытки теперь возвращается явно.
     expect(capture).toContain("const { closed, skip } = await tryAutoReceive(");
     expect(capture).toContain("if (closed) await tryAutoGate(");
     // И сама отправка проверяет это ещё раз — её зовёт не только захват кода.
-    const gate = worker.slice(worker.indexOf("async function tryAutoGate"));
+    const gate = fn(read("wb-sync/gates.ts"), "tryAutoGate");
     const guard = gate.slice(0, gate.indexOf("if (order.wbCode) return;"));
     expect(guard).toContain("if (!canSendWbGate(order)) return;");
     expect(canSendWbGate({ completedAt: null, cancelledAt: null })).toBe(false);
@@ -80,17 +75,13 @@ describe("automatic WB delivery close", () => {
    * закрывает заказ руками в кабинете. Покупателю всё равно нужно выдать код,
    * и делать это должен воркер, а не человек. */
   it("comes back for orders closed after the code arrived", () => {
-    const sweep = worker.slice(
-      worker.indexOf("async function dispatchGatesForClosedOrders"),
-      worker.indexOf("/** Walks DBS orders through WB's own"),
-    );
+    const sweep = fn(read("wb-sync/gates.ts"), "dispatchGatesForClosedOrders");
     expect(sweep).toContain('process.env.WB_DBS_AUTO_GATE !== "true"');
     expect(sweep).toContain('process.env.WB_CHAT_SEND_ENABLED !== "true"');
     expect(sweep).toContain('gateState: "NOT_ISSUED"');
     expect(sweep).toContain("completedAt: { gte:");
     expect(sweep).toContain("tryAutoGate(");
     // В цикле — строго после закрытия доставки.
-    const cycle = worker.slice(worker.indexOf("export async function runWbDeliverySync"));
     expect(cycle).toContain('await step("auto-gate", () => dispatchGatesForClosedOrders(db))');
     expect(cycle.indexOf('await step("auto-gate"')).toBeGreaterThan(cycle.indexOf('await step("auto-receive"'));
   });
@@ -143,10 +134,7 @@ describe("automatic WB delivery close", () => {
    * место под него: живой секрет не даёт `canCaptureDeliveryCode` сохранить
    * следующий код. */
   it("gives up on the code only after the whole schedule is spent", () => {
-    const ask = worker.slice(
-      worker.indexOf("async function askBuyerForAnotherCode"),
-      worker.indexOf("async function retryAutoReceive"),
-    );
+    const ask = fn(codes, "askBuyerForAnotherCode");
     expect(autoReceive).toContain("askBuyerForAnotherCode(db, orderId, wbOrderId)");
     // Только на внятный отказ: на «исход неизвестен» покупателю не пишут.
     expect(autoReceive).toContain("if (exhausted && !unknown)");
@@ -247,7 +235,7 @@ describe("automatic WB delivery close", () => {
     expect(retrySweep).toContain("consumedAt: null");
     expect(retrySweep).toContain("WB_RECEIVE_MAX_ATTEMPTS");
     // Wired into the cycle, not just defined.
-    expect(worker).toContain('await step("auto-receive", () => retryAutoReceive(db))');
+    expect(cycle).toContain('await step("auto-receive", () => retryAutoReceive(db))');
   });
 
   /** Every skip used to be a bare `return`: no audit row, no message, and from
@@ -256,7 +244,7 @@ describe("automatic WB delivery close", () => {
     for (const reason of ["flag_off", "no_secret", "already_closed", "too_many_attempts", "wb_not_in_delivery", "order_too_old"]) {
       expect(autoReceive).toContain(`"${reason}"`);
     }
-    expect(worker).toContain("notifyDbsCodeCaptured(await dbsRef(db, order.id, order.wbOrderId), skip");
+    expect(capture).toContain("notifyDbsCodeCaptured(await dbsRef(db, order.id, order.wbOrderId), skip");
   });
 
   /** Nothing walked a DBS order along WB's own ladder, so closing only worked
@@ -277,7 +265,6 @@ describe("automatic WB delivery close", () => {
     expect(autoShip).toContain("cancelledAt: null");
     // Runs before the retry sweep: an order already in `deliver` is one the
     // buyer's code can close on arrival.
-    const cycle = worker.slice(worker.indexOf("export async function runWbDeliverySync"));
     expect(cycle.indexOf('await step("auto-ship"')).toBeLessThan(cycle.indexOf('await step("auto-receive"'));
   });
 
@@ -287,7 +274,6 @@ describe("automatic WB delivery close", () => {
    * опрос статусов, и автоперевод в доставку, и автозакрытие — то есть падение
    * необязательного сервиса съедало единственный дедлайн, который не отыграть. */
   it("keeps closing deliveries when WB's chat service is down", () => {
-    const cycle = worker.slice(worker.indexOf("export async function runWbDeliverySync"));
     // Каждый шаг изолирован общим хелпером, а не голым await.
     expect(cycle).toContain('await step("chat-events"');
     expect(cycle).toContain('await step("auto-ship"');
@@ -364,10 +350,6 @@ describe("four-hour auto-close window", () => {
   /** Уведомление без кода бесполезно: закрыть доставку в кабинете WB оператор
    * может только кодом покупателя, а в чате WB он замаскирован. */
   it("puts the delivery code itself in the operator's message", () => {
-    const capture = worker.slice(
-      worker.indexOf("async function captureDeliveryCode"),
-      worker.indexOf("async function backfillDeliveryCodes"),
-    );
     expect(capture).toContain('skip === "order_too_old"');
     expect(capture).toContain("deliveryCode: code");
     expect(capture).toContain("ageHours: wbOrderAgeHours(order, receivedAt)");
@@ -376,10 +358,7 @@ describe("four-hour auto-close window", () => {
   /** Придержанный заказ не «застрял» — он ждёт человека по правилу, и второе
    * сообщение, толкающее закрыть доставку, противоречило бы первому. */
   it("does not also shout that the delivery is stuck", () => {
-    const stuck = worker.slice(
-      worker.indexOf("async function alertStuckDeliveries"),
-      worker.indexOf("async function tryAutoGate"),
-    );
+    const stuck = fn(codes, "alertStuckDeliveries");
     expect(stuck).toContain("type: AUTO_RECEIVE_HELD");
     expect(stuck).toContain("continue;");
   });
@@ -421,9 +400,9 @@ describe("за окном 4 ч решают сигналы, а не возрас
   });
 
   it("код не закрыли сразу — покупатель слышит «код получили», один раз и не в 800code", () => {
-    expect(worker).toContain("else await acknowledgeDeliveryCode(db, order.id, chatId, skip)");
-    expect(worker).toContain("delivery-code-ack:${orderId}");
-    expect(worker).toContain("if (!order?.denominationSnapshot");
+    expect(capture).toContain("else await acknowledgeDeliveryCode(db, order.id, chatId, skip)");
+    expect(codes).toContain("delivery-code-ack:${orderId}");
+    expect(codes).toContain("if (!order?.denominationSnapshot");
     expect(deliveryCodeAckText()).toContain("код доставки получили");
     expect(deliveryCodeAckText()).not.toMatch(/\d+\s*(мин|час|дн)/);
   });
@@ -432,11 +411,7 @@ describe("за окном 4 ч решают сигналы, а не возрас
 /* 01.11.2026: корзина из нескольких карточек — код доставки обычно общий, а
    присылают его в один чат. Код идёт соседям тем же путём закрытия. */
 describe("код доставки — соседям по корзине", () => {
-  const share = worker.slice(
-    worker.indexOf("async function shareCodeWithSiblings"),
-    worker.indexOf("async function giveUpSiblingCode"),
-  );
-  const capture = worker.slice(worker.indexOf("async function captureDeliveryCode"), worker.indexOf("async function backfillDeliveryCodes"));
+  const share = fn(codes, "shareCodeWithSiblings");
 
   it("пробует код на соседях после своего закрытия, но не в режиме отмены и не по отклонённому коду", () => {
     const at = capture.indexOf("shareCodeWithSiblings(");
@@ -464,7 +439,7 @@ describe("код доставки — соседям по корзине", () =>
     expect(branch).toContain("SIBLING_CODE_MAX_FAILS");
     expect(branch).toContain("giveUpSiblingCode(");
     expect(branch).toContain('return { closed: false, skip: "wb_rejected" };');
-    const giveUp = worker.slice(worker.indexOf("async function giveUpSiblingCode"), worker.indexOf("/** Closing the delivery used to get exactly one attempt"));
+    const giveUp = fn(codes, "giveUpSiblingCode");
     expect(giveUp).toContain('encryptedValue: "PURGED"');
     expect(giveUp).toContain("wbSiblingOwnCodeMessage(");
   });

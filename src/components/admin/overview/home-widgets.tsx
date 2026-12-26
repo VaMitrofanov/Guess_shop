@@ -2,49 +2,18 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, Undo2, Wallet, Zap } from "lucide-react";
+import { Undo2, Wallet } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { fmtUsd, type RbxrubyOverviewView } from "@/lib/rbxruby-view";
 import { useRbxrubyPlan } from "@/lib/use-rbxruby-plan";
 import styles from "./overview.module.css";
 
 /* ─────────────────────────────────────────────────────────────────────────────
-   Виджеты главной (29.11.2026, мокап «НОВАЯ ГЛАВНАЯ»): после «Кодов» и «Прямых»
-   в один ряд — Автовыкуп (быстрый вход в раздел), Кабинет WB (раньше занимал
-   пол-экрана, теперь карточка; возвраты раскрываются по клику) и «К выкупу
-   всего» (бывший большой герой).
+   Виджеты главной (29.11.2026, мокап «НОВАЯ ГЛАВНАЯ»): Кабинет WB (раньше занимал
+   пол-экрана, теперь карточка; возвраты раскрываются по клику) и кнопка RBXRUBY
+   в строке прямого заказа.
    ───────────────────────────────────────────────────────────────────────── */
 
 const num = (n: number) => n.toLocaleString("ru-RU");
-
-export function RbxrubyWidget() {
-  const [d, setD] = useState<RbxrubyOverviewView | null>(null);
-  useEffect(() => {
-    let alive = true;
-    const load = () => fetch("/api/admin/rbxruby", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null)).then((x) => { if (alive && x) setD(x); }).catch(() => undefined);
-    void load();
-    const t = window.setInterval(load, 20_000);
-    return () => { alive = false; window.clearInterval(t); };
-  }, []);
-  if (!d || !d.configured) return null;
-  const live = d.mode === "on" && !d.envOff;
-  return (
-    <Link href="/admin/rbxruby" className={cn(styles.widget, styles.wRbx)} aria-label="Открыть автовыкуп">
-      <span className={styles.wHead}>
-        {live ? <span className={styles.wLive} aria-hidden="true" /> : <Zap size={15} aria-hidden="true" />}
-        Автовыкуп · {live ? "вкл" : d.mode === "dry" ? "тест" : "пауза"} · до {d.settings.maxRate}
-        <ArrowUpRight size={15} className={styles.wGo} aria-hidden="true" />
-      </span>
-      <strong className={styles.wNum}>{num(d.today.robux)} <small>R$ сегодня</small></strong>
-      <span className={styles.wSub}>
-        {fmtUsd(d.balance)} · экономия <b className={styles.wGood}>${d.today.saved.toFixed(2)}</b>
-        {d.active.length ? ` · в работе ${d.active.length}` : ""}
-        {d.fit ? ` · подходят ${d.fit.fit}` : ""}
-      </span>
-    </Link>
-  );
-}
 
 interface WbSummary {
   wbBalance: { current: number; forWithdraw: number; at: string } | null;

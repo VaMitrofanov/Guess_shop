@@ -40,6 +40,7 @@ import { runWbChatAiSweep } from "../shared/wb-chat-ai";
 import { managerActiveTg } from "./manager-on-line";
 import { startPaDigest, startSilentWeekly } from "./pa-group";
 import { rbxrubyTick } from "../shared/codes-bot-api";
+import { rbxrubyTickDue } from "../shared/rbxruby-tick";
 
 
 const expectedPrice = (amount: number) => Math.ceil(amount / 0.7);
@@ -337,13 +338,14 @@ export function startAutoWorkers(bot: Telegraf): void {
   // мешает — 38 выкупов RBXRUBY и 73 ручных прошли с пассов в закрытых играх.
 
   // 🤖 Автовыкуп через RBXRUBY (28.11.2026): вся логика на Web, тут только тик.
-  // Режим RBXRUBY_MODE=off|dry|on задаётся у Web; off — Web отвечает сразу.
+  // Режим выключен и в работе пусто — сайт не зовём (`rbxrubyTickDue`).
   let rbxrubyRunning = false;
   let rbxrubyLast = "";
   const rbxruby = () => {
     if (rbxrubyRunning) return;
     rbxrubyRunning = true;
-    rbxrubyTick()
+    rbxrubyTickDue(db)
+      .then((due) => (due ? rbxrubyTick() : null))
       .then((r) => {
         if (!r || r.mode === "off") return;
         const line = JSON.stringify(r);

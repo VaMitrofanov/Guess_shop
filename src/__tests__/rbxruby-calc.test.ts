@@ -1,6 +1,6 @@
 /** 📐 «Расчёт RBXRUBY» (30.11.2026): сколько заказов можно отдать и сколько денег по каждому курсу. */
 import { rbxrubyTheory } from "@/lib/home-sections";
-import type { RbxrubyOverviewView } from "@/lib/rbxruby-view";
+import { rbxrubyIdle, type RbxrubyOverviewView } from "@/lib/rbxruby-view";
 
 const overview = (balance: number) => ({
   balance,
@@ -29,5 +29,20 @@ describe("rbxrubyTheory", () => {
 
   it("проверки очереди нет — блока нет", () => {
     expect(rbxrubyTheory({ ...overview(1), audit: null } as unknown as RbxrubyOverviewView)).toBeNull();
+  });
+});
+
+/** Выключенный автовыкуп сервер не опрашивает (27.12.2026): правило одно на все плашки. */
+describe("rbxrubyIdle", () => {
+  const view = (mode: "on" | "dry" | "off", active: number, envOff = false) => ({ mode, envOff, active: Array.from({ length: active }) as never[] });
+  it("пауза и пусто в работе — опрос не нужен", () => {
+    expect(rbxrubyIdle(view("off", 0))).toBe(true);
+    expect(rbxrubyIdle(view("on", 0, true))).toBe(true);
+  });
+  it("работает, тест, есть отправленные или данных ещё нет — нужен", () => {
+    expect(rbxrubyIdle(view("on", 0))).toBe(false);
+    expect(rbxrubyIdle(view("dry", 0))).toBe(false);
+    expect(rbxrubyIdle(view("off", 1))).toBe(false);
+    expect(rbxrubyIdle(null)).toBe(false);
   });
 });

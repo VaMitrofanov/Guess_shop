@@ -60,6 +60,16 @@ export function encryptWbSecret(value: string, purpose: SecretPurpose): string {
   ].join(":");
 }
 
+/** В конверте уже лежит это значение? Нечитаемый конверт — «нет»: запишем заново. */
+export function wbSecretHolds(envelope: string | null | undefined, value: string, purpose: SecretPurpose): boolean {
+  if (!envelope) return false;
+  try {
+    return decryptWbSecret(envelope, purpose) === value;
+  } catch {
+    return false;
+  }
+}
+
 export function decryptWbSecret(envelope: string, purpose: SecretPurpose): string {
   const [version, actualPurpose, ivRaw, tagRaw, ciphertextRaw, ...tail] = envelope.split(":");
   if (tail.length || version !== ENVELOPE_VERSION || actualPurpose !== purpose || !ivRaw || !tagRaw || !ciphertextRaw) {

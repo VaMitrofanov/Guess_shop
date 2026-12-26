@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { canBuyNowRow, type RbxrubyPlanView } from "@/lib/rbxruby-view";
+import { useRbxrubyPoll } from "@/lib/use-rbxruby-poll";
 
 /**
  * «Что можно закрыть через RBXRUBY прямо сейчас» для строк «Первым делом» — общий
@@ -32,11 +33,7 @@ export function useRbxrubyPlan(orderIds: string[], api: string, headers: Record<
     if (r?.ok && r.data && typeof r.data === "object" && "rows" in r.data) setPlan(r.data as RbxrubyPlanView);
   }, [key, post]);
 
-  useEffect(() => {
-    void load();
-    const t = setInterval(() => void load(), 20_000);
-    return () => clearInterval(t);
-  }, [load]);
+  useRbxrubyPoll(load, 20_000, { idle: Boolean(plan?.idle) });
 
   /** Курс-чип: сохраняет потолок и сразу пересчитывает план. */
   const setRate = useCallback(async (rate: number) => {

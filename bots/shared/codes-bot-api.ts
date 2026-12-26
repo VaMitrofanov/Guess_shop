@@ -173,7 +173,7 @@ export async function reviewClaimViaWeb(orderId: string, userId: string): Promis
   return { granted: Boolean(data.granted), buyerText: data.buyerText ?? null, bonusHtml: data.bonusHtml ?? null, adminLine: data.adminLine ?? "" };
 }
 
-/** Тик автовыкупа RBXRUBY (28.11.2026). Режим живёт на Web (`RBXRUBY_MODE`), при off Web сразу отвечает. */
+/** Проход автовыкупа RBXRUBY (28.11.2026): вся логика на Web. Звать, только если `rbxrubyTickDue`. */
 export async function rbxrubyTick(): Promise<Record<string, unknown> | null> {
   const { status, data } = await signedPost<Record<string, unknown>>("/api/internal/rbxruby/tick", {}, 110_000);
   return status === 200 ? data : null;

@@ -1,12 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { RbxrubyOverviewView, RbxrubySettingsView } from "@/lib/rbxruby-view";
+import { rbxrubyIdle, type RbxrubyOverviewView, type RbxrubySettingsView } from "@/lib/rbxruby-view";
+import { useRbxrubyPoll } from "@/lib/use-rbxruby-poll";
 
 /**
  * 🤖 Раздел «Автовыкуп» (29.11.2026) — данные и действия, общие для сайта и TWA.
  *
- * • данные: `GET {api}?view=board` раз в `pollMs`, после действия — `&fresh=1` (мимо кэша);
+ * • данные: `GET {api}?view=board` раз в `pollMs` (режим выключен — один раз, `useRbxrubyPoll`),
+ *   после действия — `&fresh=1` (мимо кэша);
  * • «Выкупить…» — `send-many` пачками по 10: каждая отправка ходит в Roblox, и 30 заказов
  *   одним запросом упирались бы в таймаут; прогресс виден в `progress`;
  * • «Поднять» = `set-priority` в роуте заказов — тот же признак, что у всей экосистемы;
@@ -46,12 +48,7 @@ export function useRbxrubyBoard(opts: {
     }
   }, [api]);
 
-  useEffect(() => {
-    if (!enabled) return;
-    void load();
-    const t = setInterval(() => void load(), pollMs);
-    return () => clearInterval(t);
-  }, [load, pollMs, enabled]);
+  useRbxrubyPoll(load, pollMs, { idle: rbxrubyIdle(data), enabled });
 
   const post = useCallback(async (url: string, body: Record<string, unknown>) => {
     const res = await fetch(url, {

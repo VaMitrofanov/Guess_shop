@@ -15,7 +15,6 @@ export {
   NOT_HELD_SQL,
   UNHOLD_NOTE_MARK,
   PROBLEM_HOLD_ACTOR,
-  activeHoldCodes,
   assertOrderBuyable,
   assertOrderNotHeld,
   findHardProblem,

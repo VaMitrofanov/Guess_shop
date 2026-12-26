@@ -61,6 +61,11 @@ export type RbxrubyOverviewView = {
   board?: RbxrubyBoardView;
 };
 
+/** Автовыкуп выключен и у поставщика ничего нет: данные не изменятся, пока человек что-то не нажмёт. */
+export function rbxrubyIdle(d: Pick<RbxrubyOverviewView, "mode" | "envOff" | "active"> | null | undefined): boolean {
+  return Boolean(d) && (d!.envOff || d!.mode === "off") && d!.active.length === 0;
+}
+
 /** Часть разбитого заказа: номер, из скольких, номинал части. */
 export type RbxrubyPartView = { n: number; of: number; amount: number };
 
@@ -195,6 +200,8 @@ export type RbxrubyPlanView = {
   rows: Record<string, { usd: number | null; rate: number | null; why: string | null; pass: number; funded?: boolean }>;
   can: { count: number; robux: number; usd: number };
   rates: Array<{ rate: number; robux: number; maxOne: number }>;
+  /** Режим выключен — повторять запрос незачем (`useRbxrubyPoll`). */
+  idle?: boolean;
 };
 
 export type RbxrubyLaneView = "pinned" | "rebuy" | "direct" | "rush" | "asks" | "queue";
@@ -241,6 +248,8 @@ export function stockSpark(history: RbxrubyOverviewView["history"], w: number, h
 export type RbxrubyOrderView = {
   state: { state: string; label: string; why?: string } | null;
   timeline: Array<{ at: string; text: string; tone: "ok" | "bad" | "muted" }>;
+  /** Режим выключен и заказ не у поставщика — сам он туда не уйдёт. */
+  idle?: boolean;
 };
 
 /** «[rush] 2LNBMZS 715R$ ~$2.717 @nick/123» → «2LNBMZS · 715 R$». */

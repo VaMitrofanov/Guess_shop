@@ -63,6 +63,7 @@ describe("граф модулей ботов", () => {
     const graph = runtimeGraph("bots/vk/bot.ts");
     expect(hits(graph, "wb-delivery-api")).toEqual([]);
     expect(hits(graph, "wb-delivery-sync")).toEqual([]);
+    expect(hits(graph, "/wb-sync/")).toEqual([]);
   });
 
   it("VK-бот не тянет SDK Anthropic и zod через ИИ-поддержку (13.11.2026)", () => {

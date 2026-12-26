@@ -7,7 +7,10 @@
    который берёт за раз хотя бы `minPass` R$ (пасс за 500 = 715): продавец по 2.5
    на 50 R$ нам бесполезен и в «раз» не считается.
 
-   «Раз» (эпизод) — подряд идущие тики с таким продавцом; пауза больше 5 минут
+   Снимок стока при работе — раз в минуту, на паузе — раз в 10 (27.12.2026), поэтому
+   считаем минуты с прошлого снимка, а не снимки.
+
+   «Раз» (эпизод) — подряд идущие снимки с таким продавцом; пауза больше 12 минут
    (бот лежал, площадка не ответила) начинает новый. Хранится: дни (90), эпизоды
    (50 последних). Модуль чистый: ни prisma, ни react.
    ───────────────────────────────────────────────────────────────────────── */
@@ -15,9 +18,9 @@
 export type RateStockRow = { rate: number; maxInstantOrder: number; totalRobuxAmount: number };
 
 export type RateDay = {
-  /** Тиков за день — примерно минут наблюдения. */
+  /** Минут наблюдения за день. */
   ticks: number;
-  /** Тиков с продавцом дешевле порога — примерно минут. */
+  /** Минут с продавцом дешевле порога. */
   below: number;
   /** Сколько раз курс опускался ниже порога. */
   episodes: number;
@@ -44,7 +47,7 @@ export type RateStats = {
   episodes: RateEpisode[];
 };
 
-const GAP_MS = 5 * 60_000;
+const GAP_MS = 12 * 60_000;
 const KEEP_DAYS = 90;
 const KEEP_EPISODES = 50;
 
@@ -53,7 +56,7 @@ export function mskDay(d: Date): string {
   return new Date(d.getTime() + 3 * 3600_000).toISOString().slice(0, 10);
 }
 
-/** Отметить тик: стоп-кадр стока → обновлённая статистика (вход не меняется). */
+/** Отметить снимок стока → обновлённая статистика (вход не меняется). */
 export function trackRate(prev: RateStats | null | undefined, stock: RateStockRow[], now: Date, opts: { below: number; minPass: number }): RateStats {
   const at = now.toISOString();
   const stats: RateStats = prev
@@ -63,23 +66,25 @@ export function trackRate(prev: RateStats | null | undefined, stock: RateStockRo
   const cheap = useful.filter((r) => r.rate < opts.below - 1e-9);
   const key = mskDay(now);
   const day = { ...(stats.days[key] ?? { ticks: 0, below: 0, episodes: 0, low: null }) };
-  day.ticks += 1;
+  const since = stats.lastAt ? now.getTime() - new Date(stats.lastAt).getTime() : Infinity;
+  const gap = since > GAP_MS;
+  const minutes = gap ? 1 : Math.max(1, Math.round(since / 60_000));
+  day.ticks += minutes;
   const low = useful.length ? Math.min(...useful.map((r) => r.rate)) : null;
   if (low != null) day.low = day.low == null ? low : Math.min(day.low, low);
 
-  const gap = stats.lastAt ? now.getTime() - new Date(stats.lastAt).getTime() > GAP_MS : true;
   if (stats.open && (gap || !cheap.length)) {
     stats.episodes.push(stats.open);
     stats.open = null;
   }
   if (cheap.length) {
-    day.below += 1;
+    day.below += minutes;
     const best = Math.min(...cheap.map((r) => r.rate));
     const maxOne = Math.max(...cheap.map((r) => r.maxInstantOrder));
     if (stats.open) {
-      stats.open = { ...stats.open, to: at, best: Math.min(stats.open.best, best), maxOne: Math.max(stats.open.maxOne, maxOne), ticks: stats.open.ticks + 1 };
+      stats.open = { ...stats.open, to: at, best: Math.min(stats.open.best, best), maxOne: Math.max(stats.open.maxOne, maxOne), ticks: stats.open.ticks + minutes };
     } else {
-      stats.open = { from: at, to: at, best, maxOne, ticks: 1 };
+      stats.open = { from: at, to: at, best, maxOne, ticks: minutes };
       day.episodes += 1;
     }
   }

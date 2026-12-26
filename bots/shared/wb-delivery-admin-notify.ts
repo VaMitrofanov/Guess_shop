@@ -8,7 +8,7 @@ import {
   type AdminNotice,
   type NoticeMarker,
 } from "./notify-format";
-import type { AutoReceiveSkip } from "./wb-delivery-sync";
+import type { AutoReceiveSkip } from "./wb-sync/codes";
 import { sendAdminNotice } from "./admin-notice";
 import { adminTargets, adminTargetsForNotice, chronicleInChat, replyToRootFor } from "./admin-route";
 import { noteAdminReply, noteBuyerMessage } from "./buyer-conversation-notice";
@@ -157,6 +157,20 @@ export function notifyDbsGateNotIssued(ref: DbsRef) {
       "Доставка закрыта, а чата покупателя нет — ссылку не отправить",
     ],
     next: "выдать код в консоли DBS и отправить ссылку из кабинета WB",
+  }, ref);
+}
+
+/** Сообщение покупателя, на котором разбор падает: там может быть код доставки (27.12.2026). */
+export function notifyDbsChatEventSkipped(ref: DbsRef | null, textPreview: string) {
+  broadcast({
+    marker: "action",
+    zone: "DBS",
+    title: "не разобрал сообщение из чата WB",
+    lines: [
+      ref ? refLine(ref) : "Чей это чат, не определить",
+      textPreview ? `«${escapeHtml(textPreview.slice(0, 200))}»` : null,
+    ],
+    next: "открыть чат в кабинете WB: там может быть код доставки",
   }, ref);
 }
 

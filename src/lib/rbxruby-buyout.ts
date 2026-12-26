@@ -1,5 +1,6 @@
 import "server-only";
 import { buyLock, lockManualBuyBot, BUY_LOCK_MS, rbxrubyOpenFor } from "../../bots/shared/rbxruby-guard";
+import { rbxrubyTickDue } from "../../bots/shared/rbxruby-tick";
 
 import { prisma } from "@/lib/prisma";
 import { openFlags } from "../../bots/shared/order-flags";
@@ -12,11 +13,11 @@ import { getGamepassDetails, getRobloxUserById, getUniverseGamepasses, getUserGa
 import { buildOrderProfitSnapshot } from "@/lib/order-profit";
 import { moveOrder, type OrderMoveDb } from "../../bots/shared/order-status";
 import { deliverCompletion, queueCompletion } from "@/lib/order-completion";
-import { sendTelegramMessage } from "@/lib/telegram";
 import { buysByRate, summarizeRate, trackRate, type RateBucket, type RateStats, type RateSummary } from "@/lib/rbxruby-rate-stats";
-import { adminTargets, type AdminTopic } from "../../bots/shared/admin-route";
+import { sendAdminNotice } from "../../bots/shared/admin-notice";
+import type { AdminTopic } from "../../bots/shared/admin-route";
 import { queueAdminDigest } from "../../bots/shared/admin-digest";
-import { formatAdminNotice, orderRef, type AdminNotice } from "../../bots/shared/notify-format";
+import { orderRef, type AdminNotice } from "../../bots/shared/notify-format";
 import { loadSnapshotNoticeLine } from "../../bots/shared/buyer-snapshot";
 import { humanNoteLine, prependNote } from "../../bots/shared/order-hold";
 import {
@@ -43,7 +44,8 @@ import {
  *         что ОТПРАВИЛ БЫ. Ни одного заказа не создаёт;
  *   on  — создаёт заказы.
  *
- * Тик раз в минуту приходит от TG-бота (`/api/internal/rbxruby/tick`), плюс
+ * Тик раз в минуту приходит от TG-бота (`/api/internal/rbxruby/tick`; выключено и делать
+ * нечего — раз в 10 минут, `rbxrubyTickDue`), плюс
  * вебхук площадки (`/api/webhooks/rbxruby`) ускоряет закрытие. Оба сходятся в
  * `applyRbxrubyState` — повторный вызов безопасен.
  *
@@ -55,10 +57,8 @@ import {
 export const RBXRUBY_SUBMIT = "RBXRUBY_SUBMIT";
 export const RBXRUBY_RESULT = "RBXRUBY_RESULT";
 const ACTOR = "RBXRUBY";
-/** Кто меняет статус в журнале заказа. */
+/** Кто меняет статус в журнале заказа (статус — только через `moveOrder`, 13.12.2026). */
 const ACTOR_STATUS = "worker:rbxruby";
-/** Статус — только через `moveOrder` (статус + журнал + проверка перехода, 13.12.2026). */
-
 
 export const RBXRUBY_EXCLUDE = "RBXRUBY_EXCLUDE";
 /**
@@ -225,14 +225,10 @@ const dailyRobuxCap = () => num("RBXRUBY_DAILY_ROBUX", 30_000);
 const expectedPassPrice = (amount: number) => Math.ceil(amount / 0.7);
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-async function alert(topic: AdminTopic, notice: AdminNotice): Promise<void> {
+/** Итог без дела — строкой в суточную ленту; остальное — общим отправителем. */
+async function alert(topic: AdminTopic, notice: AdminNotice, code?: string): Promise<void> {
   if (topic === "feed" && notice.marker === "progress") return queueAdminDigest(prisma, notice.title);
-  const html = formatAdminNotice(notice);
-  const urgent = notice.marker === "urgent";
-  const token = process.env.TG_TOKEN;
-  if (!token) return;
-  const targets = await adminTargets(topic, { loud: urgent || notice.marker === "action", urgent });
-  await Promise.allSettled(targets.map((t) => sendTelegramMessage(token, t.chatId, html, t.extra)));
+  await sendAdminNotice(notice, { topic, code });
 }
 
 async function addNote(orderId: string, text: string): Promise<void> {
@@ -545,7 +541,7 @@ async function runTickOnce(): Promise<TickReport> {
   const mode = await rbxrubyMode();
   await loadRbxrubySettings().catch(() => {});
   const report: TickReport = { mode, submitted: [], wouldSubmit: [], skipped: [], synced: 0, completed: [], failed: [] };
-  if (!rbxrubyKey()) return report;
+  if (!rbxrubyKey() || !(await rbxrubyTickDue(prisma, { mode }))) return report;
   let lastStock: Stock = [];
 
   // 1. Отправленные доводим ВСЕГДА, даже на паузе: деньги уже зарезервированы.
@@ -707,7 +703,9 @@ async function runTickOnce(): Promise<TickReport> {
   const extra = report.balance != null ? await stockHistoryPatch(lastStock, now).catch(() => ({})) : {};
   const low = await lowBalancePatch(report.balance).catch(() => ({}));
   await writeMeta({ snapshot: { at: now, balance: report.balance ?? null, stock: lastStock, report: rest }, ...extra, ...low }).catch(() => {});
-  void runRbxrubyAudit().catch(() => null); // раз в 30 мин, в фоне — тик не ждёт
+  // Раз в 30 мин, в фоне — проход не ждёт. Выключенному режиму список нужен, только когда
+  // его открыли: тогда проверку запускает `rbxrubyOverview` (27.12.2026).
+  if (mode !== "off") void runRbxrubyAudit().catch(() => null);
   return report;
 }
 
@@ -978,7 +976,7 @@ async function submit(c: Candidate, pass: Extract<PassCheck, { ok: true }>, acto
       // 🧾 У клиента сейчас (`buyer-snapshot.ts`, 13.12.2026): ник, пасс, ключ — без карточки.
       lines: [orderRef({ code: c.wbCode, denomination: c.amount }, []), esc(msg), "Заказ вернулся в «К выкупу».", await loadSnapshotNoticeLine(prisma, { orderId: c.id })],
       next: null,
-    });
+    }, c.wbCode);
     return false;
   }
 }
@@ -1117,7 +1115,7 @@ export async function applyRbxrubyState(orderId: string, info: RbxrubyOrder): Pr
         marker: "urgent", zone: "ВЫКУП", title: "RBXRUBY выкупил закрытый заказ",
         lines: [orderRef({ code: order.wbCode, denomination: order.amount }, []), `У нас статус ${order.status} — проверьте, не двойной ли выкуп.`],
         next: null,
-      });
+      }, order.wbCode);
       return "completed";
     }
     await addNote(orderId, note).catch(error => console.warn("[rbxruby] заметка", error));
@@ -1135,7 +1133,7 @@ export async function applyRbxrubyState(orderId: string, info: RbxrubyOrder): Pr
     marker: "action", zone: "ВЫКУП", title: `RBXRUBY: ${info.status === "Error" ? "ошибка" : "отменён"}`,
     lines: [orderRef({ code: order.wbCode, denomination: order.amount }, []), esc(String(why)), "Заказ вернулся в «К выкупу», автоматом повторно не пойдёт.", await loadSnapshotNoticeLine(prisma, { orderId })],
     next: null,
-  });
+  }, order.wbCode);
   return "failed";
 }
 
@@ -1575,6 +1573,8 @@ export async function rbxrubyOverview(): Promise<RbxrubyOverview> {
     fit: await countFitting().catch(() => null),
     ...(await (async () => {
       const audit = await readRbxrubyAudit();
+      // Список открыли, а он старше получаса — пересчитать в фоне (сама решит, пора ли).
+      void runRbxrubyAudit().catch(() => null);
       return { audit, hidden: await hiddenStats(audit).catch(() => null) };
     })()),
     total: await totalStats().catch(() => ({ completed: 0, failed: 0, usd: 0, robux: 0, avgRate: null, since: null, byRate: [] })),
@@ -1705,6 +1705,8 @@ export type RbxrubyPlan = {
   rows: Record<string, RbxrubyPlanRow>;
   can: { count: number; robux: number; usd: number };
   rates: Array<{ rate: number; robux: number; maxOne: number }>;
+  /** Режим выключен: снимок стока раз в 10 минут, повторять расчёт незачем. */
+  idle: boolean;
 };
 
 /**
@@ -1780,6 +1782,7 @@ export async function rbxrubyPlan(orderIds: string[], rateOverride?: number): Pr
     rate,
     rows,
     can,
+    idle: (await rbxrubyMode()) === "off",
     rates: [...stock].sort((a, b) => a.rate - b.rate).filter((r) => r.totalRobuxAmount >= 50)
       .map((r) => ({ rate: r.rate, robux: r.totalRobuxAmount, maxOne: r.maxInstantOrder })),
   };

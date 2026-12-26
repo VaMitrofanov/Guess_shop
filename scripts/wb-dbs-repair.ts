@@ -13,7 +13,7 @@
  *     answers with empty strings. WB publishes the name on the chat instead, so
  *     the console showed «WB #5508870842» for all 41 orders.
  *
- * The fix ships in `bots/shared/wb-delivery-sync.ts`; this script applies the
+ * The fix ships in `bots/shared/wb-sync/orders.ts`; this script applies the
  * same verdicts to rows that are already wrong, by importing the very same
  * policy functions so the two can never disagree.
  *

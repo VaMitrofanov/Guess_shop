@@ -25,7 +25,7 @@ import { refusedNotice } from "../order-status-refused";
 import { paymentWorkerNotice } from "../payment-worker-notices";
 import { noticeText, telegramHtmlErrors } from "../testing/notice";
 import * as dbs from "../wb-delivery-admin-notify";
-import { claimSearchLines } from "../wb-delivery-sync";
+import { claimSearchLines } from "../wb-sync/claims";
 import { wbTokenNotice } from "../wb-token-watch";
 
 /** Всё, что ломает разметку, одной строкой. */

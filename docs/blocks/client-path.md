@@ -3,7 +3,7 @@
 **Зачем блок.** Довести покупателя WB от заказа до выкупленного геймпасса с минимумом шагов и
 без потерь. Клиент часто родитель, который не знает Roblox и не читает длинные тексты.
 
-**Где код.** Чат WB — `bots/shared/wb-delivery-sync.ts`, `wb-gate-link.ts`, `wb-chat-gamepass.ts`,
+**Где код.** Чат WB — `bots/shared/wb-delivery-sync.ts` и шаги в `wb-sync/`, `wb-gate-link.ts`, `wb-chat-gamepass.ts`,
 `wb-chat-key.ts`. Сайт — `src/app/wb/[...slug]`, `src/app/guide/` (`GuideClient.tsx`,
 `GamepassCheck.tsx`, `KeyCreate.tsx`, `PlaceSteps.tsx`). Боты — `bots/tg/handlers.ts`,
 `bots/vk/handlers.ts`; общие экраны квеста — `bots/shared/gamepass-quest.ts`, тексты ключа —
