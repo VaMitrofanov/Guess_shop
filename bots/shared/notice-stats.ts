@@ -14,6 +14,7 @@
    - утром TG-бот шлёт сводку за вчера в тему «Система» (`notice-stats-report`).
    ───────────────────────────────────────────────────────────────────────── */
 
+import { adminRouteDb } from "./admin-route";
 import { updateCursorJson, type CursorJsonDb } from "./cursor-json";
 
 export const NOTICE_STATS_STREAM = "admin-notice-stats";
@@ -50,8 +51,7 @@ function today(now?: Date): NoticeDay {
 function ensureTimer(): void {
   if (timer || process.env.NODE_ENV === "test" || process.env.JEST_WORKER_ID) return;
   timer = setInterval(() => {
-    void import("./db")
-      .then(({ db }) => flushNoticeStats(db as unknown as CursorDb))
+    void flushNoticeStats(adminRouteDb() as CursorDb)
       .catch((err) => console.warn("[notice-stats] flush:", err instanceof Error ? err.message : err));
   }, FLUSH_MS);
   timer.unref?.();

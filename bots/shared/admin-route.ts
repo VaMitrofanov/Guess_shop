@@ -212,7 +212,8 @@ export async function adminTopicName(topic: AdminTopic): Promise<string> {
 /** Сбросить кэш (после создания тем). */
 export function resetAdminRouteCache(): void { cache = null; }
 
-function adminIds(): string[] {
+/** Telegram-ID админов из env — запасной адрес, пока нет беседы. */
+export function adminIds(): string[] {
   return [...new Set((process.env.ADMIN_IDS ?? process.env.TG_CHAT_ID ?? "").split(",").map((s) => s.trim()).filter(Boolean))];
 }
 

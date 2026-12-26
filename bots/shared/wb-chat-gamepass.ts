@@ -39,7 +39,7 @@ import { MAX_AUTO_PARTS, MIN_AUTO_PART_ROBUX, expectedGamepassPrice, isAllowedPa
 import { passNotSoldDetail } from "./gamepass-acceptance";
 import { auditGamepassSubmitted, type OrderAuditClient } from "./order-audit";
 import { countPreviousOrders } from "./order-loyalty";
-import { sendAdminOrderCard } from "./admin";
+import { deliverOrderCard } from "./order-card-live";
 import { notifyDbsChatGamepassAttached, notifyDbsChatGamepassRejected } from "./wb-delivery-admin-notify";
 import type { DbsRef } from "./wb-delivery-admin-notify";
 import { createDbsBuyoutOrder } from "./dbs-buyout-order";
@@ -476,7 +476,7 @@ async function sendBuyoutCard(
         ? `<a href="tg://user?id=${user.tgId}">${safeName}</a>`
         : safeName;
 
-  await sendAdminOrderCard({
+  await deliverOrderCard(db as never, {
     id: order.id,
     amount: order.amount,
     gamepassUrl,

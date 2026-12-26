@@ -17,6 +17,8 @@
    ───────────────────────────────────────────────────────────────────────── */
 
 import { sendAdminNotice, type NoticeArgs } from "./admin-notice";
+import { adminRouteDb } from "./admin-route";
+import { deliverOrderCard } from "./order-card-live";
 import { keyFailedNotice, keyPartialNotice } from "./key-notices";
 import { escapeHtml, tgDeliveryOutcome, tgSend, vkCanReceive, vkSend } from "./notify";
 import { notifyBuyerViaWbChat } from "./wb-chat-notify";
@@ -270,8 +272,7 @@ export interface WbChatKeyDeps {
 }
 
 async function defaultOrderCard(order: KeyOrder & { gamepassUrl: string }, opts: { heldReason: string | null; from: string }): Promise<void> {
-  const { sendAdminOrderCard } = await import("./admin");
-  await sendAdminOrderCard({
+  await deliverOrderCard(adminRouteDb() as never, {
     id: order.id, amount: order.amount, gamepassUrl: order.gamepassUrl,
     platform: order.platform === "VK" ? "VK" : "TG", orderSource: order.orderSource,
     wbCode: order.wbCode, userDisplay: `ключ ${opts.from}`, createdAt: order.createdAt,

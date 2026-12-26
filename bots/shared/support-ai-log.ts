@@ -11,7 +11,7 @@
    Модуль без тяжёлых зависимостей: его тянет и ВК-бот.
    ───────────────────────────────────────────────────────────────────────── */
 
-import { ADMIN_IDS } from "./admin";
+import { adminIds } from "./admin-route";
 import { maskPastedKey } from "./key-extract";
 import { tgSend } from "./notify";
 import { supportCardTarget, supportChannelMode } from "./support-ai";
@@ -29,7 +29,7 @@ export async function aiLogCard(db: Db, html: string, opts: { silent?: boolean; 
   if (opts.silent && process.env.AI_JOURNAL !== "on") return;
   const target = await supportCardTarget(db).catch(() => ({ chatId: null, topics: {} as Record<string, number> }));
   const thread = target.chatId ? target.topics.digest ?? target.topics.test : undefined;
-  const ids = target.chatId ? [target.chatId] : ADMIN_IDS;
+  const ids = target.chatId ? [target.chatId] : adminIds();
   await Promise.allSettled(ids.map((id) => tgSend(id, html.slice(0, 4000), {
     parse_mode: "HTML",
     link_preview_options: { is_disabled: true },
@@ -231,7 +231,7 @@ export async function aiWeeklyReport(
   ].join("\n");
   const target = await supportCardTarget(db).catch(() => ({ chatId: null, topics: {} as Record<string, number> }));
   const thread = target.chatId ? target.topics.digest : undefined;
-  const ids = target.chatId ? [target.chatId] : ADMIN_IDS;
+  const ids = target.chatId ? [target.chatId] : adminIds();
   await Promise.allSettled(ids.map((id) => tgSend(id, html, {
     parse_mode: "HTML",
     ...(thread ? { message_thread_id: thread } : {}),

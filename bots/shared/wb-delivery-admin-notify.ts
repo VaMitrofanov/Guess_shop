@@ -10,7 +10,7 @@ import {
 } from "./notify-format";
 import type { AutoReceiveSkip } from "./wb-sync/codes";
 import { sendAdminNotice } from "./admin-notice";
-import { adminTargets, adminTargetsForNotice, chronicleInChat, replyToRootFor } from "./admin-route";
+import { adminRouteDb, adminTargets, adminTargetsForNotice, chronicleInChat, replyToRootFor } from "./admin-route";
 import { noteAdminReply, noteBuyerMessage } from "./buyer-conversation-notice";
 import { goButton, noticeMarkup, type NoticeButton } from "./notice-buttons";
 import { rememberWbReplyMessage, wbReplyMarkup } from "./wb-reply-buttons";
@@ -77,7 +77,7 @@ export function notifyDbsBuyerMessage(ref: DbsRef, textPreview: string, who: str
      прочитался — увед уходит с прежними кнопками, без строк статуса. */
   void Promise.all([
     adminTargetsForNotice(notice),
-    import("./db").then(({ db }) => loadDbsChatStatus(db as never, ref.wbOrderId)).catch(() => null),
+    loadDbsChatStatus(adminRouteDb() as never, ref.wbOrderId).catch(() => null),
   ]).then(([targets, status]) => {
   const markup = { reply_markup: status ? dbsChatMarkup(ref.wbOrderId, status) : wbReplyMarkup(ref.wbOrderId) };
   return noteBuyerMessage({
@@ -93,8 +93,7 @@ export function notifyDbsBuyerMessage(ref: DbsRef, textPreview: string, who: str
       send: async (target, text) => {
         const messageId = tgMessageId(await tgSend(target.chatId, text, target.extra));
         if (messageId !== null) {
-          void import("./db")
-            .then(({ db }) => rememberWbReplyMessage(db as never, target.chatId, messageId, ref.wbOrderId))
+          void rememberWbReplyMessage(adminRouteDb() as never, target.chatId, messageId, ref.wbOrderId)
             .catch(() => undefined);
         }
         return messageId;
@@ -940,8 +939,7 @@ export function notifyDbsManualChatWaiting(ref: DbsRef, input: {
       console.warn(`[dbs-notify] «${notice.title}» не доставлено chat_id=${t.chatId}: ${JSON.stringify(reply).slice(0, 200)}`);
       return;
     }
-    void import("./db")
-      .then(({ db }) => rememberWbReplyMessage(db as never, t.chatId, messageId, ref.wbOrderId))
+    void rememberWbReplyMessage(adminRouteDb() as never, t.chatId, messageId, ref.wbOrderId)
       .catch(() => undefined);
   })));
 }

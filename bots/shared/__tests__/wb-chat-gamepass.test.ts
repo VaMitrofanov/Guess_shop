@@ -10,7 +10,7 @@ const mockCreate = jest.fn();
 const mockBuyerChat = jest.fn();
 
 jest.mock("../roblox", () => ({ getGamepassDetails: (...a: unknown[]) => mockDetails(...a) }));
-jest.mock("../admin", () => ({ sendAdminOrderCard: (...a: unknown[]) => mockCard(...a) }));
+jest.mock("../order-card-live", () => ({ deliverOrderCard: (_db: unknown, card: unknown) => mockCard(card) }));
 jest.mock("../wb-delivery-admin-notify", () => ({
   notifyDbsChatGamepassAttached: (...a: unknown[]) => mockAttached(...a),
   notifyDbsChatGamepassRejected: (...a: unknown[]) => mockRejected(...a),

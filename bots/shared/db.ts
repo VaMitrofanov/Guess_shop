@@ -67,16 +67,6 @@ g.__botPrisma = db;
 // Куда слать уведомления админам (беседа и её темы) читается из этой базы.
 registerAdminRouteDb(db);
 
-// Neon scale-to-zero keepalive: lightweight SELECT 1 every 4 min prevents the
-// compute from sleeping (5 min inactivity threshold). Costs ~0.25 CU continuous
-// instead of $80/mo for always-on, while avoiding cold-start penalties.
-if (!(g.__neonKeepalive as boolean)) {
-  g.__neonKeepalive = true;
-  setInterval(() => {
-    db.$queryRawUnsafe("SELECT 1").catch(() => {});
-  }, 4 * 60 * 1000);
-}
-
 export default db;
 
 type VerifiedBotProfile = {

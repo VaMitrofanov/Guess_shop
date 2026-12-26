@@ -19,7 +19,7 @@ import { goButton, noticeMarkup, stopButton } from "./notice-buttons";
 import { formatAdminNotice, mskTime, orderRef, orderStatusWord } from "./notify-format";
 import { getGamepassDetails } from "./roblox";
 import { vkDialogLink } from "./vk-links";
-import { adminTargets, adminTargetsForNotice, replyToRootFor, type AdminTopic } from "./admin-route";
+import { adminIds, adminTargets, adminTargetsForNotice, replyToRootFor, type AdminTopic } from "./admin-route";
 export {
   BONUS_MIN_PACK,
   CUSTOM_MAX,
@@ -528,14 +528,7 @@ export async function notifyBotError(p: {
 }
 
 /** Comma-separated list of Telegram admin chat IDs from env. */
-export const ADMIN_IDS: string[] = (
-  [...new Set(
-    (process.env.ADMIN_IDS ?? process.env.TG_CHAT_ID ?? "")
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean),
-  )]
-);
+export const ADMIN_IDS: string[] = adminIds();
 
 // ── Unified user-handle formatting ─────────────────────────────────────────────
 

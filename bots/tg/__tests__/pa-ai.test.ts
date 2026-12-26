@@ -14,7 +14,7 @@ jest.mock("../../shared/support-ai-decide", () => ({ askWorker: (...a: unknown[]
 jest.mock("../../shared/support-ai-context", () => ({ loadSupportCustomer: jest.fn(async () => ({
   context: "Заказ в очереди", codeOrders: [], ownedCodes: ["ABC1234"], orders: [{ wbCode: "ABC1234", amount: 500, status: "PENDING" }],
 })) }));
-jest.mock("../../shared/admin-route", () => ({ adminTargets: async () => [{ group: true, chatId: -100, extra: {} }] }));
+jest.mock("../../shared/admin-route", () => ({ ...jest.requireActual("../../shared/admin-route"), adminTargets: async () => [{ group: true, chatId: -100, extra: {} }] }));
 jest.mock("../twa-order-link", () => ({ twaOrderRows: async () => [] }));
 jest.mock("../support-ai-direct", () => ({ supportAiCallsToday: () => 0 }));
 jest.mock("../pa-desk-worker", () => ({
