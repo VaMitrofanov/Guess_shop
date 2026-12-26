@@ -112,7 +112,7 @@ describe("события «деньги уходят» ставят заморо
   });
 
   it("возврат платежа Т-Банка: webhook и ручная кнопка", () => {
-    const webhook = read("src/app/api/webhooks/tinkoff/route.ts");
+    const webhook = read("src/lib/payment-apply.ts");
     expect(webhook).toContain("PAYMENT_PARTIAL_REFUND");
     expect(webhook).toContain("holdForProblem(");
     const refund = read("src/app/api/twa/payments/refund/route.ts");

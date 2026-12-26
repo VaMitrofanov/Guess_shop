@@ -2,15 +2,17 @@ import { changeOrderNick, nickChangeToolText } from "../order-nick-change";
 
 function fakeDb(order: Record<string, unknown> | null, updatedCount = 1) {
   const calls: { update?: any; deleted?: any } = {};
-  return {
+  const db = {
     calls,
     wbOrder: {
       findFirst: jest.fn().mockResolvedValue(order),
       updateMany: jest.fn((a) => { calls.update = a; return { count: updatedCount }; }),
     },
     wbOrderGamepass: { deleteMany: jest.fn((a) => { calls.deleted = a; return { count: 1 }; }) },
-    $transaction: jest.fn(async (ops: unknown[]) => ops),
+    orderEvent: { create: jest.fn().mockResolvedValue({}) },
+    $transaction: jest.fn((run: (tx: unknown) => unknown) => run(db)),
   };
+  return db;
 }
 const base = { id: "o1", wbCode: "JDDR6UB", amount: 1000, robloxUsername: "MheO634", adminNote: null, isDirectOrder: false };
 const okSearch = (matches: unknown[] = []) => jest.fn().mockResolvedValue({ status: "ok", nick: "x", expectedPrice: 1429, userId: 1, all: [{ sellerName: "Ler4eg569847" }], matches, nonMatches: [] });

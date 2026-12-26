@@ -44,6 +44,7 @@ import { notifyDbsChatGamepassAttached, notifyDbsChatGamepassRejected } from "./
 import type { DbsRef } from "./wb-delivery-admin-notify";
 import { createDbsBuyoutOrder } from "./dbs-buyout-order";
 import { moveOrder, type OrderMoveDb } from "./order-status";
+import { passUrl, putPassesOnOrder } from "./flows/order-passes";
 import { notifyBuyerViaWbChat } from "./wb-chat-notify";
 import { wbChatSafeText } from "./wb-gate-link";
 import { vkDialogLink } from "./vk-links";
@@ -266,21 +267,13 @@ async function attachOneFromChat(db: ChatGamepassDb, input: AttachInput, order: 
   }
 
   const gamepassUrl = `https://www.roblox.com/game-pass/${gamepassId}`;
-  const updated = await db.wbOrder
-    .updateMany({
-      // Условие по статусу — защёлка от гонки: пока мы ходили в Roblox,
-      // покупатель мог оформить заказ сам в боте или на сайте.
-      where: { id: order.id, status: "AWAITING_GAMEPASS" },
-      data: {
-        gamepassUrl,
-        gamepassId,
-        robloxUsername: creator,
-        status: "PENDING",
-        pendingAt: new Date(),
-        rejectionReason: null,
-      },
-    })
-    .catch(() => ({ count: 0 }));
+  // Условие по статусу — защёлка от гонки: пока мы ходили в Roblox, покупатель мог оформить заказ
+  // сам в боте или на сайте.
+  const updated = await moveOrder(db as unknown as OrderMoveDb, {
+    orderId: order.id, from: "AWAITING_GAMEPASS", to: "PENDING", actor: "bot:wb-chat",
+    reason: "пасс прислан в чат WB",
+    data: { gamepassUrl, gamepassId, robloxUsername: creator, pendingAt: new Date(), rejectionReason: null },
+  }).catch(() => ({ count: 0 }));
   if (updated.count !== 1) return { kind: "skipped" };
 
   await db.wbCode
@@ -696,22 +689,12 @@ async function collectSplitPart(db: any, order: ChatOrderRow, gamepassId: string
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function commitSplitSet(db: any, order: ChatOrderRow, next: SplitPart[], creator: string, via: true | "support" | "autopickup"): Promise<{ gamepassUrl: string } | null> {
   const stream = `split-collect:${order.id}`;
-  const first = next[0];
-  const gamepassUrl = `https://www.roblox.com/game-pass/${first.gamepassId}`;
-  const done = await db.$transaction(async (tx: any) => {
-    // Статус + журнал в той же транзакции, что и набор частей (13.12.2026).
-    const u = await moveOrder(tx as OrderMoveDb, {
-      orderId: order.id, from: "AWAITING_GAMEPASS", to: "PENDING", actor: via === "autopickup" ? "bot:autopickup" : "bot:wb-chat",
-      reason: `набор из ${next.length} пассов собран`,
-      data: { gamepassUrl, gamepassId: first.gamepassId, robloxUsername: creator, pendingAt: new Date(), rejectionReason: null },
-    });
-    if (u.count !== 1) return false;
-    await tx.wbOrderGamepass.deleteMany({ where: { orderId: order.id } });
-    await tx.wbOrderGamepass.createMany({
-      data: next.map((p, position) => ({ orderId: order.id, gamepassId: p.gamepassId, gamepassUrl: `https://www.roblox.com/game-pass/${p.gamepassId}`, amount: p.amount, position })),
-    });
-    await tx.wbSyncCursor.deleteMany({ where: { stream } });
-    return true;
+  const gamepassUrl = passUrl(next[0].gamepassId);
+  const done = await putPassesOnOrder(db, {
+    order: { ...order, status: "AWAITING_GAMEPASS" }, passes: next,
+    actor: via === "autopickup" ? "bot:autopickup" : "bot:wb-chat", reason: `набор из ${next.length} пассов собран`,
+    data: { robloxUsername: creator },
+    also: (tx) => tx.wbSyncCursor.deleteMany({ where: { stream } }),
   }).catch((e: unknown) => { console.warn("[split-collect]", e instanceof Error ? e.message : e); return false; });
   if (!done) return null;
   await db.wbCode.updateMany({

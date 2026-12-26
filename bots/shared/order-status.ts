@@ -184,12 +184,6 @@ export async function moveOrder(
     fromAny?: readonly WbOrderStatus[];
     where?: Record<string, unknown>;
     strict?: boolean;
-    /**
-     * `false` — писать без условия на статус: `from` идёт только в журнал и в
-     * проверку перехода. Для мест, где раньше был безусловный `update`
-     * (13.12.2026, перевод писателей): поведение записи не меняется.
-     */
-    cas?: boolean;
   },
 ): Promise<{ moved: boolean; unexpected: boolean; count: number }> {
   const plan = planOrderMove(input);
@@ -205,13 +199,11 @@ export async function moveOrder(
       return { moved: false, unexpected: true, count: 0 };
     }
   }
-  const statusWhere = input.cas === false
-    ? {}
-    : input.fromAny?.length
-      ? { status: { in: [...input.fromAny] } }
-      : input.from
-        ? { status: input.from }
-        : {};
+  const statusWhere = input.fromAny?.length
+    ? { status: { in: [...input.fromAny] } }
+    : input.from
+      ? { status: input.from }
+      : {};
   const { count } = await db.wbOrder.updateMany({
     where: { id: input.orderId, ...statusWhere, ...(input.where ?? {}) },
     data: plan.data,

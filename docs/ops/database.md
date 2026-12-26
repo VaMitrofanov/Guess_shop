@@ -694,7 +694,9 @@ payload и тексты ошибок не сохраняются. Client endpoin
 `BonusLedger` стал единственным способом менять `User.balance`: `src/lib/bonus-ledger.ts`
 и зеркало `bots/shared/order-benefits.ts` всегда используют `increment`, всегда пишут
 строку журнала и требуют ключ идемпотентности. Сверка `SUM(deltaRobux) == balance` —
-`node scripts/bonus-ledger-audit.mjs` (dry-run по умолчанию).
+`node scripts/bonus-ledger-audit.mjs` (dry-run по умолчанию). Прямую запись баланса ловит тест
+`src/__tests__/balance-writers.test.ts`: до 27.12.2026 мимо журнала шло сгорание бонуса за отзыв
+(`expireReviewBonus`), и у 104 клиентов баланс с журналом не сходился.
 
 
 ## Ключ Roblox: состояние, права, созданная игра, исходы; номера карточек WB

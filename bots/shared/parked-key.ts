@@ -28,6 +28,7 @@
 import type { NoticeArgs } from "./admin-notice";
 import { createPassesByKey, recordAutocreateTrace } from "./gamepass-autocreate";
 import { createTargetsFor } from "./gamepass-plan";
+import { passUrl, putPassesOnOrder } from "./flows/order-passes";
 import { withKeyClaim } from "./key-claim";
 import { factsOf, introspectApiKey, keyScopeList } from "./key-introspect";
 import { keyExpiredNotice, keyPartialNotice, keyStaleNotice } from "./key-notices";
@@ -230,7 +231,7 @@ export interface KeyOrder {
 export type KeyApplyResult =
   | { kind: "applied"; complete: boolean; created: { gamePassId: number; priceInRobux: number }[]; targets: { price: number; amount: number }[]; headUrl: string; error?: string }
   | { kind: "failed"; error: string | undefined; scopes?: string[] }
-  /** Пассы этому заказу прямо сейчас создаёт другая попытка (`busy`) или они у него уже есть (`served`). */
+  /** Пассы этому заказу прямо сейчас создаёт другая попытка (`busy`), они у него уже есть или он ушёл из «ждём пасс» (`served`). */
   | { kind: "skipped"; why: "busy" | "served" };
 
 type KeyApplyInput = { key: string; nick: string; order: KeyOrder; now?: Date; quiet?: boolean; noteTag: string };
@@ -246,7 +247,7 @@ export async function applyKeyToOrder(db: Db, input: KeyApplyInput): Promise<Key
     const current = await db.wbOrder.findUnique({ where: { id: input.order.id }, select: { status: true, gamepassUrl: true, heldBy: true, heldReason: true } });
     const gotPass = Boolean(current?.gamepassUrl && !input.order.gamepassUrl);
     if (current && (gotPass || !orderTakesParkedKey({ ...input.order, ...current }))) return { kind: "skipped", why: "served" };
-    return createAndAttach(db, input);
+    return createAndAttach(db, { ...input, order: { ...input.order, ...current } });
   });
   return claimed.kind === "done" ? claimed.value : { kind: "skipped", why: claimed.kind };
 }
@@ -261,33 +262,21 @@ async function createAndAttach(db: Db, input: KeyApplyInput): Promise<KeyApplyRe
   // Пассы созданы: след, ключ → ok, привязка к заказу.
   await recordAutocreateTrace(db, { wbCode: order.wbCode, nick, apiKey: key, created: outcome.created, partial: Boolean(outcome.error), scopes: outcome.keyScopes }).catch(() => {});
   const complete = outcome.created.length === targets.length;
-  const headUrl = `https://www.roblox.com/game-pass/${outcome.created[0].gamePassId}`;
+  const headUrl = passUrl(outcome.created[0].gamePassId);
   const fresh = await db.wbOrder.findUnique({ where: { id: order.id }, select: { adminNote: true } });
   const stamp = now.toISOString().slice(0, 10);
   const note = `[${input.noteTag} ${stamp}] создано ${outcome.created.map((c) => `${c.gamePassId} (${c.priceInRobux} R$)`).join(", ")}${complete ? "" : ` — набор НЕ полный (${outcome.created.length} из ${targets.length})`}`;
-  const data: Record<string, unknown> = {
-    gamepassUrl: headUrl,
-    adminNote: appendNote(fresh?.adminNote ?? order.adminNote, note),
-    ...(order.robloxUsername ? {} : { robloxUsername: nick }),
-    ...(complete ? { status: "PENDING", pendingAt: now, rejectionReason: null, buyoutErrorCode: null, adminId: null } : {}),
-  };
-  if (complete && outcome.created.length > 1) {
-    await db.$transaction([
-      db.wbOrderGamepass.deleteMany({ where: { orderId: order.id } }),
-      db.wbOrderGamepass.createMany({
-        data: outcome.created.map((pass, index) => ({
-          orderId: order.id,
-          gamepassId: String(pass.gamePassId),
-          gamepassUrl: `https://www.roblox.com/game-pass/${pass.gamePassId}`,
-          amount: targets[index].amount,
-          position: index,
-        })),
-      }),
-      db.wbOrder.update({ where: { id: order.id }, data }),
-    ]);
-  } else {
-    await db.wbOrder.update({ where: { id: order.id }, data });
-  }
+  const put = await putPassesOnOrder(db, {
+    order, partial: !complete, now,
+    passes: outcome.created.map((pass, index) => ({ gamepassId: pass.gamePassId, amount: targets[index].amount })),
+    data: {
+      adminNote: appendNote(fresh?.adminNote ?? order.adminNote, note),
+      ...(order.robloxUsername ? {} : { robloxUsername: nick }),
+    },
+    actor: "bot:key", reason: "пассы созданы ключом покупателя",
+    extra: { wbCode: order.wbCode, created: outcome.created.length },
+  });
+  if (!put) return { kind: "skipped", why: "served" };
   return { kind: "applied", complete, created: outcome.created, targets, headUrl, error: outcome.error };
 }
 

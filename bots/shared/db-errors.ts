@@ -23,9 +23,12 @@ export function isDbUnavailable(error: unknown): boolean {
     .test(error instanceof Error ? error.message : "");
 }
 
+/** Строку поменяли между чтением и записью: решается так же — перечитать и повторить. */
+export class StaleRowError extends Error {}
+
 /** Транзакцию откатила параллельная запись (`P2034`, коды Postgres — в сыром SQL). */
 export function isWriteConflict(error: unknown): boolean {
-  return ["P2034", "40001", "40P01"].includes(codeOf(error));
+  return error instanceof StaleRowError || ["P2034", "40001", "40P01"].includes(codeOf(error));
 }
 
 /** Повторить транзакцию, которую откатила параллельная запись. Пауза растёт, чтобы не столкнуться снова. */

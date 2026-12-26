@@ -15,7 +15,7 @@ import { escapeHtml, tgDeliveryOutcome, tgSend, vkSend, stripHtml } from "../sha
 import { REVIEW_BONUS_AMOUNT, REVIEW_BONUS_EXPIRY_DAYS } from "../shared/review-eligibility";
 import { startAutoWorkers } from "./auto-workers";
 import { startPaymentOutboxWorker } from "../shared/payment-outbox";
-import { sweepStaleWebOrders } from "../shared/order-benefits";
+import { expireReviewBonus, sweepStaleWebOrders } from "../shared/order-benefits";
 import { sweepOrderCards } from "../shared/order-card-live";
 import { NOT_HELD, sweepPendingHolds } from "../shared/order-hold";
 import { runRetention } from "../shared/retention";
@@ -51,7 +51,6 @@ async function processReviewReminders(bot: Telegraf): Promise<void> {
       id:                  true,
       tgId:                true,
       vkId:                true,
-      balance:             true,
       reviewBonusGrantedAt: true,
       reviewReminderLevel: true,
     },
@@ -64,14 +63,8 @@ async function processReviewReminders(bot: Telegraf): Promise<void> {
 
     // ── Expire after 30 days ──────────────────────────────────────────────
     if (daysSince >= EXPIRY_DAYS) {
-      await db.user.update({
-        where: { id: user.id },
-        data: {
-          balance:              { decrement: Math.min(BONUS_AMOUNT, user.balance) },
-          reviewBonusGrantedAt: null,
-          reviewReminderLevel:  0,
-        },
-      });
+      // Уже потратил — сгорать нечему, и писать «бонус сгорел» незачем.
+      if (await expireReviewBonus(user.id, user.reviewBonusGrantedAt!, BONUS_AMOUNT) === 0) continue;
 
       const expiredMsg =
         `⏰ <b>Срок бонуса истёк.</b>\n\n` +

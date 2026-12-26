@@ -17,6 +17,7 @@
    ───────────────────────────────────────────────────────────────────────── */
 
 import { searchGamepassesByNick, type GamepassSearchOutcome } from "./gamepass-search";
+import { moveOrder, type OrderMoveDb } from "./order-status";
 import { passPriceFor } from "./wb-question-templates";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -90,14 +91,18 @@ export async function changeOrderNick(
     probableNick: canonical,
     probableNickAt: now,
     adminNote: appendNote(order.adminNote, note),
-    ...(hasPass ? { gamepassUrl: null, gamepassId: null, status: "AWAITING_GAMEPASS", pendingAt: null, buyoutErrorCode: null, adminId: null } : {}),
   };
-  const ops = [
-    ...(hasPass ? [db.wbOrderGamepass.deleteMany({ where: { orderId: order.id, purchasedAt: null } })] : []),
-    db.wbOrder.updateMany({ where: { id: order.id, status: order.status }, data }),
-  ];
-  const results = await db.$transaction(ops);
-  if (!results[results.length - 1]?.count) return { kind: "raced" };
+  const saved: boolean = await db.$transaction(async (tx: Db) => {
+    if (!hasPass) return (await tx.wbOrder.updateMany({ where: { id: order.id, status: order.status }, data })).count > 0;
+    const { moved } = await moveOrder(tx as OrderMoveDb, {
+      orderId: order.id, from: order.status, to: "AWAITING_GAMEPASS", actor: input.actor, reason: "ник сменили, пасс был не на нём",
+      data: { ...data, gamepassUrl: null, gamepassId: null, pendingAt: null, buyoutErrorCode: null, adminId: null },
+      extra: { wbCode: order.wbCode },
+    });
+    if (moved) await tx.wbOrderGamepass.deleteMany({ where: { orderId: order.id, purchasedAt: null } });
+    return moved;
+  });
+  if (!saved) return { kind: "raced" };
 
   // На новом нике уже есть пасс нужной цены — ставим его сразу.
   let attachedPassId: string | null = null;

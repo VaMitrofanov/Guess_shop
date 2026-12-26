@@ -3,6 +3,7 @@ import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { findCodeOrderByToken, publicCodeOrderView } from "@/lib/codes/orders";
 import { isPayTokenShape } from "@/lib/codes/secrets";
 import { codeErrorResponse, noStore } from "@/lib/codes/http";
+import { askBank } from "@/lib/payment-ask-bank";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +14,9 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => null) as { token?: unknown } | null;
   if (!isPayTokenShape(body?.token)) return NextResponse.json({ error: "Ссылка не найдена." }, { status: 404 });
   try {
-    const order = await findCodeOrderByToken(body.token);
+    let order = await findCodeOrderByToken(body.token);
+    // Страница опрашивает статус, когда покупатель вернулся из банка: уведомление могло не дойти.
+    if (order && await askBank(order.payments)) order = await findCodeOrderByToken(body.token);
     if (!order) return NextResponse.json({ error: "Ссылка не найдена." }, { status: 404 });
     return NextResponse.json(await publicCodeOrderView(order), { headers: noStore });
   } catch (error) {

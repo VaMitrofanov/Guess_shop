@@ -70,7 +70,8 @@ import {
 import { keyCreateSuccessText, keyCreateVerdict, keyParkedVerdict, keyStoredVerdict } from "../shared/gamepass-create-messages";
 import { brokenKeyOf, brokenKeyText, pastedKeyOrRaw } from "../shared/key-extract";
 import { MANAGER_WINDOW_MS } from "../shared/key-quiet";
-import { planOrderMove } from "../shared/order-status";
+import { moveOrder } from "../shared/order-status";
+import { revertOrderBenefits } from "../shared/order-benefits";
 import { chronicleInChat } from "../shared/admin-route";
 import { parseGamepassRef, parseGamepassUrl } from "../shared/gamepass-id";
 import { enforceVkInlineKbLimits, vkButtonLabel } from "../shared/vk-kb";
@@ -2028,7 +2029,7 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
     const ucdOrderId = String(msgPayload.orderId);
     const ucdOrder = await db.wbOrder.findUnique({
       where: { id: ucdOrderId },
-      include: { user: { select: { id: true, vkId: true, balance: true } } },
+      include: { user: { select: { id: true, vkId: true } } },
     });
     if (!ucdOrder) { await ctx.reply("Заказ не найден."); return; }
     if (ucdOrder.status !== "AWAITING_PAYMENT") {
@@ -2039,33 +2040,27 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
       await ctx.reply("⛔ Это не ваш заказ.");
       return;
     }
-    const updateData: any = {};
     const baseAmount = ucdOrder.amount;
-    // Restore bonus if any was applied (amount > pack denomination)
-    const dirCodeRec = await db.wbCode.findFirst({ where: { code: ucdOrder.wbCode } });
-    const bonusApplied = dirCodeRec ? baseAmount - dirCodeRec.denomination : 0;
-    if (bonusApplied > 0) updateData.balance = (ucdOrder.user.balance ?? 0) + bonusApplied;
-
-    await db.$transaction(async (tx: any) => {
-      // Статус и его журнал — в одной транзакции с возвратом бонуса (13.12.2026).
-      const move = planOrderMove({
-        orderId: ucdOrderId, from: ucdOrder.status, to: "REJECTED", actor: "client:vk",
-        reason: "Отменён покупателем", data: { rejectionReason: "Отменён покупателем" },
-      });
-      await tx.wbOrder.update({ where: { id: ucdOrderId }, data: move.data });
-      if (move.event) await tx.orderEvent.create(move.event);
-      if (Object.keys(updateData).length > 0) {
-        await tx.user.update({ where: { id: ucdOrder.user.id }, data: updateData });
-      }
+    const cancelled = await moveOrder(db, {
+      orderId: ucdOrderId, from: ucdOrder.status, to: "REJECTED", actor: "client:vk",
+      reason: "Отменён покупателем", data: { rejectionReason: "Отменён покупателем" },
     });
+    // Пока жали кнопку, пришла оплата — оплаченный заказ не отменяем.
+    if (!cancelled.moved) { await ctx.reply("Этот заказ уже нельзя отменить."); return; }
+    // Бонус и скидку возвращает то же ядро, что в TG: до 27.12.2026 здесь считали по коду WB,
+    // которого у прямых заказов нет, и возвращали ноль.
+    const refund = await revertOrderBenefits(ucdOrderId, { reason: "CANCELLED_BY_CUSTOMER", kind: "DIRECT" });
+    const refundLine =
+      (refund.bonusRobux > 0 ? `\n• бонус ${refund.bonusRobux} R$` : "") +
+      (refund.discountKopecks > 0 ? `\n• скидку ${refund.discountKopecks / 100} ₽` : "");
     await ctx.reply({
-      message: `❌ Заказ на ${baseAmount} R$ отменён.\n\nЕсли хотите — создайте новый заказ.`,
+      message: `❌ Заказ на ${baseAmount} R$ отменён.${refundLine ? `\n\n♻️ Вернул на счёт:${refundLine}` : ""}\n\nЕсли хотите — создайте новый заказ.`,
       keyboard: Keyboard.builder()
         .textButton({ label: "💎 Заказать напрямую", payload: { command: "start_direct" }, color: "positive" })
         .inline(),
     });
     await sendAdminNotice(...directCancelledNotice({
-      channel: "VK", buyer: vkUserDisplay(await vkGetName(vkUserId), vkUserId), code: ucdOrder.wbCode, amount: baseAmount,
+      channel: "VK", buyer: vkUserDisplay(await vkGetName(vkUserId), vkUserId), code: ucdOrder.wbCode, amount: baseAmount, refund,
     }));
     return;
   }

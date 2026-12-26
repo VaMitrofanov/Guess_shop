@@ -31,6 +31,7 @@ export const BONUS_REASONS = {
   WEB_ORDER_REDEMPTION_REVERSED: "WEB_ORDER_REDEMPTION_REVERSED",
   DIRECT_ORDER_REDEMPTION: "DIRECT_ORDER_REDEMPTION",
   DIRECT_ORDER_REDEMPTION_REVERSED: "DIRECT_ORDER_REDEMPTION_REVERSED",
+  REVIEW_BONUS_EXPIRED: "REVIEW_BONUS_EXPIRED",
 } as const;
 
 export const webOrderBonusRevertKey = (referenceId: string) => `web-order-bonus-revert:${referenceId}`;
@@ -86,6 +87,31 @@ export async function applyBonusDeltaTx(tx: any, input: BonusDeltaInput): Promis
     },
   });
   return true;
+}
+
+/**
+ * Бонус за отзыв сгорел: баланс и журнал — одной транзакцией. Возвращает, сколько сгорело: 0 — бонус
+ * уже потратили или отметку снял другой проход. До 27.12.2026 крон списывал баланс мимо журнала,
+ * и у 102 клиентов журнал с балансом не сходился.
+ */
+export async function expireReviewBonus(userId: string, grantedAt: Date, amount: number): Promise<number> {
+  return db.$transaction(async (tx: any) => {
+    const claimed = await tx.user.updateMany({
+      where: { id: userId, reviewBonusGrantedAt: grantedAt },
+      data: { reviewBonusGrantedAt: null, reviewReminderLevel: 0 },
+    });
+    if (claimed.count !== 1) return 0;
+    const user = await tx.user.findUnique({ where: { id: userId }, select: { balance: true } });
+    const burned = Math.min(amount, user?.balance ?? 0);
+    if (burned > 0) {
+      await applyBonusDeltaTx(tx, {
+        userId, deltaRobux: -burned, reason: BONUS_REASONS.REVIEW_BONUS_EXPIRED,
+        idempotencyKey: `review-bonus-expired:${userId}:${grantedAt.getTime()}`,
+        metadata: { grantedAt: grantedAt.toISOString() },
+      });
+    }
+    return burned;
+  });
 }
 
 type RevertOutcome = {

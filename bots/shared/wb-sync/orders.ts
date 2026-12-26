@@ -421,15 +421,16 @@ async function propagateCancellation(db: Db, orderId: string, wbOrderId: string,
   } else if (internal) {
     if (canAutoRejectInternalOrder(internal.status)) {
       const mark = `[WB ОТМЕНА ${new Date().toISOString().slice(0, 10)}] заказ WB #${wbOrderId} отменён (${wbStatus}) — выкуп закрыт автоматически`;
-      await moveOrder(db as unknown as OrderMoveDb, {
-        orderId: internal.id, from: internal.status, to: "REJECTED", cas: false, actor: "worker:wb-dbs",
+      const { moved } = await moveOrder(db as unknown as OrderMoveDb, {
+        orderId: internal.id, from: internal.status, to: "REJECTED", actor: "worker:wb-dbs",
         reason: `заказ WB отменён (${wbStatus})`,
         data: {
           rejectionReason: `Заказ WB #${wbOrderId} отменён на Wildberries (${wbStatus})`,
           adminNote: internal.adminNote ? `${mark}\n${internal.adminNote}`.slice(0, 2_000) : mark,
         },
       });
-      outcome = "rejected";
+      // Заказ успели забрать в работу или выкупить — решает человек, заморозка ниже.
+      outcome = moved ? "rejected" : "needs_human";
     } else {
       outcome = "needs_human";
     }

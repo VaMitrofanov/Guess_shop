@@ -18,7 +18,7 @@ import { BONUS_REASONS, applyBonusDeltaTx, webOrderBonusRevisionRevertKey } from
  * протухших заказов, — и они могут сработать почти одновременно.
  */
 
-type RevertReason = "PAYMENT_INIT_FAILED" | "BANK_REJECTED" | "ABANDONED";
+type RevertReason = "PAYMENT_INIT_FAILED" | "BANK_REJECTED" | "ABANDONED" | "CANCELLED_BY_MANAGER";
 
 type RevertResult =
   | { reverted: true; bonusRobux: number; discountKopecks: number }

@@ -7,6 +7,7 @@ import { buildPayReminderEmail } from "@/lib/codes/delivery";
 import { payUrlFor } from "@/lib/codes/orders";
 import { codeComponents, formatRubKopecks } from "@/lib/codes-pricing";
 import { sendMail } from "@/lib/mailer";
+import { askAboutSilentCodePayments } from "@/lib/payment-ask-bank";
 
 /**
  * Ручная выдача кода по оплаченному заказу (15.11.2026, `CODES_BACKORDER`).
@@ -195,6 +196,8 @@ export async function runCodesTick(now = new Date()): Promise<{ gifts: number; c
   for (const order of pendingChats) {
     if (await sendCodeToChat(order.id).catch(() => false)) chats += 1;
   }
+  // До напоминаний: «завершите оплату» не должно уйти тому, кто уже заплатил.
+  await askAboutSilentCodePayments(now).catch((error) => console.warn("[codes] вопрос банку:", (error as Error)?.message));
   const reminders = await remindUnpaidCodeOrders(now).catch((error) => {
     console.warn("[codes] напоминания:", (error as Error)?.message);
     return 0;

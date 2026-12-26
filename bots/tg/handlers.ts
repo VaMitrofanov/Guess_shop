@@ -74,7 +74,7 @@ import {
 } from "../shared/gamepass-autocreate";
 import { keyCreateSuccessText, keyCreateVerdict, keyParkedVerdict, keyStoredVerdict } from "../shared/gamepass-create-messages";
 import { brokenKeyOf, brokenKeyText, pastedKeyOrRaw } from "../shared/key-extract";
-import { BUYOUT_QUEUE_STATUSES, PROBLEM_ORDER_STATUSES, moveOrder, planOrderMove, type OrderMoveDb } from "../shared/order-status";
+import { BUYOUT_QUEUE_STATUSES, PROBLEM_ORDER_STATUSES, UNPAID_ORDER_STATUSES, inGroup, moveOrder, type OrderMoveDb } from "../shared/order-status";
 import { adminTargets, chronicleInChat } from "../shared/admin-route";
 import { parseGamepassRef, parseGamepassUrl } from "../shared/gamepass-id";
 
@@ -2836,10 +2836,15 @@ export function registerText(bot: Telegraf): void {
         await ctx.reply("❌ Заказ не найден.", { parse_mode: "HTML" });
         return;
       }
-      await moveOrder(moveDb(), {
-        orderId: paymentDetailsOrderId, from: dirOrder.status, to: "PAYMENT_PENDING", cas: false,
+      // Реквизиты нужны только неоплаченному: оплаченный или закрытый заказ назад не возвращаем.
+      const asked = inGroup(dirOrder.status, UNPAID_ORDER_STATUSES) && (await moveOrder(moveDb(), {
+        orderId: paymentDetailsOrderId, from: dirOrder.status, to: "PAYMENT_PENDING",
         actor: tgAdminActor(ctx), reason: "реквизиты отправлены", data: { paymentDetails: text },
-      });
+      })).moved;
+      if (!asked) {
+        await ctx.reply("⚠️ Заказ уже оплачен или закрыт — реквизиты не отправлял.");
+        return;
+      }
       const payUser = await db.user.findUnique({ where: { id: dirOrder.userId } });
       if (payUser?.tgId) {
         try {
@@ -5492,7 +5497,7 @@ export function registerCallbacks(bot: Telegraf): void {
           lines.push(`\n⛔ <b>MANAGED PRICING ВКЛЮЧЁН!</b>`);
           lines.push(`Цена Roblox: <b>${info.priceInRobux} R$</b> · Цена продавца: <b>${info.userBasePriceInRobux} R$</b>`);
           lines.push(`Выкуп запрещён. Запустите заказ из TWA: там будет поиск полной замены по нику.`);
-          await moveOrder(moveDb(), { orderId, from: order.status, to: "ERROR", cas: false, actor: tgAdminActor(ctx), reason: "региональная цена пасса", data: { buyoutErrorCode: "REGIONAL_PRICE" } });
+          await moveOrder(moveDb(), { orderId, from: order.status, to: "ERROR", actor: tgAdminActor(ctx), reason: "региональная цена пасса", data: { buyoutErrorCode: "REGIONAL_PRICE" } });
           await ctx.reply(lines.join("\n"), { parse_mode: "HTML" });
           return;
         }
@@ -5599,7 +5604,7 @@ export function registerCallbacks(bot: Telegraf): void {
 
         if (info.hasUnsafeBuyerPrice) {
           await moveOrder(moveDb(), {
-            orderId, from: order.status, to: "ERROR", cas: false,
+            orderId, from: order.status, to: "ERROR",
             actor: tgAdminActor(ctx), reason: "региональная цена пасса", data: { buyoutErrorCode: "REGIONAL_PRICE" },
           });
           await ctx.reply(
@@ -6352,10 +6357,12 @@ export function registerCallbacks(bot: Telegraf): void {
       // вовсе. Теперь источник — фактически применённые значения, записанные в
       // заказ при его создании; движение баланса идёт через `increment` с
       // записью в `BonusLedger`.
-      await moveOrder(moveDb(), {
-        orderId: ucdOrderId, from: ucdOrder.status, to: "REJECTED", cas: false,
+      const cancelled = await moveOrder(moveDb(), {
+        orderId: ucdOrderId, from: ucdOrder.status, to: "REJECTED",
         actor: "client:tg", reason: "Отменён покупателем", data: { rejectionReason: "Отменён покупателем" },
       });
+      // Пока жали кнопку, пришла оплата — оплаченный заказ не отменяем.
+      if (!cancelled.moved) { await ctx.answerCbQuery("Заказ уже нельзя отменить").catch(() => {}); return; }
       const refund = await revertOrderBenefits(ucdOrderId, {
         reason: "CANCELLED_BY_CUSTOMER",
         kind: "DIRECT",
@@ -6425,10 +6432,11 @@ export function registerCallbacks(bot: Telegraf): void {
       }
 
       const rublePrice  = directPrice(sqrOrder.amount);
-      await moveOrder(moveDb(), {
-        orderId: sqrOrderId, from: sqrOrder.status, to: "PAYMENT_PENDING", cas: false,
+      const asked = await moveOrder(moveDb(), {
+        orderId: sqrOrderId, from: sqrOrder.status, to: "PAYMENT_PENDING",
         actor: tgAdminActor(ctx), reason: "отправлен QR СБП", data: { paymentDetails: "СБП QR" },
       });
+      if (!asked.moved) { await ctx.answerCbQuery("Заказ уже обрабатывается или завершён").catch(() => {}); return; }
 
       const sqrUser = await db.user.findUnique({ where: { id: sqrOrder.userId } });
       let delivered = false;
@@ -6491,10 +6499,12 @@ export function registerCallbacks(bot: Telegraf): void {
         await ctx.answerCbQuery("Заказ уже обрабатывается или завершён").catch(() => {});
         return;
       }
-      await moveOrder(moveDb(), {
-        orderId: cdoOrderId, from: cdoOrder.status, to: "REJECTED", cas: false,
+      const cancelled = await moveOrder(moveDb(), {
+        orderId: cdoOrderId, from: cdoOrder.status, to: "REJECTED",
         actor: tgAdminActor(ctx), reason: "Отменён менеджером", data: { rejectionReason: "Отменён менеджером" },
       });
+      if (!cancelled.moved) { await ctx.answerCbQuery("Заказ уже обрабатывается или завершён").catch(() => {}); return; }
+      await revertOrderBenefits(cdoOrderId, { reason: "CANCELLED_BY_MANAGER", kind: "DIRECT" });
       const cdoUser = await db.user.findUnique({ where: { id: cdoOrder.userId } });
       if (cdoUser?.tgId) {
         try {
@@ -6766,12 +6776,11 @@ export function registerCallbacks(bot: Telegraf): void {
             });
             if (attemptChanged.count !== 1) throw new Error("manual payment already processed");
             // Статус и его журнал — в той же транзакции, что и подтверждение оплаты.
-            const move = planOrderMove({
+            const { moved } = await moveOrder(tx, {
               orderId: payOkOrderId, from: payOkOrder.status, to: "PENDING", actor: tgAdminActor(ctx),
               reason: "оплата подтверждена", data: { pendingAt: confirmedAt, paidAt: confirmedAt },
             });
-            await tx.wbOrder.update({ where: { id: payOkOrderId }, data: move.data });
-            if (move.event) await tx.orderEvent.create(move.event);
+            if (!moved) throw new Error("manual payment already processed");
             const event = await tx.orderEvent.create({
               data: {
                 orderId: payOkOrderId,
@@ -6790,7 +6799,7 @@ export function registerCallbacks(bot: Telegraf): void {
           });
         } else {
           await moveOrder(moveDb(), {
-            orderId: payOkOrderId, from: payOkOrder.status, to: "PENDING", cas: false,
+            orderId: payOkOrderId, from: payOkOrder.status, to: "PENDING",
             actor: tgAdminActor(ctx), reason: "оплата подтверждена", data: { pendingAt: confirmedAt, paidAt: confirmedAt },
           });
         }
@@ -6799,7 +6808,7 @@ export function registerCallbacks(bot: Telegraf): void {
       } else {
         // Legacy flow: no gamepassUrl → need user to create gamepass
         await moveOrder(moveDb(), {
-          orderId: payOkOrderId, from: payOkOrder.status, to: "AWAITING_GAMEPASS", cas: false,
+          orderId: payOkOrderId, from: payOkOrder.status, to: "AWAITING_GAMEPASS",
           actor: tgAdminActor(ctx), reason: "оплата подтверждена, ждём пасс", data: { paidAt: new Date() },
         });
         const payOkUser = await db.user.findUnique({ where: { id: payOkUserId } });

@@ -55,6 +55,7 @@ function makeDb(over: Record<string, unknown> = {}) {
     },
     wbCode: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
     orderHold: { findUnique: jest.fn().mockResolvedValue(null) },
+    orderEvent: { create: jest.fn().mockResolvedValue({}) },
     user: { findUnique: jest.fn().mockResolvedValue({ username: "buyer", tgId: "5", vkId: null, name: "Юра" }) },
     ...over,
   };

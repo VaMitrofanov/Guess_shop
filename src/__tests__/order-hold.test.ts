@@ -120,7 +120,7 @@ describe("гарды выкупа", () => {
     const route = read("src/app/api/twa/orders/route.ts");
     const attach = route.slice(route.indexOf('if (action === "attach-gamepass")'));
     const guard = attach.indexOf("assertOrderBuyable");
-    const queue = attach.indexOf('status: "PENDING"');
+    const queue = attach.indexOf('to: "PENDING"');
     expect(guard).toBeGreaterThan(-1);
     expect(guard).toBeLessThan(queue);
   });

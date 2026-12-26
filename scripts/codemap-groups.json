@@ -90,6 +90,10 @@
         "src/app/api/twa/orders/",
         "prisma/schema.prisma",
         "src/app/api/webhooks/tinkoff/",
+        "src/lib/payment-apply",
+        "src/lib/payment-notification",
+        "src/lib/payment-ask-bank",
+        "src/lib/codes/webhook",
         "src/lib/payment-init-retry",
         "src/app/api/orders/create/",
         "src/app/api/internal/bot-payments/"

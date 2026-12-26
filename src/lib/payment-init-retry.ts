@@ -144,14 +144,12 @@ export async function createPaymentRetry(input: {
         idempotencyKey: `tbank:init:${input.idempotencyKey}`,
       },
     });
-    // Статус — через ядро (13.12.2026): журнал и проверка перехода, запись без условия.
     await moveOrder(tx as unknown as OrderMoveDb, {
       orderId: order.id,
       from: order.status,
       to: "AWAITING_PAYMENT",
       actor: "client:payment-retry",
       reason: `повтор оплаты, попытка ${attemptNumber}`,
-      cas: false,
       data: {
         receiptEmail: input.receiptEmail,
         statusTokenHash: hashStatusToken(rawStatusToken),

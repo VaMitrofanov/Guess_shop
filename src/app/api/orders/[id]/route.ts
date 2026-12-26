@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { orderStatusTokenMatches } from "@/lib/order-status-access";
 import { prisma } from "@/lib/prisma";
+import { askBank } from "@/lib/payment-ask-bank";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
@@ -15,7 +16,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     );
   }
   const { id } = await params;
-  const order = await prisma.wbOrder.findUnique({
+  const load = () => prisma.wbOrder.findUnique({
     where: { publicOrderId: id },
     select: {
       publicOrderId: true,
@@ -28,10 +29,11 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
       paymentAttempts: {
         orderBy: { createdAt: "desc" },
         take: 1,
-        select: { status: true, provider: true, paymentUrl: true },
+        select: { status: true, provider: true, paymentUrl: true, publicOrderId: true, paymentId: true, amountKopecks: true, createdAt: true },
       },
     },
   });
+  let order = await load();
   if (!order) return NextResponse.json({ error: "Order not found" }, { status: 404 });
 
   const session = await auth();
@@ -41,6 +43,12 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     // Do not reveal whether a predictable/public id exists.
     return NextResponse.json({ error: "Order not found" }, { status: 404 });
   }
+
+  // Страница опрашивает статус, когда покупатель вернулся из банка: уведомление могло не дойти.
+  const attempts = order.paymentAttempts
+    .filter((attempt) => attempt.provider === "TBANK")
+    .map((attempt) => ({ ...attempt, providerOrderId: attempt.publicOrderId }));
+  if (await askBank(attempts)) order = await load() ?? order;
 
   return NextResponse.json({
     orderId: order.publicOrderId,

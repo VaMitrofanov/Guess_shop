@@ -167,15 +167,13 @@ async function initializePayment(input: {
   });
   try {
     await prisma.$transaction(async (tx) => {
-      // Через ядро (13.12.2026): журнал и проверка перехода, запись без условия.
-      // Сюда приходят новый заказ и повтор оплаты — оба в AWAITING_PAYMENT.
+      // Сюда приходят новый заказ и повтор оплаты — оба в AWAITING_PAYMENT. Банк успел раньше — не трогаем.
       await moveOrder(tx as unknown as OrderMoveDb, {
         orderId: input.orderId,
         from: "AWAITING_PAYMENT",
         to: "PAYMENT_PENDING",
         actor: "client:site",
         reason: "ссылка на оплату T-Bank выдана",
-        cas: false,
       });
       await tx.orderEvent.create({
         data: {

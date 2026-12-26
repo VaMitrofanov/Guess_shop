@@ -32,7 +32,6 @@ import {
 } from "@/lib/purchase-guard";
 import { buildOrderProfitSnapshot } from "@/lib/order-profit";
 import { appendOrderAudit, buildRebuyData, buildRestoreToBuyoutData } from "@/lib/order-recovery";
-import { recordOrderStatusChange } from "@/lib/order-status-event";
 import { BUYOUT_EVENT_TYPES, buyoutFactsFromEvents, type BuyoutEventRow } from "@/lib/buyout-summary";
 import { loadSnapshotFocusMany, type SnapshotListOrder } from "../../../../../bots/shared/buyer-snapshot";
 import { closeManual, deliverCompletion, markManualPart, completionPending, queueCompletion } from "@/lib/order-completion";
@@ -57,6 +56,8 @@ import {
 } from "@/lib/order-gamepass-split";
 import { FLAG_META, ackFlags } from "../../../../../bots/shared/order-flags";
 import { moveOrder, planOrderMove } from "../../../../../bots/shared/order-status";
+import { ORDER_CHANGED_TEXT, putPassesOnOrder } from "../../../../../bots/shared/flows/order-passes";
+import { revertWebOrderBenefits } from "@/lib/web-order-benefits";
 import {
   TAB_SQL,
   buildTabWhere, isGamepassExportTab, loadGamepassExport, orderByForTab,
@@ -2016,6 +2017,8 @@ export async function POST(req: NextRequest) {
     });
     if (!rejected.moved)
       return NextResponse.json({ error: "Заказ уже перемещён другим администратором" }, { status: 409 });
+    // Не оплачен — бонус и скидка возвращаются покупателю, как при его собственной отмене.
+    if (unpaidDirect) await revertWebOrderBenefits(orderId, "CANCELLED_BY_MANAGER").catch((err) => console.error("[twa/orders] льготы не вернулись", orderId, err));
     cachedCounts = null;
     notifyOrderRejected(order.user, order.wbCode, rejectionReason, order.amount).catch(() => {});
     return NextResponse.json({ ok: true });
@@ -2329,6 +2332,8 @@ export async function POST(req: NextRequest) {
     const changes: string[] = [];
     /** ID пасса, который ставит эта правка — нужен следу «цена-стоп обойдён». */
     let attachedGamepassId: string | null = null;
+    /** Куда правка двигает заказ; `null` — статус прежний. */
+    let nextStatus: WbOrderStatus | null = null;
 
     if (body.amount !== undefined) {
       const amt = Number(body.amount);
@@ -2380,8 +2385,8 @@ export async function POST(req: NextRequest) {
         // Выкупленный заказ остаётся выкупленным: в очередь его возвращает
         // только «Перевыкуп» (с причиной и меткой «не дошло»).
         if (completedEdit) { /* статус не трогаем */ }
-        else if (!gpId) { data.status = "AWAITING_GAMEPASS"; data.pendingAt = null; }
-        else if (!order.gamepassUrl) { data.status = "PENDING"; data.pendingAt = new Date(); }
+        else if (!gpId) { nextStatus = "AWAITING_GAMEPASS"; data.pendingAt = null; }
+        else if (!order.gamepassUrl) { nextStatus = "PENDING"; data.pendingAt = new Date(); }
       }
     }
 
@@ -2431,7 +2436,15 @@ export async function POST(req: NextRequest) {
     const splitBlock = splitEditRefusal(splitParts, { amount: "amount" in data, gamepass: "gamepassUrl" in data });
     if (splitBlock) return NextResponse.json({ error: splitBlock, split: true }, { status: 409 });
 
-    await prisma.wbOrder.update({ where: { id: orderId }, data });
+    // Пишем в тот заказ, который админ видел: выкупили или сменили пасс — правка устарела.
+    const seen = { gamepassUrl: order.gamepassUrl };
+    const saved = nextStatus
+      ? (await moveOrder(prisma, {
+          orderId, from: order.status, to: nextStatus, actor: `admin:${actor.displayName}`, data, where: seen,
+          extra: { wbCode: order.wbCode, why: "edit-order", changes },
+        })).moved
+      : (await prisma.wbOrder.updateMany({ where: { id: orderId, status: order.status, ...seen }, data })).count === 1;
+    if (!saved) return NextResponse.json({ error: ORDER_CHANGED_TEXT }, { status: 409 });
     const stamp = new Date().toISOString().slice(0, 10);
     await appendAdminNote(orderId, `[EDIT ${stamp} от ${actor.displayName}] ${changes.join(", ")}`);
 
@@ -2456,14 +2469,8 @@ export async function POST(req: NextRequest) {
        очередь, а привязка из формы создания о ней сообщала. Два разных
        поведения на одно и то же действие — хуже любого из них. */
     let notified: string | null = null;
-    if (data.status === "PENDING" && data.gamepassUrl) {
+    if (nextStatus === "PENDING" && data.gamepassUrl) {
       notified = await notifyGamepassAttached(order.user, order.wbCode).catch(() => null);
-    }
-    if (data.status && data.status !== order.status) {
-      await recordOrderStatusChange({
-        orderId, from: order.status, to: String(data.status), actor: `admin:${actor.displayName}`,
-        extra: { wbCode: order.wbCode, why: "edit-order", changes },
-      });
     }
     cachedCounts = null;
     return NextResponse.json({ ok: true, changes, notified, note: noteAfter });
@@ -2606,8 +2613,9 @@ export async function POST(req: NextRequest) {
     const auditNote = `[GP-ATTACH ${now}] ${gamepassUrl} (вручную из TWA)`;
     const existingNote = order.adminNote ? order.adminNote + "\n" : "";
 
-    await moveOrder(prisma, {
+    const attached = await moveOrder(prisma, {
       orderId, from: order.status, to: "PENDING", actor: `admin:${actor.displayName}`,
+      where: { gamepassUrl: order.gamepassUrl },
       data: {
         gamepassUrl,
         pendingAt: order.status === "PENDING" ? order.pendingAt : new Date(),
@@ -2618,6 +2626,7 @@ export async function POST(req: NextRequest) {
       },
       extra: { wbCode: order.wbCode, why: "attach-gamepass" },
     });
+    if (!attached.moved) return NextResponse.json({ error: ORDER_CHANGED_TEXT }, { status: 409 });
     cachedCounts = null;
 
     // Дожидаемся реальной отправки: менеджер должен знать, дошло ли уведомление
@@ -2839,7 +2848,6 @@ export async function POST(req: NextRequest) {
 
     /* Шаг 4 — формируем заказ. Один пасс — путём `attach-gamepass`, набор —
        строками `WbOrderGamepass`, как `set-gamepass-split`. */
-    const headUrl = `https://www.roblox.com/game-pass/${outcome.created[0].gamePassId}`;
     const noteLine = (complete
       ? `[КЛЮЧ-АДМИН ${stamp}] ${actor.displayName}: создано и привязано ${checks.map((c) => `${c.gamepassId} (${c.price} R$)`).join(", ")}`
       : `[КЛЮЧ-АДМИН ${stamp}] ${actor.displayName}: создано ${outcome.created.length} из ${targets.length} ` +
@@ -2847,45 +2855,24 @@ export async function POST(req: NextRequest) {
       + (keyHeldReason ? ` · заказ заморожен, выкуп после разморозки` : "");
     const needsHands = checks.some(passNeedsHands);
 
-    const data: Record<string, unknown> = {
-      gamepassUrl: headUrl,
-      adminNote: appendOrderAudit(order.adminNote, noteLine),
-      // Ник подтверждён ключом: пассы созданы именно на этом аккаунте, и
-      // продавца выкуп сверяет по `robloxUsername`.
-      ...(order.robloxUsername ? {} : { robloxUsername: confirmed }),
-      ...(complete
-        ? {
-            status: "PENDING",
-            pendingAt: order.status === "PENDING" ? order.pendingAt : new Date(),
-            rejectionReason: null,
-            buyoutErrorCode: null,
-            adminId: null,
-          }
-        : {}),
-    };
-
-    if (complete && outcome.created.length > 1) {
-      await prisma.$transaction([
-        prisma.wbOrderGamepass.deleteMany({ where: { orderId } }),
-        prisma.wbOrderGamepass.createMany({
-          data: outcome.created.map((pass, index) => ({
-            orderId,
-            gamepassId: String(pass.gamePassId),
-            gamepassUrl: `https://www.roblox.com/game-pass/${pass.gamePassId}`,
-            amount: targets[index].amount,
-            position: index,
-          })),
-        }),
-        prisma.wbOrder.update({ where: { id: orderId }, data }),
-      ]);
-    } else {
-      await prisma.wbOrder.update({ where: { id: orderId }, data });
-    }
-    if (complete && order.status !== "PENDING") {
-      await recordOrderStatusChange({
-        orderId, from: order.status, to: "PENDING", actor: `admin:${actor.displayName}`,
-        extra: { wbCode: order.wbCode, why: "admin-key", created: outcome.created.length },
-      });
+    // Проверка и создание шли десятки секунд: выкупленный за это время заказ в очередь не вернётся.
+    const put = await putPassesOnOrder(prisma, {
+      order, partial: !complete,
+      passes: outcome.created.map((pass, index) => ({ gamepassId: pass.gamePassId, amount: targets[index].amount })),
+      data: {
+        adminNote: appendOrderAudit(order.adminNote, noteLine),
+        // Ник подтверждён ключом: пассы созданы именно на этом аккаунте, и
+        // продавца выкуп сверяет по `robloxUsername`.
+        ...(order.robloxUsername ? {} : { robloxUsername: confirmed }),
+      },
+      actor: `admin:${actor.displayName}`,
+      extra: { wbCode: order.wbCode, why: "admin-key", created: outcome.created.length },
+    });
+    if (!put) {
+      return NextResponse.json({
+        error: `${ORDER_CHANGED_TEXT} Пассы на аккаунте ${confirmed} созданы, но к заказу не привязаны: ${checks.map((c) => c.gamepassId).join(", ")}.`,
+        code: "order_changed",
+      }, { status: 409 });
     }
     cachedCounts = null;
 
@@ -3232,38 +3219,15 @@ export async function POST(req: NextRequest) {
       (unverified.length
         ? ` · БЕЗ ПРОВЕРКИ ${unverified.join(", ")} (${unverifiedReason}) — цену и продавца сверит выкуп`
         : "");
-    const splitMove = planOrderMove({
-      orderId, from: order.status, to: "PENDING", actor: `admin:${actor.displayName}`,
-      data: {
-        gamepassUrl: parts[0].gamepassUrl,
-        pendingAt: order.status === "PENDING" ? order.pendingAt : new Date(),
-        rejectionReason: null,
-        buyoutErrorCode: null,
-        adminNote: ((order.adminNote ? order.adminNote + "\n" : "") + line).slice(0, 2000),
-      },
+    // Легаси-поле `gamepassUrl` указывает на ТЕКУЩУЮ часть: очередь, поиск, уведомления и скрипт
+    // покупки видят ровно тот пасс, который покупается прямо сейчас.
+    const put = await putPassesOnOrder(prisma, {
+      order, passes: parts,
+      data: { adminNote: ((order.adminNote ? order.adminNote + "\n" : "") + line).slice(0, 2000) },
+      actor: `admin:${actor.displayName}`,
       extra: { wbCode: order.wbCode, why: "split-set", parts: parts.length },
     });
-
-    await prisma.$transaction([
-      prisma.wbOrderGamepass.deleteMany({ where: { orderId } }),
-      prisma.wbOrderGamepass.createMany({
-        data: parts.map((p) => ({
-          orderId,
-          gamepassId: p.gamepassId,
-          gamepassUrl: p.gamepassUrl,
-          amount: p.amount,
-          position: p.position,
-        })),
-      }),
-      // Легаси-поле продолжает указывать на ТЕКУЩУЮ часть. Так весь остальной
-      // код — очередь, поиск, уведомления, скрипт покупки — работает без правок
-      // и видит ровно тот пасс, который покупается прямо сейчас.
-      prisma.wbOrder.update({
-        where: { id: orderId },
-        data: splitMove.data,
-      }),
-      ...(splitMove.event ? [prisma.orderEvent.create(splitMove.event)] : []),
-    ]);
+    if (!put) return NextResponse.json({ error: ORDER_CHANGED_TEXT }, { status: 409 });
     cachedCounts = null;
 
     return NextResponse.json({
@@ -3305,21 +3269,19 @@ export async function POST(req: NextRequest) {
     const waitLine = backToWaiting ? `\n[ЖДЁМ-ПАСС ${stamp}] нужно: ${needPrice}` : "";
 
     const clearNote = ((order.adminNote ? order.adminNote + "\n" : "") + line + waitLine).slice(0, 2000);
-    const waitMove = backToWaiting
-      ? planOrderMove({
-          orderId, from: order.status, to: "AWAITING_GAMEPASS", actor: `admin:${actor.displayName}`,
-          data: { adminNote: clearNote, gamepassUrl: null, gamepassId: null, pendingAt: null, buyoutErrorCode: null },
-          extra: { wbCode: order.wbCode, why: "clear-split" },
-        })
-      : null;
-    await prisma.$transaction([
-      prisma.wbOrderGamepass.deleteMany({ where: { orderId } }),
-      prisma.wbOrder.update({
-        where: { id: orderId },
-        data: waitMove ? waitMove.data : { adminNote: clearNote },
-      }),
-      ...(waitMove?.event ? [prisma.orderEvent.create(waitMove.event)] : []),
-    ]);
+    const cleared = await prisma.$transaction(async (tx) => {
+      const seen = { gamepassUrl: order.gamepassUrl };
+      const ok = backToWaiting
+        ? (await moveOrder(tx, {
+            orderId, from: order.status, to: "AWAITING_GAMEPASS", actor: `admin:${actor.displayName}`, where: seen,
+            data: { adminNote: clearNote, gamepassUrl: null, gamepassId: null, pendingAt: null, buyoutErrorCode: null },
+            extra: { wbCode: order.wbCode, why: "clear-split" },
+          })).moved
+        : (await tx.wbOrder.updateMany({ where: { id: orderId, status: order.status, ...seen }, data: { adminNote: clearNote } })).count === 1;
+      if (ok) await tx.wbOrderGamepass.deleteMany({ where: { orderId } });
+      return ok;
+    });
+    if (!cleared) return NextResponse.json({ error: ORDER_CHANGED_TEXT }, { status: 409 });
     cachedCounts = null;
     return NextResponse.json({
       ok: true,

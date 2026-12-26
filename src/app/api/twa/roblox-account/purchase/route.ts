@@ -301,14 +301,12 @@ export async function POST(req: NextRequest) {
             { status: 409 },
           );
         if (buyerInfo.hasUnsafeBuyerPrice) {
-          // Через ядро (13.12.2026): журнал и проверка перехода, запись без условия.
           await moveOrder(prisma as unknown as OrderMoveDb, {
             orderId: linked.id,
             from: linked.status,
             to: "ERROR",
             actor: "worker:price-guard",
             reason: "региональная цена у покупателя — выкуп запрещён",
-            cas: false,
             data: { buyoutErrorCode: BUYOUT_ERROR_REGIONAL_PRICE },
           });
           return NextResponse.json(

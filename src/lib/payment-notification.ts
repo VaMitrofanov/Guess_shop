@@ -15,9 +15,10 @@ const ALLOWED: Record<PaymentAttemptStatus, PaymentAttemptStatus[]> = {
   INITIATED: ["AUTHORIZED", "CONFIRMED", "REJECTED", "CANCELED", "FAILED"],
   AUTHORIZED: ["CONFIRMED", "REJECTED", "CANCELED"],
   CONFIRMED: ["PARTIALLY_REFUNDED", "REFUNDED"],
-  REJECTED: [],
-  CANCELED: [],
-  FAILED: [],
+  // Банк подтвердил платёж, который мы считали закрытым: деньги пришли — принимаем.
+  REJECTED: ["CONFIRMED"],
+  CANCELED: ["CONFIRMED"],
+  FAILED: ["CONFIRMED"],
   PARTIALLY_REFUNDED: ["REFUNDED"],
   REFUNDED: [],
 };
@@ -29,6 +30,39 @@ export function notificationStatus(status: unknown) {
 export function paymentTransitionAllowed(from: PaymentAttemptStatus, to: PaymentAttemptStatus) {
   return from === to || ALLOWED[from].includes(to);
 }
+
+/**
+ * Что делать с новостью банка о платеже:
+ * • `apply` — следующий шаг, записываем;
+ * • `late` — этот шаг уже пройден. AUTHORIZED и CONFIRMED банк шлёт почти одновременно, порядок не
+ *   обещает, а непринятое повторяет сутки раз в час и месяц раз в день. Отвечаем «принято»;
+ * • `early` — возврат по оплате, о которой мы ещё не знаем: пусть банк повторит, оплата в пути.
+ */
+export function notificationVerdict(from: PaymentAttemptStatus, to: PaymentAttemptStatus): "apply" | "late" | "early" {
+  if (paymentTransitionAllowed(from, to)) return "apply";
+  const paid = from === "CONFIRMED" || from === "PARTIALLY_REFUNDED" || from === "REFUNDED";
+  return isRefundStatus(to) && !paid ? "early" : "late";
+}
+
+export function isRefundStatus(status: PaymentAttemptStatus): boolean {
+  return status === "PARTIALLY_REFUNDED" || status === "REFUNDED";
+}
+
+/** Новость о платеже: уведомление банка или его ответ на наш вопрос (`payment-ask-bank.ts`). */
+export type BankNews = {
+  providerOrderId: string;
+  paymentId: string;
+  amountKopecks: number;
+  status: PaymentAttemptStatus;
+  /** Статус словами банка — часть ключа от повторов, один и тот же для обоих путей. */
+  providerStatus: string;
+  eventHash: string;
+  source: "WEBHOOK" | "GET_STATE";
+};
+
+/** Ответ банку: 200 «OK» — принято, 503 — повторите, 409 — чужая сумма или чужой платёж. */
+export type BankReply = { status: number; body: string };
+export const BANK_OK: BankReply = { status: 200, body: "OK" };
 
 /**
  * A terminal payment state must also remove an unfulfilled order from every

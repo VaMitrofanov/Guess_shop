@@ -39,6 +39,7 @@ const tx = {
       const u = state.users[where.id];
       if (!u) return { count: 0 };
       if (where.balance?.gte !== undefined && u.balance < where.balance.gte) return { count: 0 };
+      if (where.reviewBonusGrantedAt && u.reviewBonusGrantedAt?.getTime() !== where.reviewBonusGrantedAt.getTime()) return { count: 0 };
       for (const [k, v] of Object.entries<any>(data)) {
         if (v && typeof v === "object" && "increment" in v) u[k] += v.increment;
         else u[k] = v;
@@ -69,13 +70,38 @@ jest.mock("../db", () => ({
   },
 }));
 
-import { applyBonusDeltaTx, revertOrderBenefits } from "../order-benefits";
+import { applyBonusDeltaTx, expireReviewBonus, revertOrderBenefits } from "../order-benefits";
 
 beforeEach(() => {
   state.orders = {};
   state.users = {};
   state.ledger = [];
   state.events = [];
+});
+
+describe("бонус за отзыв сгорел (27.12.2026)", () => {
+  const granted = new Date("2026-11-20T10:00:00Z");
+
+  it("баланс и журнал сходятся, отметка снята", async () => {
+    state.users.u1 = { id: "u1", balance: 250, reviewBonusGrantedAt: granted, reviewReminderLevel: 4 };
+    expect(await expireReviewBonus("u1", granted, 100)).toBe(100);
+    expect(state.users.u1).toMatchObject({ balance: 150, reviewBonusGrantedAt: null, reviewReminderLevel: 0 });
+    expect(state.ledger).toEqual([expect.objectContaining({ deltaRobux: -100, balanceAfter: 150, reason: "REVIEW_BONUS_EXPIRED" })]);
+  });
+
+  it("уже потратил — журнал пуст, сгорел ноль (и клиенту не пишем)", async () => {
+    state.users.u1 = { id: "u1", balance: 0, reviewBonusGrantedAt: granted };
+    expect(await expireReviewBonus("u1", granted, 100)).toBe(0);
+    expect(state.users.u1.reviewBonusGrantedAt).toBeNull();
+    expect(state.ledger).toHaveLength(0);
+  });
+
+  it("два прохода сразу — списываем один раз", async () => {
+    state.users.u1 = { id: "u1", balance: 200, reviewBonusGrantedAt: granted };
+    await expireReviewBonus("u1", granted, 100);
+    expect(await expireReviewBonus("u1", granted, 100)).toBe(0);
+    expect(state.users.u1.balance).toBe(100);
+  });
 });
 
 describe("applyBonusDeltaTx", () => {

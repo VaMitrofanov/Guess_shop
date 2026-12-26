@@ -156,17 +156,17 @@ describe("сторож литеральных списков статусов", 
   });
 });
 
-describe("moveOrder без условия на статус (13.12.2026)", () => {
-  it("cas: false — пишет по id, from идёт в журнал", async () => {
+describe("moveOrder пишет только в тот заказ, который прочитали (27.12.2026)", () => {
+  it("статус успел смениться — ни записи, ни журнала", async () => {
     const updates: Array<{ where: Record<string, unknown> }> = [];
-    const events: Array<{ data: { payload: Record<string, unknown> } }> = [];
+    const create = jest.fn();
     const db = {
-      wbOrder: { updateMany: async (a: { where: Record<string, unknown> }) => { updates.push(a); return { count: 1 }; } },
-      orderEvent: { create: async (a: { data: { payload: Record<string, unknown> } }) => { events.push(a); return {}; } },
+      wbOrder: { updateMany: async (a: { where: Record<string, unknown> }) => { updates.push(a); return { count: 0 }; } },
+      orderEvent: { create },
     };
-    const res = await moveOrder(db as never, { orderId: "o9", from: "AWAITING_PAYMENT", to: "PAYMENT_PENDING", actor: "admin:A", cas: false });
-    expect(res.moved).toBe(true);
-    expect(updates[0].where).toEqual({ id: "o9" });
-    expect(events[0].data.payload.from).toBe("AWAITING_PAYMENT");
+    const res = await moveOrder(db as never, { orderId: "o9", from: "AWAITING_PAYMENT", to: "PAYMENT_PENDING", actor: "admin:A" });
+    expect(res.moved).toBe(false);
+    expect(updates[0].where).toEqual({ id: "o9", status: "AWAITING_PAYMENT" });
+    expect(create).not.toHaveBeenCalled();
   });
 });

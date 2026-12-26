@@ -16,15 +16,20 @@
  * `--apply` НЕ меняет балансы: он только дописывает в журнал недостающую
  * историю, чтобы `SUM(deltaRobux) == balance`. Реальная компенсация клиенту —
  * решение владельца по итогам отчёта.
+ *
+ * Причина строки (27.12.2026): баланс меньше журнала — бонус за отзыв сгорел или
+ * потрачен мимо журнала, `REVIEW_BONUS_EXPIRED`; больше — начисление, которое не
+ * записали, `LEGACY_BALANCE_BACKFILL`. Клиентов с действующим бонусом не трогаем:
+ * их закроет сам крон.
+ *
+ * Прод: запускать в контейнере TG-бота — там есть DATABASE_URL и `pg`.
  */
-import { resolve, dirname } from "path";
-import { fileURLToPath } from "url";
-import dotenv from "dotenv";
 import pg from "pg";
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-dotenv.config({ path: resolve(__dirname, "../.env.local") });
-dotenv.config({ path: resolve(__dirname, "../.env") });
+if (!process.env.DATABASE_URL) {
+  const { default: dotenv } = await import("dotenv");
+  for (const file of ["../.env.local", "../.env"]) dotenv.config({ path: new URL(file, import.meta.url).pathname });
+}
 
 const APPLY = process.argv.includes("--apply");
 const sinceArg = process.argv.find((a) => a.startsWith("--since="));
@@ -42,6 +47,7 @@ const { rows } = await client.query(`
          COUNT(l.id)::int                      AS ledger_rows
   FROM "User" u
   LEFT JOIN "BonusLedger" l ON l."userId" = u.id
+  WHERE u."reviewBonusGrantedAt" IS NULL
   GROUP BY u.id
   HAVING u.balance <> COALESCE(SUM(l."deltaRobux"), 0)
   ORDER BY ABS(u.balance - COALESCE(SUM(l."deltaRobux"), 0)) DESC
@@ -73,12 +79,14 @@ if (APPLY && rows.length > 0) {
   for (const r of rows) {
     const drift = r.balance - r.ledger_sum;
     if (drift === 0) continue;
-    const key = `ledger-baseline:${r.id}`;
+    // Сумма журнала — часть ключа: повтор ничего не добавит, а новое расхождение запишется.
+    const key = `ledger-baseline:${r.id}:${r.ledger_sum}`;
     const res = await client.query(
       `INSERT INTO "BonusLedger" (id, "userId", "deltaRobux", "balanceAfter", reason, "idempotencyKey", metadata, "createdAt")
-       VALUES (gen_random_uuid()::text, $1, $2, $3, 'LEDGER_BASELINE', $4, $5, now())
+       VALUES (gen_random_uuid()::text, $1, $2, $3, $6, $4, $5, now() AT TIME ZONE 'UTC')
        ON CONFLICT ("idempotencyKey") DO NOTHING`,
-      [r.id, drift, r.balance, key, JSON.stringify({ source: "bonus-ledger-audit", ledgerSumBefore: r.ledger_sum })],
+      [r.id, drift, r.balance, key, JSON.stringify({ source: "bonus-ledger-audit", ledgerSumBefore: r.ledger_sum }),
+        drift < 0 ? "REVIEW_BONUS_EXPIRED" : "LEGACY_BALANCE_BACKFILL"],
     );
     written += res.rowCount ?? 0;
   }

@@ -93,9 +93,13 @@ describe("порядок шагов", () => {
 
   it("неполный набор в очередь выкупа не ставится", () => {
     expect(block).toContain("const complete = outcome.created.length === targets.length");
-    // `status: "PENDING"` стоит внутри ветки `complete`.
-    const statusAt = at('status: "PENDING"');
-    expect(block.slice(0, statusAt)).toContain("...(complete");
+    // Неполный набор ставит только пасс: статус не меняется (`order-passes.test.ts`).
+    expect(block.slice(at("putPassesOnOrder("))).toContain("partial: !complete");
+  });
+
+  it("заказ успели изменить, пока создавали пассы, — покупателю не пишем, админу говорим, какие пассы созданы", () => {
+    expect(at("if (!put)")).toBeLessThan(at("notifyGamepassCreatedForBuyer("));
+    expect(block).toContain("созданы, но к заказу не привязаны");
   });
 
   it("в ленте заказа видно, что ключ вводил менеджер", () => {
