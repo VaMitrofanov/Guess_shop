@@ -33,6 +33,7 @@ import { getGamepassDetails, getGamepassProductInfo } from "../roblox";
 import { resolveWbOrderSource } from "../wb-order-source";
 import type { BuyerStepClient } from "../buyer-step";
 import { FLOW, urlButton, type FlowPlatform, type FlowScreen, type FlowVia } from "./screen";
+import { exactCode } from "../search-keys";
 
 /** Сноска про сроки выкупа — одна на оба бота (отдельно от Pending). */
 export const BUYOUT_ETA_NOTE =
@@ -82,7 +83,8 @@ type TxError = Error & { isClaimed?: boolean; changed?: boolean; badSplit?: bool
  * изменений (двойные карточки J2XVS0); другой пасс — замена с меткой 🔁.
  */
 export async function commitGamepassOrder(db: PrismaClient, input: CommitInput): Promise<CommitResult> {
-  const { userId, wbCode, denomination, parts, creator } = input;
+  const { userId, denomination, parts, creator } = input;
+  const wbCode = exactCode(input.wbCode); // в заказ и в поиск — один и тот же вид
   const cleanLink = passLink(input.passId);
   const tag = `[${input.platform}]`;
   try {
@@ -92,7 +94,7 @@ export async function commitGamepassOrder(db: PrismaClient, input: CommitInput):
       if (!wbCode.startsWith("DIR-")) {
         const claimed = await t.wbCode.updateMany({
           where: {
-            code: { equals: wbCode, mode: "insensitive" },
+            code: wbCode,
             OR: [
               { status: "RESERVED", userId: null },
               { status: "RESERVED", userId },
@@ -105,7 +107,7 @@ export async function commitGamepassOrder(db: PrismaClient, input: CommitInput):
         console.log(`${tag} $transaction: wbCode.updateMany count=${claimed.count} for code=${wbCode}`);
         if (claimed.count === 0) {
           // Код уже за этим покупателем (повтор после сбоя) — можно дальше.
-          const existingCode = await t.wbCode.findFirst({ where: { code: { equals: wbCode, mode: "insensitive" } } });
+          const existingCode = await t.wbCode.findFirst({ where: { code: wbCode } });
           if (existingCode?.status === "REVOKED") throw changed();
           if (!existingCode || existingCode.userId !== userId) {
             throw Object.assign(new Error("Code already claimed"), { isClaimed: true });

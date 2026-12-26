@@ -35,6 +35,7 @@
  */
 
 import { holdByCode, releaseByCode } from "./order-hold";
+import { exactCode } from "./search-keys";
 
 /** Статус кода, при котором активация запрещена. */
 export const REVOKED_CODE_STATUS = "REVOKED" as const;
@@ -89,7 +90,7 @@ export async function codeActivationRefusal(db: any, code: string): Promise<stri
   if (!normalized) return null;
   try {
     const row = await db.wbCode.findFirst({
-      where: { code: { equals: normalized, mode: "insensitive" } },
+      where: { code: exactCode(normalized) },
       select: { status: true },
     });
     return isRevokedCode(row) ? REVOKED_CODE_REFUSAL : null;

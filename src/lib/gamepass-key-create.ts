@@ -24,6 +24,7 @@ import { auditGamepassAutocreated, type OrderAuditClient } from "@/lib/order-aud
 import { MAX_AUTO_PARTS } from "@/lib/gamepass-plan";
 import { recordKeyOutcome } from "../../bots/shared/key-outcomes";
 import { watchKeyRefusals } from "../../bots/shared/key-refusal-notice";
+import { exactCode } from "../../bots/shared/search-keys";
 
 /**
  * Сколько пассов создаём за раз — столько же частей умеет заказ
@@ -167,7 +168,7 @@ async function recordCreation(opts: {
 }): Promise<void> {
   const order = CODE_RE.test(opts.code)
     ? await prisma.wbOrder.findFirst({
-        where: { wbCode: { equals: opts.code, mode: "insensitive" } },
+        where: { wbCode: exactCode(opts.code) },
         orderBy: { createdAt: "desc" },
         select: { id: true, userId: true, adminNote: true },
       })

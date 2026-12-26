@@ -76,7 +76,7 @@ describe("watchKeyRefusals", () => {
     expect(JSON.stringify(extra)).toContain("startapp=RPYW7XB");
     // Ищем и по нику (без регистра), и по коду.
     const where = (db.robloxKeyOutcome.findMany as jest.Mock).mock.calls[0][0].where;
-    expect(where.OR).toEqual([{ nick: { equals: "Maca3456790", mode: "insensitive" } }, { code: "RPYW7XB" }]);
+    expect(where.OR).toEqual([{ nickLower: "maca3456790" }, { code: "RPYW7XB" }]);
   });
 
   it("удача и сбой Roblox базу не трогают", async () => {

@@ -14,7 +14,7 @@ export function rbxrubyBadge(r: FirstInLineOrder["rbxruby"]): { text: string; to
     : r.state === "manual" ? "accent"
     : "muted";
   const text = r.state === "skipped" ? `RBXRUBY · руками: ${r.why ?? ""}`.trim()
-    : r.state === "manual" ? "🖐 выкупает админ"
+    : r.state === "manual" ? `🖐 ${r.label}`
     : `RBXRUBY · ${r.label}`;
   return { text, tone, title: r.why ? `${r.label}: ${r.why}` : r.label };
 }

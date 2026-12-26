@@ -10,6 +10,7 @@
    ───────────────────────────────────────────────────────────────────────── */
 
 import type { Prisma, PrismaClient } from "@prisma/client";
+import { mskTime } from "./notify-format";
 import { BUYOUT_QUEUE_STATUSES, PROBLEM_ORDER_STATUSES } from "./order-status";
 
 const MANUAL_BUY_STATUSES = [...BUYOUT_QUEUE_STATUSES, ...PROBLEM_ORDER_STATUSES];
@@ -35,14 +36,22 @@ export async function rbxrubyOpenFor(db: Db, orderId: string): Promise<boolean> 
 export const BUY_LOCK_MS = 600_000;
 export const LOCK_FAILED = "Бронь не подтверждена. Не покупайте вручную до повторной проверки.";
 
+export type BuyLock = { by?: string; owner?: string; at: Date };
+
+/** Кто держит заказ, с какого времени и когда бронь снимется сама (27.12.2026). */
+export function buyLockText(lock: BuyLock): string {
+  const until = new Date(lock.at.getTime() + BUY_LOCK_MS);
+  return `Заказ уже выкупает ${lock.by ?? "другой администратор"} — с ${mskTime(lock.at)} МСК. Не покупайте повторно: бронь снимется в ${mskTime(until)}.`;
+}
+
 // Все каналы сначала захватывают один и тот же замок. Сеть остаётся вне транзакции.
-export async function buyLock(tx: Prisma.TransactionClient, orderId: string) {
+export async function buyLock(tx: Prisma.TransactionClient, orderId: string): Promise<BuyLock | null> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('buy:' || ${orderId}::text))`;
   const row = await tx.orderEvent.findFirst({
     where: { orderId, type: "MANUAL_BUY_LOCK", createdAt: { gte: new Date(Date.now() - BUY_LOCK_MS) } },
-    orderBy: { createdAt: "desc" }, select: { payload: true },
+    orderBy: { createdAt: "desc" }, select: { payload: true, createdAt: true },
   });
-  return row ? (row.payload ?? {}) as { by?: string; owner?: string } : null;
+  return row ? { ...((row.payload ?? {}) as { by?: string; owner?: string }), at: row.createdAt } : null;
 }
 
 export async function lockManualBuyBot(db: Pick<PrismaClient, "$transaction">, orderId: string, by: string, owner = by): Promise<string | null> {
@@ -50,7 +59,7 @@ export async function lockManualBuyBot(db: Pick<PrismaClient, "$transaction">, o
     return await db.$transaction(async tx => {
       const previous = await buyLock(tx, orderId);
       if (previous && (previous.owner ?? previous.by) !== owner) {
-        return `Выкуп уже ведёт ${previous.by ?? "другой администратор"}. Не покупайте повторно.`;
+        return buyLockText(previous);
       }
       if (await rbxrubyOpenFor(tx, orderId)) return RBXRUBY_BUSY_TEXT;
       const order = await tx.wbOrder.findUnique({ where: { id: orderId }, select: { status: true, heldAt: true } });

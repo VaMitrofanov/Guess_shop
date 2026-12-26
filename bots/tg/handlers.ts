@@ -194,6 +194,7 @@ import {
   pickRelevantLiveOrder,
   resolveWorkingOrder as resolveWorkingOrderIn,
 } from "../shared/active-order";
+import { exactCode, exactName } from "../shared/search-keys";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -1034,7 +1035,7 @@ export function registerStart(bot: Telegraf): void {
       // instead of the "уже активирован" dead-end.
       const greetOwnerIfPlaced = async (ownerId: string): Promise<boolean> => {
         const placedOrder = await db.wbOrder.findFirst({
-          where: { userId: ownerId, wbCode: { equals: code, mode: "insensitive" } },
+          where: { userId: ownerId, wbCode: exactCode(code) },
           orderBy: { createdAt: "desc" },
           select: { id: true, status: true },
         });
@@ -2992,7 +2993,7 @@ export function registerText(bot: Telegraf): void {
         // a 7-char Roblox nick must fall through to session recovery below.
         if (/^[A-Za-z0-9]{7}$/.test(text) && /[A-Za-z]/.test(text)) {
           const codeExists = await db.wbCode.findFirst({
-            where: { code: { equals: text.toUpperCase(), mode: "insensitive" } },
+            where: { code: exactCode(text) },
             select: { id: true },
           });
           if (codeExists) {
@@ -3271,7 +3272,7 @@ async function sendOrderSubGate(ctx: any, code: string, denomination: number, ro
 async function runGateNickSearch(bot: Telegraf, ctx: any, code: string, denomination: number): Promise<boolean> {
   try {
     const row = await db.wbCode.findFirst({
-      where: { code: { equals: code, mode: "insensitive" } },
+      where: { code: exactCode(code) },
       select: { robloxNick: true, selectedGamepassId: true },
     });
     if (!row || row.selectedGamepassId || !isGateNick(row.robloxNick)) return false;
@@ -4254,9 +4255,9 @@ async function handleAdminSearch(ctx: any, query: string) {
   if (!order) {
     const clean = query.trim().replace(/^@/, "");
     const buyerWhere: any[] = [
-      { user: { username: { equals: clean, mode: "insensitive" } } },
+      { user: { usernameLower: exactName(clean) } },
       { user: { name: { contains: clean, mode: "insensitive" } } },
-      { robloxUsername: { equals: clean, mode: "insensitive" } },
+      { robloxUsernameLower: exactName(clean) },
     ];
     if (digits.length >= 5) {
       buyerWhere.push({ user: { tgId: digits } }, { user: { vkId: digits } });
@@ -5459,8 +5460,8 @@ export function registerCallbacks(bot: Telegraf): void {
         const order = await db.wbOrder.findUnique({ where: { id: orderId } });
         if (!order) { await ctx.answerCbQuery("⚠️ Заказ не найден").catch(() => {}); return; }
         // 🤖 Скрипт — тот же ручной выкуп: у RBXRUBY — стоп, иначе бронь на 10 мин.
-        const scriptBusy = await lockManualBuyBot(db, orderId, `TG ${adminId}`);
-        if (scriptBusy) { await ctx.answerCbQuery("🤖 Выкупает RBXRUBY").catch(() => {}); await ctx.reply(scriptBusy); return; }
+        const scriptBusy = await lockManualBuyBot(db, orderId, ctx.from.first_name || `TG ${adminId}`, `TG ${adminId}`);
+        if (scriptBusy) { await ctx.answerCbQuery("Заказ уже выкупают").catch(() => {}); await ctx.reply(scriptBusy); return; }
 
         const gpMatch = order.gamepassUrl?.match(/game-pass(?:es)?\/(\d+)/);
         if (!gpMatch) { await ctx.answerCbQuery("⚠️ Нет ссылки на геймпасс").catch(() => {}); return; }
@@ -5560,9 +5561,9 @@ export function registerCallbacks(bot: Telegraf): void {
           return;
         }
         // 🤖 Заказ у RBXRUBY — донором не покупаем; иначе бронь от RBXRUBY на 10 мин.
-        const rbxBusy = await lockManualBuyBot(db, orderId, `TG ${adminId}`);
+        const rbxBusy = await lockManualBuyBot(db, orderId, ctx.from.first_name || `TG ${adminId}`, `TG ${adminId}`);
         if (rbxBusy) {
-          await ctx.answerCbQuery("🤖 Выкупает RBXRUBY").catch(() => {});
+          await ctx.answerCbQuery("Заказ уже выкупают").catch(() => {});
           await ctx.reply(rbxBusy);
           return;
         }

@@ -1,3 +1,4 @@
+import { exactName } from "./search-keys";
 /* ─────────────────────────────────────────────────────────────────────────────
    Обращения покупателя по заказу, который ещё не выкуплен (01.11.2026).
 
@@ -254,7 +255,7 @@ export async function findOrderByBuyerHints(db: Db, hints: BuyerHints): Promise<
     if (hints.nicks.length > 0) {
       const byNick = await db.wbOrder.findMany({
         where: {
-          OR: hints.nicks.map((nick) => ({ robloxUsername: { equals: nick, mode: "insensitive" } })),
+          OR: hints.nicks.map((nick) => ({ robloxUsernameLower: exactName(nick) })),
           isTest: false,
           createdAt: { gte: since },
           status: { notIn: ["REJECTED"] },

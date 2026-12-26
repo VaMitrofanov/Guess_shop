@@ -19,6 +19,7 @@ import { orderCardRoots } from "./order-thread";
 import { escapeHtml } from "./notify";
 import { identityLinesFor } from "./buyer-identity";
 import { codeCardName } from "./wb-question-templates";
+import { exactName } from "./search-keys";
 
 /**
  * Живая карточка DBS-заказа и нить вокруг неё.
@@ -287,7 +288,7 @@ async function relatedOrderLines(
       where: {
         isTest: order.isTest,
         id: { not: order.id },
-        buyerName: { equals: order.buyerName, mode: "insensitive" },
+        buyerNameLower: exactName(order.buyerName),
         denominationSnapshot: { not: null },
         ...(order.orderUid ? { NOT: { orderUid: order.orderUid } } : {}),
         wbCreatedAt: { gte: new Date(at.getTime() - SAME_BUYER_WINDOW_MS), lte: new Date(at.getTime() + SAME_BUYER_WINDOW_MS) },

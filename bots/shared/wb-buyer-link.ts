@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@prisma/client";
 import { wbSecretHmac } from "./wb-delivery-crypto";
+import { exactName } from "./search-keys";
 
 /**
  * Привязка DBS-заказа к настоящему покупателю.
@@ -61,13 +62,13 @@ export async function resolveBuyerUser(db: Db, raw: string) {
   const vkMatch = value.match(/(?:vk(?:\.com)?[:/]+(?:id)?)(\d{3,})/i);
   if (vkMatch) return db.user.findFirst({ where: { vkId: vkMatch[1] } });
   if (value.startsWith("@")) {
-    return db.user.findFirst({ where: { username: { equals: value.slice(1), mode: "insensitive" } } });
+    return db.user.findFirst({ where: { usernameLower: exactName(value.slice(1)) } });
   }
   if (/^\d{5,}$/.test(value)) {
     return (await db.user.findFirst({ where: { tgId: value } }))
       ?? (await db.user.findFirst({ where: { vkId: value } }));
   }
-  return db.user.findFirst({ where: { username: { equals: value, mode: "insensitive" } } });
+  return db.user.findFirst({ where: { usernameLower: exactName(value) } });
 }
 
 /**

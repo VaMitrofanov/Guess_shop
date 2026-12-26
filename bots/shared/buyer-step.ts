@@ -27,6 +27,7 @@ import { parseGamepassUrl } from "./gamepass-id";
 import { readPastedKey } from "./key-extract";
 import { parseExperienceRef } from "./roblox-owned-games";
 import { PLACE_HELP_EVENT } from "./no-place";
+import { exactCode } from "./search-keys";
 
 /* ── 1. Что прислал покупатель ─────────────────────────────────────────── */
 
@@ -339,7 +340,7 @@ async function orderIdFor(client: BuyerStepClient, ref: { orderId?: string; wbCo
   const code = ref.wbCode?.trim();
   if (!code) return null;
   const order = await client.wbOrder.findFirst({
-    where: { wbCode: { equals: code, mode: "insensitive" } },
+    where: { wbCode: exactCode(code) },
     orderBy: { createdAt: "desc" },
     select: { id: true },
   });

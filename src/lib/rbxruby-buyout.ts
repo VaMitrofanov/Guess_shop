@@ -17,7 +17,7 @@ import { buysByRate, summarizeRate, trackRate, type RateBucket, type RateStats, 
 import { sendAdminNotice } from "../../bots/shared/admin-notice";
 import type { AdminTopic } from "../../bots/shared/admin-route";
 import { queueAdminDigest } from "../../bots/shared/admin-digest";
-import { orderRef, type AdminNotice } from "../../bots/shared/notify-format";
+import { mskTime, orderRef, type AdminNotice } from "../../bots/shared/notify-format";
 import { loadSnapshotNoticeLine } from "../../bots/shared/buyer-snapshot";
 import { humanNoteLine, prependNote } from "../../bots/shared/order-hold";
 import {
@@ -1152,7 +1152,7 @@ export type RbxrubyOrderState =
   | { state: "failed"; label: string; extId: string; at: string; why: string }
   | { state: "skipped"; label: string; why: string }
   | { state: "next"; label: string }
-  | { state: "manual"; label: string; by?: string };
+  | { state: "manual"; label: string; by?: string; at: string };
 
 type Ev = { orderId: string; type: string; payload: unknown; createdAt: Date };
 
@@ -1171,7 +1171,10 @@ function stateFrom(events: Ev[], skipped: Map<string, string>, next: Set<string>
     return { state: "failed", label: `RBXRUBY: ${r.status === "Error" ? "ошибка" : "отменён"}`, extId: p.extId, at: res.createdAt.toISOString(), why: r.error?.message ?? r.error?.reason ?? String(r.status) };
   }
   const lock = mine.find((e) => e.type === MANUAL_BUY_LOCK && Date.now() - e.createdAt.getTime() < MANUAL_LOCK_MS);
-  if (lock) return { state: "manual", label: "выкупает админ", by: (lock.payload as { by?: string }).by };
+  if (lock) {
+    const by = (lock.payload as { by?: string }).by;
+    return { state: "manual", label: `выкупает ${by ?? "админ"} с ${mskTime(lock.createdAt)}`, by, at: lock.createdAt.toISOString() };
+  }
   const ex = mine.find((e) => e.type === RBXRUBY_EXCLUDE);
   if (ex) return { state: "excluded", label: "не отдавать", by: (ex.payload as { by?: string }).by };
   if (next.has(orderId)) return { state: "next", label: "следующий в RBXRUBY" };
@@ -1937,7 +1940,7 @@ export async function rbxrubyBoard(opts: { fresh?: boolean } = {}): Promise<Rbxr
   for (const r of extraRows) {
     const st = states[r.id];
     const plan: RbxrubyBoardPlan = st?.state === "open" ? { kind: "busy", why: `у RBXRUBY${st.part ? ` (${st.part})` : ""} — ищет продавца` }
-      : st?.state === "manual" ? { kind: "busy", why: `выкупает ${st.by ?? "админ"}` }
+      : st?.state === "manual" ? { kind: "busy", why: st.label }
       : r.status === "IN_PROGRESS" ? { kind: "busy", why: "в работе у админа" }
       : st?.state === "excluded" ? { kind: "manual", why: "стоит «не отдавать в RBXRUBY»" }
       : st?.state === "failed" ? { kind: "manual", why: st.why }

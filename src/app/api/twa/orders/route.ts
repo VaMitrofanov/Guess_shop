@@ -99,6 +99,7 @@ import { countQualifiedInvites } from "@/lib/codes/referral";
 import { keyCreateVerdict } from "../../../../../bots/shared/gamepass-create-messages";
 import { parkRobloxKey } from "../../../../../bots/shared/parked-key";
 import { MAX_KEY_LEN, looksLikeApiKey } from "../../../../../bots/shared/gamepass-autocreate";
+import { exactName } from "../../../../../bots/shared/search-keys";
 
 const VALID_STATUSES = ["AWAITING_PAYMENT", "PAYMENT_PENDING", "AWAITING_GAMEPASS", "PENDING", "IN_PROGRESS", "COMPLETED", "REJECTED", "ERROR"] as const;
 type OrderStatus = typeof VALID_STATUSES[number];
@@ -1078,7 +1079,7 @@ export async function POST(req: NextRequest) {
       const byNick = await prisma.wbOrder.findMany({
         where: {
           isTest: false,
-          robloxUsername: { equals: nickRaw, mode: "insensitive" },
+          robloxUsernameLower: exactName(nickRaw),
           status: { in: ["AWAITING_GAMEPASS", "PENDING", "IN_PROGRESS", "ERROR", "AWAITING_PAYMENT", "PAYMENT_PENDING"] },
         },
         orderBy: { createdAt: "desc" }, take: 5,
@@ -1356,11 +1357,11 @@ export async function POST(req: NextRequest) {
     if (nick.length < 3) return NextResponse.json({ users: [] });
     const select = { id: true, tgId: true, vkId: true, username: true, name: true, robloxUsername: true } as const;
     const byProfile = await prisma.user.findMany({
-      where: { robloxUsername: { equals: nick, mode: "insensitive" }, NOT: { tgId: "admin" } },
+      where: { robloxUsernameLower: exactName(nick), NOT: { tgId: "admin" } },
       select, take: 5, orderBy: { createdAt: "desc" },
     });
     const byOrders = await prisma.wbOrder.findMany({
-      where: { robloxUsername: { equals: nick, mode: "insensitive" }, isTest: false, user: { NOT: { tgId: "admin" } } },
+      where: { robloxUsernameLower: exactName(nick), isTest: false, user: { NOT: { tgId: "admin" } } },
       select: { createdAt: true, wbCode: true, user: { select } },
       orderBy: { createdAt: "desc" }, take: 10,
     });
@@ -2927,7 +2928,7 @@ export async function POST(req: NextRequest) {
     if (vk) target = await prisma.user.upsert({ where: { vkId: vk[1] }, create: { vkId: vk[1] }, update: {}, select: pick });
     else if (tg) target = await prisma.user.upsert({ where: { tgId: tg[1] }, create: { tgId: tg[1] }, update: {}, select: pick });
     else if (/^[A-Za-z0-9_]{4,32}$/.test(handle)) {
-      target = await prisma.user.findFirst({ where: { username: { equals: handle, mode: "insensitive" } }, select: pick });
+      target = await prisma.user.findFirst({ where: { usernameLower: exactName(handle) }, select: pick });
       if (!target) return NextResponse.json({ error: `@${handle} нет в базе — он ещё не писал боту. Введите tg:ID или vk:ID` }, { status: 404 });
     } else {
       return NextResponse.json({ error: "Укажите @ник Telegram, tg:ID или vk:ID" }, { status: 400 });

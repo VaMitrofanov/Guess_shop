@@ -1,6 +1,6 @@
 import { lockManualBuyBot, rbxrubyOpenFor, RBXRUBY_BUSY_TEXT } from "../rbxruby-guard";
 
-function db(events: Array<{ type: string; idempotencyKey?: string; payload?: unknown }>) {
+function db(events: Array<{ type: string; idempotencyKey?: string; payload?: unknown; createdAt?: Date }>) {
   const created: unknown[] = [];
   const client = {
     $executeRaw: jest.fn(),
@@ -37,8 +37,9 @@ describe("бот знает про RBXRUBY (29.11.2026)", () => {
 });
 
 it("одинаковые имена не дают право забрать чужую бронь", async () => {
-  const held = db([{ type: "MANUAL_BUY_LOCK", payload: { by: "Иван", owner: "TG 1" } }]);
-  expect(await lockManualBuyBot(held, "o", "Иван", "TG 2")).toContain("Иван");
+  const held = db([{ type: "MANUAL_BUY_LOCK", payload: { by: "Иван", owner: "TG 1" }, createdAt: new Date("2026-12-27T11:05:00Z") }]);
+  expect(await lockManualBuyBot(held, "o", "Иван", "TG 2"))
+    .toBe("Заказ уже выкупает Иван — с 14:05 МСК. Не покупайте повторно: бронь снимется в 14:15.");
   expect(held.created).toHaveLength(0);
   expect(await lockManualBuyBot(held, "o", "Иван", "TG 1")).toBeNull();
 });

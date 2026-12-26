@@ -1,29 +1,32 @@
-/**
- * Карточка WB с длинным номером (12.12.2026): nmId `1000code` — 2401144806,
- * больше int4, и запись заказа падала P2020 на каждом проходе синка.
- */
+/** Номера карточек WB длиннее int4: у `1000code` это 2401144806 (в базе `double precision` с 27.12.2026). */
 
 import { readFileSync } from "fs";
 import { join } from "path";
 
-import { fitsPgInt, storableNmId, storableNmIdOrNull } from "../wb-nmid";
+import { storableNmId, storableNmIdOrNull } from "../wb-nmid";
 import { cardKindOf, codeCardName } from "../wb-question-templates";
 import { toReviewRow } from "../wb-reviews-feed";
 
 describe("номер карточки в базу", () => {
-  it("int4 — как есть, длиннее — 0 / null", () => {
-    expect(fitsPgInt(1447864924)).toBe(true);
-    expect(fitsPgInt(2401144806)).toBe(false);
+  it("любой настоящий номер — как есть; пустой, дробный, отрицательный — 0 / null", () => {
     expect(storableNmId(1447864924)).toBe(1447864924);
-    expect(storableNmId(2401144806)).toBe(0);
-    expect(storableNmIdOrNull(2401144806)).toBeNull();
-    expect(storableNmIdOrNull(undefined)).toBeNull();
+    expect(storableNmId(2401144806)).toBe(2401144806);
+    expect(storableNmIdOrNull(2401144806)).toBe(2401144806);
+    for (const bad of [undefined, null, 0, -5, 1.5, Number.NaN, "2401144806", 2 ** 60]) {
+      expect(storableNmId(bad)).toBe(0);
+      expect(storableNmIdOrNull(bad)).toBeNull();
+    }
   });
 
-  it("отзыв на такую карточку пишется с nmId = null, а не роняет ленту", () => {
+  it("столбцы номера в схеме — Float: Int режет длинный номер, BigInt ломает JSON админки", () => {
+    const schema = readFileSync(join(__dirname, "../../../prisma/schema.prisma"), "utf8");
+    const types = [...schema.matchAll(/^\s+nmI[dD]\s+(\w+)/gm)].map((match) => match[1]);
+    expect(types).toEqual(["Float", "Float", "Float", "Float"]);
+  });
+
+  it("отзыв на такую карточку пишется с её номером", () => {
     const row = toReviewRow({ id: "f1", nmId: 2401144806, productValuation: 5, text: "Отлично", createdDate: "2026-12-12T00:00:00Z", userName: "Аня" });
-    expect(row).not.toBeNull();
-    expect(row?.nmId).toBeNull();
+    expect(row?.nmId).toBe(2401144806);
   });
 
   it("1000code — карточка кодов, как 800code: вопросы без тем про геймпасс", () => {
@@ -32,16 +35,10 @@ describe("номер карточки в базу", () => {
   });
 
   it("имя карточки кодов: по артикулу, без него — по номеру; у обычной карточки имени нет", () => {
-    // nmId у `1000code` в базе — 0, поэтому артикул важнее номера.
     expect(codeCardName({ nmId: 0, vendorCode: "1000code" })).toBe("1000code");
     expect(codeCardName({ nmId: 1447864924, vendorCode: null })).toBe("800code");
+    expect(codeCardName({ nmId: 2401144806, vendorCode: null })).toBe("1000code");
     expect(codeCardName({ nmId: 199, vendorCode: "robux-500" })).toBeNull();
     expect(codeCardName({})).toBeNull();
-  });
-
-  it("синк пишет заказ с безопасным nmId, а неотвеченный чат подписывает артикулом", () => {
-    const src = (name: string) => readFileSync(join(__dirname, "..", "wb-sync", name), "utf8");
-    expect(src("orders.ts")).toContain("const nmId = storableNmId(order.nmId);");
-    expect(src("chats.ts")).toContain("codeCardName(alert)");
   });
 });

@@ -17,6 +17,7 @@
    ───────────────────────────────────────────────────────────────────────── */
 
 import { NOT_FOREIGN_REVIEW } from "./buyout-gate";
+import { exactName } from "./search-keys";
 
 // Клиент Prisma у ботов и у сайта разный по типам — модуль принимает утиный.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -121,7 +122,7 @@ export async function identifyWbBuyer(db: Db, marketplaceOrderId: string): Promi
       where: {
         isTest: false,
         OR: [
-          ...refs.nicks.map((n) => ({ robloxUsername: { equals: n, mode: "insensitive" } })),
+          ...refs.nicks.map((n) => ({ robloxUsernameLower: exactName(n) })),
           ...(refs.passIds.length ? [{ gamepassId: { in: refs.passIds } }] : []),
         ],
       },
@@ -140,7 +141,7 @@ export async function identifyWbBuyer(db: Db, marketplaceOrderId: string): Promi
     const same = await db.wbMarketplaceOrder.findMany({
       where: {
         isTest: mo.isTest,
-        buyerName: { equals: mo.buyerName.trim(), mode: "insensitive" },
+        buyerNameLower: exactName(mo.buyerName),
         wbCodeId: { not: null },
         ...(mo.orderUid ? { NOT: { orderUid: mo.orderUid } } : { id: { not: mo.id } }),
       },
@@ -325,12 +326,12 @@ export async function whoIs(db: Db, query: string) {
   if (userIds.size === 0) {
     const [users, nickOrders, wbNamed] = await Promise.all([
       db.user.findMany({
-        where: { OR: [{ username: { equals: q, mode: "insensitive" } }, { robloxUsername: { equals: q, mode: "insensitive" } }, { name: { equals: q, mode: "insensitive" } }] },
+        where: { OR: [{ usernameLower: exactName(q) }, { robloxUsernameLower: exactName(q) }, { nameLower: exactName(q) }] },
         select: { id: true }, take: 5,
       }),
-      db.wbOrder.findMany({ where: { robloxUsername: { equals: q, mode: "insensitive" } }, select: { userId: true }, take: 5 }),
+      db.wbOrder.findMany({ where: { robloxUsernameLower: exactName(q) }, select: { userId: true }, take: 5 }),
       db.wbMarketplaceOrder.findMany({
-        where: { buyerName: { equals: q, mode: "insensitive" }, wbCodeId: { not: null } },
+        where: { buyerNameLower: exactName(q), wbCodeId: { not: null } },
         orderBy: { createdAt: "desc" }, take: 50, select: { wbCode: { select: { code: true } } },
       }),
     ]);

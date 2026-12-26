@@ -11,6 +11,7 @@
 import type { PrismaClient } from "@prisma/client";
 import { errText } from "../buyer-step";
 import { FLOW, urlButton, type FlowPlatform, type FlowScreen } from "./screen";
+import { exactCode } from "../search-keys";
 
 export type PreselectedPassDb = Pick<PrismaClient, "wbCode" | "wbOrder">;
 
@@ -23,7 +24,7 @@ export async function offerPreselectedPass(
   try {
     if (!code) return false;
     const wbCode = await db.wbCode.findFirst({
-      where: { code: { equals: code, mode: "insensitive" } },
+      where: { code: exactCode(code) },
       select: { selectedGamepassId: true },
     });
     const gpId = wbCode?.selectedGamepassId ? String(wbCode.selectedGamepassId) : "";
@@ -31,7 +32,7 @@ export async function offerPreselectedPass(
 
     // Заказ уже оформлен с сайта.
     const order = await db.wbOrder.findFirst({
-      where: { wbCode: { equals: code, mode: "insensitive" } },
+      where: { wbCode: exactCode(code) },
       select: { id: true, status: true },
     });
     if (order && order.status !== "AWAITING_GAMEPASS" && order.status !== "REJECTED") {

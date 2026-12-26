@@ -1,3 +1,4 @@
+import { exactName } from "./search-keys";
 /* ─────────────────────────────────────────────────────────────────────────────
    Контакты заказа: несколько аккаунтов на один заказ (17.11.2026).
 
@@ -232,8 +233,8 @@ export async function findOrdersByClues(db: Db, clues: OrderClues): Promise<Foun
       where: {
         createdAt: { gte: since },
         OR: clues.nicks.flatMap((n) => [
-          { robloxUsername: { equals: n, mode: "insensitive" } },
-          { probableNick: { equals: n, mode: "insensitive" } },
+          { robloxUsernameLower: exactName(n) },
+          { probableNickLower: exactName(n) },
         ]),
       },
       orderBy: { createdAt: "desc" }, take: 6, select: ORDER_SELECT,

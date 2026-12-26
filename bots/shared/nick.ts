@@ -17,6 +17,7 @@
  */
 import { db } from "./db";
 import { auditNickEntered, type OrderAuditClient } from "./order-audit";
+import { exactCode } from "./search-keys";
 
 const NICK_RE = /^[A-Za-z0-9_]{3,20}$/;
 
@@ -51,7 +52,7 @@ export async function noteProbableNick(opts: {
 
   try {
     const order = await db.wbOrder.findFirst({
-      where: { wbCode: { equals: code, mode: "insensitive" }, status: { not: "COMPLETED" } },
+      where: { wbCode: exactCode(code), status: { not: "COMPLETED" } },
       select: { id: true, robloxUsername: true, adminNote: true },
     });
     if (!order) return;

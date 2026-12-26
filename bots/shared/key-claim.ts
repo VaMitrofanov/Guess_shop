@@ -16,6 +16,7 @@
 
 import { randomUUID } from "node:crypto";
 import { BUYOUT_QUEUE_STATUSES, inGroup } from "./order-status";
+import { exactCode } from "./search-keys";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = any;
@@ -71,7 +72,7 @@ export async function keyAlreadyServed(db: Db, wbCode: string | null | undefined
   if (!wbCode?.trim()) return false;
   try {
     const order = await db.wbOrder.findFirst({
-      where: { wbCode: { equals: wbCode.trim(), mode: "insensitive" } },
+      where: { wbCode: exactCode(wbCode) },
       orderBy: { createdAt: "desc" },
       select: { id: true, status: true, gamepassUrl: true },
     });

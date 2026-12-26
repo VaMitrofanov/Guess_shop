@@ -187,6 +187,7 @@ import {
   orderPickerLabel,
   resolveWorkingOrder as resolveWorkingOrderIn,
 } from "../shared/active-order";
+import { exactCode } from "../shared/search-keys";
 
 // VK API instance injected from bot.ts to avoid circular import.
 let _vkApi: any = null;
@@ -916,7 +917,7 @@ const TG_CHANNEL_URL = "https://t.me/Roblox_Bank_Tg";
 async function runVkGateNickSearch(ctx: MessageContext, vkUserId: number, code: string, denomination: number): Promise<boolean> {
   try {
     const row = await db.wbCode.findFirst({
-      where: { code: { equals: code, mode: "insensitive" } },
+      where: { code: exactCode(code) },
       select: { robloxNick: true, selectedGamepassId: true },
     });
     const nick = row?.robloxNick;
@@ -952,7 +953,7 @@ async function sendVkSubPrompt(ctx: MessageContext, refCode: string | null, deno
   }
   // Ник со страницы кода — проверяем аккаунт ДО подписки (13.12.2026).
   const row = await db.wbCode.findFirst({
-    where: { code: { equals: refCode, mode: "insensitive" } },
+    where: { code: exactCode(refCode) },
     select: { robloxNick: true, selectedGamepassId: true },
   }).catch(() => null);
   const nick = row && !row.selectedGamepassId && typeof row.robloxNick === "string" && /^[A-Za-z0-9_]{3,20}$/.test(row.robloxNick)
@@ -2600,7 +2601,7 @@ async function handleRefActivation(
     // instead of the "уже активирован" dead-end.
     const greetOwnerIfPlaced = async (ownerId: string): Promise<boolean> => {
       const placedOrder = await db.wbOrder.findFirst({
-        where: { userId: ownerId, wbCode: { equals: code, mode: "insensitive" } },
+        where: { userId: ownerId, wbCode: exactCode(code) },
         orderBy: { createdAt: "desc" },
         select: { id: true, status: true },
       });
@@ -4966,7 +4967,7 @@ async function handleIdleMessage(
   const looksLikeWbCode = /^[A-Za-z0-9]{7}$/.test(trimmedIdle) && /[A-Za-z]/.test(trimmedIdle);
   if (looksLikeWbCode) {
     const preGateCode = await db.wbCode.findFirst({
-      where: { code: { equals: trimmedIdle.toUpperCase(), mode: "insensitive" } },
+      where: { code: exactCode(trimmedIdle) },
       select: { id: true },
     }).catch(() => null);
     if (preGateCode) {

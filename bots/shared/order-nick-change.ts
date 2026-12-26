@@ -19,6 +19,7 @@
 import { searchGamepassesByNick, type GamepassSearchOutcome } from "./gamepass-search";
 import { moveOrder, type OrderMoveDb } from "./order-status";
 import { passPriceFor } from "./wb-question-templates";
+import { exactCode } from "./search-keys";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = any;
@@ -64,7 +65,7 @@ export async function changeOrderNick(
   const nick = input.nick.trim().replace(/^@/, "");
   if (!ROBLOX_NICK_FORMAT.test(nick)) return { kind: "bad_nick" };
   const order = await db.wbOrder.findFirst({
-    where: { wbCode: { equals: input.wbCode.trim(), mode: "insensitive" } },
+    where: { wbCode: exactCode(input.wbCode) },
     select: { id: true, wbCode: true, status: true, amount: true, robloxUsername: true, gamepassUrl: true, gamepassId: true, adminNote: true, isDirectOrder: true },
   });
   if (!order) return { kind: "no_order" };

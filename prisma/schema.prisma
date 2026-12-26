@@ -23,9 +23,15 @@ model User {
   emailVerifiedAt         DateTime?
   password                String?
   name                    String?
+  /// Считает сама база: lower(…). Не писать. Точный поиск — по нему (`bots/shared/search-keys.ts`).
+  nameLower               String?             @default(dbgenerated())
   username                String?
+  /// Считает сама база: lower(…). Не писать. Точный поиск — по нему (`bots/shared/search-keys.ts`).
+  usernameLower           String?             @default(dbgenerated())
   image                   String?
   robloxUsername          String?
+  /// Считает сама база: lower(…). Не писать. Точный поиск — по нему (`bots/shared/search-keys.ts`).
+  robloxUsernameLower     String?             @default(dbgenerated())
   /// Public Roblox profile resolved server-side from robloxUsername. The ID is
   /// stable across Roblox username changes; these fields are a stale-safe cache,
   /// not proof that the visitor owns the Roblox account.
@@ -112,6 +118,9 @@ model User {
   updatedAt               DateTime            @updatedAt
 
   @@index([referredById])
+  @@index([nameLower])
+  @@index([usernameLower])
+  @@index([robloxUsernameLower])
 }
 
 /// Roblox identities known to one RobloxBank customer. ORDER_HISTORY means
@@ -497,6 +506,8 @@ model WbOrder {
   isTest                 Boolean           @default(false)
   paymentDetails         String?
   robloxUsername         String?
+  /// Считает сама база: lower(…). Не писать. Точный поиск — по нему (`bots/shared/search-keys.ts`).
+  robloxUsernameLower    String?           @default(dbgenerated())
   /// Free-text admin note (current status / problem) — admin-only, shown in the
   /// TWA order card. Never surfaced to the customer.
   adminNote              String?
@@ -564,6 +575,8 @@ model WbOrder {
   /// query it without parsing free text. Last confirmed-shape nick wins; NOT
   /// authoritative (never promoted to robloxUsername until the user confirms).
   probableNick           String?
+  /// Считает сама база: lower(…). Не писать. Точный поиск — по нему (`bots/shared/search-keys.ts`).
+  probableNickLower      String?           @default(dbgenerated())
   probableNickAt         DateTime?
   /// GP-watcher bookkeeping: throttle checks and dedup "gamepass found" pings.
   gpWatchLastCheckAt     DateTime?
@@ -593,6 +606,9 @@ model WbOrder {
   @@index([status, createdAt(sort: Desc)])
   // Identity-cluster numbering in /api/twa/orders + GP-by-nick search.
   @@index([robloxUsername])
+  // Точный поиск по нику без учёта регистра (27.12.2026).
+  @@index([robloxUsernameLower])
+  @@index([probableNickLower])
   // Per-user history (BossRobux + analytics).
   @@index([userId, createdAt(sort: Desc)])
   // Favorites filter — fast lookup of starred orders.
@@ -657,7 +673,7 @@ model RiskEvent {
   buyerName   String?
   /// Имя покупателя в нижнем регистре без лишних пробелов — ключ досье.
   buyerKey    String?
-  nmId        Int?
+  nmId        Float?
   amount      Int?
   stars       Int?
   starsBefore Int?
@@ -1163,7 +1179,8 @@ model PartnerImportRun {
 model WbProductCost {
   // @id creates PRIMARY KEY — automatically UNIQUE + indexed in PostgreSQL.
   // No separate @unique or @@index needed.
-  nmID          Int      @id
+  /// Float, а не Int: номера карточек больше int4 (см. WbMarketplaceOrder.nmId).
+  nmID          Float    @id
   vendorCode    String
   costPrice     Int      @default(0) // Purchase/production cost in RUB
   wbCommission  Float    @default(0.245) // WB commission rate (0–1), e.g. 0.245 = 24.5%
@@ -1224,7 +1241,8 @@ model WbMarketplaceOrder {
   rid                  String?                @unique
   orderUid             String?
   groupId              String?
-  nmId                 Int
+  /// Номер карточки WB. С 12.12.2026 бывает больше int4, поэтому Float: целые до 2^53 точно, в JS — обычное число.
+  nmId                 Float
   vendorCode           String?
   article              String?
   denominationSnapshot Int?
@@ -1236,6 +1254,8 @@ model WbMarketplaceOrder {
   /// Deliberately the only piece of buyer identity we store: no phone, no
   /// address, no full FIO. See docs/wb-dbs-delivery-plan.md §5.
   buyerName            String?
+  /// Считает сама база: lower(…). Не писать. Точный поиск — по нему (`bots/shared/search-keys.ts`).
+  buyerNameLower       String?                   @default(dbgenerated())
   deliveryFrom         DateTime?
   deliveryTo           DateTime?
   /// When Wildberries says the buyer placed the order. `firstSeenAt` is only
@@ -1304,6 +1324,7 @@ model WbMarketplaceOrder {
   @@index([wbStatus, updatedAt(sort: Desc)])
   @@index([chatState, gateState, updatedAt(sort: Desc)])
   @@index([nmId, createdAt(sort: Desc)])
+  @@index([buyerNameLower])
   @@index([isTest, deliveryTo])
 }
 
@@ -1434,11 +1455,14 @@ model RobloxKeyOutcome {
   /// ok / bad_scope / no_universe / … (код исхода)
   result    String
   nick      String?
+  /// Считает сама база: lower(…). Не писать. Точный поиск — по нему (`bots/shared/search-keys.ts`).
+  nickLower String?  @default(dbgenerated())
   /// Код заказа WB, если он известен.
   code      String?
   createdAt DateTime @default(now())
 
   @@index([createdAt])
+  @@index([nickLower])
 }
 
 /// Persistent pagination cursor and cross-process lease for DBS/chat sync.
@@ -1607,7 +1631,7 @@ model CodeOrder {
 model WbReview {
   /// id отзыва в WB.
   id          String   @id
-  nmId        Int?
+  nmId        Float?
   rating      Int
   text        String
   /// Первое слово имени покупателя или «Покупатель».

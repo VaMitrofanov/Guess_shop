@@ -26,6 +26,7 @@ import { gamepassDiagnosis, gamepassIdOf, orderProblemRu } from "../shared/suppo
 import { passPriceFor } from "../shared/wb-question-templates";
 import { codeClaimWindowLine } from "../shared/codes-claim-policy";
 import type { SupportChannel } from "../shared/pa-ai-support";
+import { exactCode } from "../shared/search-keys";
 
 export const SUPPORT_TOOLS: Anthropic.Tool[] = [
   {
@@ -82,7 +83,7 @@ async function orderByCode(code: string) {
   const c = normCode(code);
   if (!CODE_RE.test(c)) return null;
   return db.wbOrder.findFirst({
-    where: { wbCode: { equals: c, mode: "insensitive" } },
+    where: { wbCode: exactCode(c) },
     select: { id: true, wbCode: true, status: true, amount: true, robloxUsername: true },
   }).catch(() => null);
 }
@@ -108,7 +109,7 @@ export async function runSupportTool(name: string, input: Record<string, unknown
         if (!CODE_RE.test(raw)) return "Это не похоже на код WB (7 латинских букв/цифр). Попроси код с карточки или из раздела «Покупки» WB.";
         const found = await orderByCode(raw);
         if (!found) {
-          const card = await db.wbCode.findFirst({ where: { code: { equals: raw, mode: "insensitive" } }, select: { isUsed: true, status: true } }).catch(() => null);
+          const card = await db.wbCode.findFirst({ where: { code: exactCode(raw) }, select: { isUsed: true, status: true } }).catch(() => null);
           return card
             ? `Код ${raw} есть в базе, но ещё не активирован — заказа нет. Покупателю нужно активировать код по личной ссылке инструкции (robloxbank.ru/wb/, ввести код), затем прислать геймпасс.`
             : `Код ${raw} не найден ни среди заказов, ни среди карт. Возможно, опечатка (0/O, 1/I) — попроси перепроверить или прислать фото кода.`;
@@ -166,7 +167,7 @@ export async function runSupportTool(name: string, input: Record<string, unknown
         const c = normCode(String(input.code ?? ""));
         if (!CODE_RE.test(c)) return "Нужен код заказа из 7 символов.";
         const o = await db.wbOrder.findFirst({
-          where: { wbCode: { equals: c, mode: "insensitive" } },
+          where: { wbCode: exactCode(c) },
           select: { status: true, amount: true, createdAt: true, pendingAt: true, priorityAt: true, isDirectOrder: true, heldAt: true, heldReason: true, completedAt: true, gamepassId: true, robloxUsername: true, splitGamepasses: { select: { amount: true, purchasedAt: true } } },
         }).catch(() => null);
         if (!o) return "Заказ не найден — find_order.";
@@ -188,7 +189,7 @@ export async function runSupportTool(name: string, input: Record<string, unknown
       case "guide_link": {
         const c = normCode(String(input.code ?? ""));
         const o = await db.wbOrder.findFirst({
-          where: { wbCode: { equals: c, mode: "insensitive" } },
+          where: { wbCode: exactCode(c) },
           select: { wbCode: true, amount: true, isDirectOrder: true, robloxUsername: true, probableNick: true },
         }).catch(() => null);
         if (!o) return "Заказ не найден.";
@@ -202,7 +203,7 @@ export async function runSupportTool(name: string, input: Record<string, unknown
       case "mark_nag": {
         if (ctx.exam) return "(экзамен) Отметка была бы поставлена.";
         const c = normCode(String(input.code ?? ""));
-        const o = await db.wbOrder.findFirst({ where: { wbCode: { equals: c, mode: "insensitive" } }, select: { id: true, adminNote: true } }).catch(() => null);
+        const o = await db.wbOrder.findFirst({ where: { wbCode: exactCode(c) }, select: { id: true, adminNote: true } }).catch(() => null);
         if (!o) return "Заказ не найден.";
         const reason = String(input.reason ?? "").replace(/\s+/g, " ").slice(0, 200);
         const line = `🤬 воркер ${new Date().toISOString().slice(0, 16).replace("T", " ")}: ${reason}`;

@@ -13,6 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Свой код: типы, линтер, тесты, сборка. Красное здесь — регрессия, чинить до выкатки.
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -22,10 +23,32 @@ jobs:
         with:
           node-version: 22
           cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            bots/tg/package-lock.json
+            bots/vk/package-lock.json
       - run: npm ci
-      - run: npm audit
-      - run: npm audit --prefix bots/tg
-      - run: npm audit --prefix bots/vk
+      # Тесты и типы ботов берут библиотеки из их собственных папок.
+      - run: npm ci --prefix bots/tg
+      - run: npm ci --prefix bots/vk
       - run: npx prisma validate
       - run: npm run gates
       - run: npm run build
+
+  # Чужие библиотеки: новая уязвимость появляется без наших правок, поэтому только предупреждает.
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Известные уязвимости в библиотеках
+        run: |
+          failed=0
+          for dir in . bots/tg bots/vk; do
+            npm audit --omit=dev --prefix "$dir" || { echo "::warning::npm audit: $dir"; failed=1; }
+          done
+          exit $failed

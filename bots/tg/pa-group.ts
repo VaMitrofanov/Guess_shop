@@ -31,6 +31,7 @@ import { card, loadSettings, saveSettings, type PaTopic } from "./pa-ai";
 import { saveIdea } from "./ideas-worker";
 import { ADMIN_NOTIFY_STREAM, ADMIN_TOPICS, HOME_TOPIC_KEYS, TOPIC_HOME, loadAdminRoute, resetAdminRouteCache, saveTopicLook, type AdminTopic } from "../shared/admin-route";
 import { pendingPaymentDetails, pendingRejectionReason, pendingReviewRejectReason } from "./session";
+import { exactName } from "../shared/search-keys";
 
 /* ── Беседа уведомлений (14.11.2026) ────────────────────────────────────────
    Отдельная от этой: здесь разговоры админов и ИИ-воркера, там — только
@@ -303,7 +304,7 @@ async function orderInfo(code: string) {
         id: { not: o.id },
         OR: [
           ...(o.gamepassId ? [{ gamepassId: o.gamepassId }] : []),
-          ...(o.robloxUsername ? [{ robloxUsername: { equals: o.robloxUsername, mode: "insensitive" as const } }] : []),
+          ...(o.robloxUsername ? [{ robloxUsernameLower: exactName(o.robloxUsername) }] : []),
           { userId: o.userId },
         ],
       },
@@ -354,7 +355,7 @@ async function findOrders(query: string) {
       OR: [
         { robloxUsername: { contains: q, mode: "insensitive" } },
         { wbCode: { contains: q.toUpperCase() } },
-        { user: { username: { equals: q, mode: "insensitive" } } },
+        { user: { usernameLower: exactName(q) } },
         { user: { name: { contains: q, mode: "insensitive" } } },
       ],
     },
@@ -363,7 +364,7 @@ async function findOrders(query: string) {
     select: { wbCode: true, amount: true, status: true, createdAt: true, robloxUsername: true, heldAt: true, heldReason: true, user: { select: { name: true } } },
   });
   const dbs = await db.wbMarketplaceOrder.findMany({
-    where: { OR: [{ buyerName: { equals: q, mode: "insensitive" } }, { wbOrderId: q }] },
+    where: { OR: [{ buyerNameLower: exactName(q) }, { wbOrderId: q }] },
     orderBy: { createdAt: "desc" },
     take: 10,
     select: { wbOrderId: true, buyerName: true, createdAt: true, cancelledAt: true, wbCode: { select: { code: true } } },

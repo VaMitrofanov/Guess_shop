@@ -10,6 +10,9 @@ jest.mock("../wb-delivery-admin-notify", () => ({
   notifyDbsBuyerMessage: jest.fn(),
 }));
 
+jest.mock("../admin-notice", () => ({ ...jest.requireActual("../admin-notice"), sendAdminNotice: jest.fn() }));
+
+import { sendAdminNotice } from "../admin-notice";
 import { fetchBuyerChatEvents, fetchBuyerChats, sendBuyerChatMessage } from "../wb-delivery-api";
 import { notifyDbsChatEventSkipped } from "../wb-delivery-admin-notify";
 import { encryptWbSecret } from "../wb-delivery-crypto";
@@ -99,6 +102,24 @@ describe("строка заказа", () => {
     expect(data.wbStatus).toBe("canceled");
     expect(data).not.toHaveProperty("nmId");
     expect(data).not.toHaveProperty("rid");
+  });
+
+  it("номер карточки длиннее int4 пишем как есть, а карточка кодов не будит админов", async () => {
+    const upsert = jest.fn(async ({ create }) => ({ id: "row", ...create }));
+    const fresh = { wbMarketplaceOrder: { upsert }, wbMarketplaceEvent: { upsert: jest.fn() } } as never;
+    await upsertMarketplaceOrder(fresh, { ...order, nmId: 2401144806, article: "1000code" } as WbDbsOrder, cards, null);
+    expect(upsert.mock.calls[0][0].create).toMatchObject({ nmId: 2401144806, denominationSnapshot: null });
+    await upsertMarketplaceOrder(fresh, order, cards, null);
+    expect(sendAdminNotice).not.toHaveBeenCalled();
+  });
+
+  it("первый заказ с незнакомой карточки — один раз админам", async () => {
+    const fresh = { wbMarketplaceOrder: { upsert: jest.fn(async ({ create }) => ({ id: "row", ...create })) }, wbMarketplaceEvent: { upsert: jest.fn() } } as never;
+    const unknown = { ...order, nmId: 3_000_000_001, article: "robux-9000" } as WbDbsOrder;
+    await upsertMarketplaceOrder(fresh, unknown, cards, null);
+    await upsertMarketplaceOrder(fresh, { ...unknown, id: "101" } as WbDbsOrder, cards, null);
+    expect(sendAdminNotice).toHaveBeenCalledTimes(1);
+    expect((sendAdminNotice as jest.Mock).mock.calls[0][0].title).toBe("заказ с новой карточки");
   });
 
   it("даты и списки сравниваются по значению", () => {

@@ -10,6 +10,7 @@ import {
   type PlaceHelpClient,
 } from "../../../../../bots/shared/no-place-notice";
 import { showsPlaceHelp } from "../../../../../bots/shared/no-place";
+import { exactCode } from "../../../../../bots/shared/search-keys";
 
 /**
  * На сайте ключ упёрся в «нет игры» — страница показала инструкцию по плейсу
@@ -38,7 +39,7 @@ export async function POST(request: Request) {
   let denomination: number | null = null;
   if (code) {
     const wb = await prisma.wbCode.findFirst({
-      where: { code: { equals: code, mode: "insensitive" } },
+      where: { code: exactCode(code) },
       select: { denomination: true },
     }).catch(() => null);
     denomination = wb?.denomination ?? null;

@@ -55,17 +55,16 @@ function fakeDb(input: { codes?: Code[]; orders?: Order[]; purchased?: number } 
   const orders = (input.orders ?? []).map((o) => ({ ...o }));
   const parts: { orderId: string; gamepassId: string; amount: number }[] = [];
   const writes: string[] = [];
-  const eq = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
   const client = {
     wbCode: {
-      updateMany: async ({ where, data }: { where: { code: { equals: string }; OR: Record<string, unknown>[] }; data: Partial<Code> }) => {
-        const hit = codes.filter((c) => eq(c.code, where.code.equals) && where.OR.some((cond) =>
+      updateMany: async ({ where, data }: { where: { code: string; OR: Record<string, unknown>[] }; data: Partial<Code> }) => {
+        const hit = codes.filter((c) => c.code === where.code && where.OR.some((cond) =>
           Object.entries(cond).every(([k, v]) => (c as unknown as Record<string, unknown>)[k] === v)));
         hit.forEach((c) => Object.assign(c, data));
         if (hit.length) writes.push("code.claim");
         return { count: hit.length };
       },
-      findFirst: async ({ where }: { where: { code: { equals: string } } }) => codes.find((c) => eq(c.code, where.code.equals)) ?? null,
+      findFirst: async ({ where }: { where: { code: string } }) => codes.find((c) => c.code === where.code) ?? null,
       update: async ({ where, data }: { where: { id: string }; data: Partial<Code> }) => {
         const c = codes.find((x) => x.id === where.id)!;
         Object.assign(c, data);
@@ -131,12 +130,12 @@ beforeEach(() => {
 
 describe("транзакция приёма пасса", () => {
   it("новый заказ: код занят, заказ «К выкупу» с площадкой, ник и аудит", async () => {
-    const f = fakeDb({ codes: [{ id: "c1", code: "abc1234", userId: null, status: "AVAILABLE", isUsed: false }] });
-    const r = await commitGamepassOrder(f.db, BASE);
+    const f = fakeDb({ codes: [{ id: "c1", code: "ABC1234", userId: null, status: "AVAILABLE", isUsed: false }] });
+    const r = await commitGamepassOrder(f.db, { ...BASE, wbCode: "abc1234" }); // набрали строчными
     expect(r.kind).toBe("accepted");
     expect(f.writes).toEqual(["code.claim", "order.create:TG", "user.nick"]);
     expect(f.codes[0]).toMatchObject({ userId: "u1", isUsed: true, status: "CLAIMED" });
-    expect(f.orders[0]).toMatchObject({ status: "PENDING", gamepassUrl: PASS });
+    expect(f.orders[0]).toMatchObject({ wbCode: "ABC1234", status: "PENDING", gamepassUrl: PASS });
     expect(auditGamepassSubmitted).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ gamepassId: "555", creatorName: "Kid", price: 715 }));
     // Нового заказа не было «до» — журналу переходить не из чего.
     expect(moveMock).not.toHaveBeenCalled();

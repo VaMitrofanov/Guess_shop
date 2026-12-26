@@ -11,6 +11,7 @@ import { countPreviousOrders } from "../../../../../bots/shared/order-loyalty";
 import { REVOKED_CODE_REFUSAL, isRevokedCode } from "@/lib/wb-code-revocation";
 import { vkDialogLink } from "../../../../../bots/shared/vk-links";
 import { moveOrder, type OrderMoveDb } from "../../../../../bots/shared/order-status";
+import { exactCode } from "../../../../../bots/shared/search-keys";
 
 const NICK_RE = /^[A-Za-z0-9_]{3,20}$/;
 
@@ -71,7 +72,7 @@ export async function POST(request: Request) {
 
     // ── 1. Lookup the code (need denomination for the price check + card) ──────
     const wbCode = await prisma.wbCode.findFirst({
-      where: { code: { equals: rawCode, mode: "insensitive" } },
+      where: { code: exactCode(rawCode) },
       select: { id: true, isUsed: true, userId: true, denomination: true, status: true },
     });
     if (!wbCode) {
@@ -151,7 +152,7 @@ export async function POST(request: Request) {
     // ── 3. Promote the provisional order (transactional, idempotent) ──────────
     const result = await prisma.$transaction(async (tx) => {
       const order = await tx.wbOrder.findFirst({
-        where: { wbCode: { equals: rawCode, mode: "insensitive" } },
+        where: { wbCode: exactCode(rawCode) },
       });
       if (!order) {
         // Code claimed but no order row — let the bot handle it as fallback.

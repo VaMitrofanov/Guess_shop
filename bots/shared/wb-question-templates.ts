@@ -20,22 +20,20 @@ import { robuxWaitShort } from "./robux-wait";
 /** Как выдаётся товар карточки. Код — карта 800 R$ с кодом Roblox в чате. */
 export type CardKind = "gamepass" | "code";
 
-/** Карточки с выдачей кодом (остальные наши — пополнение через геймпасс). */
-// 1447864924 — 800code; 2401144806 — 1000code (владелец 12.12.2026: «это коды на вб»).
-const CODE_CARD_NM_IDS: ReadonlySet<number> = new Set([1447864924, 2401144806]);
+/** Карточки с выдачей кодом (владелец 12.12.2026: «это коды на вб»); остальные — пополнение через геймпасс. */
+const CODE_CARDS: ReadonlyMap<number, string> = new Map([[1447864924, "800code"], [2401144806, "1000code"]]);
 
 export function cardKindOf(nmId: number | null | undefined): CardKind {
-  return nmId && CODE_CARD_NM_IDS.has(nmId) ? "code" : "gamepass";
+  return nmId && CODE_CARDS.has(nmId) ? "code" : "gamepass";
 }
 
 /**
  * «800code», «1000code» — карточка кодов: заказ ведут руками, бот молчит
- * намеренно. `null` — обычная карточка. По артикулу — потому что nmId у
- * `1000code` не влезает в базу и записан нулём (12.12.2026).
+ * намеренно. `null` — обычная карточка. Сначала по артикулу, без него — по номеру.
  */
 export function codeCardName(order: { nmId?: number | null; vendorCode?: string | null }): string | null {
   if (/code$/i.test(order.vendorCode ?? "")) return order.vendorCode!;
-  return cardKindOf(order.nmId) === "code" ? "800code" : null;
+  return CODE_CARDS.get(order.nmId ?? 0) ?? null;
 }
 
 /** Номинал из названия карточки («Карта пополнения 500 Robux …»). */

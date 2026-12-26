@@ -26,6 +26,7 @@ import {
   rememberRobloxApiKey,
   type RobloxApiKeyClient,
 } from "./roblox-api-key-store";
+import { exactCode } from "./search-keys";
 
 /**
  * Сколько пассов создаём за раз — столько же частей умеет заказ. До 24.09.2026
@@ -161,7 +162,7 @@ export async function recordAutocreateTrace(
 
   const order = await db.wbOrder
     .findFirst({
-      where: { wbCode: { equals: opts.wbCode, mode: "insensitive" } },
+      where: { wbCode: exactCode(opts.wbCode) },
       orderBy: { createdAt: "desc" },
       select: { id: true, userId: true, adminNote: true },
     })

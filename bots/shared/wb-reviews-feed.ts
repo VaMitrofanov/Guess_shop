@@ -72,7 +72,6 @@ export function toReviewRow(feedback: RawWbFeedback): ReviewRow | null {
   if (!created || Number.isNaN(created.getTime())) return null;
   return {
     id: feedback.id,
-    // Не влезает в int4 (карточки с длинным номером, 12.12.2026) — null, а не P2020.
     nmId: storableNmIdOrNull(feedback.nmId ?? feedback.productDetails?.nmId ?? null),
     rating: feedback.productValuation,
     text: reviewText(feedback),

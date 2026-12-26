@@ -31,6 +31,7 @@ import { GAMEPASS_WRITE, UNIVERSE_WRITE } from "./key-scopes";
 import { keyResultLabel } from "./order-key-view";
 import { keyOriginWords, storedKeyOrigin } from "./key-origin";
 import { ORDER_AUDIT_TYPE } from "./order-audit";
+import { exactCode, exactName } from "./search-keys";
 
 export type SnapshotTone = "ok" | "warn" | "ours" | "none";
 export type SnapshotKey = "nick" | "account" | "game" | "pass" | "key" | "contact";
@@ -614,7 +615,7 @@ function parseAuditEvents(events: AuditRow[]): { nickEvents: SnapshotNickEvent[]
 export async function loadBuyerSnapshot(db: Db, ref: { code?: string | null; orderId?: string | null }, now = new Date()): Promise<BuyerSnapshot | null> {
   const where = ref.orderId
     ? { id: ref.orderId }
-    : ref.code ? { wbCode: { equals: ref.code.trim(), mode: "insensitive" } } : null;
+    : ref.code ? { wbCode: exactCode(ref.code) } : null;
   if (!where) return null;
   const order = await db.wbOrder.findFirst({
     where,
@@ -640,7 +641,7 @@ export async function loadBuyerSnapshot(db: Db, ref: { code?: string | null; ord
     }).catch(() => []),
     loadSnapshotKey(db, order.id, order.userId, nick),
     db.robloxKeyOutcome.findMany({
-      where: nick ? { OR: [{ code: order.wbCode }, { nick: { equals: nick, mode: "insensitive" } }] } : { code: order.wbCode },
+      where: nick ? { OR: [{ code: order.wbCode }, { nickLower: exactName(nick) }] } : { code: order.wbCode },
       orderBy: { createdAt: "desc" },
       take: 12,
       select: { via: true, result: true, createdAt: true },
@@ -758,7 +759,7 @@ export async function loadSnapshotFocusMany(db: Db, orders: SnapshotListOrder[],
           AS o(id text, code text, nick text)
         CROSS JOIN LATERAL (
           SELECT via, result, "createdAt", id FROM "RobloxKeyOutcome"
-          WHERE code = o.code OR lower(nick) = o.nick
+          WHERE code = o.code OR "nickLower" = o.nick
           ORDER BY "createdAt" DESC, id DESC LIMIT 12
         ) k
         ORDER BY o.id, k."createdAt" DESC, k.id DESC

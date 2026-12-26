@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { auditNickEntered, type OrderAuditClient } from "@/lib/order-audit";
+import { exactCode } from "../../bots/shared/search-keys";
 
 /**
  * Early Roblox-nick capture → order NOTES (web side; mirrors `bots/shared/nick.ts`).
@@ -40,7 +41,7 @@ export async function noteProbableNickByCode(
 
   try {
     const order = await prisma.wbOrder.findFirst({
-      where: { wbCode: { equals: code, mode: "insensitive" }, status: { not: "COMPLETED" } },
+      where: { wbCode: exactCode(code), status: { not: "COMPLETED" } },
       select: { id: true, robloxUsername: true, adminNote: true },
     });
     if (!order) return;

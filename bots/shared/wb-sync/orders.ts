@@ -22,7 +22,7 @@ import {
   wbProductVendorCandidates,
 } from "../wb-delivery-policy";
 import { codeCardName } from "../wb-question-templates";
-import { fitsPgInt, storableNmId } from "../wb-nmid";
+import { storableNmId } from "../wb-nmid";
 import { sendAdminNotice } from "../admin-notice";
 import { type WbCancellationOutcome, notifyDbsOrderCancelled } from "../wb-delivery-admin-notify";
 import { holdForProblem } from "../order-hold";
@@ -56,28 +56,22 @@ function orderAmounts(order: WbDbsOrder) {
 }
 
 /**
- * Карточка, чей nmId не влезает в базу (12.12.2026, `wb-nmid.ts`). Заказ
- * записываем с nmId = 0 и узнаём по артикулу — ровно как `800code`: без
- * номинала он ведётся вручную, бот в его чате молчит, а неотвеченный чат
- * приходит админам. Карточку кодов (`1000code`) — молча. Любая ДРУГАЯ такая
- * карточка может оказаться карточкой робуксов: один раз пишем админам, что
- * номинал для неё берётся только по артикулу.
+ * Первый заказ с карточки, которой мы не знаем: номинала нет, значит, бот его не ведёт. Один раз
+ * говорим админам. Карточки кодов (`800code`, `1000code`) без номинала намеренно — про них молчим.
  */
-const reportedBigNmIds = new Set<number>();
+const reportedCards = new Set<number | string>();
 
-function noteUnstorableNmId(order: WbDbsOrder): void {
-  if (fitsPgInt(order.nmId) || reportedBigNmIds.has(order.nmId)) return;
-  reportedBigNmIds.add(order.nmId);
-  const codes = Boolean(codeCardName({ nmId: order.nmId, vendorCode: order.article }));
-  console.warn(`[WbDbsSync] nmId=${order.nmId} (${order.article ?? "?"}) больше int4 — пишем заказ с nmId=0${codes ? ", карточка кодов: ведётся вручную, как 800code" : ""}`);
-  if (codes) return;
+function noteUnknownCard(order: WbDbsOrder): void {
+  const card = order.article ?? order.nmId;
+  if (reportedCards.has(card) || codeCardName({ nmId: order.nmId, vendorCode: order.article })) return;
+  reportedCards.add(card);
   void sendAdminNotice({
     marker: "action",
     zone: "WB",
-    title: "новая карточка с длинным номером",
+    title: "заказ с новой карточки",
     lines: [
       `nmId <code>${order.nmId}</code> · артикул <code>${escapeHtml(order.article ?? "?")}</code>`,
-      "Номер не влезает в базу: номинал её заказов берём только по артикулу. Придут без номинала — нужна миграция nmId → BigInt",
+      "Номинал для неё не задан, поэтому бот этот заказ не ведёт — выдача вручную",
     ],
   });
 }
@@ -116,9 +110,9 @@ export async function upsertMarketplaceOrder(
   dates?: { id: string; dDate: string | undefined; dTimeFrom: string | undefined; dTimeTo: string | undefined },
   source = "new",
 ) {
-  noteUnstorableNmId(order);
   const nmId = storableNmId(order.nmId);
   const product = productCardFor(cards, nmId, order.article);
+  if (!stored && !product?.denomination) noteUnknownCard(order);
   const window = deliveryWindow(dates);
   const amounts = orderAmounts(order);
   const now = new Date();

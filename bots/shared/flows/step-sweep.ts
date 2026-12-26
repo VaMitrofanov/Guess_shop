@@ -16,6 +16,7 @@
 import type { PrismaClient } from "@prisma/client";
 import { escapeHtml } from "../notify";
 import { FLOW, type FlowPlatform, type FlowScreen } from "./screen";
+import { exactCode } from "../search-keys";
 
 export type StepSweep = "valid" | "cleared" | "replied";
 
@@ -77,7 +78,7 @@ export async function sweepStaleStep(db: PrismaClient, ch: StepSweepChannel, wbC
   // Действующий код WB не глотаем — пусть активируется штатно.
   if (/^[A-Za-z0-9]{7}$/.test(text) && /[A-Za-z]/.test(text)) {
     const codeExists = await db.wbCode.findFirst({
-      where: { code: { equals: text.toUpperCase(), mode: "insensitive" } },
+      where: { code: exactCode(text) },
       select: { id: true },
     }).catch(() => null);
     if (codeExists) return "cleared";

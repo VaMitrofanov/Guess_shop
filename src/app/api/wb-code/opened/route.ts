@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { GUIDE_OPENED_EVENT } from "@/lib/buyer-journey";
 import { KEY_FORM_STAGE, KEY_STEP_VIEWED_EVENT } from "../../../../../bots/shared/key-origin";
+import { exactCode } from "../../../../../bots/shared/search-keys";
 
 /**
  * Покупатель открыл свою личную ссылку на инструкцию (28.10.2026).
@@ -41,7 +42,7 @@ export async function POST(request: Request) {
 
   try {
     const order = await prisma.wbOrder.findFirst({
-      where: { wbCode: { equals: code, mode: "insensitive" }, status: { notIn: ["COMPLETED", "REJECTED"] } },
+      where: { wbCode: exactCode(code), status: { notIn: ["COMPLETED", "REJECTED"] } },
       orderBy: { createdAt: "desc" },
       select: { id: true },
     });

@@ -6,6 +6,7 @@ import { rateLimit, clientIp } from "@/lib/rate-limit";
 import { REVOKED_CODE_REFUSAL, isRevokedCode } from "@/lib/wb-code-revocation";
 import { noteProbableNickByCode } from "@/lib/capture-nick";
 import { parseWbActivationCode } from "../../../../bots/shared/wb-activation-code";
+import { exactCode } from "../../../../bots/shared/search-keys";
 
 /** Ник Roblox со страницы кода (необязательный, 11.12.2026). */
 const GATE_NICK_RE = /^[A-Za-z0-9_]{3,20}$/;
@@ -55,7 +56,7 @@ export async function POST(request: Request) {
     // ── 1. Atomic lookup + reservation in a single transaction ────────
     const txResult = await db.$transaction(async (tx: any) => {
       const wbCode = await tx.wbCode.findFirst({
-        where: { code: { equals: rawCode, mode: "insensitive" } },
+        where: { code: exactCode(rawCode) },
       });
 
       if (!wbCode) {

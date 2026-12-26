@@ -14,6 +14,7 @@ import { pastedKeyOrRaw } from "../../../../../bots/shared/key-extract";
 import { parseExperienceRef } from "../../../../../bots/shared/roblox-owned-games";
 import { apiKeyOwnerId, isOrderNick } from "../../../../../bots/shared/api-key-owner";
 import { getRobloxUserById } from "@/lib/roblox";
+import { exactCode } from "../../../../../bots/shared/search-keys";
 
 /**
  * Создание геймпасса по ключу покупателя (инструкция V2, шаг «вставь ключ»).
@@ -66,7 +67,7 @@ async function orderOwnerId(code: string): Promise<string | null> {
   if (!CODE_RE.test(code)) return null;
   const order = await prisma.wbOrder
     .findFirst({
-      where: { wbCode: { equals: code, mode: "insensitive" } },
+      where: { wbCode: exactCode(code) },
       orderBy: { createdAt: "desc" },
       select: { userId: true },
     })

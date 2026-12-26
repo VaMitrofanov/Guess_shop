@@ -48,6 +48,7 @@ import { passUrl, putPassesOnOrder } from "./flows/order-passes";
 import { notifyBuyerViaWbChat } from "./wb-chat-notify";
 import { wbChatSafeText } from "./wb-gate-link";
 import { vkDialogLink } from "./vk-links";
+import { exactCode } from "./search-keys";
 
 /**
  * Ссылки на пасс: самый надёжный признак, ищем в любом месте строки.
@@ -203,7 +204,7 @@ export async function tryAttachGamepassFromChat(db: ChatGamepassDb, input: Attac
 
   const order = await db.wbOrder
     .findFirst({
-      where: { wbCode: { equals: input.wbCode, mode: "insensitive" } },
+      where: { wbCode: exactCode(input.wbCode) },
       orderBy: { createdAt: "desc" },
       select: {
         id: true, amount: true, status: true, platform: true, orderSource: true,
@@ -278,7 +279,7 @@ async function attachOneFromChat(db: ChatGamepassDb, input: AttachInput, order: 
 
   await db.wbCode
     .updateMany({
-      where: { code: { equals: order.wbCode, mode: "insensitive" }, isUsed: false },
+      where: { code: exactCode(order.wbCode), isUsed: false },
       data: { isUsed: true, usedAt: new Date(), status: "CLAIMED" },
     })
     .catch(() => {});
@@ -582,7 +583,7 @@ export async function attachGamepassFromSupport(
   if (updated.count !== 1) return { kind: "skipped", why: "race" };
 
   await db.wbCode.updateMany({
-    where: { code: { equals: order.wbCode, mode: "insensitive" }, isUsed: false },
+    where: { code: exactCode(order.wbCode), isUsed: false },
     data: { isUsed: true, usedAt: new Date(), status: "CLAIMED" },
   }).catch(() => {});
   void auditGamepassSubmitted(db as unknown as OrderAuditClient, {
@@ -698,7 +699,7 @@ export async function commitSplitSet(db: any, order: ChatOrderRow, next: SplitPa
   }).catch((e: unknown) => { console.warn("[split-collect]", e instanceof Error ? e.message : e); return false; });
   if (!done) return null;
   await db.wbCode.updateMany({
-    where: { code: { equals: order.wbCode, mode: "insensitive" }, isUsed: false },
+    where: { code: exactCode(order.wbCode), isUsed: false },
     data: { isUsed: true, usedAt: new Date(), status: "CLAIMED" },
   }).catch(() => {});
   for (const p of next) {

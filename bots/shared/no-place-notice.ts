@@ -8,6 +8,7 @@ import { UNIVERSE_WRITE } from "./key-scopes";
 import { orderRef, type AdminNotice } from "./notify-format";
 import { escapeHtml } from "./notify";
 import { PLACE_HELP_EVENT } from "./no-place";
+import { exactCode } from "./search-keys";
 
 interface PlaceHelpShown {
   via: "tg-bot" | "vk-bot" | "site";
@@ -55,7 +56,7 @@ export async function recordPlaceHelp(client: PlaceHelpClient, a: PlaceHelpShown
   if (!code) return;
   try {
     const order = await client.wbOrder.findFirst({
-      where: { wbCode: { equals: code, mode: "insensitive" } },
+      where: { wbCode: exactCode(code) },
       orderBy: { createdAt: "desc" },
       select: { id: true },
     });

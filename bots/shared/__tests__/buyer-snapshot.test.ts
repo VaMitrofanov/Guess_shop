@@ -362,7 +362,7 @@ describe("loadSnapshotFocusMany — строки списка одной вол�
     expect(db.robloxApiKey.findMany).toHaveBeenCalledTimes(1);
     expect(db.$queryRaw).toHaveBeenCalledTimes(1);
     const [chunks, rows] = (db.$queryRaw as jest.Mock).mock.calls[0];
-    expect(chunks.join("?")).toMatch(/LATERAL[\s\S]*lower\(nick\) = o.nick[\s\S]*LIMIT 12/);
+    expect(chunks.join("?")).toMatch(/LATERAL[\s\S]*"nickLower" = o.nick[\s\S]*LIMIT 12/);
     expect(JSON.parse(rows)).toEqual([
       { id: "o1", code: "QK7T2LM", nick: "kira_mur" },
       { id: "o2", code: "ZZZ0000", nick: null },

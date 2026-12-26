@@ -20,6 +20,7 @@ import { classifyQuestion, type QuestionReply } from "./wb-question-templates";
 import { fetchUnansweredQuestions, replyToQuestion, type WbQuestion } from "./wb-delivery-api";
 import { notifyWbQuestion } from "./wb-delivery-admin-notify";
 import { buyerKeyOf, recordRiskEvents, type RiskEventInput } from "./risk-events";
+import { exactName } from "./search-keys";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = any;
@@ -70,7 +71,7 @@ async function likelyOrders(db: Db, q: WbQuestion, now: Date) {
     where: {
       isTest: false,
       nmId,
-      buyerName: { equals: name, mode: "insensitive" },
+      buyerNameLower: exactName(name),
       createdAt: { gte: new Date(now.getTime() - CANDIDATE_WINDOW_DAYS * 86_400_000) },
     },
     select: {

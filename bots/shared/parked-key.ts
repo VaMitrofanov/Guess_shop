@@ -39,6 +39,7 @@ import { decryptWbSecret, wbSecretHmac } from "./wb-delivery-crypto";
 import { heldOrderBuyerText, isOrderHeld } from "./held-order-notice";
 import { CODE_VIAS } from "./order-contacts";
 import { isMoneyBackHold } from "./order-hold";
+import { exactCode } from "./search-keys";
 
 /** Строка в заметку заказа (как `appendOrderAudit` веба: свежие строки внизу). */
 function appendNote(note: string | null | undefined, line: string): string {
@@ -113,7 +114,7 @@ export async function parkRobloxKey(
     }
     const order = input.wbCode
       ? await db.wbOrder.findFirst({
-          where: { wbCode: { equals: input.wbCode, mode: "insensitive" } },
+          where: { wbCode: exactCode(input.wbCode) },
           select: { id: true, userId: true },
         })
       : null;

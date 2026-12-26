@@ -1,3 +1,4 @@
+import { exactCode } from "./search-keys";
 /**
  * Аудит заказа: что покупатель на самом деле прислал и когда.
  *
@@ -68,7 +69,7 @@ async function resolveOrderId(
   // Заказ ищем по коду БЕЗ фильтра по статусу: спор чаще всего разбирают уже
   // по выполненному заказу, и запись о вводе ника нужна именно там.
   const order = await client.wbOrder.findFirst({
-    where: { wbCode: { equals: code, mode: "insensitive" } },
+    where: { wbCode: exactCode(code) },
     orderBy: { createdAt: "desc" },
     select: { id: true },
   });

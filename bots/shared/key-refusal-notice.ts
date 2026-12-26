@@ -18,6 +18,7 @@ import { orderRef, type AdminNotice } from "./notify-format";
 import { keyResultLabel } from "./order-key-view";
 import type { KeyOutcomeVia } from "./key-outcomes";
 import { loadSnapshotNoticeLine } from "./buyer-snapshot";
+import { exactName } from "./search-keys";
 
 /** На каком одинаковом отказе подряд зовём человека. */
 export const KEY_REFUSAL_STREAK = 3;
@@ -97,7 +98,7 @@ export async function watchKeyRefusals(
     const nick = entry.nick?.trim() || null;
     const code = entry.code?.trim() || null;
     const who: Array<Record<string, unknown>> = [];
-    if (nick) who.push({ nick: { equals: nick, mode: "insensitive" } });
+    if (nick) who.push({ nickLower: exactName(nick) });
     if (code) who.push({ code });
     if (who.length === 0) return false;
     const since = new Date((opts.now ?? new Date()).getTime() - WINDOW_MS);

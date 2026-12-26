@@ -723,8 +723,21 @@ payload и тексты ошибок не сохраняются. Client endpoin
 - `RobloxKeyOutcome` (`via`, `result`, `nick`, `code`, `createdAt`) — исход каждой попытки ключа,
   только insert. Старые счётчики — JSON в `WbSyncCursor` (`key-outcomes`), с 12.12 не растут;
   `/key_stats` складывает оба источника.
-- Колонки `nmId` (`WbMarketplaceOrder`, отзывы и др.) — `int4`. Карточка `1000code` имеет nmId
-  2 401 144 806 > 2 147 483 647: запись падала с `P2020` и останавливала шаг завершённых заказов
-  DBS. Сейчас такой номер пишется как `0` (`bots/shared/wb-nmid.ts`), отзывы — `null`; новая
-  некодовая карточка с длинным номером шлёт алерт. Правильное решение — миграция колонок в
-  `bigint` (не сделана).
+- Столбцы `nmId` (`WbMarketplaceOrder`, `WbReview`, `RiskEvent`, `WbProductCost.nmID`) — `double precision`,
+  в Prisma `Float` (миграция `20261227_exact_search_and_wide_nmid`). У карточки `1000code` номер 2 401 144 806,
+  в `int4` он не влезал и до 27.12.2026 писался нулём. `Float`, а не `BigInt`: целые до 2^53 хранятся
+  точно, а в JS остаётся обычное число — `bigint` не проходит в JSON-ответы админки.
+
+## Точный поиск: коды, ники, имена (27.12.2026)
+
+`{ equals, mode: "insensitive" }` в Prisma — это `ILIKE`: индекс не работает, а `_` и `%` в строке значат
+«любой символ». Ник с `_` у нас у каждого третьего. Поэтому точное совпадение ищем только так:
+
+- **Код** (`WbCode.code`, `WbOrder.wbCode`) в базе всегда в верхнем регистре: `where: { wbCode: exactCode(code) }`.
+- **Ник и имя** — по столбцу `…Lower`, который считает сама база (`GENERATED ALWAYS AS (lower(…)) STORED`,
+  с индексом): `WbOrder.robloxUsernameLower`, `probableNickLower`; `User.nameLower`, `usernameLower`,
+  `robloxUsernameLower`; `WbMarketplaceOrder.buyerNameLower`; `RobloxKeyOutcome.nickLower`. Пример:
+  `where: { robloxUsernameLower: exactName(nick) }`. Писать в эти столбцы нельзя — база откажет.
+
+Обе функции — `bots/shared/search-keys.ts`, новое «без регистра» ловит `src/__tests__/exact-search.test.ts`.
+Поиск по части слова (`contains`) остался прежним: он только в строках поиска админки.
