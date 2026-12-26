@@ -28,7 +28,7 @@
 
 | Группа | Статусы |
 |---|---|
-| Живой (`ACTIVE_ORDER_STATUSES`) | всё, кроме COMPLETED и REJECTED |
+| Живой (`ACTIVE_ORDER_STATUSES`) | AWAITING_GAMEPASS, PENDING, IN_PROGRESS, AWAITING_PAYMENT, PAYMENT_PENDING |
 | Можно менять пасс (`CHANGEABLE_ORDER_STATUSES`) | до выкупа и после отказа |
 | Не оплачен (`UNPAID_ORDER_STATUSES`) | AWAITING_PAYMENT, PAYMENT_PENDING |
 | Очередь выкупа (`BUYOUT_QUEUE_STATUSES`) | PENDING, IN_PROGRESS |
@@ -102,6 +102,11 @@ PENDING/REJECTED/ERROR; PENDING ↔ IN_PROGRESS ↔ ERROR, любой из ни�
 - 129 литеральных списков статусов в 49 файлах — переводить на группы по мере правки файла.
 
 ## Повторная доставка результата
+
+Ручная бронь допускает очередь выкупа и проблемные заказы из групп `order-status.ts`.
+При проверке отправки поставщику тест `rbxruby-catcher.test.ts` моделирует повторное
+чтение пасса внутри транзакции. Если пасс уже заменили, отправки и события
+`RBXRUBY_SUBMIT` быть не должно.
 
 Для RBXRUBY запись результата по внешнему идентификатору и запись купленной части или
 перехода заказа выполняются в одной транзакции. Ошибка базы позволяет повторить сверку.

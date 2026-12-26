@@ -5,7 +5,6 @@
  * Проверяем строку Pending Robux и баланс на аккаунте владельца пасса.
  */
 
-import { reviewPitchLine } from "./robux-got-card";
 import type { WbOrderStatus } from "@prisma/client";
 import { WB_CHAT_MESSAGE_MAX } from "./wb-gate-link";
 import { CODES_WB, codesRecommendation, pendingTimeSuffix, robuxWaitText } from "./robux-wait";
@@ -228,14 +227,12 @@ export function selfCheckButtons(c: SelfCheckContext = {}): { enough: string; lo
 }
 
 /** «В Pending номинал или больше» — значит всё на месте, ждать Roblox. */
-export function robuxPendingSeenText(fmt: RobuxEtaFormat, opts: { reviewBonus?: number | null } = {}): string {
+export function robuxPendingSeenText(fmt: RobuxEtaFormat): string {
   return (
     `✅ ${b(fmt, "Значит, всё в порядке — робуксы на вашем аккаунте.")}\n\n` +
     `Число в Pending Robux — это ваши робуксы. С нашей стороны всё сделано, дальше решает Roblox: ` +
     `когда перевести их на баланс, он определяет сам, и ускорить это не может ни наша поддержка, ни мы.\n\n` +
     `Ничего делать не нужно. ${robuxWaitText("vy")}\n\n` +
-    // Клиент сам увидел робуксы — теперь можно просить отзыв (13.12.2026).
-    (opts.reviewBonus ? `${reviewPitchLine(opts.reviewBonus, fmt)}\n\n` : "") +
     `${confirmHintLine(fmt)}\n\n` +
     infoLine(fmt)
   );
@@ -436,12 +433,12 @@ export function robuxSurveyGotText(): string {
  */
 export const PHOTO_KIND_CMD = { review: "ph_review", pending: "ph_pend" } as const;
 
-export const PHOTO_KIND_BUTTONS = { review: "🎁 Отзыв на WB", pending: "💎 Pending / Transactions" } as const;
+export const PHOTO_KIND_BUTTONS = { review: "💬 Отзыв на WB", pending: "💎 Pending / Transactions" } as const;
 
 export function photoKindQuestionText(fmt: RobuxEtaFormat): string {
   return (
     `📸 ${b(fmt, "Что на скриншоте?")}\n\n` +
-    `• ${b(fmt, "Отзыв на Wildberries")} — отправлю менеджеру, после проверки начислим бонус.\n` +
+    `• ${b(fmt, "Отзыв на Wildberries")} — передам на проверку.\n` +
     `• ${b(fmt, "Страница Transactions / Pending")} — подскажу, всё ли в порядке с робуксами.`
   );
 }

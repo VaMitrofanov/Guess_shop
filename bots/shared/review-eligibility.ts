@@ -18,6 +18,15 @@ import { REVIEW_BONUS_AMOUNT } from "./review-bonus-const";
 export { REVIEW_BONUS_AMOUNT };
 export const REVIEW_BONUS_EXPIRY_DAYS = 30;
 
+export const REVIEW_BONUS_FAQ = {
+  key: "bonus",
+  label: "🎁 Как использовать бонус?",
+  answer: `Если бонус уже на балансе, его можно использовать при прямой покупке в боте или на robloxbank.ru в течение ${REVIEW_BONUS_EXPIRY_DAYS} дней после начисления. К заказу на Wildberries он не добавляется.`,
+};
+
+/** Старые кнопки остаются в чатах. Новое приглашение открывает WB напрямую. */
+export const REVIEW_PROOF_HINT = "Если вы обращаетесь по ранее обещанному бонусу, пришлите скриншот отзыва фотографией. Для обычного отзыва ничего присылать не нужно.";
+
 const ACTIVE_ORDER_STATUSES: WbOrderStatus[] = [
   "AWAITING_PAYMENT",
   "PAYMENT_PENDING",
@@ -109,10 +118,7 @@ export function reviewIneligibleMessage(
   const b = (s: string) => (opts.html ? `<b>${s}</b>` : s);
 
   if (elig.kind === "active_order") {
-    return (
-      `⏳ Ваш заказ ещё в работе — как только выкупим, сразу пришлю уведомление.\n\n` +
-      `Скрин отзыва пришлите после выкупа — получите ${b(`+${REVIEW_BONUS_AMOUNT} R$`)} к следующей прямой покупке в боте или на robloxbank.ru. Отдельно бонус не выдаётся.`
-    );
+    return "⏳ Ваш заказ ещё в работе. Как только выкупим, пришлю уведомление.";
   }
 
   if (elig.grantedAt && elig.expiresAt) {
@@ -126,8 +132,5 @@ export function reviewIneligibleMessage(
     );
   }
 
-  return (
-    `✅ Бонус за отзыв по этому заказу уже был начислен — повторно за тот же заказ он не начисляется.\n\n` +
-    `После следующего выполненного заказа новый отзыв даст ещё +${REVIEW_BONUS_AMOUNT} R$ к следующей прямой покупке 😉`
-  );
+  return "✅ Бонус за отзыв по этому заказу уже был начислен.";
 }

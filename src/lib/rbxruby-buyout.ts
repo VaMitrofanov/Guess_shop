@@ -1,4 +1,5 @@
 import "server-only";
+import { buyLock, lockManualBuyBot, BUY_LOCK_MS, rbxrubyOpenFor } from "../../bots/shared/rbxruby-guard";
 
 import { prisma } from "@/lib/prisma";
 import { openFlags } from "../../bots/shared/order-flags";
@@ -57,7 +58,7 @@ const ACTOR = "RBXRUBY";
 /** Кто меняет статус в журнале заказа. */
 const ACTOR_STATUS = "worker:rbxruby";
 /** Статус — только через `moveOrder` (статус + журнал + проверка перехода, 13.12.2026). */
-const moveDb = (): OrderMoveDb => prisma as unknown as OrderMoveDb;
+
 
 export const RBXRUBY_EXCLUDE = "RBXRUBY_EXCLUDE";
 /**
@@ -66,7 +67,7 @@ export const RBXRUBY_EXCLUDE = "RBXRUBY_EXCLUDE";
  * пока человек покупал руками, и тик мог отдать его RBXRUBY — пасс купили бы дважды.
  */
 export const MANUAL_BUY_LOCK = "MANUAL_BUY_LOCK";
-export const MANUAL_LOCK_MS = 10 * 60_000;
+export const MANUAL_LOCK_MS = BUY_LOCK_MS;
 const STREAM = "rbxruby";
 
 export type RbxrubyMode = "off" | "dry" | "on";
@@ -924,14 +925,26 @@ async function submit(c: Candidate, pass: Extract<PassCheck, { ok: true }>, acto
   const extId = c.part ? rbxrubyOrderId(`${c.wbCode}-p${c.part.position + 1}`, attempt) : rbxrubyOrderId(c.wbCode, attempt);
   // Админ взял заказ руками между выборкой и отправкой — бронь побеждает (до записи
   // SUBMIT: иначе отменённая попытка навсегда выкинула бы заказ из автовыкупа).
-  const locked = await prisma.orderEvent.findFirst({
-    where: { orderId: c.id, type: MANUAL_BUY_LOCK, createdAt: { gte: new Date(Date.now() - MANUAL_LOCK_MS) } },
-    select: { id: true },
-  });
-  if (locked) return false;
-  // Сначала событие (уникальный ключ) — второй тик в гонке не отправит дубль.
-  try {
-    await prisma.orderEvent.create({
+  const reserved = await prisma.$transaction(async tx => {
+    if (await buyLock(tx, c.id) || await rbxrubyOpenFor(tx, c.id)) return false;
+    const current = await tx.wbOrder.findUnique({ where: { id: c.id }, select: {
+      updatedAt: true, gamepassId: true, gamepassUrl: true, amount: true, flags: true,
+      splitGamepasses: { orderBy: { position: "asc" }, select: { id: true, purchasedAt: true, amount: true, gamepassId: true } },
+    } });
+    if (!current || rbxrubyBlockingFlag(current)) return false;
+    const parts = current.splitGamepasses;
+    const next = parts.find(x => !x.purchasedAt);
+    if (parts.length && (!next || parts.reduce((n, p) => n + p.amount, 0) !== current.amount)) return false;
+    const passId = next?.gamepassId ?? current.gamepassUrl?.match(/game-pass(?:es)?\/(\d+)/)?.[1] ?? current.gamepassId;
+    if (next?.id !== c.part?.id || passId !== c.gamepassId || (next?.amount ?? current.amount) !== c.amount) return false;
+    const moved = await moveOrder(tx as unknown as OrderMoveDb, {
+      orderId: c.id, from: "PENDING", to: "IN_PROGRESS", where: { heldAt: null, updatedAt: current.updatedAt }, actor: ACTOR_STATUS,
+      reason: opts.preorder ? "предзаказ в RBXRUBY" : "отправлен в RBXRUBY",
+      data: { takenAt: new Date() },
+      extra: { extId, ...(opts.preorder ? { preorder: true, maxRate: opts.maxRate } : {}) },
+    });
+    if (!moved.count) return false;
+    await tx.orderEvent.create({
       data: {
         orderId: c.id, type: RBXRUBY_SUBMIT, idempotencyKey: `rbxruby:submit:${extId}`,
         payload: {
@@ -941,20 +954,9 @@ async function submit(c: Candidate, pass: Extract<PassCheck, { ok: true }>, acto
         },
       },
     });
-  } catch {
-    return false;
-  }
-  // Заказ выходит из «PENDING», чтобы человек не выкупил его параллельно руками.
-  const moved = await moveOrder(moveDb(), {
-    orderId: c.id, from: "PENDING", to: "IN_PROGRESS", where: { heldAt: null }, actor: ACTOR_STATUS,
-    reason: opts.preorder ? "предзаказ в RBXRUBY" : "отправлен в RBXRUBY",
-    data: { takenAt: new Date() },
-    extra: { extId, ...(opts.preorder ? { preorder: true, maxRate: opts.maxRate } : {}) },
-  });
-  if (moved.count === 0) {
-    await recordResult(c.id, extId, { status: "Cancelled", error: { message: "заказ сменил статус до отправки" } });
-    return false;
-  }
+    return true;
+  }).catch(() => false);
+  if (!reserved) return false;
   try {
     const created = await rbxrubyCreateGamepassOrder({
       orderId: extId, robloxUsername: pass.owner, robuxAmount: pass.passPrice,
@@ -1229,15 +1231,9 @@ export async function rbxrubyBusyMessage(orderId: string): Promise<string | null
  * Поставить ручную бронь. Если заказ уже у RBXRUBY — бронь не ставим и
  * возвращаем, почему покупать руками нельзя.
  */
-export async function lockManualBuy(orderId: string, by: string): Promise<string | null> {
+export async function lockManualBuy(orderId: string, by: string, owner = by): Promise<string | null> {
   const busy = await rbxrubyBusyMessage(orderId);
-  if (busy) return busy;
-  const at = new Date();
-  const lock = await prisma.orderEvent.createMany({
-    skipDuplicates: true, // повтор той же минуты
-    data: { orderId, type: MANUAL_BUY_LOCK, idempotencyKey: `manual-lock:${orderId}:${Math.floor(at.getTime() / 60_000)}`, payload: { by, at: at.toISOString() } },
-  }).catch(() => null);
-  return lock ? null : "Бронь не подтверждена. Не покупайте вручную до повторной проверки.";
+  return busy ?? lockManualBuyBot(prisma, orderId, by, owner);
 }
 
 /** Хроника по одному заказу для карточки. */

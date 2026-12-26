@@ -100,7 +100,7 @@ import { ORDER_AUDIT_TYPE } from "../shared/order-audit";
 import { countPreviousOrders } from "../shared/order-loyalty";
 import { corridorHoldText, createCorridorOverride, findUnfinishedCorridorOrder, type CorridorGuardClient } from "../shared/corridor-guard";
 import { resolveWbOrderSource, wbOrderSourceLabel } from "../shared/wb-order-source";
-import { resolveReviewEligibility, reviewIneligibleMessage, REVIEW_BONUS_AMOUNT, REVIEW_BONUS_EXPIRY_DAYS } from "../shared/review-eligibility";
+import { resolveReviewEligibility, reviewIneligibleMessage, REVIEW_BONUS_FAQ, REVIEW_PROOF_HINT } from "../shared/review-eligibility";
 import { buildCompletedMessages, COMPLETED_IMAGE, COMPLETED_MSG1_BUTTON, completedMsg1Keyboard } from "../shared/completed-messages";
 import { copyButton, effectExtra, withoutEffectOnError, TG_REACTION, reactionPayload } from "../shared/tg-flair";
 import { vkUploadMessagePhoto } from "../shared/vk-photo";
@@ -113,7 +113,7 @@ import { tryTgAi } from "./tg-ai";
 import { managerActiveTg } from "./manager-on-line";
 import { fetchSupportImage, isConversationalText, SCREENSHOT_OWN_FLOW_RE } from "../shared/support-ai";
 import { KEY_WAIT_MAX_MISSES, STEP_SCREENSHOT_TEXT, keyStepForAi, keyWaitOffersStoredRetry, keyWaitRepromptText, textStepForAi, type TextStep } from "../shared/key-wait";
-import { reviewPitchDue, robuxGotCardText } from "../shared/robux-got-card";
+import { reviewPitchDue, robuxGotCardText, WB_REVIEW_BUTTON } from "../shared/robux-got-card";
 import { GP_HIDDEN_ITEM, STAGE_KEYS, faqContextLines, faqStage, gpPassPrice, personalFaqAnswer, priceLabelSuffix, stageNextLine, type FaqStage } from "../shared/smart-faq";
 import {
   buildRobuxEtaReply, buildRobuxEtaShort, isRepeatEtaQuestion, NO_ROBUX_BUTTON,
@@ -403,9 +403,7 @@ async function getDirectKbParams(tgId: string): Promise<{ bonus: number; rubleDi
 const FAQ_ITEMS: { key: string; label: string; answer: string; buttons?: { label: string; cb: string }[][] }[] = [
   { key: "when_buy",  label: "⏳ Когда выкупят?",           answer: "Сейчас у Roblox задержки, поэтому выкуп может занять до нескольких суток — часто получается быстрее. Заказ стоит в очереди и никуда не пропадёт.\nКак только выкупим — бот пришлёт уведомление прямо сюда. Ничего делать не нужно, просто ждите 👌" },
   { key: "when_rbx",  label: "💎 Когда придут робуксы?",    answer: robuxWaitText("vy") + "\n\nПроверить в браузере: https://www.roblox.com/transactions → Pending Robux (Ожидание робуксов).\n\n" + codesRecommendation(true) },
-  // Ф6.1 (2026-07-12): механика бонуса — одно место правды review-eligibility.ts.
-  { key: "bonus",     label: "🎁 Бонус за отзыв",           answer: `За отзыв на Wildberries дарим <b>+${REVIEW_BONUS_AMOUNT} R$</b> к следующей прямой покупке в RobloxBank.\n\nКак получить:\n1. Оставьте отзыв <b>с текстом и фото</b> (только оценка не подойдёт).\n2. Пришлите скриншот сюда фотографией (не файлом).\n3. После проверки бонус появится на балансе на ${REVIEW_BONUS_EXPIRY_DAYS} дней.\n\nВажно: отдельно ${REVIEW_BONUS_AMOUNT} R$ не выдаются и к покупке на WB не добавляются. Оформите следующий прямой заказ в боте или на robloxbank.ru — бонус автоматически увеличит его номинал.`,
-    buttons: [[{ label: "📸 Прислать отзыв", cb: "review_hint" }, { label: "💎 Купить напрямую", cb: "start_direct" }]] },
+  { ...REVIEW_BONUS_FAQ, buttons: [[{ label: "💎 Купить напрямую", cb: "start_direct" }]] },
   { key: "what_now",  label: "🤔 Что мне делать сейчас?",   answer: "Если заказ <b>оформлен</b> — просто ждите. Бот сам пришлёт уведомление, когда геймпасс будет выкуплен.\n\nЕсли ещё <b>не создал геймпасс</b> — откройте 📖 Инструкцию и пройди все шаги." },
   { key: "wrong_gp",  label: "✏️ Не тот геймпасс/ник",     answer: "Нажмите кнопку <b>«✏️ Сменить ник Roblox»</b> в карточке заказа — можно перевыбрать ник и геймпасс в любой момент до выкупа." },
   // 🧭 15.11.2026: ответ строится под заказ (`personalFaqAnswer`).
@@ -2044,32 +2042,26 @@ async function replyActiveOrderStage(ctx: any, tgId: string): Promise<boolean> {
 /**
  * «Робуксы поступили» / «вижу в Pending» / «не вижу» — один ответ на кнопку бота
  * и на диплинк с сайта (`?start=rbx_got` / `rbx_low`, кольцо Pending в ЛК,
- * 13.12.2026). Отзыв просим, только когда клиент видит робуксы (`reviewPitchDue`).
+ * 13.12.2026). Отзыв просим только после подтверждения зачисления.
  */
 async function replyRobuxSurvey(ctx: Pick<Context, "reply">, tgId: string, kind: "got" | "pend" | "low"): Promise<void> {
-  const [user, sc] = await Promise.all([
-    db.user.findUnique({ where: { tgId }, select: { reviewBonusGrantedAt: true } }).catch(() => null),
-    selfCheckContextTg(tgId),
-  ]);
+  const sc = await selfCheckContextTg(tgId);
   if (kind === "got") {
-    // 🎁 Одна карточка: спасибо + отзыв с бонусом + купить напрямую (15.11.2026).
-    const reviewPending = reviewPitchDue(user, sc.wbCode);
-    await ctx.reply(robuxGotCardText({ reviewPending, bonus: REVIEW_BONUS_AMOUNT, fmt: "html" }), {
+    const askReview = await reviewPitchDue(db, sc.wbCode);
+    await ctx.reply(robuxGotCardText({ askReview, fmt: "html" }), {
       parse_mode: "HTML",
       ...Markup.inlineKeyboard([
-        ...(reviewPending ? [[Markup.button.callback("📸 Прислать отзыв", CB.reviewHint)]] : []),
+        ...(askReview ? [[Markup.button.url(WB_REVIEW_BUTTON.label, WB_REVIEW_BUTTON.url)]] : []),
         [Markup.button.callback("💎 Купить напрямую", CB.startDirect)],
       ]),
     });
     return;
   }
   if (kind === "pend") {
-    const askReview = reviewPitchDue(user, sc.wbCode);
-    await ctx.reply(robuxPendingSeenText("html", { reviewBonus: askReview ? REVIEW_BONUS_AMOUNT : null }), {
+    await ctx.reply(robuxPendingSeenText("html"), {
       parse_mode: "HTML",
       link_preview_options: { is_disabled: true },
       ...Markup.inlineKeyboard([
-        ...(askReview ? [[Markup.button.callback("📸 Прислать отзыв", CB.reviewHint)]] : []),
         [Markup.button.callback(ROBUX_CONFIRM.label, ROBUX_CONFIRM.command)],
       ]),
     });
@@ -2474,15 +2466,11 @@ async function buildStatusMessage(tgId: string, focusCode?: string): Promise<Sta
       menuRow,
     ]);
   } else if (order.status === "COMPLETED") {
-    // Отзыв — единственная оставшаяся WB-механика, и только пока бонус не начислен.
-    // Начислили → карточка полностью прямая (никакого WB).
-    const reviewPending = !order.isDirectOrder && !user.reviewBonusGrantedAt;
     keyboard = Markup.inlineKeyboard([
       // Проверка Robux прямо из карточки: Transactions и самопроверка «Робуксов нет».
       [Markup.button.url("🔍 Проверить Robux — Transactions", ROBLOX_TRANSACTIONS_URL)],
       [Markup.button.callback(NO_ROBUX_BUTTON, "rbx_chk")],
       [Markup.button.callback("💎 Заказать напрямую", CB.startDirect)],
-      ...(reviewPending ? [[Markup.button.callback("📸 Отзыв → бонус к покупке", CB.reviewHint)]] : []),
       refreshRow,
       [faqBtn()],
       menuRow,
@@ -3135,8 +3123,7 @@ export function registerText(bot: Telegraf): void {
           // User may have clicked "📸 Оставить отзыв" and typed instead of sending a photo
           if (pendingReview.has(ctx.from.id)) {
             await ctx.reply(
-              "📸 Жду скриншот отзыва — отправьте его фотографией (не файлом, не документом).\n\n" +
-              "Отзыв должен быть <b>с текстом и фото</b>, не только оценка.",
+              REVIEW_PROOF_HINT,
               { parse_mode: "HTML", ...Markup.inlineKeyboard([[faqBtn()]]) }
             );
             return;
@@ -4575,8 +4562,7 @@ export function registerPhoto(bot: Telegraf): void {
           await ctx.reply(reviewIneligibleMessage(elig, { html: true }), { parse_mode: "HTML" });
         } else {
           await ctx.reply(
-            "У вас пока нет выполненных заказов, за которые можно получить бонус.\n\n" +
-            "Когда заказ будет выполнен, оставьте отзыв на Wildberries <b>с текстом и фото</b> и пришлите скриншот сюда. После проверки получите <b>+100 R$ к следующей прямой покупке</b> в боте или на robloxbank.ru — отдельно бонус не выдаётся.",
+            "Пока не вижу выполненного заказа. Если нужна помощь, напишите вопрос здесь.",
             withSupportKb()
           );
         }
@@ -4612,7 +4598,7 @@ export function registerPhoto(bot: Telegraf): void {
   });
 }
 
-/** Фото-отзыв → карточка админам (вынесено 26.10.2026 для ответа «🎁 Отзыв на WB»). */
+/** Фото-отзыв → карточка админам (вынесено 26.10.2026 для ответа «💬 Отзыв на WB»). */
 async function submitReviewPhotoTg(bot: Telegraf, ctx: any, user: any, orderId: string, fileId: string): Promise<void> {
     pendingReview.delete(ctx.from.id);
     explicitReviewAt.delete(ctx.from.id);
@@ -7157,8 +7143,7 @@ export function registerCallbacks(bot: Telegraf): void {
         }
       }
       await ctx.reply(
-        "📸 Оставьте отзыв на Wildberries <b>с текстом и фото</b>, сделайте скриншот и отправьте сюда фотографией (не файлом).\n\n" +
-        "После проверки <b>+100 R$</b> появятся на бонусном балансе на 30 дней. Это не отдельная выдача и не бонус к покупке на WB: сумма автоматически добавится к <b>следующей прямой покупке</b> в боте или на robloxbank.ru.",
+        REVIEW_PROOF_HINT,
         { parse_mode: "HTML" }
       );
       await ctx.answerCbQuery().catch(() => {});
@@ -7319,7 +7304,6 @@ export async function notifyUserCompleted(
       const keyboard = Markup.inlineKeyboard(m.buttons.map((b) => [Markup.button.callback(b.label, b.command)]));
       await bot.telegram.sendMessage(user.tgId, m.tgMsg2, { parse_mode: "HTML", ...keyboard });
       bonusDelivered = true;
-      if (m.kind === "review_pitch") pendingReview.set(parseInt(user.tgId), orderId);
     } catch (err) {
       console.warn("[TG] бонусное сообщение не доставлено:", (err as Error)?.message ?? err);
     }

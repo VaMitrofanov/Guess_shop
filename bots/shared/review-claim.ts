@@ -118,9 +118,9 @@ export function reviewBuyerText(c: WbReviewCheck): string {
   }
   if (c.kind === "found" && (!c.hasText || c.photos === 0)) {
     const miss = [!c.hasText ? "текст" : null, c.photos === 0 ? "фото" : null].filter(Boolean).join(" и ");
-    return `📸 Нашли ваш отзыв на Wildberries, но в нём нет: ${miss}. Бонус +${REVIEW_BONUS_AMOUNT} R$ — за отзыв с текстом и фото: дополните отзыв в WB и пришлите скриншот ещё раз.`;
+    return `📸 Нашли ваш отзыв на Wildberries, но не нашли ${miss}. Заявку проверит менеджер.`;
   }
-  return `✅ Скриншот получили — менеджер проверит отзыв. После одобрения +${REVIEW_BONUS_AMOUNT} R$ появятся на бонусном балансе для следующей прямой покупки.`;
+  return `✅ Скриншот получили — менеджер проверит заявку.`;
 }
 
 /**

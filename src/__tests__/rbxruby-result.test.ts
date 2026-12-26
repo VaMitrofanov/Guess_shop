@@ -49,6 +49,11 @@ it("ошибка чтения или записи не разрешает руч
   (prisma.orderEvent.findMany as jest.Mock).mockRejectedValueOnce(new Error("read")).mockResolvedValue([]);
   expect(await lockManualBuy("demo", "admin")).toContain("Не удалось проверить");
   expect(prisma.orderEvent.createMany).not.toHaveBeenCalled();
+  const findFirst = jest.fn(async ({ where }) => where.type === "MANUAL_BUY_LOCK" ? { payload: { by: "admin" } } : null);
+  (prisma.$transaction as jest.Mock).mockImplementation(fn => fn({
+    $executeRaw: jest.fn(), orderEvent: { ...prisma.orderEvent, findFirst },
+    wbOrder: { findUnique: async () => ({ status: "PENDING" }) },
+  }));
   (prisma.orderEvent.createMany as jest.Mock).mockRejectedValueOnce(new Error("write")).mockResolvedValue({ count: 0 });
   expect(await lockManualBuy("demo", "admin")).toContain("Бронь не подтверждена");
   expect(await lockManualBuy("demo", "admin")).toBeNull();

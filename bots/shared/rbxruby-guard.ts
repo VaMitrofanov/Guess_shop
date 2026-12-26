@@ -9,6 +9,11 @@
    • ручная бронь `MANUAL_BUY_LOCK` (10 мин) — RBXRUBY такой заказ не берёт.
    ───────────────────────────────────────────────────────────────────────── */
 
+import type { Prisma, PrismaClient } from "@prisma/client";
+import { BUYOUT_QUEUE_STATUSES, PROBLEM_ORDER_STATUSES } from "./order-status";
+
+const MANUAL_BUY_STATUSES = [...BUYOUT_QUEUE_STATUSES, ...PROBLEM_ORDER_STATUSES];
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = any;
 
@@ -17,7 +22,8 @@ export const RBXRUBY_BUSY_TEXT = "🤖 Этот заказ сейчас выку
 export async function rbxrubyOpenFor(db: Db, orderId: string): Promise<boolean> {
   const sub = await db.orderEvent.findFirst({
     where: { orderId, type: "RBXRUBY_SUBMIT" }, orderBy: { createdAt: "desc" }, select: { payload: true },
-  }).catch(() => null);
+  }).catch(() => ({ unavailable: true }));
+  if (sub?.unavailable) return true;
   const extId = (sub?.payload as { extId?: string } | undefined)?.extId;
   if (!extId) return false;
   const res = await db.orderEvent.findFirst({
@@ -26,12 +32,35 @@ export async function rbxrubyOpenFor(db: Db, orderId: string): Promise<boolean> 
   return !res;
 }
 
-/** Бронь от RBXRUBY на 10 минут; заказ уже у RBXRUBY — вернёт текст отказа. */
-export async function lockManualBuyBot(db: Db, orderId: string, by: string): Promise<string | null> {
-  if (await rbxrubyOpenFor(db, orderId)) return RBXRUBY_BUSY_TEXT;
-  const at = new Date();
-  await db.orderEvent.create({
-    data: { orderId, type: "MANUAL_BUY_LOCK", idempotencyKey: `manual-lock:${orderId}:${Math.floor(at.getTime() / 60_000)}`, payload: { by, at: at.toISOString() } },
-  }).catch(() => undefined);
-  return null;
+export const BUY_LOCK_MS = 600_000;
+export const LOCK_FAILED = "Бронь не подтверждена. Не покупайте вручную до повторной проверки.";
+
+// Все каналы сначала захватывают один и тот же замок. Сеть остаётся вне транзакции.
+export async function buyLock(tx: Prisma.TransactionClient, orderId: string) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('buy:' || ${orderId}::text))`;
+  const row = await tx.orderEvent.findFirst({
+    where: { orderId, type: "MANUAL_BUY_LOCK", createdAt: { gte: new Date(Date.now() - BUY_LOCK_MS) } },
+    orderBy: { createdAt: "desc" }, select: { payload: true },
+  });
+  return row ? (row.payload ?? {}) as { by?: string; owner?: string } : null;
+}
+
+export async function lockManualBuyBot(db: Pick<PrismaClient, "$transaction">, orderId: string, by: string, owner = by): Promise<string | null> {
+  try {
+    return await db.$transaction(async tx => {
+      const previous = await buyLock(tx, orderId);
+      if (previous && (previous.owner ?? previous.by) !== owner) {
+        return `Выкуп уже ведёт ${previous.by ?? "другой администратор"}. Не покупайте повторно.`;
+      }
+      if (await rbxrubyOpenFor(tx, orderId)) return RBXRUBY_BUSY_TEXT;
+      const order = await tx.wbOrder.findUnique({ where: { id: orderId }, select: { status: true, heldAt: true } });
+      if (!order || order.heldAt || !MANUAL_BUY_STATUSES.includes(order.status)) return LOCK_FAILED;
+      const at = new Date();
+      const lock = await tx.orderEvent.createMany({
+        skipDuplicates: true,
+        data: { orderId, type: "MANUAL_BUY_LOCK", idempotencyKey: `manual-lock:${orderId}:${Math.floor(at.getTime() / 60_000)}`, payload: { by, owner, at: at.toISOString() } },
+      });
+      return lock.count || previous ? null : LOCK_FAILED;
+    });
+  } catch { return LOCK_FAILED; }
 }

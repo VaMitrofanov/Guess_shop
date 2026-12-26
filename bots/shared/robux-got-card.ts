@@ -1,31 +1,35 @@
-/* ─────────────────────────────────────────────────────────────────────────────
-   🎁 После «Робуксы поступили» — одна карточка (15.11.2026): спасибо, бонус за
-   отзыв (если ещё не получен и заказ с WB) и «купить ещё напрямую». Раньше —
-   короткое «спасибо», а отзыв и прямую покупку человек искал сам.
-   ───────────────────────────────────────────────────────────────────────── */
+/** Только после «Робуксы поступили». Кнопка открывает WB и не включает приём фото. */
+export const WB_REVIEW_BUTTON = {
+  label: "💬 Написать отзыв на WB",
+  url: "https://www.wildberries.ru/lk/discussion/feedback",
+} as const;
 
-/** Просим отзыв, только когда клиент сам видит робуксы — на балансе или в
- * Pending (13.12.2026, холст пути клиента, этап 10): в момент выкупа просьба
- * об отзыве приносила ★1 «где робуксы». Бонус за отзыв ещё не получен, заказ с WB. */
-export function reviewPitchDue(
-  user: { reviewBonusGrantedAt: Date | null } | null | undefined,
-  wbCode: string | null | undefined,
-): boolean {
-  return Boolean(user && !user.reviewBonusGrantedAt && wbCode && !String(wbCode).startsWith("DIR-"));
+type ReviewDb = {
+  wbCode: {
+    findUnique(args: {
+      where: { code: string };
+      select: { isTest: true; reviewBonusClaimed: true };
+    }): Promise<{ isTest: boolean; reviewBonusClaimed: boolean } | null>;
+  };
+};
+
+/** Проверяем конкретную покупку. Бонус за другой заказ на приглашение не влияет. */
+export async function reviewPitchDue(db: ReviewDb, wbCode?: string | null): Promise<boolean> {
+  if (!wbCode || /^(DIR|AV|MN)-/i.test(wbCode)) return false;
+  const code = await db.wbCode.findUnique({
+    where: { code: wbCode },
+    select: { isTest: true, reviewBonusClaimed: true },
+  }).catch(() => null);
+  return !!code && !code.isTest && !code.reviewBonusClaimed;
 }
 
-/** Строка-просьба об отзыве — одна для «на балансе» и «вижу в Pending». */
-export function reviewPitchLine(bonus: number, fmt: "html" | "plain"): string {
-  const amount = fmt === "html" ? `<b>+${bonus} R$</b>` : `+${bonus} R$`;
-  return `🎁 Оставьте отзыв на Wildberries с текстом и фото — подарим ${amount} к следующей прямой покупке. Пришлите скриншот отзыва сюда.`;
-}
-
-export function robuxGotCardText(opts: { reviewPending: boolean; bonus: number; fmt: "html" | "plain" }): string {
-  const b = (s: string) => (opts.fmt === "html" ? `<b>${s}</b>` : s);
+export function robuxGotCardText(opts: { askReview: boolean; fmt: "html" | "plain" }): string {
+  const b = (s: string) => opts.fmt === "html" ? `<b>${s}</b>` : s;
+  const thanks = `🙌 ${b("Робуксы поступили!")} Спасибо, что подтвердили.`;
+  if (!opts.askReview) return `${thanks}\n\n💎 Захотите ещё — покупка напрямую, без карты WB, по лучшему курсу.`;
   return [
-    `🙌 ${b("Отлично, робуксы дошли!")} Спасибо, что подтвердили — это очень важно для нас.`,
-    ...(opts.reviewPending ? ["", reviewPitchLine(opts.bonus, opts.fmt)] : []),
-    "",
-    "💎 Захотите ещё — покупка напрямую, без карты WB, по лучшему курсу.",
-  ].join("\n");
+    thanks,
+    `💜 ${b("Как прошла покупка?")} Если хотите, расскажите на Wildberries, что было понятно, а что вызвало трудности. Это поможет другим покупателям.`,
+    "В профиле WB откройте «Ждут отзыва» и выберите свою покупку.",
+  ].join("\n\n");
 }

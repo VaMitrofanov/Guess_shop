@@ -67,6 +67,7 @@ export async function askWorker(q: WorkerQuestion, deps: WorkerDeps = {}): Promi
     refundViaWb: refundGoesToWb(orders, codeOrders),
     noKey: q.customer.noKey,
     known: [context, q.orderCode, ...turns.map((t) => t.text)].filter(Boolean).join("\n"),
+    lastBotReply: turns.filter((t) => t.role === "assistant").at(-1)?.text,
   };
   const checked = guardDecision(answer, q.text, q.channel, opts);
   const decision = q.humanLeads ? checked : workerDecides(checked, q.text, q.channel, opts);

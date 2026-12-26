@@ -3,7 +3,7 @@ import { parseWbReplyCallback, wbReplyMarkup } from "../wb-reply-buttons";
 import { passChecklist } from "../gamepass-acceptance";
 import { dbsCardMarkup, dbsStepsLine, renderDbsCard } from "../wb-delivery-admin-notify";
 import { orderPinMarkupTg, orderPinText } from "../order-pin";
-import { robuxGotCardText } from "../robux-got-card";
+import { robuxGotCardText, reviewPitchDue, WB_REVIEW_BUTTON } from "../robux-got-card";
 import { morningDigestText } from "../../tg/wb-morning-digest";
 import { isBuyerQuietHourMsk } from "../quiet-hours";
 
@@ -77,8 +77,34 @@ describe("утренняя сводка и тихие часы", () => {
 });
 
 describe("карточка «робуксы поступили»", () => {
-  it("бонус за отзыв — только если ещё не получен", () => {
-    expect(robuxGotCardText({ reviewPending: true, bonus: 100, fmt: "plain" })).toContain("+100 R$");
-    expect(robuxGotCardText({ reviewPending: false, bonus: 100, fmt: "plain" })).not.toContain("+100");
+  it("предлагает добровольный отзыв без вознаграждения и подтверждения в чате", () => {
+    for (const fmt of ["html", "plain"] as const) {
+      const text = robuxGotCardText({ askReview: true, fmt });
+      expect(text).toContain("Как прошла покупка?");
+      expect(text).toContain("Ждут отзыва");
+      expect(text).not.toMatch(/скрин|фото|бонус|R\$|зв[её]зд|★|подар/i);
+      expect(robuxGotCardText({ askReview: false, fmt })).not.toMatch(/отзыв|Wildberries/);
+    }
+    expect(new URL(WB_REVIEW_BUTTON.url).hostname).toBe("www.wildberries.ru");
+    expect(WB_REVIEW_BUTTON.label.length).toBeLessThanOrEqual(40);
+  });
+
+  it("проверяет код конкретного заказа и не зависит от баланса покупателя", async () => {
+    const findUnique = jest.fn();
+    const db = { wbCode: { findUnique } };
+    for (const code of [null, "", "DIR-1", "MN-1", "AV-1"]) {
+      expect(await reviewPitchDue(db, code)).toBe(false);
+    }
+    expect(findUnique).not.toHaveBeenCalled();
+    findUnique.mockResolvedValueOnce({ isTest: false, reviewBonusClaimed: false })
+      .mockResolvedValueOnce({ isTest: true, reviewBonusClaimed: false })
+      .mockResolvedValueOnce({ isTest: false, reviewBonusClaimed: true })
+      .mockResolvedValueOnce(null)
+      .mockRejectedValueOnce(new Error("offline"));
+    expect(await reviewPitchDue(db, "ABC1234")).toBe(true);
+    expect(findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { code: "ABC1234" } }));
+    for (const code of ["TEST123", "CLAIMED", "UNKNOWN", "OFFLINE"]) {
+      expect(await reviewPitchDue(db, code)).toBe(false);
+    }
   });
 });

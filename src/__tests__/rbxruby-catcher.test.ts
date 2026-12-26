@@ -6,7 +6,9 @@
 jest.mock("server-only", () => ({}), { virtual: true });
 
 const PRICES: Record<string, number> = { "1": 715, "2": 715, "3": 286, "4": 1429 };
+const amounts: Record<string, number> = { "1": 500, "2": 500, "3": 200, "4": 1000 };
 const state = {
+  changedPass: false,
   mode: "on" as string,
   settings: { maxRate: 3.5, lanes: [] as string[], nominals: [] as number[], perTick: 1, dailyUsd: 50, minAgeHours: 0, catcher: true },
   stock: [{ rate: 2.9, accountsCount: 2, maxInstantOrder: 3000, totalRobuxAmount: 5000 }],
@@ -16,6 +18,9 @@ const state = {
 
 jest.mock("@/lib/prisma", () => ({
   prisma: {
+    $transaction: jest.fn(async function (this: unknown, run: (tx: unknown) => Promise<unknown>) { return run(this); }),
+    $executeRaw: jest.fn(async () => 1),
+    adminDigestItem: { create: jest.fn(async () => ({})) },
     wbSyncCursor: {
       findUnique: jest.fn(async ({ where }: { where: { stream: string } }) =>
         where.stream === "rbxruby" ? { metadata: { mode: state.mode, settings: state.settings } } : { metadata: { at: new Date().toISOString(), ms: 0, rate: 3, total: 0, ready: { count: 0, robux: 0, pass: 0, usd: 0 }, reasons: [], rows: [] } }),
@@ -28,11 +33,14 @@ jest.mock("@/lib/prisma", () => ({
     },
     wbOrder: {
       findMany: jest.fn(async ({ where }: { where: { status?: unknown } }) => (where.status === "PENDING" ? ["1", "2", "3", "4"].map((id) => ({
-        id, wbCode: `C${id}`, amount: { "1": 500, "2": 500, "3": 200, "4": 1000 }[id], gamepassId: id, status: "PENDING",
+        id, wbCode: `C${id}`, amount: amounts[id], gamepassId: id, status: "PENDING",
         createdAt: new Date(Date.now() - 48 * 3600_000), flags: null, robloxUsername: "b", priorityAt: null, _count: { splitGamepasses: 0 },
       })) : [])),
       updateMany: jest.fn(async () => ({ count: 1 })),
-      findUnique: jest.fn(async () => ({ adminNote: null })),
+      findUnique: jest.fn(async ({ where: { id } }: { where: { id: string } }) => ({
+        adminNote: null, flags: null, updatedAt: new Date(), splitGamepasses: [],
+        gamepassId: state.changedPass ? "other" : id, amount: amounts[id],
+      })),
       update: jest.fn(async () => ({})),
     },
   },
@@ -62,7 +70,7 @@ jest.mock("@/lib/rbxruby", () => {
 
 import { runRbxrubyTick } from "@/lib/rbxruby-buyout";
 
-beforeEach(() => { state.created = []; state.events = []; });
+beforeEach(() => { state.created = []; state.events = []; state.changedPass = false; });
 
 describe("ловец курса", () => {
   it("продавец по 2.9: уходит всё, что влезает, сверх «за проход» и мимо выключенных групп", async () => {
@@ -92,6 +100,16 @@ describe("ловец курса", () => {
     const r = await runRbxrubyTick();
     expect(r.submitted).toEqual(["C1"]);
     expect(r.caught ?? []).toEqual([]);
+  });
+
+  it("смена пасса между подбором и бронью останавливает отправку поставщику", async () => {
+    state.mode = "on";
+    state.stock = [{ rate: 2.9, accountsCount: 2, maxInstantOrder: 3000, totalRobuxAmount: 5000 }];
+    state.settings = { ...state.settings, lanes: [], catcher: true };
+    state.changedPass = true;
+    await runRbxrubyTick();
+    expect(state.created).toEqual([]);
+    expect(state.events.some((e) => e.type === "RBXRUBY_SUBMIT")).toBe(false);
   });
 
   it("пауза — ловец тоже стоит", async () => {

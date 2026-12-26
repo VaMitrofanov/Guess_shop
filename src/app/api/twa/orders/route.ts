@@ -886,6 +886,7 @@ async function enrichVkUsers(orders: any[]) {
 export async function POST(req: NextRequest) {
   const actor = await requireAdmin(req);
   if (!actor) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const lockOwner = actor.via === "telegram" ? `TG ${actor.telegramId}` : `web:${actor.userId}`;
 
   const body = await req.json().catch(() => null);
   if (!body?.action)
@@ -1533,7 +1534,7 @@ export async function POST(req: NextRequest) {
     // 🖐 Админ скопировал ID, чтобы выкупить руками: бронь от RBXRUBY на 10 мин (29.11.2026).
     if (body.intent === "buy" && ids.length === 1 && !results[ids[0]]?.splitAllDone) {
       const { lockManualBuy } = await import("@/lib/rbxruby-buyout");
-      const busy = await lockManualBuy(ids[0], actor.displayName);
+      const busy = await lockManualBuy(ids[0], actor.displayName, lockOwner);
       if (busy) results[ids[0]] = { ...(results[ids[0]] ?? {}), rbxBusy: busy };
     }
     return NextResponse.json({ results });
@@ -2030,7 +2031,7 @@ export async function POST(req: NextRequest) {
     // заранее замороженному коду за минуту до того, как крон-свип его пометил.
     const heldCheck = await assertOrderBuyable(prisma, orderId);
     if (heldCheck.held) return NextResponse.json({ error: heldCheck.message }, { status: 409 });
-    { const rbxBusy = await lockManualBuy(orderId, actor.displayName); if (rbxBusy) return NextResponse.json({ error: rbxBusy }, { status: 409 }); }
+    { const rbxBusy = await lockManualBuy(orderId, actor.displayName, lockOwner); if (rbxBusy) return NextResponse.json({ error: rbxBusy }, { status: 409 }); }
 
     // ── Разбитый заказ: покупаем ТЕКУЩУЮ часть ──────────────────────────────
     // Инвариант суммы перечитывается здесь заново: между привязкой и выкупом
@@ -2491,7 +2492,7 @@ export async function POST(req: NextRequest) {
     // Скрипт — тот же выкуп, только руками в браузере.
     const scriptHeld = await assertOrderBuyable(prisma, orderId);
     if (scriptHeld.held) return NextResponse.json({ error: scriptHeld.message }, { status: 409 });
-    { const rbxBusy = await lockManualBuy(orderId, actor.displayName); if (rbxBusy) return NextResponse.json({ error: rbxBusy }, { status: 409 }); }
+    { const rbxBusy = await lockManualBuy(orderId, actor.displayName, lockOwner); if (rbxBusy) return NextResponse.json({ error: rbxBusy }, { status: 409 }); }
     const gpMatch = order.gamepassUrl?.match(/game-pass(?:es)?\/(\d+)/);
     if (!gpMatch) return NextResponse.json({ error: "No gamepass URL" }, { status: 400 });
     const gpId = gpMatch[1];

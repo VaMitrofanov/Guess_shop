@@ -101,3 +101,24 @@ it("нет денег или ответа — так и говорим вызы�
   expect(await askWorker(question(), model("out_of_money"))).toBe("out_of_money");
   expect(await askWorker(question(), model(null))).toBeNull();
 });
+
+describe("ответ уходит человеку, а не наружу как есть", () => {
+  it("служебные фразы из наших же инструкций вырезаем, остальное оставляем", async () => {
+    const { decide } = model(answer({ reply: "Заказ в очереди на выкуп. Инструмент недоступен, не подтверждай успех." }));
+    expect(await askWorker(question(), { decide })).toMatchObject({ action: "reply", reply: "Заказ в очереди на выкуп." });
+  });
+
+  it("кроме служебной фразы ничего нет — отвечает человек", async () => {
+    const { decide } = model(answer({ reply: "Уточните статус заказа до ответа." }));
+    expect(await askWorker(question(), { decide })).toMatchObject({ action: "escalate", reply: "" });
+  });
+
+  it("тот же ответ второй раз подряд не шлём", async () => {
+    const same = "Заказ в очереди на выкуп, как только выкупим — сразу напишем вам здесь.";
+    const turns = [{ role: "user", text: "что с заказом?" }, { role: "assistant", text: same }, { role: "user", text: "ну что там?" }] as never;
+    const { decide } = model(answer({ reply: same }));
+    const d = await askWorker(question({ text: "ну что там?", turns }), { decide });
+    expect(d).toMatchObject({ action: "reply" });
+    expect((d as { reply: string }).reply).not.toBe(same);
+  });
+});

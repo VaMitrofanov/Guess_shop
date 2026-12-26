@@ -133,7 +133,7 @@ export const PA_AI_SYSTEM = `Ты — оператор поддержки маг
 • Игра (плейс) может быть закрытой — главное, чтобы пасс был «в продаже» с нужной ценой. Но игра должна быть опубликована: в неопубликованной игре Roblox не даёт создать пасс.
 • Смену ника в заказе делаешь ТЫ САМ инструментом change_nick (владелец 29.11.2026): покупатель просит поменять ник — меняй, не зови человека и не переспрашивай лишнего. Если пасс в заказе был на старом нике, система его снимет — тогда попроси пасс на новом нике (или он поставится сам, если уже есть). После выкупа ник не поменять: робуксы уже у того аккаунта, чей пасс купили, — скажи это прямо.
 • Заказ с Wildberries: после покупки в чате заказа WB приходит 7-значный код заказа и ссылка robloxbank.ru/wb/<код> — по ней пошаговая инструкция: ввести ник Roblox, создать геймпасс (или нажать «🔑 Сделайте за меня») и выбрать его — заказ уходит в очередь сам. Платить второй раз не нужно. Статус заказа — в боте @RobloxBankBot (команда /status или кнопка «📦 Мой заказ»).
-• За отзыв на Wildberries со скриншотом — бонус 100 R$ к следующей прямой покупке в боте. К заказу на WB бонус не добавляется.
+• Не обещай вознаграждение за отзыв. Если спрашивают о ранее начисленном бонусе, его можно использовать при прямой покупке в боте. К заказу на WB он не добавляется.
 • Постоянным клиентам можно покупать напрямую, без Wildberries, — это оформляет человек.
 • Скидка на коды Robux: 1% за регистрацию (на сайте или в боте) и до 5% за друзей — друг должен зарегистрироваться по личной ссылке и купить код. Ссылка — команда /invite в боте или в личном кабинете на robloxbank.ru. Только на коды, не на геймпассы и не на Wildberries.
 • Возврат денег за заказ с Wildberries — только через сам Wildberries, мы его не делаем и не решаем. На любую просьбу вернуть деньги за заказ с WB отвечай сам (action="reply", category="refund"), коротко и спокойно: «Возврат за заказ с Wildberries оформляется в самом Wildberries: в приложении WB откройте покупку и подайте заявку на возврат. Мы со своей стороны вернуть деньги не можем». Не уговаривай остаться, не спорь, не передавай человеку, не обещай, что «менеджер поможет с возвратом». Можно одной фразой добавить: если передумаете и робуксы всё-таки нужны — просто продолжите по инструкции.
@@ -433,6 +433,8 @@ export interface GuardOptions {
   refundViaWb?: boolean;
   /** Ключа Roblox у нас нет — проверили. `wanted`: заказ ждёт пасс, ключ пригодился бы. */
   noKey?: "wanted" | "unneeded";
+  /** Последний ответ бота в этом разговоре — для антиповтора. */
+  lastBotReply?: string;
 }
 
 /** Покупатель ждёт только зачисления: всё выкуплено, ничего не заморожено, и последний выкуп свежий. */
@@ -492,6 +494,19 @@ function clip(text: string, channel: SupportChannel): string {
 }
 
 /**
+ * Утечка внутренних инструкций (25.12.2026): модель копирует текст из summary
+ * гарда или инструкций промпта в reply/draft. Вырезаем до отправки клиенту.
+ */
+const INTERNAL_LEAK_RE = /уточните\s+статус\s+заказа|ответ\s+остановлен|бот\s+хотел\s+ответить|проверьте\s+текущий\s+шаг|инструмент\s+не(?:доступен|подтвердил)|не\s+подтверждай\s+успех|action\s*=\s*"|эскалируй|escalate/iu;
+
+function stripInternalLeaks(text: string): string {
+  if (!INTERNAL_LEAK_RE.test(text)) return text;
+  const sentences = text.split(/(?<=[.!?…])\s+|\n+/u);
+  const kept = sentences.filter(s => !INTERNAL_LEAK_RE.test(s));
+  return kept.join(" ").replace(/\s{2,}/g, " ").trim();
+}
+
+/**
  * Страховка поверх модели: юридические угрозы и деньги, которые платили нам, —
  * только человеку; ответ с обещанием денег или чужой ссылкой — тоже человеку
  * (с ним же черновиком). Сроки и неправда про ключ из ответа вырезаются.
@@ -522,7 +537,8 @@ export function guardDecision(
   if (opts.noKey) {
     decision = { ...decision, reply: withoutFalseKeyClaims(decision.reply, opts.noKey), draft: withoutFalseKeyClaims(decision.draft, opts.noKey) };
   }
-  if (decision.draft) decision = { ...decision, draft: stripTimingPromises(decision.draft) };
+  if (decision.reply) decision = { ...decision, reply: stripInternalLeaks(decision.reply) };
+  if (decision.draft) decision = { ...decision, draft: stripInternalLeaks(stripTimingPromises(decision.draft)) };
   if (decision.action === "reply") {
     const cleaned = humanizeReply(stripTimingPromises(decision.reply), opts);
     decision = { ...decision, reply: cleaned };
@@ -551,12 +567,28 @@ export function guardDecision(
         summary: `Ответ ИИ назвал то, чего нет в данных (${bad.join(", ")}) — проверьте перед отправкой.` };
     }
   }
+  if (decision.action === "reply" && opts.lastBotReply && replyIsDuplicate(decision.reply, opts.lastBotReply)) {
+    return { ...decision, reply: REPEAT_REPLY };
+  }
   return decision.action === "reply" ? { ...decision, reply: clip(decision.reply, channel) } : decision;
 }
 
 /** Текст можно отправить в чат WB: без других площадок и не длиннее лимита. */
 export function fitsWbChat(text: string): boolean {
   return text.length <= WB_CHAT_MESSAGE_MAX && !WB_FORBIDDEN_RE.test(text);
+}
+
+/** Модель слово в слово повторила прошлый ответ — человек его уже читал. */
+const REPEAT_REPLY = "Мы здесь. Как будет новое — сразу напишем.";
+
+function replyIsDuplicate(reply: string, prev: string): boolean {
+  const norm = (s: string) => s.toLowerCase().replace(/[^а-яёa-z0-9]/gu, "").slice(0, 300);
+  const a = norm(reply);
+  const b = norm(prev);
+  if (!a || !b || a.length < 20) return false;
+  let common = 0;
+  for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] === b[i]) common++;
+  return common / Math.max(a.length, b.length) > 0.8;
 }
 
 /** Деньги не через WB и прямые продажи — решает человек (владелец 29.11.2026). */

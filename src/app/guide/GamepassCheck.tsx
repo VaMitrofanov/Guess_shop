@@ -930,7 +930,7 @@ export default function GamepassCheck({
           {orderPlaced && !isSite && (
             <div className="wbi-cta">
               <h3>Заказ оформлен — вернись в бота</h3>
-              <div className="wbi-s">Там статус заказа, уведомления и бонус за отзыв. Не меняй цену и не удаляй геймпассы до сообщения «всё готово».</div>
+              <div className="wbi-s">Там можно проверить статус заказа и задать вопрос. Не меняй цену и не удаляй геймпассы до сообщения «всё готово».</div>
               <div className="wbi-row">
                 {channel !== "VK" && (
                   <a className="wbi-tg" href={returnHref} target="_blank" rel="noopener noreferrer">

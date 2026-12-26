@@ -60,7 +60,8 @@ async function findExistingOrders(gamepassIds: (string | number)[]): Promise<Rec
 }
 
 export async function POST(req: NextRequest) {
-  if (!await extractTwaUser(req))
+  const operator = await extractTwaUser(req);
+  if (!operator)
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const body = await req.json().catch(() => null);
@@ -283,7 +284,7 @@ export async function POST(req: NextRequest) {
             { error: `Пасс привязан к заказу ${candidate.wbCode}.\n${guard.message}` },
             { status: 409 },
           );
-        const rbxBusy = await lockManualBuy(candidate.id, "аккаунт закупки");
+        const rbxBusy = await lockManualBuy(candidate.id, operator.firstName || "аккаунт закупки", `TG ${operator.userId}`);
         if (rbxBusy) return NextResponse.json({ error: `Пасс привязан к заказу ${candidate.wbCode}.\n${rbxBusy}` }, { status: 409 });
       }
 
