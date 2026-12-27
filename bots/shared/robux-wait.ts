@@ -45,6 +45,13 @@ export function codesRecommendation(html = false): string {
   ].join("\n");
 }
 
+/** То же для сообщений бота, где человек уже знает про Pending: коротко и со всеми четырьмя ссылками. */
+export function codesTip(html = false): string {
+  const link = (label: string, url: string) => html ? `<a href="${url}">${label}</a>` : `${label}: ${url}`;
+  const places = [link(html ? "в боте" : "Telegram-бот", CODES_BOT), link(html ? "на сайте" : "Сайт", CODES_SITE), ...CODES_WB.map(item => link(`Wildberries, ${item.amount} R$`, item.url))];
+  return ["Код Roblox вводят на roblox.com/redeem, и робуксы сразу на балансе.", html ? `Где взять: ${places.join(" · ")}` : places.join("\n")].join("\n");
+}
+
 export function robuxWaitText(voice: RobuxWaitVoice): string {
   const acc = voice === "ty" ? "твоём" : "вашем";
   return `Пока сумма в Pending на ${acc} аккаунте, она ожидает зачисления. Это внутренняя механика Roblox, как перевод на проверке в банке.`;

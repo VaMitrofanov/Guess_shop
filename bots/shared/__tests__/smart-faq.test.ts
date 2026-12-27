@@ -1,8 +1,12 @@
 import { faqContextLines, faqStage, personalFaqAnswer, priceLabelSuffix, STAGE_KEYS } from "../smart-faq";
 import { robuxWaitText } from "../robux-wait";
+import { plainText } from "../screen-look";
 
 const NOW = new Date("2026-11-15T12:00:00Z").getTime();
 const base = { wbCode: "ZT8BW8D", amount: 500, status: "AWAITING_GAMEPASS", completedAt: null, robloxUsername: "Misha2010", isDirectOrder: false, heldAt: null };
+
+/** Ответ словами: разметку Telegram снимаем. */
+const answer = (...args: Parameters<typeof personalFaqAnswer>): string => plainText(personalFaqAnswer(...args) ?? "");
 
 describe("умный FAQ", () => {
   it("этап по статусу", () => {
@@ -16,26 +20,26 @@ describe("умный FAQ", () => {
   it("на этапе пасса сверху вопросы про пасс, цена — своей цифрой", () => {
     expect(STAGE_KEYS.gp[0]).toBe("how_gp");
     expect(priceLabelSuffix(base, "gp")).toBe(" — 715 R$");
-    expect(personalFaqAnswer("price", base, "gp", "plain", "tg")).toContain("715 R$");
+    expect(answer("price", base, "gp")).toContain("715 R$");
   });
 
   it("больше 1500 — цены набора, а не один крупный пасс", () => {
     expect(priceLabelSuffix({ ...base, amount: 2000 }, "gp")).toBe(" — 2143 + 715 R$");
-    expect(personalFaqAnswer("price", { ...base, amount: 2000 }, "gp", "plain", "tg")).toContain("нужны два геймпасса: за 2143 R$ и за 715 R$");
-    expect(personalFaqAnswer("price", { ...base, amount: 3000 }, "gp", "plain", "tg")).toContain("нужны два геймпасса по 2143 R$");
+    expect(answer("price", { ...base, amount: 2000 }, "gp")).toContain("нужны два геймпасса: за 2143 R$ и за 715 R$");
+    expect(answer("price", { ...base, amount: 3000 }, "gp")).toContain("нужны два геймпасса по 2143 R$");
     // Длинный набор в подпись кнопки не влезет — ответ целиком внутри.
     expect(priceLabelSuffix({ ...base, amount: 3200 }, "gp")).toBe("");
   });
 
   it("шапка показывает заказ и этап, код копируется", () => {
-    const lines = faqContextLines(base, "gp", "html").join("\n");
+    const lines = faqContextLines(base, "gp").join("\n");
     expect(lines).toContain("<code>ZT8BW8D</code>");
     expect(lines).toContain("ждём ваш геймпасс");
   });
 
   it("«не тот ник» ведёт на кнопку, которая на этом этапе есть", () => {
-    expect(personalFaqAnswer("wrong_gp", base, "gp", "plain", "tg")).toContain("Ввести ник Roblox");
-    expect(personalFaqAnswer("wrong_gp", { ...base, status: "PENDING" }, "queue", "plain", "tg")).toContain("Изменить заказ");
+    expect(answer("wrong_gp", base, "gp")).toMatch(/пришлите нужный ник/i);
+    expect(answer("wrong_gp", { ...base, status: "PENDING" }, "queue")).toContain("Поменять ник или геймпасс");
   });
 });
 

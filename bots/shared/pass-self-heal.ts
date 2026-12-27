@@ -73,17 +73,3 @@ export async function healPassByKey(
   return "failed";
 }
 
-const nf = (n: number): string => n.toLocaleString("ru-RU");
-
-/** Сообщение клиенту: ключа нет — что поправить. */
-export function passBrokenText(kind: "off_sale" | "price", opts: { price: number; was?: number | null }): string {
-  const head = kind === "off_sale"
-    ? "⚠️ <b>Геймпасс сняли с продажи</b> — пока он не продаётся, выкупить не можем."
-    : `⚠️ <b>Цена геймпасса изменилась</b>: сейчас ${opts.was ? `${nf(opts.was)} R$` : "другая"}, а нужна <b>${nf(opts.price)} R$</b> — с другой ценой выкупить не можем.`;
-  return (
-    `${head}\n\n` +
-    `Поправьте, пожалуйста: create.roblox.com → ваша игра → Monetization → Passes → этот геймпасс → ` +
-    `${kind === "off_sale" ? "включите продажу (Item for Sale)" : `цена ${nf(opts.price)} R$`} → Save.\n\n` +
-    "Проверим сами и выкупим — писать нам не нужно."
-  );
-}

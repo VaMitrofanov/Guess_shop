@@ -15,7 +15,8 @@ type BotPlatform = "TG" | "VK";
 
 export class BotPaymentError extends Error {
   constructor(
-    public readonly code: "NOT_FOUND" | "ALREADY_PROCESSED" | "EXPIRED" | "BENEFITS_CHANGED" | "CONFIGURATION" | "GAMEPASS_CHANGED",
+    /** `PAYMENT_OPENING` — второе нажатие, пока первое ещё открывает оплату: ссылка вот-вот придёт. */
+    public readonly code: "NOT_FOUND" | "ALREADY_PROCESSED" | "EXPIRED" | "BENEFITS_CHANGED" | "CONFIGURATION" | "GAMEPASS_CHANGED" | "PAYMENT_OPENING",
     message: string,
   ) {
     super(message);
@@ -41,7 +42,7 @@ async function findExistingBotOrder(intentId: string, platform: BotPlatform, sub
   });
   if (!order) return null;
   const owns = platform === "TG" ? order.user.tgId === subject : order.user.vkId === subject;
-  if (!owns || order.platform !== platform) throw new BotPaymentError("NOT_FOUND", "Заявка не найдена");
+  if (!owns || order.platform !== platform) throw new BotPaymentError("NOT_FOUND", "Не нашли этот заказ");
   return order;
 }
 
@@ -77,12 +78,12 @@ async function assertIntentGamepassStillValid(intentId: string, platform: BotPla
     onUnreachable: "accept",
   });
   if (!accepted.ok) {
-    throw new BotPaymentError("GAMEPASS_CHANGED", `${accepted.message}. Поправьте и оформите заказ заново`);
+    throw new BotPaymentError("GAMEPASS_CHANGED", accepted.message);
   }
   // Получатель зафиксирован в заявке: пасс, ушедший к другому аккаунту после
   // оформления, — уже не тот заказ, за который человек собирается платить.
   if (accepted.ownerSwitchedFrom) {
-    throw new BotPaymentError("GAMEPASS_CHANGED", "Геймпасс принадлежит другому аккаунту Roblox — оформите заказ заново со своим");
+    throw new BotPaymentError("GAMEPASS_CHANGED", "Этот геймпасс теперь на другом аккаунте Roblox");
   }
 
   /* Повтор пасса из ЗАКРЫТОГО заказа — не отказ (11.11.2026).
@@ -126,19 +127,19 @@ export async function createCanonicalBotOrder(input: {
       include: { user: { select: { id: true, tgId: true, vkId: true, rubleDiscount: true } } },
     });
     if (!intent || !actorMatches(intent as never, input.platform, input.subject)) {
-      throw new BotPaymentError("NOT_FOUND", "Заявка не найдена");
+      throw new BotPaymentError("NOT_FOUND", "Не нашли этот заказ");
     }
-    if (intent.status !== "PENDING") throw new BotPaymentError("ALREADY_PROCESSED", "Заявка уже обработана");
+    if (intent.status !== "PENDING") throw new BotPaymentError("ALREADY_PROCESSED", "Этот заказ уже закрыт");
     if (now.getTime() - intent.createdAt.getTime() > DIRECT_INTENT_TTL_MS) {
       await tx.directIntent.update({ where: { id: intent.id }, data: { status: "EXPIRED" } });
-      throw new BotPaymentError("EXPIRED", "Заявка просрочена — оформите новую");
+      throw new BotPaymentError("EXPIRED", "Заказ слишком долго ждал оплаты, и мы его закрыли");
     }
 
     const consumed = await tx.directIntent.updateMany({
       where: { id: intent.id, status: "PENDING" },
       data: { status: "CONSUMED" },
     });
-    if (consumed.count !== 1) throw new BotPaymentError("ALREADY_PROCESSED", "Заявка уже обрабатывается");
+    if (consumed.count !== 1) throw new BotPaymentError("PAYMENT_OPENING", "Оплата уже открывается");
 
     const order = await tx.wbOrder.create({
       data: {
@@ -186,7 +187,7 @@ export async function createCanonicalBotOrder(input: {
         metadata: { intentId: intent.id, platform: input.platform },
       });
       if (!bonus.applied && bonus.reason === "insufficient") {
-        throw new BotPaymentError("BENEFITS_CHANGED", "Бонус изменился — оформите заявку заново");
+        throw new BotPaymentError("BENEFITS_CHANGED", "Пока вы выбирали оплату, ваш бонус изменился");
       }
       await tx.user.update({
         where: { id: intent.userId },
@@ -198,7 +199,7 @@ export async function createCanonicalBotOrder(input: {
         where: { id: intent.userId, rubleDiscount: { gte: intent.rubleDiscount } },
         data: { rubleDiscount: { decrement: intent.rubleDiscount } },
       });
-      if (discount.count !== 1) throw new BotPaymentError("BENEFITS_CHANGED", "Скидка изменилась — оформите заявку заново");
+      if (discount.count !== 1) throw new BotPaymentError("BENEFITS_CHANGED", "Пока вы выбирали оплату, ваша скидка изменилась");
     }
 
     const provider = input.method === "MANUAL_TRANSFER" ? "MANUAL_TRANSFER" : "TBANK";

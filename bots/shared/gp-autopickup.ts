@@ -19,9 +19,11 @@
    ───────────────────────────────────────────────────────────────────────── */
 
 import { ownedFromSearch, searchGamepassesByNick } from "./gamepass-search";
+import { passFoundScreen } from "./client-notices";
 import { closingPasses, expectedGamepassPrice } from "./gamepass-plan";
 import { liveOrdersOnPasses } from "./flows/order-passes";
 import { attachClosingPasses, loadSplitParts, type ChatOrderRow } from "./wb-chat-gamepass";
+import type { BuyerMessage } from "./wb-chat-key";
 
 const MAX_CHECKS_PER_TICK = 20;
 const FRESH_MS = 3 * 24 * 60 * 60 * 1000;
@@ -32,15 +34,15 @@ type Db = any; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 export type AutopickupUser = { tgId: string | null; vkId: string | null };
 export interface AutopickupDeps {
-  /** Текст без HTML: бот, а нет бота — чат WB (`sendBuyerAnywhere`). */
-  sendBuyer: (user: AutopickupUser, text: string, wbCode: string) => Promise<boolean>;
+  /** Бот, а нет бота — чат WB (`sendBuyerAnywhere`). */
+  sendBuyer: (user: AutopickupUser, message: BuyerMessage, wbCode: string) => Promise<boolean>;
   feed: (html: string) => Promise<void>;
 }
 export interface AutopickupResult { checked: number; attached: number; sets: number }
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-/** Текст покупателю (без HTML): что нашли и что дальше. Без сроков. */
+/** То же для чата WB: без разметки, кнопок и сроков. */
 export function autopickupBuyerText(wbCode: string, nick: string, prices: number[]): string {
   const what = prices.length > 1
     ? `ваши геймпассы ${prices.map((p) => `${p} R$`).join(" + ")} — собрали заказ из них`
@@ -99,7 +101,10 @@ export async function runGpAutopickup(db: Db, deps: AutopickupDeps, now = new Da
     const set = done.prices.length > 1;
     if (set) res.sets++;
     else res.attached++;
-    await deps.sendBuyer(order.user ?? { tgId: null, vkId: null }, autopickupBuyerText(order.wbCode, done.nick, done.prices), order.wbCode).catch(() => false);
+    await deps.sendBuyer(order.user ?? { tgId: null, vkId: null }, {
+      screen: passFoundScreen({ code: order.wbCode, nick: done.nick, prices: done.prices }),
+      chat: autopickupBuyerText(order.wbCode, done.nick, done.prices),
+    }, order.wbCode).catch(() => false);
     await deps.feed(`👁 Автоподхват${set ? " набором" : ""} · <code>${esc(order.wbCode)}</code> · ${esc(done.nick)} · ${set ? "" : "пасс "}${done.prices.join(" + ")} R$ → к выкупу`).catch(() => {});
   }
   return res;

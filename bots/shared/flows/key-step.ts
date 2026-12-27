@@ -71,6 +71,7 @@ import { keyOwnerName } from "../roblox";
 import { loadRobloxApiKeyForUser } from "../roblox-api-key-store";
 import { parseExperienceRef } from "../roblox-owned-games";
 import type { NickStep } from "./nick-step";
+import { staleCheckScreen } from "./order-start";
 import type { QuestPlanInput } from "./quest-plan";
 import { FLOW, urlButton, type FlowBubble, type FlowButton, type FlowPlatform, type FlowScreen, type FlowVia } from "./screen";
 import type { KeyPending } from "./stray-key";
@@ -341,7 +342,7 @@ export async function handleKeyInput(db: PrismaClient, ch: KeyStepChannel, raw: 
   ch.asks.remember(ch.id, verdict);
   const info = { wbCode: pending.wbCode, nick: pending.nick, code: outcome.error ?? null, title: verdict.title, text: verdict.text, scopes: outcome.keyScopes };
   if (!verdict.switchTo && await quietKey(ch, info, bubble)) return;
-  await bubble.quest(questKeyFailScreen({ verdict, wbCode: pending.wbCode, nick: pending.nick, scopes: outcome.keyScopes }));
+  await bubble.quest(questKeyFailScreen({ verdict, wbCode: pending.wbCode, scopes: outcome.keyScopes }));
   if (verdict.placeHelp) await ch.placeHelp(verdict.placeHelp, pending);
 }
 
@@ -357,10 +358,7 @@ export async function runStoredKey(db: PrismaClient, ch: KeyStepChannel, opts: {
     : [];
   const userId = quest && gamepassAutocreateEnabled() ? await ch.dbUserId() : null;
   if (!quest || targets.length === 0 || !userId) {
-    await ch.show({
-      text: "Проверка устарела — пришлите ник ещё раз, посмотрим аккаунт заново.",
-      rows: [[{ id: FLOW.findGp, label: "🔎 Ввести ник Roblox", tone: "primary" }]],
-    });
+    await ch.show(staleCheckScreen());
     return;
   }
   const prices = targets.map((t) => t.price);
@@ -415,7 +413,7 @@ export async function runStoredKey(db: PrismaClient, ch: KeyStepChannel, opts: {
     ch.asks.remember(ch.id, verdict);
     const info = { wbCode: quest.wbCode, nick: quest.nick, code: outcome.error ?? null, title: verdict.title, text: verdict.text, scopes: outcome.keyScopes };
     if (await quietKey(ch, info, bubble)) return;
-    await bubble.quest(questKeyFailScreen({ verdict, wbCode: quest.wbCode, nick: quest.nick, scopes: outcome.keyScopes }));
+    await bubble.quest(questKeyFailScreen({ verdict, wbCode: quest.wbCode, scopes: outcome.keyScopes }));
     if (verdict.placeHelp) await ch.placeHelp(verdict.placeHelp, step);
     return;
   }

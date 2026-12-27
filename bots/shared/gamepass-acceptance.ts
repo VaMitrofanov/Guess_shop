@@ -54,7 +54,7 @@ interface AcceptancePart {
   amount: number;
 }
 
-type AcceptanceErrorCode =
+export type AcceptanceErrorCode =
   /** Заказ больше 1500 на руки прислали одним пассом — нужен набор. */
   | "NEEDS_SPLIT"
   | "BAD_SPLIT"
@@ -236,8 +236,7 @@ export async function acceptGamepasses(input: {
       return fail(
         "WRONG_PRICE",
         `Цена геймпасса ${part.gamepassId} должна быть ${want} R$, а стоит ${Number(info.price ?? 0)} R$. ` +
-          "Поставьте ровно столько и нажмите Save Changes. " +
-          "Если цену ставил правильно — выключите Managed pricing на странице пасса.",
+          "Впишите нужную и нажмите Save Changes. Уже ставили её — выключите Managed pricing: с ним Roblox меняет цену сам.",
         { gamepassId: part.gamepassId, expectedPrice: want },
       );
     }
@@ -346,66 +345,10 @@ export function splitStepsText(opts: {
 }
 
 /* ─────────────────────────────────────────────────────────────────────────────
-   Несовпадение цены — один текст на оба бота.
-
-   До 18.10.2026 TG и VK в этой ветке первой причиной называли Managed pricing,
-   причём именно тогда, когда product-info сказал, что он ВЫКЛЮЧЕН (а VK не
-   спрашивал вовсе). Владелец: «чаще всего цена реально не та, которая нужна,
-   а потом уже рег. цена». Поэтому порядок причин — по частоте: не та цена →
-   не нажат Save Changes → Managed pricing. Managed-ветка остаётся только там,
-   где он ПОДТВЕРЖДЁН цифрами product-info: это факт, а не догадка.
-   ───────────────────────────────────────────────────────────────────────── */
-export function priceMismatchMessage(opts: {
-  /** Нужная цена: для набора — цена ЭТОЙ части, а не всего заказа. */
-  expected: number;
-  /** Что стоит сейчас. */
-  actual: number;
-  /** Managed pricing подтверждён product-info (не «скорее всего»). */
-  managed?: boolean | null;
-  /** `userBasePriceInRobux` — цена, которую покупатель поставил сам. */
-  basePrice?: number | null;
-  /** Цена относится к одной части набора. */
-  part?: boolean;
-}): string {
-  const expected = Math.round(opts.expected);
-  const actual = Math.round(opts.actual);
-  const fixPath =
-    `Passes → ваш пасс → ☰ → Sales → выключите <b>Managed pricing</b> → ` +
-    `цена <b>${expected} R$</b> → <b>Save Changes</b>`;
-
-  if (opts.managed) {
-    const base = opts.basePrice == null ? null : Math.round(opts.basePrice);
-    return (
-      `⚠️ <b>Managed pricing включён</b> — Roblox сам меняет цену геймпасса.\n\n` +
-      `Цена Roblox: <b>${actual} R$</b>\n` +
-      (base == null ? "" : `Ваша цена:   <b>${base} R$</b>\n`) +
-      `Нужна:       <b>${expected} R$</b>\n\n` +
-      `Пока Managed pricing включён, выкупить геймпасс <b>невозможно</b>.\n\n` +
-      `Исправьте: ${fixPath}. Потом пришлите ссылку снова.`
-    );
-  }
-
-  const partNote = opts.part ? " — это цена <b>одной части</b> набора, не всего заказа" : "";
-  return (
-    `⚠️ Цена геймпасса не совпадает.\n\n` +
-    `Установлено: <b>${actual} R$</b>\n` +
-    `Нужно:       <b>${expected} R$</b>${partNote}\n\n` +
-    `Проверьте по порядку:\n` +
-    `1️⃣ Цена указана не та — поставьте ровно <b>${expected} R$</b>\n` +
-    `2️⃣ После смены цены нажал <b>Save Changes</b>? Без этого цена не меняется\n` +
-    `3️⃣ Ставил ровно ${expected} R$, а стоит другое — значит включён <b>Managed pricing</b>: ${fixPath}\n\n` +
-    `Потом пришлите ссылку снова.`
-  );
-}
-
-/* ─────────────────────────────────────────────────────────────────────────────
    Одни слова про продажу пасса — боты, чат WB, карточки админам (волна 2,
    «те же слова», 14.12.2026). Инструкция на сайте и ИИ поддержки говорят
    «Sales → Item for sale»; боты до 14.12 писали устаревшее «галочку On Sale».
    ───────────────────────────────────────────────────────────────────────── */
-
-/** Как включить продажу — шагами инструкции на сайте (`guide-steps.tsx`, шаг Sales). */
-export const SALE_TOGGLE_STEPS = "нажмите на пасс → «Sales» → включите «Item for sale» → цена → «Save Changes»";
 
 /**
  * Почему Roblox не подтвердил продажу — для ленты заказа и карточек админам.
@@ -416,37 +359,4 @@ export function passNotSoldDetail(d: { isNotInCatalog?: boolean; isGamePrivate?:
   if (d.isNotInCatalog) return "нет в каталоге";
   if (d.isGamePrivate) return "Roblox не подтвердил продажу (игра закрыта)";
   return "не в продаже";
-}
-
-/* ─────────────────────────────────────────────────────────────────────────────
-   ✅ Чек-лист проверки пасса (15.11.2026, владелец: «человек видит, что именно
-   не так, а не "пасс не подходит"»). Те же проверки, что уже делаются, одним
-   списком над подсказкой «что поправить». Пункт без данных не показываем.
-   ───────────────────────────────────────────────────────────────────────── */
-export function passChecklist(opts: {
-  forSale: boolean;
-  price: number | null | undefined;
-  /** Нужная цена; у заказа больше 1500 годится любая цена части — тогда список. */
-  expected: number | readonly number[];
-  /** Региональные цены: true — включены (подтвердил product-info), false — выключены, null — не знаем. */
-  managed?: boolean | null;
-  owner?: string | null;
-  html?: boolean;
-}): string {
-  const b = (s: string) => (opts.html === false ? s : `<b>${s}</b>`);
-  const esc = (s: string) => (opts.html === false ? s : s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"));
-  const wanted = (Array.isArray(opts.expected) ? opts.expected : [opts.expected as number]).map((p: number) => Math.round(p));
-  const need = wanted.map((p: number) => b(`${p} R$`)).join(" или ");
-  const lines = [`🔎 ${b("Проверил ваш геймпасс")}`];
-  lines.push(opts.forSale ? "✅ В продаже" : "❌ Не в продаже — включите «Item for sale»");
-  if (typeof opts.price === "number" && opts.price > 0) {
-    const price = Math.round(opts.price);
-    lines.push(wanted.some((p: number) => Math.abs(price - p) <= 2) ? `✅ Цена ${price} R$` : `❌ Цена ${price} R$ — нужно ${need}`);
-  } else {
-    lines.push(`○ Цена — нужно ${need}`);
-  }
-  if (opts.managed === true) lines.push("❌ Региональные цены включены — их нужно выключить");
-  if (opts.managed === false) lines.push("✅ Региональные цены выключены");
-  if (opts.owner) lines.push(`✅ Пасс на аккаунте ${opts.html === false ? opts.owner : `<code>${esc(opts.owner)}</code>`}`);
-  return lines.join("\n");
 }

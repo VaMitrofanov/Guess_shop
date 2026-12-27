@@ -4,7 +4,10 @@
  */
 jest.mock("../db", () => ({ db: {} }));
 
+import { autopickupBuyerText } from "../gp-autopickup";
+import { heldOrderBuyerHtml } from "../held-order-notice";
 import { buildRobuxEtaWbChat } from "../robux-eta";
+import { plainText } from "../screen-look";
 import { reminderHelp } from "../support-autonomy";
 import { courierReplyText } from "../wb-courier-reply";
 import { deliveryCodeAckText } from "../wb-auto-receive-signals";
@@ -45,6 +48,9 @@ const TEXTS: Array<[string, string]> = [
   ["набор пассов: отказ и остаток", splitBatchText(2000, [part], [rejected])!],
   ["набор пассов: принят второй", splitBatchText(2000, [part], [{ kind: "partial" } as never])!],
   ["набор пассов: только отказ", splitBatchText(2000, [], [rejected])!],
+  ["пасс получили, заказ на проверке", plainText(heldOrderBuyerHtml("плохой отзыв WB", "ABC1234"))],
+  ["пасс нашли сами", autopickupBuyerText("ABC1234", "kid", [1429])],
+  ["набор нашли сами", autopickupBuyerText("ABC1234", "kid", [2143, 715])],
   ["отсылка в бот с ответом", WB_ANSWERED_IN_BOT_TEXT],
   ["отсылка в бот с пассом", WB_PASS_TO_BOT_TEXT],
   ["ключ: нет ника", wbKeyTexts.noNick()],

@@ -1,7 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { refreshDbsCardByCode } from "../../bots/shared/wb-dbs-thread";
 import { grantDirectDiscountOnCompletion } from "../../bots/shared/direct-discount";
-import { ROBUX_CONFIRM } from "../../bots/shared/robux-eta";
 import {
   BUYER_STEP_COMMANDS,
   buyerStepMessage,
@@ -10,15 +9,18 @@ import {
   type BuyerStepOrder,
 } from "../../bots/shared/buyer-step";
 import { notifyOrderWatchers, type WatcherEvent } from "../../bots/shared/order-contacts";
-import { heldOrderBuyerText } from "../../bots/shared/held-order-notice";
-import { boldMark, needPhrase, needsSplit, passPriceLabel, passPriceLine, passPricesFor, passShortText, type ClosingPass } from "../../bots/shared/gamepass-plan";
+import { heldOrderScreen } from "../../bots/shared/flows/gamepass-answers";
+import type { ClosingPass } from "../../bots/shared/gamepass-plan";
+import { sendClientScreen, tgText } from "../../bots/shared/client-screen";
+import { orderLinkedScreen, orderRejectedScreen, passCreatedScreen, passNeededAgainScreen } from "../../bots/shared/client-notices";
+import type { FlowScreen } from "../../bots/shared/flows/screen";
+import { SCREEN_PICTURE_FILES } from "../../bots/shared/screen-look";
 import { gpWatchPing } from "../../bots/shared/gp-watch-ping";
 import { TG_INVITE_LABEL, TG_INVITE_TEXT, prepareTgInvite } from "../../bots/shared/bot-bind";
 import { vkUploadMessagePhoto } from "../../bots/shared/vk-photo";
 import { effectExtra } from "../../bots/shared/tg-flair";
-import { COMPLETED_IMAGE, buildCompletedMessages, completedMsg1Keyboard, fmtDateRu } from "../../bots/shared/completed-messages";
+import { buildCompletedMessages, fmtDateRu } from "../../bots/shared/completed-messages";
 import { vkSend } from "../../bots/shared/notify";
-import { telegramDelivers } from "../../bots/shared/telegram-api";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -34,8 +36,8 @@ interface UserRef {
  * заблокирован, чат не найден) — во ВК. Раньше при живом `tgId` отказ
  * Telegram означал «клиент ничего не узнал».
  */
-async function tgThenVk(user: UserRef, tgText: string, vkText: string, tgExtra: Record<string, unknown> = {}, vkExtra: Record<string, string> = {}): Promise<"tg" | "vk" | null> {
-  if (user.tgId && await tgPostWithEffect(user.tgId, tgText, tgExtra)) return "tg";
+async function tgThenVk(user: UserRef, html: string, vkText: string, tgExtra: Record<string, unknown> = {}, vkExtra: Record<string, string> = {}): Promise<"tg" | "vk" | null> {
+  if (user.tgId && await tgText(user.tgId, html, tgExtra)) return "tg";
   if (user.vkId && await vkSend(user.vkId, vkText, vkExtra)) {
     if (user.tgId) console.warn(`[notify] Telegram не доставил ${user.tgId} — ушло во ВК`);
     return "vk";
@@ -43,37 +45,13 @@ async function tgThenVk(user: UserRef, tgText: string, vkText: string, tgExtra: 
   return null;
 }
 
-const tgPost = (chatId: string, text: string, extra: Record<string, unknown> = {}): Promise<boolean> =>
-  telegramDelivers("sendMessage", { chat_id: chatId, text, disable_web_page_preview: true, ...extra });
+/** Картинки сайта лежат в `public/brand`: нет файла — сообщение уйдёт текстом. */
+const brandPicture = (file: string): Promise<Buffer | null> =>
+  readFile(path.join(process.cwd(), "public", "brand", file)).catch(() => null);
 
-/**
- * 🎨 Фото с подписью (З3, 18.11.2026): картинка из `public/brand`, подпись HTML,
- * кнопки и эффект. Не вышло с эффектом — ещё раз без него; не вышло с фото —
- * текстом (`tgPost`): сообщение важнее картинки.
- */
-async function tgPhotoPost(chatId: string, photoName: string, caption: string, extra: Record<string, unknown> = {}): Promise<boolean> {
-  const bytes = await readFile(path.join(process.cwd(), "public", "brand", photoName)).catch(() => null);
-  const attempt = (fields: Record<string, unknown>) => telegramDelivers("sendPhoto", fields, { timeoutMs: 20_000 });
-  if (bytes) {
-    const base = { chat_id: chatId, photo_base64: bytes.toString("base64"), caption, ...extra };
-    if (await attempt(base)) return true;
-    if ("message_effect_id" in base) {
-      const { message_effect_id: _e, ...noEffect } = base;
-      void _e;
-      if (await attempt(noEffect)) return true;
-    }
-  }
-  return tgPostWithEffect(chatId, caption, extra);
-}
-
-/** Текст с эффектом; отказ — ещё раз без эффекта. */
-async function tgPostWithEffect(chatId: string, text: string, extra: Record<string, unknown> = {}): Promise<boolean> {
-  if (await tgPost(chatId, text, extra)) return true;
-  if (!("message_effect_id" in extra)) return false;
-  const { message_effect_id: _e, ...rest } = extra;
-  void _e;
-  return tgPost(chatId, text, rest);
-}
+/** Экран бота от имени менеджера (`client-notices.ts`): те же слова, кнопки и картинка. */
+const sendScreen = (user: UserRef, screen: FlowScreen, effect: Record<string, unknown> = {}): Promise<"tg" | "vk" | null> =>
+  sendClientScreen(user, screen, { effect, picture: (name) => brandPicture(SCREEN_PICTURE_FILES[name]) });
 
 /**
  * 🔗 Копия события аккаунтам, подключённым к заказу с другого TG/VK
@@ -82,7 +60,7 @@ async function tgPostWithEffect(chatId: string, text: string, extra: Record<stri
  */
 function copyToWatchers(ref: { orderId?: string | null; wbCode?: string | null }, ev: WatcherEvent): Promise<number> {
   return notifyOrderWatchers(prisma, ref, ev, {
-    tg: (chatId, html) => tgPost(chatId, html),
+    tg: (chatId, html) => tgText(chatId, html),
     vk: (vkId, text) => vkSend(vkId, text),
   });
 }
@@ -120,7 +98,7 @@ export async function notifyOrderCompleted(
 ): Promise<CompletedNoticeResult> {
   const [completedCount, order, dbUser] = await Promise.all([
     prisma.wbOrder.count({ where: { userId: user.id, status: "COMPLETED" } }),
-    prisma.wbOrder.findUnique({ where: { id: orderId }, select: { wbCode: true, completedAt: true, robloxUsername: true } }),
+    prisma.wbOrder.findUnique({ where: { id: orderId }, select: { wbCode: true, robloxUsername: true } }),
     prisma.user.findUnique({ where: { id: user.id }, select: { balance: true, reviewBonusGrantedAt: true } }),
   ]);
 
@@ -148,7 +126,6 @@ export async function notifyOrderCompleted(
     isDirectOrder,
     amount,
     completedCount,
-    completedAt: order?.completedAt ? new Date(order.completedAt) : new Date(),
     bonusGrantedAt: dbUser?.reviewBonusGrantedAt ? new Date(dbUser.reviewBonusGrantedAt) : null,
     bonusBalance: dbUser?.balance ?? 0,
     codeUnclaimed: codeRow ? codeRow.reviewBonusClaimed === false : false,
@@ -157,46 +134,13 @@ export async function notifyOrderCompleted(
   });
   if (m.kind === "tier2") console.log(`[CRM] Direct pitch sent for order #${completedCount}`);
 
-  let delivered = false;
-  let bonusDelivered = false;
-  let channel: CompletedNoticeResult["channel"] = "none";
-
-  if (user.tgId) {
-    channel = "tg";
-    // 🎉 З3: картинка «Заказ выкуплен» + подпись + кнопки + конфетти (зеркало ботов).
-    delivered = await tgPhotoPost(user.tgId, COMPLETED_IMAGE, m.tgMsg1, {
-      reply_markup: completedMsg1Keyboard(), ...effectExtra("party"),
-    });
-    bonusDelivered = await tgPost(user.tgId, m.tgMsg2, {
-      reply_markup: { inline_keyboard: m.buttons.map((b) => [{ text: b.label, callback_data: b.command }]) },
-    });
-    // pendingReview (питч отзыва) восстановит сам бот: callback review_hint
-    // и фолбэк в photo-handler работают без предустановленного состояния.
-  }
-  // 📲 Э3: Telegram не доставил (или его нет) — запасной канал ВК.
-  if (!delivered && user.vkId) {
-    if (user.tgId) console.warn(`[notify] «выкуплено»: Telegram ${user.tgId} не доставил — шлём во ВК`);
-    channel = "vk";
-    const doneJpg = await readFile(path.join(process.cwd(), "public", "brand", COMPLETED_IMAGE)).catch(() => null);
-    const doneAttachment = doneJpg ? await vkUploadMessagePhoto(user.vkId, doneJpg) : null;
-    delivered = await vkSend(user.vkId, m.vkMsg1, {
-      ...(doneAttachment ? { attachment: doneAttachment } : {}),
-      keyboard: JSON.stringify({ inline: true, buttons: [[{
-        action: { type: "text", label: ROBUX_CONFIRM.label, payload: JSON.stringify({ command: ROBUX_CONFIRM.command }) },
-        color: "positive",
-      }]] }),
-    });
-    const vkKb = JSON.stringify({
-      inline: true,
-      buttons: m.buttons.map((b) => [{
-        action: { type: "text", label: b.label, payload: JSON.stringify({ command: b.command }) },
-        color: b.command === "start_direct" ? "positive" : "primary",
-      }]),
-    });
-    bonusDelivered = await vkSend(user.vkId, m.vkMsg2, { keyboard: vkKb });
-    // 📲 Э6: только-ВК клиента мягко зовём в Telegram (раз в 14 дней, `prepareTgInvite`).
-    if (delivered && !user.tgId) await inviteToTelegramVk(user).catch(() => undefined);
-  }
+  // 🎉 Картинка, кнопки и конфетти — как в боте; Telegram не доставил — тот же экран во ВК (Э3).
+  const via = await sendScreen(user, m.done, effectExtra("party"));
+  const bonusDelivered = (await sendScreen(user, m.more)) !== null;
+  const delivered = via !== null;
+  const channel: CompletedNoticeResult["channel"] = via ?? (user.tgId ? "tg" : user.vkId ? "vk" : "none");
+  // 📲 Э6: только-ВК клиента мягко зовём в Telegram (раз в 14 дней, `prepareTgInvite`).
+  if (via === "vk" && !user.tgId) await inviteToTelegramVk(user).catch(() => undefined);
 
   // Живая карточка DBS — единственное место, где виден весь заказ целиком;
   // «выкуплен» обязан появиться и в ней, а не только в чате с покупателем.
@@ -212,15 +156,8 @@ export async function notifyRegionalPriceNeeded(
   wbCode: string,
   expectedPrice: number,
 ): Promise<boolean> {
-  const tgText =
-    `⚠️ <b>Нужен новый геймпасс</b>\n\n` +
-    `Roblox включил региональную цену для текущего пасса заказа <b>${wbCode}</b>, поэтому мы безопасно остановили выкуп. ` +
-    `Создайте новый геймпасс за <b>${expectedPrice} R$</b> без Managed/Regional Pricing и пришлите ссылку в бот — заказ продолжится.`;
-  const plainText =
-    `⚠️ Нужен новый геймпасс\n\nRoblox включил региональную цену для текущего пасса заказа ${wbCode}, ` +
-    `поэтому мы безопасно остановили выкуп. Создайте новый геймпасс за ${expectedPrice} R$ без Managed/Regional Pricing и пришлите ссылку в бот — заказ продолжится.`;
   await copyToWatchers({ wbCode }, { kind: "new_pass_needed", price: expectedPrice });
-  return (await tgThenVk(user, tgText, plainText)) !== null;
+  return (await sendScreen(user, passNeededAgainScreen({ code: wbCode, price: expectedPrice }))) !== null;
 }
 
 /**
@@ -236,33 +173,7 @@ export async function notifyRebind(
   wbCode: string,
   hasGamepass: boolean,
 ): Promise<"tg" | "vk" | null> {
-  const instructionUrl = `https://robloxbank.ru/guide?skip=1&code=${wbCode}`;
-  // AV-/DIR-/MN-коды — внутренние, клиенту их не показываем (политика
-  // «идентификатор для клиента = код ВБ или ник», 2026-06-24). WB-код —
-  // показываем как при активации. MN- — ручные заказы из TWA (П4).
-  const isInternalCode = /^(AV|DIR|MN)-/.test(wbCode);
-  const head = isInternalCode
-    ? `✅ <b>Заказ на ${amount} R$ оформлен</b> · ${passPriceLabel(amount, boldMark)}`
-    : `✅ Код <b>${wbCode}</b> активирован · номинал <b>${amount} R$</b> → ${passShortText(amount, boldMark)}`;
-
-  if (hasGamepass) {
-    const tgMsg = `${head}\n\nГеймпасс уже у нас — выкупим, как только дойдёт очередь, и напишем 💛`;
-    const vkMsg = tgMsg.replace(/<[^>]+>/g, "");
-    return tgThenVk(user, tgMsg, vkMsg);
-  }
-
-  const tgMsg = `${head}\n\n` + (needsSplit(amount)
-    ? "Создайте эти геймпассы и пришлите ссылки сюда — выкупим и начислим робуксы 💛"
-    : "Создайте геймпасс с этой ценой и пришлите ссылку сюда — выкупим и начислим робуксы 💛");
-  const vkMsg = tgMsg.replace(/<[^>]+>/g, "") + `\n\n📖 Инструкция: ${instructionUrl}`;
-
-  if (user.tgId) {
-    return (await tgPost(user.tgId, tgMsg, {
-      reply_markup: { inline_keyboard: [[{ text: "📖 ОТКРЫТЬ ИНСТРУКЦИЮ", url: instructionUrl }]] },
-    })) ? "tg" : null;
-  }
-  if (user.vkId) return (await vkSend(user.vkId, vkMsg)) ? "vk" : null;
-  return null;
+  return sendScreen(user, orderLinkedScreen({ code: wbCode, amount, hasPass: hasGamepass }));
 }
 
 /**
@@ -277,7 +188,7 @@ export async function notifyGpWatchPing(
   passes: readonly ClosingPass[],
 ): Promise<"tg" | "vk" | null> {
   const ping = gpWatchPing(orderId, nick, passes);
-  if (user.tgId) return (await tgPost(user.tgId, ping.html, { reply_markup: ping.tgMarkup })) ? "tg" : null;
+  if (user.tgId) return (await tgText(user.tgId, ping.html, { reply_markup: ping.tgMarkup })) ? "tg" : null;
   if (user.vkId) return (await vkSend(user.vkId, ping.plain, { keyboard: ping.vkKeyboard })) ? "vk" : null;
   return null;
 }
@@ -302,7 +213,7 @@ export async function notifyBuyerStep(
     const inline_keyboard = msg.buttons.map((row) => row.map((b) =>
       "url" in b ? { text: b.label, url: b.url } : { text: b.label, callback_data: BUYER_STEP_COMMANDS.tg[b.action] },
     ));
-    return (await tgPost(user.tgId, msg.html, { reply_markup: { inline_keyboard } })) ? "tg" : null;
+    return (await tgText(user.tgId, msg.html, { reply_markup: { inline_keyboard } })) ? "tg" : null;
   }
   if (user.vkId) {
     const buttons = msg.buttons.map((row) => row.map((b) =>
@@ -317,33 +228,23 @@ export async function notifyBuyerStep(
 }
 
 /**
- * Менеджер вручную привязал геймпасс к заказу из TWA («Поиск и выкуп» → 📎).
- * Текст идентичен ботовскому «геймпасс принят», чтобы клиент не заметил разницы.
+ * Менеджер вручную привязал геймпасс к заказу из TWA («Поиск и выкуп» → 📎):
+ * тот же экран «геймпасс принят», что показывает бот, — разницы клиент не видит.
  * Возвращает канал реальной доставки — TWA показывает менеджеру честный статус.
  */
-export async function notifyGamepassAttached(user: UserRef, wbCode: string): Promise<"tg" | "vk" | null> {
-  await copyToWatchers({ wbCode }, { kind: "pass_accepted" });
-  // Без «номера заявки» — идентификатор для клиента всегда код ВБ
-  // (номера заказов убраны из клиентских сообщений 2026-06-24, de7d7fd).
-  const tgMsg =
-    `🎉 Отлично, геймпасс принят!\n\n` +
-    `⏳ Сейчас у Roblox задержки, поэтому выкуп может занять до нескольких суток — часто получается быстрее. Как только будет готово — напишем.\n` +
-    `💡 <i>После выкупа робуксы сначала попадут в Pending у Roblox — когда перевести их на баланс, решает уже Roblox.</i>\n\n` +
-    `Код ВБ: <code>${wbCode}</code> · Статус и бонусы — в меню`;
-  const vkMsg = tgMsg.replace(/<[^>]+>/g, "");
-
+export async function notifyGamepassAttached(user: UserRef, order: { wbCode: string; amount: number }): Promise<"tg" | "vk" | null> {
+  await copyToWatchers({ wbCode: order.wbCode }, { kind: "pass_accepted" });
   // ✨ З7: 🔥 — эффект на «геймпасс принят».
-  return tgThenVk(user, tgMsg, vkMsg, effectExtra("fire"));
+  return sendScreen(user, orderLinkedScreen({ code: order.wbCode, amount: order.amount, hasPass: true }), effectExtra("fire"));
 }
 
 /**
  * Геймпасс создали МЫ — ключом, который покупатель прислал в чат менеджеру.
  *
- * Обычный текст привязки («геймпасс принят») здесь соврал бы дважды: человек
- * ничего не присылал боту и ничего больше делать не должен. Поэтому отдельное
- * сообщение: что сделано, на каком аккаунте и что от него больше ничего не
- * нужно (замечание владельца 18.10.2026 — «проще самим его вставить в заказ и
- * сделать все за них»).
+ * Обычный «геймпасс принят» здесь соврал бы дважды: человек ничего не присылал
+ * боту и ничего больше делать не должен. Поэтому отдельное сообщение: что
+ * сделано, на каком аккаунте и что от него больше ничего не нужно (владелец,
+ * 18.10.2026 — «проще самим его вставить в заказ и сделать все за них»).
  */
 export async function notifyGamepassCreatedForBuyer(
   user: UserRef,
@@ -351,19 +252,7 @@ export async function notifyGamepassCreatedForBuyer(
   opts: { nick: string; prices: number[] },
 ): Promise<"tg" | "vk" | null> {
   await copyToWatchers({ wbCode }, { kind: "pass_accepted" });
-  // Без цен и числа пассов (владелец 14.12.2026: «приняли, создали, выкупили»).
-  const passLine = opts.prices.length > 1 ? "Создали геймпассы" : "Создали геймпасс";
-  const tgMsg =
-    `🔑 <b>Сделали за вас — геймпасс готов</b>\n\n` +
-    `${passLine} на аккаунте <b>${opts.nick}</b> — по ключу, который вы нам прислали.\n\n` +
-    `👍 От вас больше ничего не нужно: заказ уже в очереди на выкуп.\n` +
-    `⏳ Сейчас у Roblox задержки, поэтому выкуп может занять до нескольких суток — как только будет готово, напишем.\n` +
-    `💡 <i>После выкупа робуксы сначала попадут в Pending у Roblox — когда перевести их на баланс, решает уже Roblox.</i>\n\n` +
-    `Код ВБ: <code>${wbCode}</code> · Статус и бонусы — в меню`;
-  const vkMsg = tgMsg.replace(/<[^>]+>/g, "");
-
-  return tgThenVk(user, tgMsg, vkMsg);
-  return null;
+  return sendScreen(user, passCreatedScreen({ code: wbCode, nick: opts.nick, many: opts.prices.length > 1 }));
 }
 
 /** Пасс создан по ключу, но заказ заморожен: принят, выкуп ждёт проверки. */
@@ -372,11 +261,7 @@ export async function notifyHeldOrderPassForBuyer(
   wbCode: string,
   heldReason: string,
 ): Promise<"tg" | "vk" | null> {
-  const text = heldOrderBuyerText(heldReason, wbCode);
-  const tgMsg = text.replace(/[<>&]/g, (c) => (c === "<" ? "&lt;" : c === ">" ? "&gt;" : "&amp;"));
-  if (user.tgId) return (await tgPost(user.tgId, tgMsg)) ? "tg" : null;
-  if (user.vkId) return (await vkSend(user.vkId, text)) ? "vk" : null;
-  return null;
+  return sendScreen(user, heldOrderScreen(heldReason, wbCode));
 }
 
 export async function notifyOrderRejected(
@@ -385,25 +270,7 @@ export async function notifyOrderRejected(
   reason: string,
   amount: number,
 ) {
-  const reasonLine = reason && reason !== "не указана" ? `💬 Причина: <i>${reason}</i>\n\n` : "";
-  const isPrivate  = reason.toLowerCase().includes("закрыт");
-
-  const fixTg = isPrivate
-    ? `Как исправить:\n` +
-      `1. Нажмите на плейс → <b>Configure → Settings</b> → Audience → выберите <b>Public</b>\n` +
-      `   Не помогло? <b>Configure → Questionnaire → Restart</b> → ответьте «No» на 10 вопросов\n` +
-      `2. ${passPriceLine(amount, boldMark)}\n` +
-      `3. ${needsSplit(amount) ? "Отправьте новые ссылки" : "Отправьте новую ссылку"}:`
-    : `Чаще всего причина в одном из двух:\n` +
-      `• Цена геймпасса неверная — ${needPhrase(passPricesFor(amount))}\n` +
-      `• Геймпасс не выставлен на продажу\n\n` +
-      `Исправьте и отправьте ссылку заново:`;
-
-  // Идентификатор для клиента = код ВБ, не внутренний номер (C2, 2026-07-03).
-  const tgMsg = `❌ <b>Заказ отклонён</b> (код <code>${wbCode}</code>)\n\n${reasonLine}${fixTg}`;
-  const vkMsg = tgMsg.replace(/<\/?[bi]>/g, "").replace(/<\/?i>/g, "");
-
-  await tgThenVk(user, tgMsg, vkMsg);
+  await sendScreen(user, orderRejectedScreen({ code: wbCode, amount, reason }));
   await copyToWatchers({ wbCode }, { kind: "rejected", reason: reason && reason !== "не указана" ? reason : null });
 }
 
@@ -418,7 +285,7 @@ export async function inviteToTelegramVk(user: UserRef): Promise<boolean> {
   if (!url) return false;
   // 🎨 И4: картинка «Ваши заказы уже ждут в Telegram» (public/brand/tg-invite.png,
   // scripts/render-brand-cards.mjs). Не загрузилась — то же приглашение текстом.
-  const png = await readFile(path.join(process.cwd(), "public", "brand", "tg-invite.png")).catch(() => null);
+  const png = await brandPicture("tg-invite.png");
   const attachment = png ? await vkUploadMessagePhoto(user.vkId, png) : null;
   return vkSend(user.vkId, TG_INVITE_TEXT, {
     ...(attachment ? { attachment } : {}),

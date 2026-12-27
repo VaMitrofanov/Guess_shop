@@ -17,6 +17,7 @@
    ───────────────────────────────────────────────────────────────────────── */
 
 import { GAMEPASS_WRITE, KEY_SCOPES, UNIVERSE_WRITE, factsFromList, keyComplete, type KeyScopeFacts } from "./key-scopes";
+import { stepLines, type ScreenFold } from "./screen-look";
 
 export type KeyForm = "вы" | "ты";
 export type KeyPlatform = "mobile" | "pc";
@@ -87,10 +88,12 @@ const universeRight = (form: KeyForm, platform: KeyPlatform): string => {
  */
 export const KEY_FORM_URL = `https://create.roblox.com/dashboard/credentials?prefill=1${
   KEY_SCOPES.map(({ scope }) => `&scope=${scope.replace(":", "%3A%2A%3A")}`).join("")}`;
-export const KEY_FORM_BUTTON = "🔑 Открыть форму ключа";
+export const KEY_FORM_BUTTON = "🔑 Создать ключ в Roblox";
 /** `where` для чатов без кнопок: ссылка стоит в самом сообщении. */
 export const KEY_FORM_BY_TEXT = "нажмите ссылку или вставьте её в свой браузер";
-export const KEY_FORM_COPY = "📋 Скопировать ссылку";
+export const KEY_FORM_COPY = "📋 Взять ссылку";
+/** Тот же адрес коротко — для ВК, где «скопировать» кнопкой нельзя: `src/app/key/route.ts` ведёт на `KEY_FORM_URL`. */
+export const KEY_SHORT_URL = "https://robloxbank.ru/key";
 
 /**
  * Ключ по ссылке: права выбирать не нужно. `where` — чем открыть форму в этом
@@ -120,8 +123,62 @@ export function keySafeLines(form: KeyForm = "вы"): string[] {
     `Ключ храним зашифрованным, чтобы следующий заказ сделать без ${you ? "вас" : "тебя"}. Удалить его можно в любой момент — в Roblox, в списке API Keys`,
   ];
 }
-/** То же одной строкой — где шаги стоят внутри другой карточки. */
-export const KEY_SAFE_SHORT = "🔒 Форма — на сайте самого Roblox, мы только заранее отметили в ней два права. Пароль мы не видим, а потратить робуксы ключом нельзя.";
+
+/* ── Коротко, для сообщений ботов (27.12.2026) ─────────────────────────────
+   Те же факты, что выше, но сообщение в чате — не инструкция: шаги показывает
+   картинка `key-steps.jpg`, в тексте одна фраза, остальное свёрнуто
+   (`screen-look.ts`). Фраза полная: картинка могла и не уйти. */
+
+/** Кадры приложения Roblox — тем, у кого форма не открылась. */
+export const KEY_PICTURES_BUTTON = "📸 По картинкам";
+/** Что сделать — одной фразой. `retry` — ключ уже делали: имя «1» могло быть занято. */
+export const keyDoLine = (opts: { retry?: boolean } = {}): string =>
+  `👇 Откройте форму кнопкой «${KEY_FORM_BUTTON.replace(/^\S+ /, "")}», впишите имя **1**${opts.retry ? " (занято — **2**)" : ""}, нажмите **Create** и пришлите ключ сюда.`;
+/** Те же номера, что на картинке. */
+const FORM_STEPS = [
+  "Впишите **1** в поле **Name** (не подошло — **2**), остальное уже заполнено",
+  "Нажмите **Create** и подтвердите галочкой",
+  "Нажмите **Copy Key To Clipboard** и вставьте ключ сюда",
+];
+const GAMEPASS_SHORT = "**Select API System** → `pass` → **game-passes** → рамка **▾** → **write**";
+const UNIVERSE_SHORT = "**Select API System** → `universe` → **universe** → рамка **▾** → `write` → самая нижняя строка";
+/** Пять шагов руками, следом за кадрами приложения: длинные слова — на картинках. */
+export const keyCreateShortSteps = (): string[] => [
+  "В приложении Roblox: **☰** слева вверху → внизу **Create**",
+  "**Лупа** → `api` → **API Extensions** → **Create**. Имя — `1`",
+  GAMEPASS_SHORT,
+  `Ещё раз ${UNIVERSE_SHORT}`,
+  "Синяя **Create** → галочка → **Copy Key To Clipboard** → пришлите ключ сюда",
+];
+export const KEY_RIGHTS_FOLD: ScreenFold = {
+  title: "✅ Как проверить себя",
+  lines: [
+    `Перед синей кнопкой на экране стоят две плашки: <code>${GAMEPASS_WRITE}</code> и <code>${UNIVERSE_WRITE}</code>.`,
+    "Похожие legacy-game-passes, legacy-universes и строки universe с точкой не подойдут.",
+  ],
+  short: `✅ Проверьте: на экране стоят две плашки — ${GAMEPASS_WRITE} и ${UNIVERSE_WRITE}.`,
+};
+/** Почему ключ можно прислать — одной строкой, видна всегда. */
+export const KEY_SAFE_LINE = "🔒 Войти в аккаунт или потратить робуксы ключом нельзя.";
+/**
+ * Шаги словами и то, о чём спрашивают (13–27.12.2026), одной свёрнутой цитатой.
+ * `full` — и про окно новых правил, и что потом с ключом: в карточке аккаунта
+ * на это не хватает места (подпись к фото — 1024 знака).
+ */
+export const keyHelpFold = (opts: { full?: boolean } = {}): ScreenFold => ({
+  title: "❓ По шагам и частые вопросы",
+  lines: [
+    ...stepLines(FORM_STEPS.map(keyHtml)),
+    "• <b>Просит войти?</b> Войдите в аккаунт, куда нужны робуксы, и откройте форму ещё раз. Или откройте ссылку в браузере, где вы уже вошли.",
+    `• <b>Забыли пароль?</b> «${KEY_PICTURES_BUTTON}» — ключ делается и в приложении Roblox.`,
+    "• <b>Где вводить пароль?</b> Только на сайте Roblox, мы его не видим и не спросим.",
+    ...(opts.full ? [
+      "• <b>Окно Updated Agreements?</b> Новые правила Roblox, без Agree дальше не пустит. Аккаунт детский — решают родители.",
+      "• <b>Что потом с ключом?</b> Храним зашифрованным для следующих заказов. Удалить можно в любой момент в Roblox, список API Keys.",
+    ] : []),
+  ],
+  short: `❓ Просит войти? Откройте форму в браузере, где вы уже вошли в Roblox: ${KEY_SHORT_URL}`,
+});
 
 /** Форма не открылась: тот же ключ руками, в приложении Roblox. */
 export const keyManualNote = (form: KeyForm): string =>
@@ -184,6 +241,10 @@ export interface ScopeHelp {
   lead: string;
   /** Шаги правки ТОГО ЖЕ ключа. */
   steps: string[];
+  /** Они же коротко — для свёрнутой подсказки бота. */
+  short: string[];
+  /** Сколько прав не хватает: одно или оба. */
+  count: number;
 }
 
 /**
@@ -211,6 +272,7 @@ export function scopeHelp(
   return {
     what,
     missing: lacks,
+    count: missing.length,
     lead: `${what} ${lacks} ${v.add} ${many ? "их" : "его"} этому же ключу, это минута${platform === "pc" ? "" : " с телефона"}:`,
     steps: [
       `${platform === "pc" ? "roblox.com" : "Приложение Roblox → **☰** слева вверху"} → **Create** → **лупа** → \`api\` → **API Extensions** → в списке **API Keys** ${v.press} на свой ключ`,
@@ -221,6 +283,14 @@ export function scopeHelp(
         ? `Блок **universe** у ключа уже есть: ${universeOperation(form, platform)}. Лишнее можно не убирать`
         : `Поле ${universeRight(form, platform)}`]),
       `${v.save} кнопкой внизу. Сам ключ от этого не меняется`,
+    ],
+    short: [
+      "**☰** → **Create** → **лупа** → `api` → **API Extensions** → нажмите на свой ключ",
+      ...(facts.gpWrite ? [] : [facts.gpRead ? "Блок **game-passes** → рамка **▾** → **write**" : GAMEPASS_SHORT]),
+      ...(facts.universeWrite ? [] : [facts.dotted.length || code === "scope_wrong_universe" && !seen
+        ? "Блок **universe** → рамка **▾** → `write` → самая нижняя строка"
+        : UNIVERSE_SHORT]),
+      "Сохраните кнопкой внизу — сам ключ останется прежним",
     ],
   };
 }

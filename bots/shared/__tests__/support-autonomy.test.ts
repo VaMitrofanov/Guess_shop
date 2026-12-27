@@ -10,7 +10,7 @@ test("память переносит признаки без текста, ко
   expect(facts).toContain("планшет");
   expect(facts).toContain("трудности с ключом");
   expect(facts).not.toMatch(/ABC1234|http|SECRET/);
-  expect(reminderHelp({ recent: [row], level: 1, nick: null })).toContain("game-passes");
+  expect(reminderHelp({ recent: [row], level: 1, nick: null })).toContain("по готовой форме");
   expect(reminderHelp({ recent: [], level: 1, nick: null })).toBeNull();
 });
 test("две части учитываются без ложного статуса зачисления", () => {

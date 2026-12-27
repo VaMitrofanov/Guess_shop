@@ -1,9 +1,12 @@
 jest.mock("../db", () => ({ db: {} }));
 import { parseWbReplyCallback, wbReplyMarkup } from "../wb-reply-buttons";
-import { passChecklist } from "../gamepass-acceptance";
+import { wrongPriceScreen } from "../flows/gamepass-answers";
+import { plainText } from "../screen-look";
 import { dbsCardMarkup, dbsStepsLine, renderDbsCard } from "../wb-delivery-admin-notify";
 import { orderPinMarkupTg, orderPinText } from "../order-pin";
-import { robuxGotCardText, reviewPitchDue, WB_REVIEW_BUTTON } from "../robux-got-card";
+import { robuxGotScreen } from "../flows/pending";
+import { reviewPitchDue, WB_REVIEW_BUTTON } from "../robux-got-card";
+import { screenHtml, screenPlain } from "../screen-look";
 import { morningDigestText } from "../../tg/wb-morning-digest";
 import { isBuyerQuietHourMsk } from "../quiet-hours";
 
@@ -46,19 +49,17 @@ describe("закреп-шкала у покупателя", () => {
     const text = orderPinText({ code: "ZT8BW8D", amount: 500, stage: "wait", format: "plain" });
     expect(text).toContain("▰▱▱▱ ждём геймпасс");
     expect(text).toContain("Геймпасс — цена 715 R$");
-    expect(orderPinMarkupTg("wait", "ZT8BW8D").inline_keyboard[0][0].callback_data).toBe("send_gp_link");
+    // Сначала ник: по нему видно, что уже есть на аккаунте; свой пасс — рядом.
+    expect(orderPinMarkupTg("wait", "ZT8BW8D").inline_keyboard.flat().map((b) => b.callback_data)).toEqual(["find_gp", "send_gp_link", undefined]);
     expect(orderPinMarkupTg("done", "ZT8BW8D").inline_keyboard[1][0].callback_data).toBe("rbx_chk");
   });
 });
 
 describe("чек-лист пасса", () => {
-  it("называет, что именно не так", () => {
-    const t = passChecklist({ forSale: true, price: 700, expected: 715, managed: false, owner: "Misha2010" });
-    expect(t).toContain("✅ В продаже");
-    expect(t).toContain("❌ Цена 700 R$ — нужно <b>715 R$</b>");
-    expect(t).toContain("✅ Региональные цены выключены");
-    expect(t).toContain("<code>Misha2010</code>");
-    expect(passChecklist({ forSale: false, price: null, expected: 715, html: false })).toContain("❌ Не в продаже");
+  it("называет, что уже хорошо и что именно не так", () => {
+    const text = plainText(wrongPriceScreen({ wbCode: "ZT8BW8D", expected: 715, actual: 700, owner: "Misha2010" }).text);
+    expect(text).toContain("✅ В продаже, аккаунт Misha2010");
+    expect(text).toContain("❌ Цена 700 R$, а нужно 715 R$");
   });
 });
 
@@ -78,13 +79,14 @@ describe("утренняя сводка и тихие часы", () => {
 
 describe("карточка «робуксы поступили»", () => {
   it("предлагает добровольный отзыв без вознаграждения и подтверждения в чате", () => {
-    for (const fmt of ["html", "plain"] as const) {
-      const text = robuxGotCardText({ askReview: true, fmt });
+    for (const render of [screenHtml, screenPlain]) {
+      const text = render(robuxGotScreen({ askReview: true }));
       expect(text).toContain("Как прошла покупка?");
       expect(text).toContain("Ждут отзыва");
       expect(text).not.toMatch(/скрин|фото|бонус|R\$|зв[её]зд|★|подар/i);
-      expect(robuxGotCardText({ askReview: false, fmt })).not.toMatch(/отзыв|Wildberries/);
+      expect(render(robuxGotScreen({ askReview: false }))).not.toMatch(/отзыв|Wildberries/);
     }
+    expect((robuxGotScreen({ askReview: true }).rows ?? [])[0][0].url).toBe(WB_REVIEW_BUTTON.url);
     expect(new URL(WB_REVIEW_BUTTON.url).hostname).toBe("www.wildberries.ru");
     expect(WB_REVIEW_BUTTON.label.length).toBeLessThanOrEqual(40);
   });

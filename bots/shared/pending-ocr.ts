@@ -16,6 +16,8 @@
 
 import { spawn } from "node:child_process";
 import { http } from "./http";
+import { ROBLOX_TRANSACTIONS_URL } from "./robux-eta";
+import { stepLines, type ScreenLook } from "./screen-look";
 
 /* ── Разбор текста (чистые функции, покрыты тестами) ─────────────────────── */
 
@@ -114,16 +116,6 @@ export function pendingCheckNote(read: PendingRead, verdict: PendingVerdict, amo
     ? `🤖 Автопроверка скрина: ✅ в Pending ${read.pending} (заказ ${amount}) — покупателю ответили, что всё в порядке`
     : `🤖 Автопроверка скрина: ❌ в Pending ${read.pending} — меньше заказа (${amount})`;
   return nick ? `${head}; ${nick}` : head;
-}
-
-/** Ответ покупателю, когда на скрине всё на месте. */
-export function pendingOkReplyText(pending: number): string {
-  return (
-    `🤖 Посмотрел ваш скриншот: в строке Pending Robux — ${pending}. ` +
-    `Значит, всё в порядке — робуксы на вашем аккаунте, с нашей стороны всё сделано. ` +
-    `На баланс их переведёт сам Roblox.\n\n` +
-    `Скрин я всё равно передал менеджеру. Когда робуксы появятся на балансе — нажмите «✅ Робуксы поступили» 🙏`
-  );
 }
 
 /* ── Запуск Tesseract ────────────────────────────────────────────────────── */
@@ -241,17 +233,17 @@ export function isWrongPage(check: PendingCheck): boolean {
   return check.verdict === "unreadable" && !check.read.labelFound;
 }
 
-export function wrongPageReplyText(fmt: "html" | "plain"): string {
-  const b = (s: string) => (fmt === "html" ? `<b>${s}</b>` : s);
-  const link = fmt === "html"
-    ? `<a href="https://www.roblox.com/transactions">roblox.com/transactions</a>`
-    : "https://www.roblox.com/transactions";
-  return (
-    `🤖 На скриншоте не видно строки ${b("Pending Robux")} — похоже, это другая страница.\n\n` +
-    `Нужна именно страница транзакций:\n` +
-    `1. Откройте ${link} в браузере (в приложении Roblox её нет).\n` +
-    `2. Войдите в аккаунт, на который делали заказ.\n` +
-    `3. Тип — ${b("Summary")} (по-русски «Сводка»), в таблице строка ${b("Pending Robux (Ожидание робуксов)")} с числом.\n\n` +
-    `📸 Пришлите скриншот этой страницы сюда — я сразу проверю.`
-  );
-}
+export const wrongPageScreen = (): ScreenLook => ({
+  text: [
+    "🔎 <b>Кажется, это другая страница</b>",
+    "",
+    "Нужна страница транзакций Roblox:",
+    ...stepLines([
+      `Откройте <a href="${ROBLOX_TRANSACTIONS_URL}">roblox.com/transactions</a> в браузере — в приложении её нет`,
+      "Войдите в аккаунт, на который делали заказ",
+      "Найдите строку <b>Pending Robux</b> («Ожидание робуксов») и сделайте скриншот",
+    ]),
+    "",
+    "📸 Пришлите его сюда — сразу проверим.",
+  ].join("\n"),
+});

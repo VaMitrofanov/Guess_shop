@@ -294,7 +294,7 @@ describe("сохранённый ключ", () => {
   test("проверка устарела — просим ник", async () => {
     const { ch, shown } = channel({}, { quest: undefined });
     await runStoredKey(DB, ch);
-    expect(shown[0].text).toContain("Проверка устарела");
+    expect(shown[0].text).toContain("Проверим аккаунт ещё раз");
     expect(shown[0].rows?.[0][0].id).toBe("find_gp");
   });
 

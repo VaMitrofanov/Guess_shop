@@ -1,6 +1,7 @@
 import { TG_EFFECT, copyButton, effectExtra, hasCodeImage, isEffectRefusal, withoutEffectOnError, FLAIR_IMAGE } from "../tg-flair";
 import { codeChatIssuedText, codeChatPaidText } from "../codes-shop";
-import { buildCompletedMessages, completedMsg1Keyboard } from "../completed-messages";
+import { buildCompletedMessages } from "../completed-messages";
+import { fitsCaption, plainText, screenHtml } from "../screen-look";
 import { orderPinText, orderPinMarkupTg } from "../order-pin";
 import { existsSync } from "node:fs";
 import path from "node:path";
@@ -51,18 +52,20 @@ describe("З1–З2: код в чат", () => {
 
 describe("З3: «выкуплено»", () => {
   const m = buildCompletedMessages({
-    isDirectOrder: false, completedCount: 1, amount: 500, completedAt: new Date(), bonusGrantedAt: null,
+    isDirectOrder: false, completedCount: 1, amount: 500, bonusGrantedAt: null,
     bonusBalance: 0, codeUnclaimed: false, discountGranted: false, nick: "krasotka_123",
   });
   it("подпись к фото ≤ 1024, ник и номинал, Pending в сворачиваемой цитате", () => {
-    expect(m.tgMsg1.length).toBeLessThanOrEqual(1024);
-    expect(m.tgMsg1).toContain("500 Robux выкуплены");
-    expect(m.tgMsg1).toContain("<code>krasotka_123</code>");
-    expect(m.tgMsg1).toContain("<blockquote expandable>");
+    const html = screenHtml(m.done);
+    expect(fitsCaption(html)).toBe(true);
+    expect(m.done.picture).toBe("orderDone");
+    expect(plainText(html)).toContain("500 R$ уже в Roblox");
+    expect(html).toContain("<b>krasotka_123</b>");
+    expect(html).toContain("<blockquote expandable>");
   });
   it("ссылки — кнопками, «✅ Робуксы поступили» — на месте", () => {
-    const kb = completedMsg1Keyboard().inline_keyboard.flat();
-    expect(kb.map((b) => ("url" in b ? b.url : b.callback_data))).toEqual(["https://www.roblox.com/transactions", "https://robloxbank.ru/pending", "rbx_ok"].map((v, i) => (i < 2 ? v : kb[2] && "callback_data" in kb[2] ? kb[2].callback_data : v)));
+    const buttons = (m.done.rows ?? []).flat();
+    expect(buttons.map((b) => b.url ?? b.id)).toEqual(["https://www.roblox.com/transactions", "https://robloxbank.ru/pending", "rbx_s_got"]);
   });
 });
 

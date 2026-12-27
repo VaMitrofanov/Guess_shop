@@ -1,35 +1,29 @@
 /**
- * Ф5 (2026-07-12): уведомление о выкупе = ДВА сообщения.
+ * Заказ выкуплен — ДВА сообщения (Ф5, 12.07.2026):
  *
- *  • msg1 — операционное (всем, всегда): факт выкупа + «с нашей стороны всё,
- *    дальше Pending у Roblox» + как проверить. Без срока (26.10.2026). Никакого маркетинга.
- *  • msg2 — бонусное (отдельным сообщением сразу после), по приоритету:
- *      1. WB-заказ, бонус не на балансе, код не заклеймлен → питч отзыва,
- *         кнопки [📸 Прислать отзыв] [💎 Купить напрямую] (О2);
- *      2. бонус на балансе → «у тебя бонус N R$ до {дата}» + [💎 Использовать бонус];
- *      3. повторный WB-клиент → TIER-2 питч закрытого формата (без изменений);
- *      4. прямой заказ → «спасибо/N-й заказ» (+скидка 60 ₽, если её начислила
- *         политика bots/shared/direct-discount.ts — один раз за всё время).
+ *  • `done` — всем и всегда: робуксы уже в Roblox, что будет дальше, как их
+ *    увидеть (`flows/pending.ts`). Никакой рекламы.
+ *  • `more` — следом, отдельно, по приоритету:
+ *      1. WB-заказ, за который ещё не было бонуса, — только «коды без ожидания».
+ *         Об отзыве просим ПОСЛЕ «✅ Робуксы поступили» (13.12.2026): просьба,
+ *         пока человек не видел робуксов, приносила ★1 «где робуксы»;
+ *      2. бонус уже на счёте → сколько и до какого числа;
+ *      3. повторный WB-клиент → закрытый формат для постоянных;
+ *      4. прямой заказ → спасибо (+скидка 60 ₽, если её начислила политика
+ *         `direct-discount.ts` — один раз за всё время).
+ *    Во всех четырёх свёрнуто «как в следующий раз без ожидания» — четыре
+ *    места, где взять код (19.11.2026).
  *
- * Кнопки TG и VK одинаковые по названию и действию (TG callback = VK payload
- * command: review_hint / start_direct).
- *
- * Модуль используется notifyUserCompleted (bots/tg/handlers.ts); зеркало для
- * Next-роутов — src/lib/twa-notify.ts (bots/ и src/ не импортируют друг друга,
- * менять СИНХРОННО).
+ * Шлют бот (`notifyUserCompleted` в `bots/tg/handlers.ts`) и сайт
+ * (`src/lib/twa-notify.ts`) — одним `sendClientScreen`.
  */
 
-/* Тексты про Pending — в `robux-eta`. `fmtDateRu` реэкспортируется под старым
-   именем для остальных модулей ботов. */
-import { fmtDateRu, PENDING_INFO_URL, ROBUX_CONFIRM, confirmHintLine } from "./robux-eta";
-import { codesRecommendation, robuxWaitText } from "./robux-wait";
+import { boughtScreen, codesFold } from "./flows/pending";
+import { FLOW, type FlowButton, type FlowScreen } from "./flows/screen";
+import { fmtDateRu } from "./robux-eta";
+import { nf } from "./screen-look";
+import { codesTip } from "./robux-wait";
 export { fmtDateRu };
-
-export type CompletedButton = {
-  label: string;
-  /** TG callback_data и VK payload.command — одинаковые строки. */
-  command: "review_hint" | "start_direct" | "codes";
-};
 
 export interface CompletedMessagesInput {
   isDirectOrder: boolean;
@@ -37,8 +31,6 @@ export interface CompletedMessagesInput {
   completedCount: number;
   /** Номинал заказа — столько должно стоять в Pending Robux (24.10.2026). */
   amount?: number | null;
-  /** Момент выкупа (WbOrder.completedAt); null у легаси-путей → сейчас. */
-  completedAt: Date | null;
   /** user.reviewBonusGrantedAt — бонус сейчас на балансе (крон обнуляет по истечении). */
   bonusGrantedAt: Date | null;
   /** user.balance (R$ бонуса). */
@@ -47,137 +39,60 @@ export interface CompletedMessagesInput {
   codeUnclaimed: boolean;
   /** Скидка 60 ₽ действительно начислена этим завершением (решение принимает
    *  `bots/shared/direct-discount.ts`, начисление — там же). Ровно один раз за
-   *  всё время, поэтому текст «дарю скидку» больше не может повториться. */
+   *  всё время, поэтому текст «дарим скидку» больше не может повториться. */
   discountGranted: boolean;
-  /** Ник Roblox заказа — в подписи «выкуплены на ник …» (З3, 18.11.2026). */
+  /** Ник Roblox заказа. */
   nick?: string | null;
 }
 
-/** Кнопка под первым сообщением (о выкупе) — «✅ Робуксы поступили», 27.10.2026. */
-export const COMPLETED_MSG1_BUTTON = ROBUX_CONFIRM;
-
 export interface CompletedMessages {
   kind: "review_pitch" | "bonus_reminder" | "tier2" | "thanks";
-  /** HTML-версии для TG. */
-  tgMsg1: string;
-  tgMsg2: string;
-  /** Plain-версии для VK (ссылки текстом). */
-  vkMsg1: string;
-  vkMsg2: string;
-  buttons: CompletedButton[];
+  done: FlowScreen;
+  more: FlowScreen;
 }
-
-/**
- * 🎉 З3 (18.11.2026): «выкуплено» = картинка `order-done.jpg` (плашки этапов
- * нарисованы в ней) + эта подпись + кнопки `completedMsg1Keyboard`. Ссылки —
- * кнопками, единый текст про ожидание (`robuxWaitText`) — в сворачиваемой
- * цитате: видна одна строка, раскрывается касанием. Подпись ≤ 1024 символов.
- */
-export const COMPLETED_IMAGE = "order-done.jpg";
-export const ROBLOX_TRANSACTIONS = "https://www.roblox.com/transactions";
-
-/** Кнопки под «выкуплено» в TG: проверить, почему так, «✅ Робуксы поступили». */
-export function completedMsg1Keyboard() {
-  return {
-    inline_keyboard: [
-      [{ text: "📊 Проверить Pending", url: ROBLOX_TRANSACTIONS }, { text: "📖 Почему так", url: PENDING_INFO_URL }],
-      [{ text: ROBUX_CONFIRM.label, callback_data: ROBUX_CONFIRM.command }],
-    ],
-  };
-}
-
-const BTN_DIRECT: CompletedButton = { label: "💎 Купить напрямую", command: "start_direct" };
-const BTN_USE_BONUS: CompletedButton = { label: "💎 Использовать бонус", command: "start_direct" };
 
 const BONUS_EXPIRY_DAYS = 30; // = REVIEW_BONUS_EXPIRY_DAYS (review-eligibility.ts)
 
-/* ⚡ Допродажа кодов после выкупа (19.11.2026, владелец): человек только что
-   узнал про Pending — самое время сказать, что можно без него. Код Roblox
-   вводится на roblox.com/redeem, Robux сразу на балансе. Срок Pending не
-   называем (правило 26.10). Кнопка открывает витрину кодов в боте. */
-const BTN_CODES: CompletedButton = { label: "⚡ Коды — без ожидания", command: "codes" };
-export const CODES_UPSELL_TG = codesRecommendation(true);
-export const CODES_UPSELL_PLAIN = codesRecommendation();
-const withUpsell = (m: CompletedMessages): CompletedMessages => ({
-  ...m,
-  tgMsg2: m.tgMsg2 ? `${m.tgMsg2}\n\n${CODES_UPSELL_TG}` : CODES_UPSELL_TG,
-  vkMsg2: m.vkMsg2 ? `${m.vkMsg2}\n\n${CODES_UPSELL_PLAIN}` : CODES_UPSELL_PLAIN,
-  buttons: [...m.buttons, BTN_CODES],
-});
+const direct = (label: string): FlowButton => ({ id: FLOW.startDirect, label, tone: "positive" });
+const codes: FlowButton = { id: FLOW.codes, label: "⚡ Коды без ожидания", tone: "primary" };
 
 export function buildCompletedMessages(inp: CompletedMessagesInput): CompletedMessages {
-  return withUpsell(buildCompletedMessagesBase(inp));
-}
+  const done = boughtScreen({ amount: inp.amount, nick: inp.nick });
+  const say = (kind: CompletedMessages["kind"], title: string, lines: string[], main: FlowButton): CompletedMessages => ({
+    kind, done,
+    more: { text: [`<b>${title}</b>`, "", ...lines].join("\n"), folds: [codesFold], rows: [[main], [codes]] },
+  });
 
-function buildCompletedMessagesBase(inp: CompletedMessagesInput): CompletedMessages {
-  // Общий ориентир Pending без обещания точной даты.
-  const esc = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  const amountStr = inp.amount ? `${inp.amount.toLocaleString("ru-RU")} Robux` : "Robux";
-  const nickHtml = inp.nick ? ` на ник <code>${esc(inp.nick)}</code>` : "";
-  const nickPlain = inp.nick ? ` на ник ${inp.nick}` : "";
-  const tgMsg1 =
-    `✅ <b>${amountStr} выкуплены</b>${nickHtml}\n\n` +
-    `<b>С нашей стороны всё сделано:</b> робуксы уже в Roblox, в статусе <b>Pending</b>. В истории транзакций — строка Pending Robux (Ожидание робуксов), там будет число не меньше ${inp.amount ?? "суммы заказа"}.\n` +
-    `<blockquote expandable>⏳ ${robuxWaitText("vy")}</blockquote>\n` +
-    confirmHintLine("html");
-  const vkMsg1 =
-    `✅ ${amountStr} выкуплены${nickPlain}\n\n` +
-    `С нашей стороны всё сделано: робуксы уже в Roblox, в статусе Pending. ${robuxWaitText("vy")}\n\n` +
-    `📊 Проверить: ${ROBLOX_TRANSACTIONS} → строка Pending Robux (Ожидание робуксов), там будет число не меньше ${inp.amount ?? "суммы заказа"}\n` +
-    `⚠️ Страница открывается только в браузере — в приложении Roblox её нет\n` +
-    `📖 Почему так: ${PENDING_INFO_URL}\n\n` +
-    confirmHintLine("plain");
-
-  const discountTg = inp.discountGranted ? `\n\n💰 Дарю вам скидку <b>60 рублей</b> к следующему заказу.` : "";
-  const discountVk = inp.discountGranted ? `\n\n💰 Дарю вам скидку 60 рублей к следующему заказу.` : "";
-
-  // 1. WB-заказ, бонуса на балансе нет, код не заклеймлен. Об отзыве просим
-  // ПОСЛЕ «✅ Робуксы поступили» (13.12.2026, стр. 3 ревью пути клиента):
-  // карточка `robuxGotCardText`. Просить отзыв, пока робуксы в Pending и
-  // человек их не видел, — получать ★1 «где робуксы». Здесь — только «коды
-  // без ожидания» (`withUpsell`).
   if (!inp.isDirectOrder && !inp.bonusGrantedAt && inp.codeUnclaimed) {
     return {
-      kind: "review_pitch",
-      tgMsg1, vkMsg1, tgMsg2: "", vkMsg2: "",
-      buttons: [BTN_DIRECT],
+      kind: "review_pitch", done,
+      more: {
+        text: `⚡ <b>Хотите в следующий раз без ожидания?</b>\n\n${codesTip(true)}`,
+        rows: [[{ ...codes, tone: "positive" }], [{ ...direct("💎 Купить напрямую"), tone: "secondary" }]],
+      },
     };
   }
 
-  // 2. Бонус уже на балансе — напомнить потратить.
   if (inp.bonusGrantedAt) {
-    const expiresStr = fmtDateRu(new Date(inp.bonusGrantedAt.getTime() + BONUS_EXPIRY_DAYS * 86_400_000));
-    const balanceStr = inp.bonusBalance > 0 ? `${inp.bonusBalance} R$` : `+100 R$`;
-    const tgMsg2 =
-      `🎁 У вас бонус <b>${balanceStr}</b> — действует до <b>${expiresStr}</b>.\n\n` +
-      `Он автоматически добавится к следующей прямой покупке в боте или на robloxbank.ru; к покупке на WB бонус не применяется.`;
-    return {
-      kind: "bonus_reminder",
-      tgMsg1, vkMsg1, tgMsg2,
-      vkMsg2: tgMsg2.replace(/<\/?b>/g, ""),
-      buttons: [BTN_USE_BONUS],
-    };
+    const until = fmtDateRu(new Date(inp.bonusGrantedAt.getTime() + BONUS_EXPIRY_DAYS * 86_400_000));
+    return say("bonus_reminder", `🎁 У вас бонус ${nf(inp.bonusBalance > 0 ? inp.bonusBalance : 100)} R$ — до ${until}`,
+      ["Он сам добавится к следующей прямой покупке: в боте или на robloxbank.ru. К картам Wildberries бонус не применяется."], direct("💎 Потратить бонус"));
   }
 
-  // 3. Повторный WB-клиент — TIER-2 питч закрытого формата (текст без изменений).
+  const nth = `💛 Это ваш ${inp.completedCount}-й заказ. Спасибо за доверие!`;
   if (!inp.isDirectOrder && inp.completedCount > 1) {
-    const tgMsg2 =
-      `Это уже ваш <b>${inp.completedCount}-й</b> заказ в RobloxBank. Спасибо за доверие! 💛\n\n` +
-      `Кстати, для постоянных клиентов у нас есть закрытый формат. Чтобы не ждать поставок на Wildberries и оформлять заказы по самому выгодному курсу (без лишних комиссий), пишите нам в поддержку напрямую: @RobloxBank_PA\n\n` +
-      `Это <b>быстрее, проще и всегда выгоднее</b>. Мы закрепим за вами персональное обслуживание.\n\n` +
-      `Всё ли было удобно в этот раз? Если есть идеи по улучшению — напишите в поддержку, мы читаем каждое сообщение!`;
-    const vkMsg2 = tgMsg2.replace(/<\/?b>/g, "").replace("@RobloxBank_PA", "https://t.me/RobloxBank_PA");
-    return { kind: "tier2", tgMsg1, vkMsg1, tgMsg2, vkMsg2, buttons: [BTN_DIRECT] };
+    return say("tier2", nth, [
+      "Постоянным клиентам открываем закрытый формат:",
+      "• не нужно ждать карт на Wildberries",
+      "• самый выгодный курс, без лишних комиссий",
+      "• персональное обслуживание",
+      "",
+      "Напишите нам: <a href=\"https://t.me/RobloxBank_PA\">@RobloxBank_PA</a>. Есть идеи, что улучшить, — тоже пишите, читаем каждое сообщение.",
+    ], direct("💎 Купить напрямую"));
   }
 
-  // 4. Прямой заказ / остальное — благодарность (+скидка для DIR <500).
-  const tgMsg2 = inp.completedCount > 1
-    ? `Это уже ваш <b>${inp.completedCount}-й</b> заказ — спасибо за доверие! 💛${discountTg}\n\n` +
-      `Всё ли было удобно? Напишите нам — мы читаем каждое сообщение.`
-    : `Спасибо, что выбрали RobloxBank! Заказывайте ещё — мы всегда здесь 💛${discountTg}`;
-  const vkMsg2 = inp.completedCount > 1
-    ? `Это уже ваш ${inp.completedCount}-й заказ — спасибо за доверие! 💛${discountVk}\n\n` +
-      `Всё ли было удобно? Напишите нам — мы читаем каждое сообщение.`
-    : `Спасибо, что выбрали RobloxBank! Заказывайте ещё — мы всегда здесь 💛${discountVk}`;
-  return { kind: "thanks", tgMsg1, vkMsg1, tgMsg2, vkMsg2, buttons: [BTN_DIRECT] };
+  const discount = inp.discountGranted ? ["💰 Дарим вам скидку <b>60 ₽</b> на следующий заказ.", ""] : [];
+  return inp.completedCount > 1
+    ? say("thanks", nth, [...discount, "Всё ли было удобно? Напишите нам — читаем каждое сообщение."], direct("💎 Купить напрямую"))
+    : say("thanks", "💛 Спасибо, что выбрали RobloxBank!", [...discount, "Захотите ещё — мы всегда здесь."], direct("💎 Купить напрямую"));
 }

@@ -39,7 +39,11 @@ import { keyComplete } from "./key-scopes";
 import { keyFixText } from "./key-steps";
 import { keyResultData, rememberRobloxApiKey } from "./roblox-api-key-store";
 import { decryptWbSecret, wbSecretHmac } from "./wb-delivery-crypto";
-import { heldOrderBuyerText, isOrderHeld } from "./held-order-notice";
+import { keyStillWaitsScreen, passCreatedScreen } from "./client-notices";
+import { heldOrderScreen } from "./flows/gamepass-answers";
+import { heldOrderBuyerHtml, isOrderHeld } from "./held-order-notice";
+import { plainText } from "./screen-look";
+import type { BuyerMessage } from "./wb-chat-key";
 import { CODE_VIAS } from "./order-contacts";
 import { isMoneyBackHold } from "./order-hold";
 import { exactCode } from "./search-keys";
@@ -209,8 +213,8 @@ export function orderTakesParkedKey(order: {
 }
 
 export interface ParkedSweepDeps {
-  /** Сообщение покупателю (без HTML). `wbCode` — для запасного канала, чата WB. */
-  sendBuyer: (user: { tgId: string | null; vkId: string | null }, text: string, wbCode: string) => Promise<void>;
+  /** Сообщение покупателю. `wbCode` — для запасного канала, чата WB. */
+  sendBuyer: (user: { tgId: string | null; vkId: string | null }, message: BuyerMessage, wbCode: string) => Promise<void>;
   /** Увед админам (`sendAdminNotice`). */
   alertAdmins: (...notice: NoticeArgs) => Promise<unknown>;
   /** Карточка выкупа (как у бота после привязки). */
@@ -360,11 +364,15 @@ async function applyRow(
   }
   const heldReason = isOrderHeld(order) ? (order.heldReason ?? "заморожен") : null;
   // Без цен и числа пассов (владелец 14.12.2026: «приняли, создали, выкупили»).
-  const text = heldReason
-    ? heldOrderBuyerText(heldReason, order.wbCode)
-    : `🔑 ${input.head} — ${created.length > 1 ? "геймпассы создали" : "геймпасс создали"} сами по вашему ключу на аккаунте ${row.robloxUsername}.\n\n` +
-      `👍 От вас больше ничего не нужно: заказ в очереди на выкуп, как только выкупим — напишем сюда.\n\nКод ВБ: ${order.wbCode}`;
-  await deps.sendBuyer(row.user ?? { tgId: null, vkId: null }, text, order.wbCode).catch(() => {});
+  const many = created.length > 1;
+  const message: BuyerMessage = heldReason
+    ? { screen: heldOrderScreen(heldReason, order.wbCode), chat: plainText(heldOrderBuyerHtml(heldReason, order.wbCode)) }
+    : {
+      screen: passCreatedScreen({ code: order.wbCode, nick: row.robloxUsername, many }),
+      chat: `🔑 ${input.head} — ${many ? "геймпассы создали" : "геймпасс создали"} сами по вашему ключу на аккаунте ${row.robloxUsername}.\n\n` +
+        `👍 От вас больше ничего не нужно: заказ в очереди на выкуп, как только выкупим — напишем сюда.\n\nКод ВБ: ${order.wbCode}`,
+    };
+  await deps.sendBuyer(row.user ?? { tgId: null, vkId: null }, message, order.wbCode).catch(() => {});
   await deps.orderCard?.({ ...order, gamepassUrl: headUrl, robloxUsername: order.robloxUsername ?? row.robloxUsername }, { heldReason, parts: created.length }).catch(() => {});
   return applied;
 }
@@ -479,7 +487,11 @@ export async function runFreshKeyWatch(db: Db, deps: FreshKeyDeps): Promise<Fres
     if (known.length === 0) continue;
     const user = row.user ?? { tgId: null, vkId: null };
     if (await deps.managerOnLine?.(user).catch(() => false)) continue;
-    await deps.sendBuyer(user, `🔑 Видим, что вы поправили ключ, но он ещё не готов.\n\n${keyFixText(gameFault(row.lastResult), scopes)}\n\nДальше увидим сами и напишем.`, order.wbCode).catch(() => {});
+    const fault = gameFault(row.lastResult);
+    await deps.sendBuyer(user, {
+      screen: keyStillWaitsScreen({ code: order.wbCode, fault, scopes }),
+      chat: `🔑 Видим, что вы поправили ключ, но он ещё не готов.\n\n${keyFixText(fault, scopes)}\n\nДальше увидим сами и напишем.`,
+    }, order.wbCode).catch(() => {});
     result.nudged += 1;
   }
   return result;

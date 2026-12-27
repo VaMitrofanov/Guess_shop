@@ -19,7 +19,7 @@
 /** Источники, где деньги уже получены не нами. */
 export const CORRIDOR_SOURCES = ["WB", "WB_DBS"] as const;
 
-interface UnfinishedCorridorOrder {
+export interface UnfinishedCorridorOrder {
   wbCode: string;
   amount: number;
   /** Ник, если уже назывался: ссылка на инструкцию тогда откроется сразу с ним. */
@@ -57,21 +57,6 @@ export async function findUnfinishedCorridorOrder(
     amount: order.amount,
     nick: order.robloxUsername ?? order.probableNick ?? null,
   };
-}
-
-/**
- * Текст экрана «сначала закончим то, что оплачено».
- *
- * Слова подобраны так, чтобы это не читалось как отказ: покупатель ничего не
- * нарушил, ему просто напоминают, что за первый заказ он уже заплатил.
- */
-export function corridorHoldText(order: UnfinishedCorridorOrder): string {
-  return (
-    `📦 У вас есть оплаченный заказ <b>${order.wbCode}</b> на <b>${order.amount} R$</b> — ` +
-    `он ждёт только геймпасс.\n\n` +
-    `За него вы уже заплатили на Wildberries, второй раз платить не нужно. ` +
-    `Давайте закончим его — это пара минут, я всё покажу.`
-  );
 }
 
 /**

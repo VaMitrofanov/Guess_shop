@@ -84,15 +84,15 @@ describe("ввод ника", () => {
     searchMock.mockResolvedValue({ status: "user_not_found" });
     const { ch, log } = nickChannel();
     await handleNickInput(DB, ch, "123456789", STEP);
-    expect(log[0]).toBe("searching:🔎 Ищу геймпассы у <b>123456789</b>…");
+    expect(log[0]).toBe("searching:🔎 Смотрим аккаунт <b>123456789</b>…");
   });
 
   test("не ник — тупик в заказ и подсказка формата", async () => {
     const { ch, shown } = nickChannel();
     await handleNickInput(DB, ch, "мой ник Вася", STEP);
     expect(deadEndMock).toHaveBeenCalledWith(DB, expect.objectContaining({ wbCode: "ABC1234", via: "vk-bot", reason: "nick_format" }));
-    expect(shown[0].text).toContain("Ник не похож на ник Roblox");
-    expect(shown[0].rows?.[0][0].id).toBe("send_gp_link");
+    expect(shown[0].text).toContain("Это не похоже на ник Roblox");
+    expect(shown[0].rows?.flat().map((b) => b.id)).toContain("send_gp_link");
   });
 
   test("Roblox не ответил — «поиск недоступен», шаг поиска держим", async () => {
@@ -102,9 +102,9 @@ describe("ввод ника", () => {
     await handleNickInput(DB, ch, "@Nick_1", STEP);
     expect(log).toContain("keep");
     expect(log).not.toContain("leave");
-    expect(bubbled[0].text).toContain("временно недоступен");
-    expect(bubbled[0].rows.flat().map((b) => b.id)).toEqual(["url", "find_gp_retry", "send_gp_link"]);
-    expect(bubbled[0].rows[0][0].url).toBe("https://robloxbank.ru/guide?source=wb&skip=1&code=ABC1234");
+    expect(bubbled[0].text).toContain("Roblox сейчас не отвечает");
+    expect(bubbled[0].rows.flat().map((b) => b.id)).toEqual(["find_gp_retry", "send_gp_link", "url"]);
+    expect(bubbled[0].rows.flat().at(-1)?.url).toBe("https://robloxbank.ru/guide?source=wb&skip=1&code=ABC1234");
   });
 
   test("аккаунта нет — экран опечатки, заметки в заказ нет", async () => {
@@ -238,5 +238,7 @@ test("этап очереди движется по времени и не об�
   expect(label(20)).toBe("📋 Поставлен в очередь");
   expect(label(60)).toBe("💼 Готовим к выкупу");
   expect(label(200)).toBe("⏳ В очереди на выкуп");
-  expect(pendingStage(new Date(at - 600 * 60_000), at).note).toContain("до нескольких суток");
+  // Срок ожидания клиенту не называем.
+  for (const mins of [1, 5, 20, 60, 200, 600]) expect(pendingStage(new Date(at - mins * 60_000), at).note).not.toMatch(/\d|сут(?:ок|ки)|(?<![а-яё])(?:час|дн(?:я|ей))/);
+  expect(pendingStage(new Date(at - 600 * 60_000), at).note).toContain("заказ никуда не пропадёт");
 });

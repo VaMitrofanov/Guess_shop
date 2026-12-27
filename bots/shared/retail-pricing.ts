@@ -24,6 +24,12 @@ export const ACQUIRING_MIN_RUB = 3.49;
 export const CUSTOM_MIN = 100;
 export const CUSTOM_MAX = 100_000;
 
+/** Рубли с пробелом в тысячах: «3 500 ₽». */
+export function fmtRub(n: number): string {
+  if (n >= 1000) return `${Math.floor(n / 1000)} ${String(n % 1000).padStart(3, "0")} ₽`;
+  return `${n} ₽`;
+}
+
 export function isRetailAmount(amount: number): boolean {
   return Number.isInteger(amount) && amount >= CUSTOM_MIN && amount <= CUSTOM_MAX;
 }

@@ -450,8 +450,8 @@ export default function WBInstructionV2({
                       Откройте ссылку из <b>того чата Wildberries</b>, где пришёл нужный код, и укажите ник там.
                     </div>
                   )}
-                  <button className="wbi-relink" style={{ color: "#e74c3c", borderColor: "#e74c3c", marginTop: 12 }} onClick={() => { setIsReEntry(false); setOrderPlaced(false); setPicked(null); setRobloxUsername(null); }}>
-                    ⚠️ Ошибся с ником? Изменить заказ
+                  <button className="wbi-relink" style={{ marginTop: 12 }} onClick={() => { setIsReEntry(false); setOrderPlaced(false); setPicked(null); setRobloxUsername(null); }}>
+                    ✏️ Поменять ник или геймпасс
                   </button>
                 </div>
               </>

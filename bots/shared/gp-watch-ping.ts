@@ -61,7 +61,7 @@ export function gpWatchReply(res: GpWatchConfirmResult): string {
       const what = res.passes.length > 1
         ? `Приняли ${passesText(res.passes.map((pass) => pass.price), bold)}`
         : `Геймпасс ${bold(esc(res.passes[0].name))} (${res.passes[0].price} R$) принят`;
-      return `✅ Отлично! ${what} на ник ${bold(esc(res.nick))}.\n\nЗаказ в очереди на выкуп — как только выкупим, сразу напишу сюда 💛`;
+      return `✅ Отлично! ${what} на ник ${bold(esc(res.nick))}.\n\nЗаказ в очереди на выкуп: выкупим и сразу напишем сюда 💛`;
     }
     case "already":
       return "✅ Этот заказ уже в работе — ничего делать не нужно.";
@@ -70,8 +70,11 @@ export function gpWatchReply(res: GpWatchConfirmResult): string {
     case "forbidden":
       return "⚠️ Этот заказ привязан к другому аккаунту — действие отклонено.";
     default:
-      return "⚠️ Не получилось обработать. Пришлите ссылку на геймпасс сюда, помогу.";
+      return "😕 Не получилось. Пришлите ссылку на геймпасс сюда — поможем.";
   }
 }
+
+/** Ответ на «❌ Не мой ник»: дальше ждём правильный. */
+export const GP_WATCH_DECLINED = "👍 Хорошо, это не ваш. Пришлите свой ник в Roblox — найдём нужный геймпасс.";
 
 export const gpWatchReplyPlain = (res: GpWatchConfirmResult): string => strip(gpWatchReply(res));

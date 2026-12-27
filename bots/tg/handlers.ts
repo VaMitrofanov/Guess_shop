@@ -14,13 +14,13 @@ import { linkOrMergeVerifiedIdentity } from "../shared/account-merge";
 import { codeOrdersStatusText } from "../shared/customer-orders";
 import { Telegraf, Markup, type Context } from "telegraf";
 // telegraf/types re-exports the full typegram surface (official subpath export)
-import type { User as TGUser } from "telegraf/types";
+import type { InlineKeyboardButton, User as TGUser } from "telegraf/types";
 import { orderPinMarkupTg, orderPinText, recordOrderPin } from "../shared/order-pin";
-import { db, getCustomerStatus, getGreeting, getIdleGreeting } from "../shared/db";
+import { db, getCustomerStatus } from "../shared/db";
 import { vkSend, vkSendPhoto, stripHtml, tgSend, escapeHtml } from "../shared/notify";
 import { getSbpQrBuffer } from "../shared/sbp";
 import { grantDirectDiscountOnCompletion } from "../shared/direct-discount";
-import { sendAdminOrderCard, sendAdminReviewCard, notifySupportShown, notifyUserHurdle, sendAdminPaymentCard, CB, ADMIN_IDS, DIRECT_PACKS, directPrice, customRate, BONUS_MIN_PACK, CUSTOM_MIN, CUSTOM_MAX, ROBLOX_NICK_RE, generateDirectCode, formatUserHandleHtml, orderCode } from "../shared/admin";
+import { sendAdminOrderCard, sendAdminReviewCard, notifySupportShown, notifyUserHurdle, sendAdminPaymentCard, CB, ADMIN_IDS, DIRECT_PACKS, directPrice, BONUS_MIN_PACK, CUSTOM_MIN, CUSTOM_MAX, ROBLOX_NICK_RE, generateDirectCode, formatUserHandleHtml, orderCode } from "../shared/admin";
 import { sendAdminNotice } from "../shared/admin-notice";
 import { noteBuyoutDone } from "../shared/buyout-notice";
 import { codeActivatedNotice, directCancelledNotice, intentCancelledNotice, intentNotice, reviewByHandNotice } from "../shared/order-notices";
@@ -40,7 +40,7 @@ import {
   takeIntake,
   type SupportIntakeDb,
 } from "../shared/support-intake";
-import { REVOKED_CODE_REFUSAL, isRevokedCode } from "../shared/wb-code-revocation";
+import { isRevokedCode } from "../shared/wb-code-revocation";
 import { pendingLink, pendingReview, explicitReviewAt, pendingPhotoKind, pendingRejectionReason, pendingReviewRejectReason, linkFailCounts, pendingDirectFlow, pendingDirectPaymentEmail, pendingNickEdit, pendingPaymentDetails, pendingPaymentScreenshot, pendingRobloxNick, pendingApiKey, pendingDirectKey, heldGameKeys, keyOwnerSwitch, keyAsks, keyWaitMisses, questPlans, type LinkFailState, type DirectFlowState, type LinkState } from "./session";
 import { getGamepassDetails, getGamepassProductInfo, keyOwnerName, purchaseGamepassVerified, getRobuxBalance, resetPurchaseCsrf } from "../shared/roblox";
 import { buildGamepassPurchaseScript, gamepassPageUrl } from "../shared/roblox-purchase-script";
@@ -55,7 +55,6 @@ import {
 } from "../shared/gamepass-plan";
 import {
   QUEST,
-  guideUrlFor,
   keyManualScreen,
   keyStartScreen,
   planIsReady,
@@ -83,7 +82,7 @@ import { forgetTgKeyAlbum, keyAlbumBuffers, rememberTgKeyAlbum, tgKeyAlbumFileId
 import { createChangeNickWindow, nickChangeAllowedFor, nickChangeTooLateText } from "../shared/change-nick-window";
 import { RBXRUBY_BUSY_TEXT, lockManualBuyBot, rbxrubyOpenFor } from "../shared/rbxruby-guard";
 import { grantReviewBonusTx, processReviewClaim } from "../shared/review-claim";
-import { classifyBuyerInput, recordBuyerDeadEnd, type BuyerStepClient } from "../shared/buyer-step";
+import { classifyBuyerInput, errText, recordBuyerDeadEnd, type BuyerStepClient } from "../shared/buyer-step";
 import { escapeReviewReason, normalizeCustomReviewReason, REVIEW_REJECT_REASONS, reviewRejectReasonText } from "../shared/review-reject";
 
 /** Узкие представления `db` для шага геймпасса — без `any`. */
@@ -98,59 +97,69 @@ function tgAdminActor(ctx: any): string {
 }
 import { ORDER_AUDIT_TYPE } from "../shared/order-audit";
 import { countPreviousOrders } from "../shared/order-loyalty";
-import { corridorHoldText, createCorridorOverride, findUnfinishedCorridorOrder, type CorridorGuardClient } from "../shared/corridor-guard";
+import { createCorridorOverride, findUnfinishedCorridorOrder, type CorridorGuardClient } from "../shared/corridor-guard";
 import { resolveWbOrderSource, wbOrderSourceLabel } from "../shared/wb-order-source";
-import { resolveReviewEligibility, reviewIneligibleMessage, REVIEW_BONUS_FAQ, REVIEW_PROOF_HINT } from "../shared/review-eligibility";
-import { buildCompletedMessages, COMPLETED_IMAGE, COMPLETED_MSG1_BUTTON, completedMsg1Keyboard } from "../shared/completed-messages";
+import { resolveReviewEligibility, reviewIneligibleMessage, REVIEW_PROOF_HINT } from "../shared/review-eligibility";
+import { buildCompletedMessages } from "../shared/completed-messages";
 import { copyButton, effectExtra, withoutEffectOnError, TG_REACTION, reactionPayload } from "../shared/tg-flair";
-import { vkUploadMessagePhoto } from "../shared/vk-photo";
-import { readFile } from "node:fs/promises";
-import { checkPendingScreenshot, pendingOkReplyText, isWrongPage, wrongPageReplyText, type PendingCheck } from "../shared/pending-ocr";
-import { PENDING_MENU_BUTTON, PENDING_PAGE_BUTTON, PENDING_PAGE_URL, pendingInfoText } from "../shared/pending-info";
-import { codesRecommendation, pendingTimeSuffix, robuxWaitText } from "../shared/robux-wait";
-import { PASS_ID_IMAGE, PASS_ID_IMAGE_CAPTION, passIdHelpText } from "../shared/passid-help";
+import { checkPendingScreenshot, isWrongPage, wrongPageScreen, type PendingCheck } from "../shared/pending-ocr";
+import { PENDING_MENU_BUTTON, PENDING_PAGE_BUTTON, PENDING_PAGE_URL, pendingInfoHtml } from "../shared/pending-info";
+import { passIdScreen } from "../shared/passid-help";
 import { tryTgAi } from "./tg-ai";
 import { managerActiveTg } from "./manager-on-line";
 import { fetchSupportImage, isConversationalText, SCREENSHOT_OWN_FLOW_RE } from "../shared/support-ai";
 import { KEY_WAIT_MAX_MISSES, STEP_SCREENSHOT_TEXT, keyStepForAi, keyWaitOffersStoredRetry, keyWaitRepromptText, textStepForAi, type TextStep } from "../shared/key-wait";
-import { reviewPitchDue, robuxGotCardText, WB_REVIEW_BUTTON } from "../shared/robux-got-card";
-import { GP_HIDDEN_ITEM, STAGE_KEYS, faqContextLines, faqStage, personalFaqAnswer, priceLabelSuffix, stageNextLine, type FaqStage } from "../shared/smart-faq";
+import { reviewPitchDue } from "../shared/robux-got-card";
+import { faqAnswerScreen, faqMenuScreen, faqNextButtons } from "../shared/flows/faq";
+import { orderStatusScreen, paymentDetailsLate } from "../shared/order-status-screen";
+import { CHANGE_NICK_LABEL, faqStage, stageNextLine, type FaqStage } from "../shared/smart-faq";
 import {
-  buildRobuxEtaReply, buildRobuxEtaShort, isRepeatEtaQuestion, NO_ROBUX_BUTTON,
-  loadRobuxEtaOrders, ROBLOX_TRANSACTIONS_URL, type RobuxEtaDb,
-  robuxSelfCheckText, robuxPendingSeenText, isArrivalQuestion,
-  selfCheckTarget, selfCheckButtons, robuxPendingWhereText, robuxScreenshotRequestText,
-  robuxScreenshotRepeatText, intakeNeedsScreenshot, ROBUX_LOW_PENDING_CONTEXT,
-  activeOrderLeadText, type SelfCheckContext, SURVEY_CMD, ROBUX_CONFIRM,
-  isPendingScreenshotContext, ROBUX_LOW_PENDING_RETRY_CONTEXT,
-  PHOTO_KIND_CMD, PHOTO_KIND_BUTTONS, PHOTO_KIND_TTL_MS, EXPLICIT_REVIEW_TTL_MS, photoKindQuestionText, pendingPhotoReplyText,
+  EXPLICIT_REVIEW_TTL_MS, intakeNeedsScreenshot, isArrivalQuestion, isPendingScreenshotContext, isRepeatEtaQuestion, loadRobuxEtaOrders, NO_ROBUX_BUTTON,
+  PHOTO_KIND_CMD, PHOTO_KIND_TTL_MS, ROBLOX_TRANSACTIONS_URL, ROBUX_LOW_PENDING_CONTEXT, ROBUX_LOW_PENDING_RETRY_CONTEXT, selfCheckTarget, SURVEY_CMD,
+  type RobuxEtaDb, type SelfCheckContext,
 } from "../shared/robux-eta";
+import {
+  codeUsedScreen, directPassChangedScreen, directRefundedScreen, keyOffScreen, nickFirstScreen, nickMissingScreen, nickSavedScreen, 
+  orderHereScreen, photoNotFileScreen, receiptGotScreen, subThanksScreen,
+} from "../shared/flows/replies";
+import {
+  checkPendingScreen, notBoughtYetLine, pendingFineScreen, pendingPhotoScreen, robuxGotScreen, screenshotAgainScreen, screenshotFineScreen, screenshotScreen,
+  wherePendingScreen, whereRobuxAgainScreen, whereRobuxScreen, whatPhotoScreen,
+} from "../shared/flows/pending";
 import { recordCompletedNotice } from "../shared/notice-delivery";
 import { requoteForPass } from "../shared/direct-requote";
-import { bonusPassLine, priceMismatchText } from "../shared/direct-gamepass-copy";
+import { orderRejectedScreen } from "../shared/client-notices";
 import {
-  boldMark as bold, expectedGamepassPrice, needPhrase, needText, neededPassesText, needsSplit,
-  passPriceChoice, passPriceLine, passPricesFor, passShortText, passesToCreate,
+  knownNickOf, nickPromptScreen, noOrderScreen, orderStartScreen, placedOrderScreen, staleCheckScreen, startHello, unclearInputScreen,
+  findOrderScreen, orderPickerScreen,
+  directResetScreen,
+  nickFormatScreen,
+} from "../shared/flows/order-start";
+import {
+  boldMark as bold, expectedGamepassPrice, needPhrase, neededPassesText, needsSplit,
+  passPricesFor, passShortText, 
 } from "../shared/gamepass-plan";
 import { missingPassPrices } from "../shared/quest-steps";
 import {
   acceptDirectSelection,
   directKeyTargets,
   directNeedsScreen,
-  directPartsLines,
+  directOtherAmountScreen,
+  directPassProblemScreen,
   directPlan,
   intentPartsJson,
   mergeOwned,
   readyParts,
+  type DirectPassProblem,
   type DirectPlanScreen,
 } from "../shared/direct-plan";
 import { intentPartsRows } from "../shared/gamepass-acceptance";
 import { buildBuyerMenuText } from "../shared/buyer-menu";
 import { passFitsAmount } from "../shared/direct-requote";
 import { loadRobloxApiKeyForUser, rememberRobloxApiKey, type RobloxApiKeyClient } from "../shared/roblox-api-key-store";
-import { formatOrderAge, pendingStage } from "../shared/order-age";
+import { formatOrderAge } from "../shared/order-age";
 import { confirmGpWatch, declineGpWatch } from "../shared/gp-watch-confirm";
-import { gpWatchReply } from "../shared/gp-watch-ping";
+import { GP_WATCH_DECLINED, gpWatchReply } from "../shared/gp-watch-ping";
 import { twaLaunchUrl } from "../shared/twa-link";
 import { tgActor, assertOwnsIntent } from "../shared/ownership";
 import { applyBonusDeltaTx, revertOrderBenefits, BONUS_REASONS, directOrderBonusKey } from "../shared/order-benefits";
@@ -159,7 +168,7 @@ import { buildAdminKeyboard } from "./admin";
 import { buildOrderProfitSnapshot } from "../shared/order-profit";
 import { WEB_LOGIN_APPROVE_CB, WEB_LOGIN_ASK_TEXT, WEB_LOGIN_DONE_TEXT, WEB_LOGIN_STALE_TEXT, approveWebLogin, buildTelegramWebLoginUrl, parseTelegramWebLoginStart, parseWebLoginApprove } from "../shared/telegram-web-login";
 import { browserFailureMessage, getBrowserSession, isBrowserInfrastructureFailure } from "../shared/browser-purchase";
-import { createBotPayment, isTerminalBotPaymentError, type BotPaymentMethod } from "../shared/bot-payment-api";
+import { createBotPayment, type BotPaymentMethod } from "../shared/bot-payment-api";
 import {
   findDbsOrderByDeliveryCode,
   isServiceOwned,
@@ -178,12 +187,25 @@ import { sendPlaceHelp } from "../shared/flows/place-help";
 import { handleStrayKey, type StrayKeyChannel } from "../shared/flows/stray-key";
 import { showQuestPlan as showQuestPlanFlow, type QuestPlanInput } from "../shared/flows/quest-plan";
 import { offerPreselectedPass } from "../shared/flows/preselected-pass";
-import { BUYOUT_ETA_NOTE, submitGamepass } from "../shared/flows/gamepass-submit";
+import { submitGamepass } from "../shared/flows/gamepass-submit";
 import { handleDeliveryCode } from "../shared/flows/delivery-code";
 import { handleNickInput, type NickStepChannel } from "../shared/flows/nick-step";
 import { handleKeyInput, routeOffKey, runStoredKey, switchKeyOwner, type KeyStepChannel } from "../shared/flows/key-step";
 import { sweepStaleStep, type StepSweep } from "../shared/flows/step-sweep";
-import type { FlowBubble, FlowScreen } from "../shared/flows/screen";
+import {
+  corridorHoldScreen, directBonusScreen, directCancelledScreen, directCustomScreen, directNickScreen, directPacksScreen, directStepLine, directSummaryScreen,
+  leaveRow,
+} from "../shared/flows/direct-order";
+import {
+  directClosedScreen, directPayScreen, payByDetailsScreen, payByQrScreen, payNotSeenScreen, paymentFailedScreen, paymentReadyScreen, receiptEmailScreen, unpaidOrderScreen,
+} from "../shared/flows/direct-pay";
+import { reviewBonusScreen, reviewRejectedScreen } from "../shared/flows/review";
+import { codeNotFoundScreen, codeRevokedScreen, helpScreen, idleScreen, menuNickScreen, nothingToGuideScreen, welcomeScreen } from "../shared/flows/welcome";
+import { FLOW, urlButton, vkScreenText, type FlowBubble, type FlowButton, type FlowScreen } from "../shared/flows/screen";
+import { buttonStyle, screenHtml, type ScreenPicture } from "../shared/screen-look";
+import { editIntoScreen, sendScreen } from "./screen";
+import { sendClientScreen, tgScreenMarkup } from "../shared/client-screen";
+import { screenPictureBytes } from "../shared/screen-pictures";
 import { SUPPORT_METRIC_EVENT, isRobuxSupportContext, recordSupportMetric } from "../shared/support-metric";
 import { CODES_CB, CODES_MENU_BTN } from "../shared/codes-shop";
 import { parseWbActivationCode } from "../shared/wb-activation-code";
@@ -224,24 +246,7 @@ function menuReplyKb() {
   ]).resize();
 }
 
-/** Format a ruble amount with thousands separator, e.g. 3500 → "3 500 ₽". */
-function fmtRub(n: number): string {
-  if (n >= 1000) return `${Math.floor(n / 1000)} ${String(n % 1000).padStart(3, "0")} ₽`;
-  return `${n} ₽`;
-}
-
 const RECEIPT_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-function botPaymentChoiceKb(intentId: string) {
-  const base = (process.env.NEXT_PUBLIC_APP_URL ?? "https://robloxbank.ru").replace(/\/$/, "");
-  return Markup.inlineKeyboard([
-    [Markup.button.callback("🌐 Оплатить на сайте", CB.directPaySite(intentId))],
-    [Markup.button.callback("🏦 Эквайринг в боте", CB.directPayBank(intentId))],
-    [Markup.button.callback("💳 Перевод по реквизитам", CB.directPayManual(intentId))],
-    [Markup.button.url("Оферта", `${base}/legal/offer`), Markup.button.url("Политика", `${base}/legal/policy`)],
-    [Markup.button.callback("❌ Отменить", CB.userCancelIntent(intentId))],
-  ]);
-}
 
 async function completeTelegramBotPayment(ctx: any, intentId: string, method: BotPaymentMethod, receiptEmail: string) {
   const result = await createBotPayment({
@@ -251,57 +256,14 @@ async function completeTelegramBotPayment(ctx: any, intentId: string, method: Bo
     platform: "TG",
     subject: String(ctx.from.id),
   });
-  const amount = fmtRub(result.amountKopecks / 100);
-  if (method === "MANUAL_TRANSFER" && result.manual) {
-    pendingPaymentScreenshot.set(ctx.from.id, result.orderId);
-    await ctx.reply(
-      `💳 <b>Перевод по реквизитам</b>\n\n` +
-      `Банк: <b>${escapeHtml(result.manual.bank)}</b>\n` +
-      `Получатель: <b>${escapeHtml(result.manual.recipient)}</b>\n` +
-      `Телефон: <code>${escapeHtml(result.manual.phone)}</code>\n` +
-      `Сумма: <b>${amount}</b>\n\n` +
-      `Переведите точную сумму и пришлите сюда скриншот чека фотографией. Менеджер подтвердит оплату вручную.`,
-      { parse_mode: "HTML", ...Markup.inlineKeyboard([[Markup.button.url("📊 Статус заказа", result.statusUrl)]]) },
-    );
-  } else if (method === "SITE") {
-    await ctx.reply(
-      `🌐 <b>Оплатить на сайте будет удобнее</b>\n\nВсё уже подгружено: заказ, геймпасс, сумма ${amount} и email для чека. Откройте страницу — останется только нажать «Оплатить».`,
-      { parse_mode: "HTML", ...Markup.inlineKeyboard([[Markup.button.url("🌐 Открыть готовый заказ", result.statusUrl)]]) },
-    );
-  } else {
-    await ctx.reply(
-      `🏦 <b>Оплата через Т‑Банк</b>\n\nСумма: <b>${amount}</b>. Оплата подтверждается автоматически — скриншот не нужен.`,
-      { parse_mode: "HTML", ...Markup.inlineKeyboard([
-        [Markup.button.url("🔐 Оплатить в Т‑Банке", result.paymentUrl!)],
-        [Markup.button.url("📊 Статус на сайте", result.statusUrl)],
-      ]) },
-    );
-  }
+  // Перевод подтверждает менеджер по скриншоту: следующее фото — чек.
+  if (method === "MANUAL_TRANSFER" && result.manual) pendingPaymentScreenshot.set(ctx.from.id, result.orderId);
+  await showFlow(ctx, paymentReadyScreen({ ...result, method }));
 }
 
 /* Email, уже присланный в этой сессии: повторный выбор способа после отказа
    не должен снова просить email (см. VK, 05.11.2026). */
 const tgReceiptEmails = new Map<number, string>();
-
-/**
- * Отказ подготовить оплату. Неповторяемый (пасс, срок, бонус) — «Оформить
- * заново», а не кнопки способов: те вели в петлю «способ → email → отказ».
- */
-async function replyTelegramPaymentFailure(ctx: any, intentId: string, error: unknown, afterEmail: boolean) {
-  const reason = escapeHtml(error instanceof Error ? error.message : "Не удалось подготовить оплату");
-  const emailOk = afterEmail ? "✅ Email принят.\n\n" : "";
-  if (isTerminalBotPaymentError(error)) {
-    await ctx.reply(`${emailOk}❌ ${reason}.`, {
-      parse_mode: "HTML",
-      ...Markup.inlineKeyboard([[Markup.button.callback("💎 Оформить заново", CB.startDirect)]]),
-    });
-    return;
-  }
-  await ctx.reply(`${emailOk}❌ ${reason}. Выберите способ ещё раз — email вводить заново не нужно.`, {
-    parse_mode: "HTML",
-    ...botPaymentChoiceKb(intentId),
-  });
-}
 
 async function startTelegramBotPayment(ctx: any, intentId: string, method: BotPaymentMethod) {
   const user = await db.user.findUnique({ where: { tgId: String(ctx.from.id) }, select: { email: true } });
@@ -311,77 +273,13 @@ async function startTelegramBotPayment(ctx: any, intentId: string, method: BotPa
     return;
   }
   pendingDirectPaymentEmail.set(ctx.from.id, { intentId, method });
-  await ctx.reply(
-    `🧾 <b>Email для электронного чека</b>\n\nПришлите email одним сообщением. После этого подготовлю оплату автоматически.\n\nПродолжая, вы принимаете оферту и политику конфиденциальности.`,
-    { parse_mode: "HTML" },
-  );
+  await showFlow(ctx, receiptEmailScreen());
 }
 
-/** Visual step indicator: ● ● ○ ○ ○  Шаг 2 · Подтверждение */
-// Ф4: число шагов динамическое — 4 без экрана «Бонус», 5 с ним (О1).
-function stepBar(current: number, total: number, label: string): string {
-  const bar = Array.from({ length: total }, (_, i) => i < current ? "●" : "○").join(" ");
-  return `${bar}  <b>Шаг ${current}/${total} · ${label}</b>`;
-}
+// ── Выбор суммы прямого заказа ────────────────────────────────────────────
 
-/** Номер и total шага для фаз после выбора пака (сдвиг на −1 без экрана «Бонус»). */
-function dirStep(flow: { hasBonusStep?: boolean }, phase: "nick" | "gamepass" | "summary"): [number, number] {
-  const base = { nick: 3, gamepass: 4, summary: 5 }[phase];
-  return flow.hasBonusStep ? [base, 5] : [base - 1, 4];
-}
-
-// ── Клавиатура паков прямого заказа (PLAN +5.C) ──────────────────────────
-// Шаг 1 компактный: [🔄 прошлый пак] + топ-3 (500/1000/2000) + «📋 Все паки»
-// + [✏️ Своё][❌ Отменить]. Полный каталог раскрывается редактированием
-// того же сообщения.
-
-const FEATURED_PACKS = [500, 1000, 2000];
-
-function packBtnLabel(amt: number, userBonus: number, rubleDiscount: number): string {
-  const tag = userBonus > 0 && amt >= BONUS_MIN_PACK ? ` +${userBonus}🎁` : "";
-  const basePrice = directPrice(amt);
-  const price = rubleDiscount > 0 ? Math.max(0, basePrice - rubleDiscount) : basePrice;
-  return `${amt}${tag} R$ — ${fmtRub(price)}`;
-}
-
-/** Компактный первый экран выбора пака. */
-function buildPackKb(userBonus = 0, rubleDiscount = 0, lastOrderAmount?: number) {
-  const buttons: ReturnType<typeof Markup.button.callback>[][] = [];
-  if (lastOrderAmount && DIRECT_PACKS.includes(lastOrderAmount)) {
-    buttons.push([Markup.button.callback(
-      `🔄 ${packBtnLabel(lastOrderAmount, userBonus, rubleDiscount)}`,
-      CB.directPack(lastOrderAmount)
-    )]);
-  }
-  buttons.push(FEATURED_PACKS.map(amt =>
-    Markup.button.callback(packBtnLabel(amt, userBonus, rubleDiscount), CB.directPack(amt))
-  ));
-  buttons.push([Markup.button.callback("📋 Все паки (100–2000)", CB.directCatalog)]);
-  buttons.push([
-    Markup.button.callback("✏️ Своё количество", CB.customDirect),
-    Markup.button.callback("❌ Отменить", CB.cancelDirect),
-  ]);
-  return Markup.inlineKeyboard(buttons);
-}
-
-/** Полный каталог: все 10 паков по 2 в ряд + сервисные ряды. */
-function buildPackCatalogKb(userBonus = 0, rubleDiscount = 0) {
-  const buttons: ReturnType<typeof Markup.button.callback>[][] = [];
-  for (let i = 0; i < DIRECT_PACKS.length; i += 2) {
-    buttons.push(DIRECT_PACKS.slice(i, i + 2).map((amt: number) =>
-      Markup.button.callback(packBtnLabel(amt, userBonus, rubleDiscount), CB.directPack(amt))
-    ));
-  }
-  buttons.push([
-    Markup.button.callback("✏️ Своё количество", CB.customDirect),
-    Markup.button.callback("❌ Отменить", CB.cancelDirect),
-  ]);
-  buttons.push([Markup.button.callback("◀️ Назад", CB.directCompact)]);
-  return Markup.inlineKeyboard(buttons);
-}
-
-/** Параметры клавиатуры паков (бонус/скидка/прошлый пак) — для катал./возврата. */
-async function getDirectKbParams(tgId: string): Promise<{ bonus: number; rubleDiscount: number; lastOrderAmount?: number }> {
+/** Что показать рядом с суммами: бонус, скидка и прошлый заказ — кнопкой «повторить». */
+async function directPacksInput(tgId: string): Promise<Parameters<typeof directPacksScreen>[0]> {
   const u = await db.user.findUnique({
     where: { tgId },
     select: { id: true, balance: true, bonusExpiresAt: true, rubleDiscount: true },
@@ -391,33 +289,18 @@ async function getDirectKbParams(tgId: string): Promise<{ bonus: number; rubleDi
   const bonusExpired = u?.bonusExpiresAt ? u.bonusExpiresAt <= now : false;
   const bonus = rawBonus > 0 && !bonusExpired ? rawBonus : 0;
   const rubleDiscount = u?.rubleDiscount ?? 0;
-  let lastOrderAmount: number | undefined;
-  if (u?.id) {
-    const lastOrder = await db.wbOrder.findFirst({
+  const lastOrder = u?.id
+    ? await db.wbOrder.findFirst({
       where: { userId: u.id, status: "COMPLETED", isDirectOrder: true },
       orderBy: { createdAt: "desc" },
       select: { amount: true },
-    }).catch(() => null);
-    if (lastOrder) lastOrderAmount = lastOrder.amount;
-  }
-  return { bonus, rubleDiscount, lastOrderAmount };
+    }).catch(() => null)
+    : null;
+  return { platform: "TG", bonus, rubleDiscount, ...(lastOrder ? { lastAmount: lastOrder.amount } : {}) };
 }
 
 
 // ── FAQ / Self-service (replaces support in the first 24h) ────────────────
-
-const FAQ_ITEMS: { key: string; label: string; answer: string; buttons?: { label: string; cb: string }[][] }[] = [
-  { key: "when_buy",  label: "⏳ Когда выкупят?",           answer: "Сейчас у Roblox задержки, поэтому выкуп может занять до нескольких суток — часто получается быстрее. Заказ стоит в очереди и никуда не пропадёт.\nКак только выкупим — бот пришлёт уведомление прямо сюда. Ничего делать не нужно, просто ждите 👌" },
-  { key: "when_rbx",  label: "💎 Когда придут робуксы?",    answer: robuxWaitText("vy") + "\n\nПроверить в браузере: https://www.roblox.com/transactions → Pending Robux (Ожидание робуксов).\n\n" + codesRecommendation(true) },
-  { ...REVIEW_BONUS_FAQ, buttons: [[{ label: "💎 Купить напрямую", cb: "start_direct" }]] },
-  { key: "what_now",  label: "🤔 Что мне делать сейчас?",   answer: "Если заказ <b>оформлен</b> — просто ждите. Бот сам пришлёт уведомление, когда геймпасс будет выкуплен.\n\nЕсли <b>геймпасса ещё нет</b> — откройте 📖 Инструкцию и пройдите все шаги." },
-  { key: "wrong_gp",  label: "✏️ Не тот геймпасс/ник",     answer: "Нажмите кнопку <b>«✏️ Сменить ник Roblox»</b> в карточке заказа — можно перевыбрать ник и геймпасс в любой момент до выкупа." },
-  // 🧭 15.11.2026: ответ строится под заказ (`personalFaqAnswer`).
-  { key: GP_HIDDEN_ITEM.key, label: GP_HIDDEN_ITEM.label, answer: personalFaqAnswer(GP_HIDDEN_ITEM.key, null, "none", "html", "tg") ?? "" },
-  { key: "how_gp",    label: "📖 Как создать геймпасс?",    answer: "Полная пошаговая инструкция — по кнопке 📖 ИНСТРУКЦИЯ в меню.\n\nВкратце: зайдите на create.roblox.com → выберите свою игру → Monetization → Passes → Create Pass → поставьте нужную цену → сохраните." },
-  { key: "price",     label: "💰 Какую цену ставить?",      answer: "Цена геймпасса = <b>номинал ÷ 0,7</b> (округлённо вверх).\n\nНапример: 500 R$ → <b>715 R$</b>, 1000 R$ → <b>1429 R$</b>.\n\nБольше 1500 R$ — несколькими геймпассами: 2000 R$ → <b>2143 R$</b> и <b>715 R$</b>.\n\nТочная цена написана в карточке заказа и в инструкции." },
-  { key: "managed",   label: "⚠️ Managed pricing?",         answer: "<b>Managed pricing</b> (региональные цены) должен быть <b>ОТКЛЮЧЁН</b>.\n\nЕсли он включён — Roblox автоматически меняет цену геймпасса и мы <b>не сможем</b> его выкупить. Робуксы вы получите только когда всё будет сделано правильно.\n\nПроверьте: Passes → ваш пасс → ☰ → Sales → переключатель <b>Managed pricing = OFF</b>.\n\nПо умолчанию он отключён, но если случайно включил — отключите и нажмите <b>Save Changes</b>." },
-];
 
 function faqBtn() {
   return Markup.button.callback("❓ Частые вопросы", CB.faq);
@@ -538,7 +421,7 @@ async function deliverSupportIntakeTg(
           platform: "TG", contextKey: ROBUX_LOW_PENDING_RETRY_CONTEXT,
           wbCode: hint.wbCode ?? undefined, denomination: hint.denomination ?? undefined,
         });
-        await ctx.reply(wrongPageReplyText("html"), { parse_mode: "HTML", link_preview_options: { is_disabled: true } });
+        await showFlow(ctx, wrongPageScreen());
         return;
       }
     } catch (err) {
@@ -579,9 +462,7 @@ async function deliverSupportIntakeTg(
     }
   }
   if (ocr?.verdict === "ok" && ocr.read.pending !== null) {
-    await ctx.reply(pendingOkReplyText(ocr.read.pending), {
-      ...Markup.inlineKeyboard([[Markup.button.callback(ROBUX_CONFIRM.label, ROBUX_CONFIRM.command)]]),
-    });
+    await showFlow(ctx, screenshotFineScreen(ocr.read.pending));
     return;
   }
   await ctx.reply(intakeAckText("TG"), {
@@ -690,7 +571,6 @@ async function reactTo(telegram: { callApi: (m: string, p: Record<string, unknow
 }
 
 /** 🎉 Картинка «Заказ выкуплен» (З3). */
-const ORDER_DONE_JPG = path.resolve(__dirname, "../shared/assets/brand", COMPLETED_IMAGE);
 
 /** Диплинк на карточку «Мой заказ»: t.me/RobloxBankBot?start=order. */
 const ORDER_START = "order";
@@ -898,26 +778,9 @@ export function registerStart(bot: Telegraf): void {
             pendingLink.set(ctx.from.id, { wbCode: awaitingOrder.wbCode, denomination: awaitingOrder.amount });
             // One-tap: gamepass already picked on the website → offer confirm.
             if (await offerPreselectedGamepass(ctx, awaitingOrder.wbCode, awaitingOrder.amount, startGuideUrl)) return;
-            const startNick = startUser.robloxUsername;
-            const startNickLine = startNick ? `\n🎮 Ник: <b>${escapeHtml(startNick)}</b>` : "";
-            const startSearchBtns = startNick
-              ? [[Markup.button.callback(`✅ Найти геймпассы у ${startNick}`, CB.findGpSaved)],
-                 [Markup.button.callback("🔎 Другой ник", CB.findGpStart)]]
-              : [[Markup.button.callback("🔎 Ввести ник Roblox", CB.findGpStart)]];
-            await ctx.reply(
-              `С возвращением! 👋 Заказ на <b>${awaitingOrder.amount} R$</b> ждёт геймпасс${startNickLine}\n\n` +
-              `🔎 Начнём с ника Roblox: посмотрю, что у вас уже выставлено — часто заказ собирается из готового и создавать ничего не нужно.\n` +
-              `Если создавать всё-таки придётся — покажу, что именно, и дам выбрать способ.\n\n` +
-              `🔔 Здесь же придут <b>уведомления о заказе</b> — приняли → выкупаем → готово.`,
-              {
-                parse_mode: "HTML",
-                link_preview_options: { is_disabled: true },
-                ...Markup.inlineKeyboard([
-                  ...startSearchBtns,
-                  [Markup.button.url("📖 Открыть инструкцию", startGuideUrl)],
-                ]),
-              }
-            );
+            await showFlow(ctx, orderStartScreen({
+              reason: "back", code: awaitingOrder.wbCode, amount: awaitingOrder.amount, nick: knownNickOf(awaitingOrder, startUser),
+            }));
             return;
           }
         }
@@ -952,60 +815,16 @@ export function registerStart(bot: Telegraf): void {
         // «человек застрял» при этом НЕ поднимаем — он ещё ничего не пробовал,
         // мы только просим код, и алерт на каждый такой заход был бы шумом.
         console.log(`[TG] wbhelp: гость без кода tgId=${tgId}`);
-        await ctx.reply(
-          `Привет! 👋 Вы открыли меня со страницы инструкции — заказа за вами я пока не вижу.\n\n` +
-          `Пришлите сюда одно из двух, и я его найду:\n` +
-          `🔑 <b>код с карточки WB</b> — 7 символов, буквы и цифры\n` +
-          `📦 <b>код доставки</b> — цифры из чата Wildberries, тот самый, которым закрывают доставку\n\n` +
-          `Просто отправьте его сообщением — разберусь сам.`,
-          {
-            parse_mode: "HTML",
-            link_preview_options: { is_disabled: true },
-            ...Markup.inlineKeyboard([
-              [Markup.button.url("📖 Где взять код", "https://robloxbank.ru/guide?source=wb")],
-              [supportBtn("💬 Не нашёл код — помогите", "wbhelp_no_code")],
-            ]),
-          },
-        );
+        await showFlow(ctx, findOrderScreen());
         return;
       }
 
       if (custStatus.isReturning && !isAdmin) {
-        // IDLE state: upsell to direct sales, no gamepass instructions
-        const idleMsg = getIdleGreeting(custStatus, firstName);
-        await ctx.reply(
-          idleMsg,
-          {
-            parse_mode: "HTML",
-            link_preview_options: { is_disabled: true },
-            ...menuReplyKb(),
-          }
-        );
+        await showFlow(ctx, idleScreen({ platform: "TG", status: custStatus, name: firstName }));
       } else if (isAdmin) {
-        const greeting = getGreeting(custStatus, firstName);
-        const adminKb = await getAdminKeyboard(ctx.from.id);
-        await ctx.reply(
-          `${greeting}Ваш личный проводник в мир робуксов.\n\n` +
-          `Есть код с WB-карты? Напишите его прямо сюда — я всё оформлю.`,
-          adminKb
-        );
+        await ctx.reply("👋 Рады вас видеть! Панель — кнопкой внизу. Код с карты можно прислать прямо сюда.", await getAdminKeyboard(ctx.from.id));
       } else {
-        const greeting = getGreeting(custStatus, firstName);
-        const channelUrl = "https://t.me/Roblox_Bank_Tg";
-        await ctx.reply(
-          `${greeting}Я бот RobloxBank — помогу получить робуксы 💎\n\n` +
-          `⭐ Подпишитесь на наш канал 👇 ${SUB_GATE_WHY}\n\n` +
-          `🔑 Есть код с WB-карты? Напишите его прямо сюда.\n` +
-          `💎 Нет кода? Можно купить Robux <b>напрямую</b> — без карты WB, быстрее и выгоднее.`,
-          {
-            parse_mode: "HTML",
-            link_preview_options: { is_disabled: true },
-            ...Markup.inlineKeyboard([
-              [Markup.button.url("🔔 Подписаться", channelUrl)],
-              [Markup.button.callback("💎 Купить напрямую", CB.startDirect)],
-            ]),
-          }
-        );
+        await showFlow(ctx, welcomeScreen({ platform: "TG", name: firstName, channelUrl: "https://t.me/Roblox_Bank_Tg" }));
       }
       return;
     }
@@ -1014,19 +833,13 @@ export function registerStart(bot: Telegraf): void {
     const linkCode = parseWbActivationCode(code);
     const wbCode = linkCode ? await db.wbCode.findFirst({ where: { code: linkCode } }) : null;
     if (!wbCode) {
-      await ctx.reply(
-        "❌ Код не найден. Проверьте правильность ввода.\n💡 Часто путают букву «О» и цифру «0» — проверьте эти символы в коде.\n\nЕсли уверен, что код верный — напишите нам: @RobloxBank_PA",
-        { parse_mode: "HTML", ...withSupportKb(undefined, "code_not_found", ctx) }
-      );
+      await showFlow(ctx, codeNotFoundScreen());
       return;
     }
 
     // Заказ на WB отменён, деньги вернулись покупателю: активировать нечего.
     if (isRevokedCode(wbCode)) {
-      await ctx.reply(
-        `🚫 ${REVOKED_CODE_REFUSAL}`,
-        { parse_mode: "HTML", ...withSupportKb("💬 Написать нам", "code_revoked", ctx) }
-      );
+      await showFlow(ctx, codeRevokedScreen());
       return;
     }
 
@@ -1044,23 +857,7 @@ export function registerStart(bot: Telegraf): void {
           select: { id: true, status: true },
         });
         if (!placedOrder || !["PENDING", "IN_PROGRESS", "COMPLETED"].includes(placedOrder.status)) return false;
-        const done = placedOrder.status === "COMPLETED";
-        await ctx.reply(
-          (done
-            ? `✅ <b>Заказ выполнен</b> — спасибо! 🎉\n\nХотите ещё робуксов? 💎`
-            : `✅ <b>Заказ оформлен</b> — ваш геймпасс с сайта принят! 🙌\n\n` +
-              `🔑 Код ВБ: <code>${code}</code>\n` +
-              `📊 Слежу за статусом: приняли → выкупаем → готово ✨\n\n` +
-              `Как только выкупим — сразу напишу сюда.`),
-          {
-            parse_mode: "HTML",
-            link_preview_options: { is_disabled: true },
-            ...Markup.inlineKeyboard([
-              [Markup.button.callback("📊 Мой заказ", CB.refreshStatus)],
-              [Markup.button.callback("💎 Купить напрямую", CB.startDirect)],
-            ]),
-          }
-        );
+        await showFlow(ctx, placedOrderScreen({ code, done: placedOrder.status === "COMPLETED" }));
         return true;
       };
 
@@ -1082,13 +879,10 @@ export function registerStart(bot: Telegraf): void {
       // заказ», нельзя отвечать «код уже активирован ранее» — это противоречие
       // читается как сбой. Ведём его в «Мой заказ», где видно настоящее.
       if (justLinked) {
-        await ctx.reply(
-          "📊 Заказ открыт здесь. Нажмите «Мой заказ» — покажу, на чём он сейчас.",
-          { parse_mode: "HTML", ...Markup.inlineKeyboard([[Markup.button.callback("📊 Мой заказ", CB.refreshStatus)]]) },
-        );
+        await showFlow(ctx, orderHereScreen());
         return;
       }
-      await ctx.reply("⚠️ Этот код уже был активирован ранее.", { parse_mode: "HTML", ...withSupportKb("💬 Это не мой заказ?", "code_mine", ctx) });
+      await showFlow(ctx, codeUsedScreen());
       return;
     }
 
@@ -1234,10 +1028,6 @@ export function registerStart(bot: Telegraf): void {
     const isAdmin = ADMIN_IDS.includes(tgId);
     const adminKb = isAdmin ? await getAdminKeyboard(tgId) : {};
 
-    // Loyalty-aware greeting for code activation
-    const custStatus = await getCustomerStatus(tgId, "TG");
-    const greetLine = getGreeting(custStatus, ctx.from.first_name || undefined);
-
     const guideUrl = `https://robloxbank.ru/guide?source=wb&skip=1&code=${code}`;
 
     // One-tap: if the user already picked a gamepass on the website, offer the
@@ -1251,39 +1041,22 @@ export function registerStart(bot: Telegraf): void {
       return;
     }
 
-    // Returning user with a saved nick — offer auto-search shortcut.
-    //
-    // Но только когда заказ у человека один. Вторая карточка почти всегда берётся
-    // на другой аккаунт Roblox, и зелёная кнопка «✅ Найти геймпассы у <прошлый
-    // ник>» толкает оформить её на тот же — ровно то, на что пожаловалась
-    // покупательница 21.08. При нескольких живых заказах ник спрашиваем заново.
-    const parallelOrders = await findActiveOrders(user.id);
-    const multiOrder = parallelOrders.length > 1;
-    const savedNick = multiOrder ? null : user.robloxUsername;
-    const nickLine = savedNick ? `\n🎮 Ник: <b>${escapeHtml(savedNick)}</b>` : "";
-    const multiOrderLine = multiOrder
-      ? `\n\n📦 Активных заказов: <b>${parallelOrders.length}</b> — они <b>независимы</b>. Для этого кода укажите ник Roblox, на который придут робуксы именно по нему.`
-      : "";
-    const clientInline = !isAdmin
-      ? Markup.inlineKeyboard([
-          [Markup.button.url("📖 ОТКРЫТЬ ИНСТРУКЦИЮ", guideUrl)],
-          ...(savedNick
-            ? [[Markup.button.callback(`✅ Найти геймпассы у ${savedNick}`, CB.findGpSaved)],
-               [Markup.button.callback("🔎 Другой ник", CB.findGpStart)]]
-            : [[Markup.button.callback("🔎 Ввести ник Roblox", CB.findGpStart)]]),
-          ...(multiOrder ? [[Markup.button.callback("📦 Мои заказы", CB.ordersList)]] : []),
-        ])
-      : {};
-    if (!isAdmin) await pinOrderCodeTg(ctx, code, wbCode.denomination);
-    const activatedText =
-      `${greetLine}\n` +
-      `✅ Код <b>${code}</b> активирован · номинал <b>${wbCode.denomination} R$</b> → ${passShortText(totalAmount, bold)}${nickLine}\n\n` +
-      `📖 Откройте <b>инструкцию</b> по кнопке ниже — она проведёт вас по шагам. Заказ оформляется прямо там 👇` +
-      multiOrderLine;
-    // ✨ З7: 👍 — эффект на «код активирован» (не админам; тихие часы — без него).
+    if (isAdmin) {
+      await ctx.reply(`✅ Код <b>${code}</b> активирован · <b>${wbCode.denomination} R$</b> → ${passShortText(totalAmount, bold)}`, {
+        parse_mode: "HTML", link_preview_options: { is_disabled: true }, ...adminKb,
+      });
+      return;
+    }
+    const liveOrders = await findActiveOrders(user.id);
+    await pinOrderCodeTg(ctx, code, wbCode.denomination);
+    const activated = orderStartScreen({
+      reason: "activated", code, amount: totalAmount, nick: user.robloxUsername, orders: liveOrders.length,
+      hello: startHello(await getCustomerStatus(tgId, "TG"), ctx.from.first_name),
+    });
+    // ✨ З7: 👍 — эффект на «код активирован» (тихие часы — без него).
     await withoutEffectOnError(
-      { parse_mode: "HTML", link_preview_options: { is_disabled: true }, ...(isAdmin ? adminKb : clientInline), ...(isAdmin ? {} : effectExtra("like")) },
-      (x) => ctx.reply(activatedText, x as never),
+      { ...flowExtra(ctx, activated), ...effectExtra("like") },
+      (extra) => sendScreen(ctx, screenHtml(activated), extra, activated.picture),
     );
   });
 }
@@ -1332,30 +1105,20 @@ async function handleDirectPackChosen(bot: Telegraf, ctx: any, amt: number): Pro
     return;
   }
 
-  const discountLine = discount > 0 ? `💰 Скидка:          −${discount} ₽\n` : "";
-  const customerRate = totalAmount > 0 ? rublePrice / totalAmount : customRate(amt);
-  const rateLine = `📊 Ваш курс:       ${customerRate.toFixed(3)} ₽/R$\n`;
-  const bonusText =
-    `${stepBar(2, 5, "Бонус")}\n\n` +
-    `🎁 У вас бонус <b>+${bonus} R$</b> — использовать в этом заказе?\n\n` +
-    `💎 Запрос:          ${amt} R$\n` +
-    `🎁 Ваш бонус:     +${bonus} R$\n` +
-    `━━━━━━━━━━━━━━━━\n` +
-    `📦 Итого получите:  ${totalAmount} R$\n` +
-    rateLine + discountLine +
-    `💰 К оплате:       ${fmtRub(rublePrice)} (бонус бесплатный)\n\n` +
-    `📌 ${bonusPassLine(totalAmount, amt, bold)}`;
+  await showStep(ctx, directBonusScreen({ amount: amt, bonus, rublePrice }));
+}
 
-  const bonusKb = Markup.inlineKeyboard([
-    [Markup.button.callback(`✅ С бонусом (+${bonus} R$)`, CB.confirmDirect)],
-    [Markup.button.callback("Без бонуса", CB.confirmDirectNb)],
-    [Markup.button.callback("◀️ Назад", CB.directBack), Markup.button.callback("❌ Отменить", CB.directCancel)],
-  ]);
-  try {
-    await ctx.editMessageText(bonusText, { parse_mode: "HTML", ...bonusKb });
-  } catch {
-    await ctx.reply(bonusText, { parse_mode: "HTML", ...bonusKb });
+/** Шаг прямого заказа: на месте нажатой кнопки, иначе новым сообщением. */
+async function showStep(ctx: DirectCtx, screen: FlowScreen, editTarget?: EditTarget): Promise<void> {
+  const html = screenHtml(screen);
+  const extra = flowExtra(ctx, screen);
+  if (!editTarget && ctx.callbackQuery) {
+    try {
+      await ctx.editMessageText(html, extra);
+      return;
+    } catch { /* сообщение устарело или под картинкой — ниже новым */ }
   }
+  await directShow(ctx, html, extra, editTarget, screen.picture);
 }
 
 async function showNickStep(bot: Telegraf, ctx: any): Promise<void> {
@@ -1366,55 +1129,19 @@ async function showNickStep(bot: Telegraf, ctx: any): Promise<void> {
     where: { tgId }, select: { robloxUsername: true },
   });
   const savedNick = user?.robloxUsername;
-  flow.step = "nick";
-
-  const nickHeader = stepBar(...dirStep(flow, "nick"), "Ник Roblox");
-
-  if (savedNick) {
-    flow.robloxUsername = savedNick;
-    const nickBtns = Markup.inlineKeyboard([
-      [Markup.button.callback(`✅ ${savedNick}`, CB.directNickOk)],
-      [Markup.button.callback("✏️ Другой ник", CB.directNickNew)],
-      [Markup.button.callback("◀️ Назад", CB.directBack), Markup.button.callback("❌ Отменить", CB.directCancel)],
-    ]);
-    const nickText = `${nickHeader}\n\nВаш сохранённый ник: <b>${escapeHtml(savedNick)}</b>\n\nПродолжить с ним?`;
-    try {
-      await ctx.editMessageText(nickText, { parse_mode: "HTML", ...nickBtns });
-    } catch {
-      await ctx.reply(nickText, { parse_mode: "HTML", ...nickBtns });
-    }
-  } else {
-    flow.step = "nick_input";
-    const nickInputBtns = Markup.inlineKeyboard([
-      [Markup.button.callback("◀️ Назад", CB.directBack), Markup.button.callback("❌ Отменить", CB.directCancel)],
-    ]);
-    const nickInputText = `${nickHeader}\n\nВведите свой ник Roblox — напишите его в чат:`;
-    try {
-      await ctx.editMessageText(nickInputText, { parse_mode: "HTML", ...nickInputBtns }
-      );
-    } catch {
-      await ctx.reply(
-        nickInputText, { parse_mode: "HTML", ...nickInputBtns }
-      );
-    }
-  }
+  flow.step = savedNick ? "nick" : "nick_input";
+  if (savedNick) flow.robloxUsername = savedNick;
+  await showStep(ctx, directNickScreen({ hasBonusStep: flow.hasBonusStep, nick: savedNick }));
 }
 
 async function showSummary(ctx: any, flow: DirectFlowState, gpRobux: number, gpName: string, editTarget?: { chatId: number; messageId: number }): Promise<void> {
-  const bonusLine = flow.bonus && flow.bonus > 0 ? `\n🎁 Бонус:       +${flow.bonus} R$` : "";
-  const discountLine = flow.rubleDiscount && flow.rubleDiscount > 0 ? `\n💰 Скидка:      −${flow.rubleDiscount} ₽` : "";
-
   /* Набор из нескольких пассов (как коридор ВБ): каждая часть сверена со своим
      номиналом при разборе, общая «цена пасса» к набору неприменима. */
   const set = flow.parts && flow.parts.length > 1 ? flow.parts : null;
-  let mpLine = "";
+  let managedPrice = false;
   if (!set) try {
     const info = await getGamepassProductInfo(flow.gamepassId!);
-    if (info && info.priceInRobux !== info.userBasePriceInRobux) {
-      mpLine = `\n⚠️ <b>Managed pricing ВКЛЮЧЁН</b> — выкуп может задержаться`;
-    } else if (info) {
-      mpLine = `\n✅ Managed pricing отключён`;
-    }
+    managedPrice = Boolean(info && info.priceInRobux !== info.userBasePriceInRobux);
   } catch { /* non-critical */ }
 
   /* Цена пасса ≠ расчётной. До 08.09.2026 здесь стояло предупреждение, а кнопка
@@ -1431,58 +1158,25 @@ async function showSummary(ctx: any, flow: DirectFlowState, gpRobux: number, gpN
 
   if (mismatch) {
     flow.requote = requote ?? undefined;
-    const rows: any[] = [];
-    if (requote) {
-      rows.push([Markup.button.callback(
-        `✅ Едем на ${requote.totalAmount} R$ — ${fmtRub(requote.rublePrice)}`,
-        CB.directRequote,
-      )]);
+    const screen = directOtherAmountScreen({ passPrice: gpRobux, totalAmount: flow.totalAmount!, requote, keyEnabled: gamepassAutocreateEnabled() });
+    const extra = { parse_mode: "HTML" as const, link_preview_options: { is_disabled: true }, ...directPlanKb(screen) };
+    if (editTarget) {
+      await directShow(ctx, screen.text, extra, editTarget);
+      return;
     }
-    // Ключ — только когда метод включён: иначе кнопка вела в «способ недоступен».
-    if (gamepassAutocreateEnabled()) rows.push([Markup.button.callback("🔑 Сделайте пасс за меня", CB.directKey)]);
-    rows.push([Markup.button.url("📖 Создам сам (инструкция)", "https://robloxbank.ru/guide?source=direct")]);
-    rows.push([Markup.button.callback("✏️ Другой ник", CB.directNickNew)]);
-    rows.push([Markup.button.callback("◀️ Назад", CB.directBack), Markup.button.callback("❌ Отменить", CB.directCancel)]);
-    const text = priceMismatchText({ passRobux: gpRobux, totalAmount: flow.totalAmount!, requote });
-    const kb = Markup.inlineKeyboard(rows);
     try {
-      if (editTarget) {
-        await ctx.telegram.editMessageText(editTarget.chatId, editTarget.messageId, undefined, text, { parse_mode: "HTML", ...kb });
-      } else {
-        await ctx.editMessageText(text, { parse_mode: "HTML", ...kb });
-      }
+      await ctx.editMessageText(screen.text, extra);
     } catch {
-      await ctx.reply(text, { parse_mode: "HTML", ...kb });
+      await ctx.reply(screen.text, extra);
     }
     return;
   }
 
-  const summaryText =
-    `${stepBar(...dirStep(flow, "summary"), "Подтверждение")}\n\n` +
-    `📦 Получите:    <b>${flow.totalAmount} R$</b>${bonusLine}\n` +
-    `🎮 Ник:         <b>${escapeHtml(flow.robloxUsername!)}</b>\n` +
-    (set
-      ? `🧩 Соберём из ${set.length} геймпассов — каждую часть выкупаем отдельно:\n${directPartsLines(set.map((p) => ({ ...p, name: escapeHtml(p.name) }))).join("\n")}${discountLine}\n`
-      : `🎫 Геймпасс:    <b>${gpRobux} R$</b> · "${escapeHtml(gpName.slice(0, 30))}"${discountLine}\n`) +
-    `📊 Ваш курс:   <b>${(flow.rublePrice! / flow.totalAmount!).toFixed(3)} ₽/R$</b>\n` +
-    `💰 К оплате:    <b>${fmtRub(flow.rublePrice!)}</b>` +
-    mpLine;
-
-  const summaryKb = Markup.inlineKeyboard([
-    [Markup.button.callback("✅ Оформить", CB.directSubmit)],
-    [Markup.button.callback("◀️ Назад", CB.directBack), Markup.button.callback("❌ Отменить", CB.directCancel)],
-  ]);
-  try {
-    if (editTarget) {
-      // Текстовый путь (автопропуск после поиска): итог редактируется в пузырь
-      // «Ищу…», чтобы ответ был виден без пролистывания.
-      await ctx.telegram.editMessageText(editTarget.chatId, editTarget.messageId, undefined, summaryText, { parse_mode: "HTML", ...summaryKb });
-    } else {
-      await ctx.editMessageText(summaryText, { parse_mode: "HTML", ...summaryKb });
-    }
-  } catch {
-    await ctx.reply(summaryText, { parse_mode: "HTML", ...summaryKb });
-  }
+  // Текстовый путь (автопропуск после поиска) кладёт итог в пузырь «Ищу…»: ответ виден без пролистывания.
+  await showStep(ctx, directSummaryScreen({
+    hasBonusStep: flow.hasBonusStep, totalAmount: flow.totalAmount!, bonus: flow.bonus ?? 0, rubleDiscount: flow.rubleDiscount ?? 0,
+    rublePrice: flow.rublePrice!, nick: flow.robloxUsername!, pass: { name: gpName, price: gpRobux }, parts: set, managedPrice,
+  }), editTarget);
 }
 
 async function handleDirectNickResolved(bot: Telegraf, ctx: any, nick: string): Promise<void> {
@@ -1495,16 +1189,9 @@ async function handleDirectNickResolved(bot: Telegraf, ctx: any, nick: string): 
 
   const searchingMsg = await ctx.reply(`🔎 Ищу геймпассы у <b>${escapeHtml(nick)}</b>…`, { parse_mode: "HTML" });
 
-  // Edit-in-place: результат появляется в том же видимом пузыре «Ищу…»
+  // Результат появляется в том же видимом пузыре «Ищу…»
   // (см. handleRobloxNickInput — та же жалоба «ответа не видно»).
-  const showResult = async (text: string, extra: Record<string, unknown>): Promise<void> => {
-    try {
-      await ctx.telegram.editMessageText(ctx.chat.id, searchingMsg.message_id, undefined, text, extra as any);
-    } catch {
-      try { await ctx.telegram.deleteMessage(ctx.chat.id, searchingMsg.message_id); } catch {}
-      await ctx.reply(text, extra);
-    }
-  };
+  const bubble = { chatId: ctx.chat.id, messageId: searchingMsg.message_id };
 
   let result: GamepassSearchOutcome;
   try {
@@ -1514,12 +1201,7 @@ async function handleDirectNickResolved(bot: Telegraf, ctx: any, nick: string): 
     // ника, как в WB-коридоре. Раньше исключение улетало в bot.catch.
     console.error("[TG/direct] searchGamepassesByNick failed:", err?.message ?? err);
     flow.step = "nick_input";
-    await showResult(
-      "⚠️ Поиск по нику временно недоступен — не получилось связаться с Roblox.\n\nПодождите минуту и пришлите ник ещё раз:",
-      { parse_mode: "HTML", ...Markup.inlineKeyboard([
-        [Markup.button.callback("◀️ Назад", CB.directBack), Markup.button.callback("❌ Отменить", CB.directCancel)],
-      ]) }
-    );
+    await showDirectProblem(ctx, { kind: "offline" }, bubble);
     return;
   }
 
@@ -1530,13 +1212,7 @@ async function handleDirectNickResolved(bot: Telegraf, ctx: any, nick: string): 
 
   if (result.status === "user_not_found") {
     flow.step = "nick_input";
-    await showResult(
-      `❌ Пользователь <b>${escapeHtml(nick)}</b> не найден на Roblox.\n\n` +
-      `Проверьте написание и отправьте ещё раз — или пришлите <b>ссылку на геймпасс</b>, этого тоже достаточно:`,
-      { parse_mode: "HTML", ...Markup.inlineKeyboard([
-        [Markup.button.callback("◀️ Назад", CB.directBack), Markup.button.callback("❌ Отменить", CB.directCancel)],
-      ]) }
-    );
+    await showDirectProblem(ctx, { kind: "noNick", nick }, bubble);
     return;
   }
   // ── Дальше решает разбор плана, как в коридоре ВБ ────────────────────────
@@ -1546,22 +1222,33 @@ async function handleDirectNickResolved(bot: Telegraf, ctx: any, nick: string): 
   // просит создать только недостающее — тем же модулем, что квест ВБ.
   flow.gamesVisibility = result.games?.visibility ?? null;
   const owned = result.status === "no_gamepasses" ? [] : ownedFromSearch(result.all);
-  await showDirectPlan(ctx, flow, owned, { chatId: ctx.chat.id, messageId: searchingMsg.message_id });
+  await showDirectPlan(ctx, flow, owned, bubble);
+}
+
+/** Ник или геймпасс не подошёл: что случилось и что прислать. */
+function showDirectProblem(ctx: DirectCtx, problem: DirectPassProblem, edit?: EditTarget): Promise<void> {
+  const screen = directPassProblemScreen(problem, escapeHtml);
+  return directShow(ctx, screen.text, { parse_mode: "HTML", link_preview_options: { is_disabled: true }, ...directPlanKb(screen) }, edit);
 }
 
 /** Кнопки экрана прямого плана → callback'и Telegram. */
+/** Клавиатура экрана прямого заказа: главная кнопка — зелёная, как в сценариях WB. */
 function directPlanKb(screen: DirectPlanScreen) {
-  return Markup.inlineKeyboard(screen.rows.map((row) => row.map((button) => {
+  const target = (button: DirectPlanScreen["rows"][number][number]): { url: string } | { callback_data: string } => {
     switch (button.action) {
-      case "guide": return Markup.button.url(button.label, button.url ?? "https://robloxbank.ru/guide?source=direct");
-      case "keyStored": return Markup.button.callback(button.label, CB.directKeyStored);
-      case "key": return Markup.button.callback(button.label, CB.directKey);
-      case "pick": return Markup.button.callback(button.label, CB.directGpPick(button.gamepassId ?? ""));
-      case "nick": return Markup.button.callback(button.label, CB.directNickNew);
-      case "back": return Markup.button.callback(button.label, CB.directBack);
-      default: return Markup.button.callback(button.label, CB.directCancel);
+      case "guide": return { url: button.url ?? "https://robloxbank.ru/guide?source=direct" };
+      case "requote": return { callback_data: CB.directRequote };
+      case "keyStored": return { callback_data: CB.directKeyStored };
+      case "key": return { callback_data: CB.directKey };
+      case "pick": return { callback_data: CB.directGpPick(button.gamepassId ?? "") };
+      case "nick": return { callback_data: CB.directNickNew };
+      case "back": return { callback_data: CB.directBack };
+      default: return { callback_data: CB.directCancel };
     }
-  })));
+  };
+  return {
+    reply_markup: { inline_keyboard: screen.rows.map((row) => row.map((button) => ({ text: button.label, ...target(button), ...buttonStyle(button.tone) }))) },
+  };
 }
 
 type EditTarget = { chatId: number; messageId: number };
@@ -1571,14 +1258,14 @@ type DirectCtx = Parameters<typeof showSummary>[0];
 const keyStore = db as unknown as RobloxApiKeyClient;
 
 /** Показать экран: переписать пузырь «Ищу…», если он есть, иначе новым сообщением. */
-async function directShow(ctx: DirectCtx, text: string, extra: Record<string, unknown>, editTarget?: EditTarget): Promise<void> {
+async function directShow(ctx: DirectCtx, text: string, extra: Record<string, unknown>, editTarget?: EditTarget, picture?: ScreenPicture): Promise<void> {
   if (editTarget) {
     try {
-      await ctx.telegram.editMessageText(editTarget.chatId, editTarget.messageId, undefined, text, extra);
+      await editIntoScreen(ctx.telegram, editTarget, text, extra, picture);
       return;
     } catch { /* сообщение устарело — ниже новым */ }
   }
-  await ctx.reply(text, extra);
+  await sendScreen(ctx, text, extra, picture);
 }
 
 /**
@@ -1626,10 +1313,10 @@ async function showDirectPlan(ctx: DirectCtx, flow: DirectFlowState, owned: Owne
     storedKey,
     gamesVisibility: flow.gamesVisibility,
     bonus: flow.bonus,
+    step: directStepLine(flow.hasBonusStep, "gamepass"),
     guideUrl: `https://robloxbank.ru/guide?source=direct${nick ? `&username=${encodeURIComponent(nick)}` : ""}`,
   });
-  const header = stepBar(...dirStep(flow, "gamepass"), "Геймпасс");
-  await directShow(ctx, `${header}\n\n${screen.text}`, {
+  await directShow(ctx, screen.text, {
     parse_mode: "HTML",
     link_preview_options: { is_disabled: true },
     ...directPlanKb(screen),
@@ -1653,8 +1340,8 @@ async function finishDirectKey(
     const verdict = keyStoredVerdict(outcome.error);
     armDirectKey(ctx.from.id, flow, nick);
     keyAsks.remember(ctx.from.id, verdict);
-    await showQuest(ctx, questKeyFailScreen({ verdict, wbCode: "", nick, scopes: outcome.keyScopes, direct: DIRECT_KEY_BUTTONS }),
-      (text, extra) => directShow(ctx, text, extra, editTarget));
+    await showQuest(ctx, questKeyFailScreen({ verdict, wbCode: "", scopes: outcome.keyScopes, direct: DIRECT_KEY_BUTTONS }),
+      (text, extra, picture) => directShow(ctx, text, extra, editTarget, picture));
     return;
   }
   const created: OwnedPass[] = outcome.created.map((pass) => ({
@@ -1710,12 +1397,7 @@ async function acceptDirectStrayKey(bot: Telegraf, ctx: TgFlowCtx, raw: string):
 /** Открыть ветку ключа прямого заказа: эталонный набор под сумму, как у квеста ВБ. */
 async function startDirectKey(ctx: DirectCtx, flow: DirectFlowState): Promise<void> {
   const targets = armDirectKey(ctx.from.id, flow, flow.robloxUsername!);
-  await showQuest(ctx, questKeyScreen({
-    targets,
-    wbCode: "",
-    nick: flow.robloxUsername,
-    backTo: CB.directBack,
-  }));
+  await showQuest(ctx, questKeyScreen({ targets, backTo: CB.directBack }));
 }
 
 /**
@@ -1745,47 +1427,16 @@ async function handleDirectGamepassLink(ctx: DirectLinkCtx, passId: string): Pro
   if (!flow || !flow.passPrice) return;
 
   const checkingMsg = await ctx.reply("⏳ Проверяем геймпасс по ссылке…");
-  const showResult = async (text: string, extra: Record<string, unknown>): Promise<void> => {
-    try {
-      await ctx.telegram.editMessageText(ctx.chat.id, checkingMsg.message_id, undefined, text, extra);
-    } catch {
-      try { await ctx.telegram.deleteMessage(ctx.chat.id, checkingMsg.message_id); } catch {}
-      await ctx.reply(text, extra);
-    }
-  };
-  const backKb = Markup.inlineKeyboard([
-    [Markup.button.url("📖 Инструкция", "https://robloxbank.ru/guide?source=direct")],
-    [Markup.button.callback("◀️ Назад", CB.directBack), Markup.button.callback("❌ Отменить", CB.directCancel)],
-  ]);
+  const edit = { chatId: ctx.chat.id, messageId: checkingMsg.message_id };
+  const showProblem = (problem: DirectPassProblem): Promise<void> => showDirectProblem(ctx, problem, edit);
 
   const gp = await getGamepassDetails(passId).catch(() => null);
   flow.step = "nick_input";
 
-  if (!gp || gp.validationSkipped) {
-    await showResult(
-      "⚠️ Не удалось проверить геймпасс — Roblox сейчас не отвечает.\n\n" +
-      "Подождите минуту и пришлите ссылку (или свой ник) ещё раз:",
-      { parse_mode: "HTML", ...backKb }
-    );
-    return;
-  }
-  if (!gp.isActive) {
-    await showResult(
-      `⚠️ Геймпасс <b>${escapeHtml(gp.name)}</b> не выставлен на продажу.\n\n` +
-      `Включите <b>Item for sale</b> и пришлите ссылку ещё раз:`,
-      { parse_mode: "HTML", ...backKb }
-    );
-    return;
-  }
+  if (!gp || gp.validationSkipped) return showProblem({ kind: "offline" });
+  if (!gp.isActive) return showProblem({ kind: "notForSale", name: gp.name });
   const owner = gp.creatorName ?? flow.robloxUsername;
-  if (!owner) {
-    await showResult(
-      "⚠️ Геймпасс найден, но не удалось определить его владельца.\n\n" +
-      "Пришлите, пожалуйста, свой <b>ник Roblox</b> — на него придут робуксы:",
-      { parse_mode: "HTML", ...backKb }
-    );
-    return;
-  }
+  if (!owner) return showProblem({ kind: "noOwner" });
 
   if (gp.creatorName) {
     await db.user.updateMany({ where: { tgId: String(ctx.from.id) }, data: { robloxUsername: gp.creatorName } });
@@ -1794,7 +1445,6 @@ async function handleDirectGamepassLink(ctx: DirectLinkCtx, passId: string): Pro
   // Правило коридора ВБ: для заказа нужен только Pass ID. Пасс достраивает
   // план ЭТОГО аккаунта (найденные по нику пассы того же владельца остаются),
   // получатель — владелец пасса.
-  const edit = { chatId: ctx.chat.id, messageId: checkingMsg.message_id };
   const linked: OwnedPass = { gamepassId: passId, name: gp.name, price: gp.price, isForSale: true };
   const sameAccount = (flow.robloxUsername ?? "").toLowerCase() === owner.toLowerCase();
   const owned = mergeOwned(sameAccount ? flow.owned ?? [] : [], [linked]);
@@ -1843,20 +1493,7 @@ async function corridorHoldShown(ctx: any, opts?: { force?: boolean }): Promise<
   const held = await findUnfinishedCorridorOrder(db as unknown as CorridorGuardClient, dirUser.id);
   if (!held) return false;
   pendingLink.set(ctx.from.id, { wbCode: held.wbCode, denomination: held.amount });
-  await ctx.reply(corridorHoldText(held), {
-    parse_mode: "HTML",
-    link_preview_options: { is_disabled: true },
-    ...Markup.inlineKeyboard([
-      // «Найти у сохранённого ника» умеет только тот случай, когда ник лежит
-      // у ПОЛЬЗОВАТЕЛЯ: вероятный ник заказа этой кнопке не подойдёт.
-      [Markup.button.callback(
-        dirUser.robloxUsername ? `🔎 Найти геймпассы у ${dirUser.robloxUsername}` : "🔎 Продолжить заказ",
-        dirUser.robloxUsername ? CB.findGpSaved : CB.findGpStart,
-      )],
-      [Markup.button.url("📖 Открыть инструкцию", guideUrlFor(held.wbCode, held.nick ?? undefined))],
-      [Markup.button.callback("💎 Всё равно купить напрямую", CB.startDirectAnyway)],
-    ]),
-  });
+  await showFlow(ctx, corridorHoldScreen(held, { savedNick: dirUser.robloxUsername }));
   return true;
 }
 
@@ -1869,37 +1506,8 @@ async function startDirectFlow(ctx: any, opts?: { force?: boolean }): Promise<vo
   // прямой покупке ОДНИМ экраном: продолжить его или всё-таки купить ещё.
   if (await corridorHoldShown(ctx, opts)) return;
 
-  const dirUser = await db.user.findUnique({
-    where: { tgId },
-    select: { id: true, balance: true, bonusExpiresAt: true, rubleDiscount: true, promoExpiresAt: true, robloxUsername: true },
-  });
-  const now = new Date();
-  const rawBonus = dirUser?.balance ?? 0;
-  const bonusExpired = dirUser?.bonusExpiresAt ? dirUser.bonusExpiresAt <= now : false;
-  const bonus = rawBonus > 0 && !bonusExpired ? rawBonus : 0;
-  const rubleDiscount = dirUser?.rubleDiscount ?? 0;
-  const robloxNick = dirUser?.robloxUsername;
-
-  let lastOrderAmount: number | undefined;
-  if (dirUser?.id) {
-    const lastOrder = await db.wbOrder.findFirst({
-      where: { userId: dirUser.id, status: "COMPLETED", isDirectOrder: true },
-      orderBy: { createdAt: "desc" },
-      select: { amount: true },
-    });
-    if (lastOrder) lastOrderAmount = lastOrder.amount;
-  }
-
-  const notes: string[] = [];
-  if (bonus > 0) notes.push(`🎁 Бонус <b>${bonus} R$</b> — добавится автоматически.`);
-  if (rubleDiscount > 0) notes.push(`💰 Скидка <b>${rubleDiscount} ₽</b> на этот заказ.`);
-  const nickNote = robloxNick ? `\n🎮 Ник: <b>${escapeHtml(robloxNick)}</b>` : "";
-  const notesBlock = notes.length > 0 ? "\n" + notes.join("\n") : "";
   pendingDirectFlow.set(ctx.from.id, { step: "amount" });
-  await ctx.reply(
-    `${stepBar(1, bonus > 0 ? 5 : 4, "Выберите пак")}\n\n💎 <b>Прямой заказ Robux</b>${nickNote}${notesBlock}\n\nВыберите количество:`,
-    { parse_mode: "HTML", ...buildPackKb(bonus, rubleDiscount, lastOrderAmount) }
-  );
+  await showFlow(ctx, directPacksScreen(await directPacksInput(tgId)));
 }
 
 export function registerStatus(bot: Telegraf): void {
@@ -1955,24 +1563,7 @@ export function registerStatus(bot: Telegraf): void {
     } catch (err) {
       console.error("[TG] /help order lookup failed:", err);
     }
-    const helpRows: ReturnType<typeof Markup.button.callback>[][] = [];
-    if (guideUrl) helpRows.push([Markup.button.url("📖 ОТКРЫТЬ МОЮ ИНСТРУКЦИЮ", guideUrl)] as any);
-    helpRows.push([Markup.button.callback("📊 Мой заказ", CB.refreshStatus), Markup.button.callback("💎 Купить напрямую", CB.startDirect)]);
-    helpRows.push([faqBtn()]);
-    const helpText = guideUrl
-      ? `🆘 <b>Помощь</b>\n\n` +
-        `📖 Ваша инструкция — как создать геймпасс и получить робуксы. Заказ оформляется прямо там, по нику Roblox.\n\n` +
-        `🔔 Статус заказа и уведомления — здесь, в боте.\n` +
-        `💎 А ещё можно купить Robux напрямую — без карты WB, быстрее и выгоднее.`
-      : `🆘 <b>Помощь</b>\n\n` +
-        `🔔 Статус заказов и уведомления — здесь, в боте.\n` +
-        `💎 Готов к новому заказу? Покупайте Robux <b>напрямую</b> — без карты WB, быстрее и выгоднее.\n\n` +
-        `❓ Частые вопросы — кнопка ниже.`;
-    await ctx.reply(helpText, {
-      parse_mode: "HTML",
-      link_preview_options: { is_disabled: true },
-      ...Markup.inlineKeyboard(helpRows),
-    });
+    await showFlow(ctx, helpScreen({ guideUrl }));
   });
 }
 
@@ -1988,12 +1579,13 @@ export async function setupBotProfile(bot: Telegraf): Promise<void> {
   const shortDescription =
     "Robux кодом — сразу на баланс 🎟 Инструкция для карты WB, статус заказа и покупка напрямую 💎";
   const description =
-    "Привет! 👋 Это RobloxBank — здесь вы получите робуксы за код с карты Wildberries.\n\n" +
-    "Дальше всё происходит в этом боте:\n" +
-    "📖 покажу инструкцию — как создать геймпасс\n" +
-    "💸 выкуплю его (сейчас у Roblox задержки — до нескольких суток)\n" +
-    "🔔 пришлю сюда уведомление, как только всё готово\n" +
-    "💎 или закажите Robux напрямую — без карты WB, выгоднее\n\n" +
+    "Привет! 👋 Это RobloxBank: здесь код с карты Wildberries превращается в робуксы.\n\n" +
+    "Всё происходит прямо в чате:\n" +
+    "🎟 пришлите код с карты\n" +
+    "🔎 скажите свой ник в Roblox\n" +
+    "🔑 поможем с геймпассом или сделаем его за вас\n" +
+    "🔔 напишем, как только выкупим\n\n" +
+    "💎 Карты нет? Робуксы можно купить и напрямую.\n\n" +
     "Жмите «Запустить» 🚀";
   const commands = [
     { command: "menu", description: "👤 Моё меню — профиль и заказы" },
@@ -2030,7 +1622,7 @@ async function replyActiveOrderStage(ctx: any, tgId: string): Promise<boolean> {
   const active = await findActiveOrders(user.id);
   if (active.length === 0) return false;
   const { text, keyboard } = await buildStatusMessage(tgId);
-  await ctx.reply(`${activeOrderLeadText("html")}\n\n${text}`, {
+  await ctx.reply(`${notBoughtYetLine}\n\n${text}`, {
     parse_mode: "HTML",
     link_preview_options: { is_disabled: true },
     ...keyboard,
@@ -2048,27 +1640,14 @@ async function replyActiveOrderStage(ctx: any, tgId: string): Promise<boolean> {
  * и на диплинк с сайта (`?start=rbx_got` / `rbx_low`, кольцо Pending в ЛК,
  * 13.12.2026). Отзыв просим только после подтверждения зачисления.
  */
-async function replyRobuxSurvey(ctx: Pick<Context, "reply">, tgId: string, kind: "got" | "pend" | "low"): Promise<void> {
+async function replyRobuxSurvey(ctx: Context, tgId: string, kind: "got" | "pend" | "low"): Promise<void> {
   const sc = await selfCheckContextTg(tgId);
   if (kind === "got") {
-    const askReview = await reviewPitchDue(db, sc.wbCode);
-    await ctx.reply(robuxGotCardText({ askReview, fmt: "html" }), {
-      parse_mode: "HTML",
-      ...Markup.inlineKeyboard([
-        ...(askReview ? [[Markup.button.url(WB_REVIEW_BUTTON.label, WB_REVIEW_BUTTON.url)]] : []),
-        [Markup.button.callback("💎 Купить напрямую", CB.startDirect)],
-      ]),
-    });
+    await showFlow(ctx, robuxGotScreen({ askReview: await reviewPitchDue(db, sc.wbCode) }));
     return;
   }
   if (kind === "pend") {
-    await ctx.reply(robuxPendingSeenText("html"), {
-      parse_mode: "HTML",
-      link_preview_options: { is_disabled: true },
-      ...Markup.inlineKeyboard([
-        [Markup.button.callback(ROBUX_CONFIRM.label, ROBUX_CONFIRM.command)],
-      ]),
-    });
+    await showFlow(ctx, pendingFineScreen());
     return;
   }
   await openIntake(intakeDb, { tgId }, {
@@ -2077,7 +1656,7 @@ async function replyRobuxSurvey(ctx: Pick<Context, "reply">, tgId: string, kind:
     wbCode: sc.wbCode ?? undefined,
     denomination: sc.amount ?? undefined,
   });
-  await ctx.reply(robuxScreenshotRequestText("html", sc), { parse_mode: "HTML" });
+  await showFlow(ctx, screenshotScreen(sc));
 }
 
 async function selfCheckContextTg(tgId: string): Promise<SelfCheckContext & { wbCode?: string | null }> {
@@ -2102,22 +1681,10 @@ async function replyRobuxEta(ctx: any, tgId: string, opts: { forceFull?: boolean
   const orders = await loadRobuxEtaOrders(robuxEtaDb, user.id).catch(() => null);
   if (!orders) return false;
   const question = opts.forceFull ? "" : ctx.message?.text ?? "";
-  const reply = buildRobuxEtaReply(orders, "html", new Date(), question);
-  if (!reply) return false;
+  const screen = whereRobuxScreen(orders, new Date(), question);
+  if (!screen) return false;
   const repeat = isRepeatEtaQuestion(`tg:${tgId}`) && !opts.forceFull;
-  const short = repeat ? buildRobuxEtaShort(orders, "html") : null;
-  // Самопроверка доступна сразу (26.10.2026): срока больше нет, проблема
-  // видна только по числу в Pending Robux.
-  const rows = [
-    [Markup.button.callback(ROBUX_CONFIRM.label, ROBUX_CONFIRM.command)],
-    [Markup.button.url("🔍 Открыть Transactions", ROBLOX_TRANSACTIONS_URL)],
-    [Markup.button.callback(NO_ROBUX_BUTTON, "rbx_chk")],
-  ];
-  await ctx.reply(short ? short + pendingTimeSuffix(question) : reply.text, {
-    parse_mode: "HTML",
-    link_preview_options: { is_disabled: true },
-    ...Markup.inlineKeyboard(rows),
-  });
+  await showFlow(ctx, repeat ? whereRobuxAgainScreen(question) : screen);
   void recordSupportMetric(db as any, {
     type: SUPPORT_METRIC_EVENT.SELF_SERVED, wbCode: orders[0]?.wbCode, via: "tg-bot",
     payload: { kind: "eta" },
@@ -2162,86 +1729,20 @@ async function resolveWorkingOrder(tgIdNum: number, userId: string) {
 /** Экран «какой из заказов?». Один и тот же для /start, «Мой заказ» и ветки ника. */
 function buildOrderPicker(orders: any[]): StatusMessage {
   const shown = orders.slice(0, ORDER_PICKER_LIMIT);
-  const rest = orders.length - shown.length;
-  const lines = shown.map((o, i) => `${i + 1}. <b>${orderPickerLabel(o)}</b>`).join("\n");
-  return {
-    text:
-      `📦 Активных заказов: <b>${orders.length}</b> — они независимы: у каждого свой код, ` +
-      `свой ник Roblox и свой геймпасс.\n\n${lines}\n\n` +
-      (rest > 0 ? `…и ещё ${rest}. ` : "") +
-      `Выберите, с каким работаем 👇`,
-    keyboard: Markup.inlineKeyboard([
-      ...shown.map((o) => [Markup.button.callback(orderPickerLabel(o), CB.orderPick(o.wbCode))]),
-      [Markup.button.callback("👤 В моё меню", CB.buyerMenu)],
-    ]),
-  };
+  const screen = orderPickerScreen(shown.map((o) => ({ code: o.wbCode, label: orderPickerLabel(o) })), orders.length);
+  return { text: screenHtml(screen), keyboard: Markup.inlineKeyboard((screen.rows ?? []).map((row) => row.map(screenButton))) };
 }
 
 // Ф7 (2026-07-12): нейтральная нота вместо прежнего алармистского баннера
 // «Roblox ввёл ограничения… 1–3 дня». Зеркало — bots/vk/handlers.ts.
 
 // ── 🧭 Умный FAQ (15.11.2026): вопросы и кнопки по этапу заказа ──────────
-// Логика этапов и тексты — `bots/shared/smart-faq.ts` (общая с ВК).
-const CB_FAQ_ALL = "faq_all";
+// Вопросы, ответы и кнопки — `bots/shared/flows/faq.ts` (общие с ВК).
 
 async function faqOrderFor(tgId: string): Promise<{ order: any | null; stage: FaqStage }> {
   const user = await db.user.findUnique({ where: { tgId }, select: { id: true } }).catch(() => null);
   const order = user ? await findRelevantOrder(user.id).catch(() => null) : null;
   return { order, stage: faqStage(order) };
-}
-
-function faqGuideUrl(order: any): string {
-  if (order?.isDirectOrder) return "https://robloxbank.ru/guide?source=direct";
-  if (order?.wbCode && !String(order.wbCode).startsWith("DIR-")) return `https://robloxbank.ru/guide?source=wb&skip=1&code=${order.wbCode}`;
-  return "https://robloxbank.ru/guide?source=wb";
-}
-
-/** «Что дальше» под любым ответом FAQ — по этапу заказа, а не «все вопросы». */
-function faqNextRows(order: any, stage: FaqStage): any[][] {
-  if (stage === "gp") {
-    return [
-      [Markup.button.url("📖 Моя инструкция", faqGuideUrl(order))],
-      [gpLinkBtn()],
-      [Markup.button.callback("🔎 Ввести ник Roblox", CB.findGpStart)],
-    ];
-  }
-  if (stage === "queue") {
-    return [
-      [Markup.button.callback("📊 Мой заказ", CB.refreshStatus)],
-      ...(order?.isDirectOrder ? [] : [[Markup.button.callback("⚠️ Ошибся с ником? Изменить заказ", CB.changeNick)]]),
-    ];
-  }
-  if (stage === "done") {
-    return [
-      [Markup.button.url("🔍 Открыть Transactions", ROBLOX_TRANSACTIONS_URL)],
-      [Markup.button.callback(ROBUX_CONFIRM.label, ROBUX_CONFIRM.command)],
-      [Markup.button.callback(NO_ROBUX_BUTTON, "rbx_chk")],
-    ];
-  }
-  return [
-    [Markup.button.url("📖 Инструкция", faqGuideUrl(order))],
-    [Markup.button.callback("💎 Купить напрямую", CB.startDirect)],
-  ];
-}
-
-/** Меню FAQ: шапка с заказом и вопросы его этапа сверху; `all` — весь список. */
-async function buildFaqMenu(tgId: string, all: boolean): Promise<{ text: string; keyboard: ReturnType<typeof Markup.inlineKeyboard> }> {
-  const { order, stage } = await faqOrderFor(tgId);
-  const full = all || stage === "none";
-  const items = full ? FAQ_ITEMS : STAGE_KEYS[stage].map((k) => FAQ_ITEMS.find((i) => i.key === k)).filter((i): i is (typeof FAQ_ITEMS)[number] => Boolean(i));
-  const rows: any[][] = items.map((item) => [Markup.button.callback(item.key === "price" ? `${item.label}${priceLabelSuffix(order, stage)}` : item.label, CB.faqItem(item.key))]);
-  rows.push([Markup.button.url(PENDING_PAGE_BUTTON, PENDING_PAGE_URL)]);
-  if (!full) rows.push([Markup.button.callback("➕ Другие вопросы", CB_FAQ_ALL)]);
-  else rows.push([supportBtn("💬 Не нашёл ответ — написать менеджеру")]);
-  rows.push([Markup.button.callback("👤 В моё меню", CB.buyerMenu)]);
-  const ctxLines = faqContextLines(order, stage, "html");
-  const text = [
-    "❓ <b>Частые вопросы</b>",
-    ...(ctxLines.length ? ["", ...ctxLines] : []),
-    "",
-    full ? "Выберите тему — отвечу сразу 👇" : "Сверху — вопросы про ваш этап 👇",
-  ].join("\n");
-  return { text, keyboard: Markup.inlineKeyboard(rows) };
 }
 
 /** Builds /status text + keyboard. Shows support button when PENDING > 60 min. */
@@ -2275,19 +1776,14 @@ async function buildStatusMessage(tgId: string, focusCode?: string): Promise<Sta
   const menuRow = [Markup.button.callback("👤 В моё меню", CB.buyerMenu)];
   // "Передумал" — let the user re-pick their Roblox nick / gamepass on an
   // order that hasn't been bought yet (offered only on the live WB statuses).
-  const changeNickRow = [Markup.button.callback("⚠️ Ошибся с ником? Изменить заказ", CB.changeNick)];
+  const changeNickRow = [Markup.button.callback(CHANGE_NICK_LABEL, CB.changeNick)];
 
   const user = await db.user.findUnique({ where: { tgId } });
-  if (!user) {
-    return {
-      text: "Есть WB-карта? Напишите код прямо сюда.\n\n📖 Инструкция — как создать геймпасс и получить робуксы:\n👉 https://robloxbank.ru/guide?source=wb",
-      keyboard: Markup.inlineKeyboard([
-        [Markup.button.url("📖 ИНСТРУКЦИЯ", "https://robloxbank.ru/guide?source=wb")],
-        [Markup.button.callback("💎 Купить напрямую", CB.startDirect)],
-        refreshRow,
-      ]),
-    };
-  }
+  const emptyCard = (): StatusMessage => {
+    const screen = noOrderScreen();
+    return { text: screenHtml(screen), keyboard: Markup.inlineKeyboard([...(screen.rows ?? []).map((row) => row.map(screenButton)), refreshRow]) };
+  };
+  if (!user) return emptyCard();
 
   // Несколько живых заказов у одного человека — норма (две карточки WB на два
   // аккаунта Roblox). Без явного выбора карточка показывала только самый свежий,
@@ -2326,115 +1822,15 @@ async function buildStatusMessage(tgId: string, focusCode?: string): Promise<Sta
     }
   }
 
-  if (!order) {
-    return {
-      text: "Есть код с WB-карты? Напишите его прямо сюда.\n\n📖 Инструкция: https://robloxbank.ru/guide?source=wb",
-      keyboard: Markup.inlineKeyboard([
-        [Markup.button.url("📖 ИНСТРУКЦИЯ", "https://robloxbank.ru/guide?source=wb")],
-        [Markup.button.callback("💎 Купить напрямую", CB.startDirect)],
-        refreshRow,
-        [faqBtn()],
-      ]),
-    };
-  }
+  if (!order) return emptyCard();
 
-  const label: Record<string, string> = {
-    AWAITING_PAYMENT:  "⏳ Ожидаем реквизиты",
-    PAYMENT_PENDING:   "💳 Ожидаем оплату",
-    AWAITING_GAMEPASS: "⌛ Ожидаем геймпасс",
-    PENDING:     "⏳ В обработке",
-    IN_PROGRESS: "🔧 В работе",
-    COMPLETED:   "✅ Выполнен",
-    REJECTED:    "❌ Отклонён",
-  };
-
-  const pendingAgeMs = Date.now() - new Date(order.createdAt).getTime();
-  const pendingOver60  = order.status === "PENDING" && pendingAgeMs > 60  * 60 * 1000;
-  const pendingOver120 = order.status === "PENDING" && pendingAgeMs > 120 * 60 * 1000;
-
-  // Time-based pseudo-stage so PENDING visibly "moves" even with no real change.
-  const stage = order.status === "PENDING" ? pendingStage(order.createdAt) : null;
-
-  // Progressive note per status
-  let note = "";
-  if (order.status === "AWAITING_PAYMENT") {
-    const waitMins = Math.floor((Date.now() - new Date(order.createdAt).getTime()) / 60_000);
-    note = waitMins >= 15
-      ? "\n\n⏰ <i>Реквизиты ещё не пришли. Если прошло больше 15 минут — напишите нам.</i>"
-      : "\n\n💡 <i>Менеджер скоро пришлёт реквизиты для оплаты.</i>";
-  } else if (order.status === "PAYMENT_PENDING") {
-    note = "\n\n💳 <i>Пришлите скриншот оплаты сюда (фотографией, не файлом).</i>";
-  } else if (order.status === "AWAITING_GAMEPASS") {
-    // 💰 Цена пасса прямо в карточке (15.11.2026; в ВК была и раньше).
-    note = `\n💰 ${passPriceLine(order.amount, bold)}` + "\n\n⚠️ <i>Пройдите инструкцию, создайте геймпасс — затем напишите свой ник в Roblox 🔎</i>" +
-      "\n💡 <i>Ник, ссылку на геймпасс или ключ можно прислать прямо сюда — одним сообщением.</i>";
-  } else if (order.status === "PENDING") {
-    note = `\n\n💬 <i>${stage!.note}</i>`;
-    if (pendingOver120) {
-      note += "\n💡 <i>Ответы на частые вопросы — в кнопке ниже 👇</i>";
-    }
-  } else if (order.status === "IN_PROGRESS") {
-    note = "\n\n🔧 <i>Менеджер уже занимается вашим геймпассом — скоро пришлём уведомление.</i>";
-  } else if (order.status === "REJECTED") {
-    if (order.isDirectOrder) {
-      note = order.rejectionReason
-        ? `\n\n💬 Причина: <i>${order.rejectionReason}</i>\n\nЕсли хотите — оформите новый заказ.`
-        : `\n\nЕсли хотите — оформите новый заказ ниже.`;
-    } else {
-      note = order.rejectionReason
-        ? `\n\n💬 Причина: <i>${order.rejectionReason}</i>\n\nНажмите кнопку ниже, чтобы исправить ссылку.`
-        : `\n\nНажмите кнопку ниже, чтобы исправить ссылку на геймпасс.`;
-    }
-  } else if (order.status === "COMPLETED") {
-    note =
-      `\n\n💎 Робуксы уже у вас в Roblox — в статусе Pending. <b>С нашей стороны всё сделано</b>, дальше решает Roblox: когда перевести их на баланс, он определяет сам.\n` +
-      `💡 <i>Проверить: <a href="https://www.roblox.com/transactions">roblox.com/transactions</a> → строка Pending Robux (Ожидание робуксов), там должна быть сумма заказа. Только в браузере — в приложении Roblox этой страницы нет.</i>\n\n` +
-      `🚀 <i>Хотите заказать ещё? Постоянным клиентам — прямое обслуживание без Wildberries по лучшему курсу!</i>`;
-  }
-
-  // После выкупа WB-заказ «закрыт»: код и ссылка на геймпасс больше не нужны —
-  // карточка уводит клиента в прямые заказы (решение владельца: никакого WB
-  // после выполненного заказа). Ссылка на геймпасс остаётся только на живых заказах.
-  const isCompletedCard = order.status === "COMPLETED";
-  const gamepassLine = order.gamepassUrl && !isCompletedCard
-    ? `🔗 <a href="${order.gamepassUrl}">Геймпасс</a>\n`
-    : ``;
-
-  // Spell out that this nick is the recipient — so the user reads it as "robux
-  // land HERE", not just some technical field.
-  // <code> — копируется одним нажатием (15.11.2026).
-  const nickLine = order.robloxUsername
-    ? `🎮 Робуксы придут на ник: <code>${escapeHtml(order.robloxUsername)}</code>\n`
-    : ``;
-
-  // PENDING shows the time-based pseudo-stage; everything else uses its label.
-  const statusLabel = stage ? stage.label : (label[order.status] ?? order.status);
-
-  // Прямые заказы идентифицируются ником+суммой (строки ниже) — без номера (C2).
-  // Выполненный WB-заказ код не показывает: он отработан, дальше — только прямые.
-  const codeLine = isCompletedCard
-    ? `✅ <b>Заказ выполнен</b>${order.completedAt ? ` · выкуплен ${new Date(order.completedAt).toLocaleDateString("ru-RU", { timeZone: "Europe/Moscow" })}` : ""}\n`
-    : order.wbCode && !String(order.wbCode).startsWith("DIR-")
-    ? `🔑 Код ВБ: <code>${order.wbCode}</code>\n`
-    : `📦 Прямой заказ\n`;
-
-  const showEtaNote = order.status === "PENDING" || order.status === "IN_PROGRESS";
-
-  const text =
-    codeLine +
-    `📅 ${new Date(order.createdAt).toLocaleDateString("ru-RU")}\n` +
-    `💎 Номинал: <b>${order.amount} R$</b>\n` +
-    nickLine +
-    gamepassLine +
-    `📊 Статус: <b>${statusLabel}</b>` +
-    note +
-    (showEtaNote ? BUYOUT_ETA_NOTE : "");
+  const text = screenHtml(orderStatusScreen(order));
+  const pendingOver60 = order.status === "PENDING" && Date.now() - new Date(order.createdAt).getTime() > 60 * 60 * 1000;
 
   // Keyboard varies by status
   let keyboard: ReturnType<typeof Markup.inlineKeyboard>;
   if (order.status === "AWAITING_PAYMENT" || order.status === "PAYMENT_PENDING") {
-    const waitMins = Math.floor((Date.now() - new Date(order.createdAt).getTime()) / 60_000);
-    const helpRow = waitMins >= 15
+    const helpRow = paymentDetailsLate(order)
       ? [supportBtn("⏰ Написать менеджеру", "direct_wait")]
       : [faqOrSupportBtn(order, "💬 Нужна помощь?", "direct_wait")];
     const cancelRow = order.status === "AWAITING_PAYMENT" && order.isDirectOrder
@@ -2451,21 +1847,15 @@ async function buildStatusMessage(tgId: string, focusCode?: string): Promise<Sta
       ]);
     } else {
       keyboard = Markup.inlineKeyboard([
-        [Markup.button.callback("🔄 Исправить ссылку", `user_resubmit:${order.wbCode}:${order.amount}`)],
+        [screenButton({ id: FLOW.resubmit(order.wbCode, order.amount), label: "🔄 Исправить заказ", tone: "positive" })],
         refreshRow,
         [faqOrSupportBtn(order, undefined, "rejected")],
         menuRow,
       ]);
     }
   } else if (order.status === "AWAITING_GAMEPASS") {
-    const guideUrl = order.isDirectOrder
-      ? `https://robloxbank.ru/guide?source=direct`
-      : `https://robloxbank.ru/guide?source=wb&skip=1&code=${order.wbCode}`;
     keyboard = Markup.inlineKeyboard([
-      [Markup.button.url("📖 ИНСТРУКЦИЯ — как создать геймпасс", guideUrl)],
-      [Markup.button.callback("🔎 Ввести ник Roblox", CB.findGpStart)],
-      // Пасс уже создан, а поиск по нику его не видит (скрытый плейс) — вход по ссылке.
-      [gpLinkBtn()],
+      ...faqNextButtons(order, "gp").map((row) => row.map(screenButton)),
       refreshRow,
       menuRow,
     ]);
@@ -2474,7 +1864,7 @@ async function buildStatusMessage(tgId: string, focusCode?: string): Promise<Sta
       // Проверка Robux прямо из карточки: Transactions и самопроверка «Робуксов нет».
       [Markup.button.url("🔍 Проверить Robux — Transactions", ROBLOX_TRANSACTIONS_URL)],
       [Markup.button.callback(NO_ROBUX_BUTTON, "rbx_chk")],
-      [Markup.button.callback("💎 Заказать напрямую", CB.startDirect)],
+      [screenButton({ id: FLOW.startDirect, label: "💎 Заказать ещё", tone: "positive" })],
       refreshRow,
       [faqBtn()],
       menuRow,
@@ -2621,13 +2011,13 @@ export function registerText(bot: Telegraf): void {
       clearUserSession();
       // 🧭 Ушёл читать — в конце кнопки назад к своему этапу (15.11.2026).
       const { order: pOrder, stage } = await faqOrderFor(tgId);
-      const next = stageNextLine(stage, "html");
-      await ctx.reply(pendingInfoText("html") + (next ? `\n\n${next}` : ""), {
+      const next = stageNextLine(stage);
+      await ctx.reply(pendingInfoHtml() + (next ? `\n\n${next}` : ""), {
         parse_mode: "HTML",
         link_preview_options: { is_disabled: true },
         ...Markup.inlineKeyboard([
           [Markup.button.url("📖 Открыть — 1 минута", PENDING_PAGE_URL)],
-          ...faqNextRows(pOrder, stage),
+          ...faqNextButtons(pOrder, stage).map((row) => row.map(screenButton)),
           ...(stage === "gp" || stage === "done" ? [[Markup.button.callback("📊 Мой заказ", CB.refreshStatus)]] : []),
         ]),
       });
@@ -2655,26 +2045,17 @@ export function registerText(bot: Telegraf): void {
         }
       } catch {}
       if (guideUrl) {
-        await ctx.reply(
-          `📖 Ваша персональная инструкция 👇\n${guideUrl}`,
-          { parse_mode: "HTML", link_preview_options: { is_disabled: true },
-            ...Markup.inlineKeyboard([[Markup.button.url("📖 ОТКРЫТЬ ИНСТРУКЦИЮ", guideUrl)]]) }
-        );
+        await showFlow(ctx, { text: "📖 <b>Ваша инструкция</b>\n\nКаждое нажатие — с картинкой, код заказа уже внутри.", rows: [[{ ...urlButton("📖 Открыть", guideUrl), tone: "positive" }]] });
       } else {
         // Активного заказа нет — инструкция не нужна, уводим в прямой заказ.
-        await ctx.reply(
-          `✅ Все ваши заказы выполнены — инструкция сейчас не нужна.\n\n` +
-          `💎 Готов к новому заказу? Оформите Robux <b>напрямую</b> — без карты WB, быстрее и выгоднее 👇`,
-          { parse_mode: "HTML", link_preview_options: { is_disabled: true },
-            ...Markup.inlineKeyboard([[Markup.button.callback("💎 Купить напрямую", CB.startDirect)]]) }
-        );
+        await showFlow(ctx, nothingToGuideScreen());
       }
       return;
     }
     if (!isAdmin && text === MENU_BTN.faq) {
       clearUserSession();
-      const menu = await buildFaqMenu(tgId, false);
-      await ctx.reply(menu.text, { parse_mode: "HTML", link_preview_options: { is_disabled: true }, ...menu.keyboard });
+      const { order, stage } = await faqOrderFor(tgId);
+      await showFlow(ctx, faqMenuScreen(order, stage, "TG"));
       return;
     }
 
@@ -2701,7 +2082,7 @@ export function registerText(bot: Telegraf): void {
         if (!isFlow && intakeNeedsScreenshot(intake.contextKey)) {
           // «В Pending меньше номинала» принимаем только скриншотом — иначе
           // это обращение одним нажатием (владелец, 24.10.2026).
-          await ctx.reply(robuxScreenshotRepeatText());
+          await showFlow(ctx, screenshotAgainScreen());
           return;
         }
         if (!isFlow) {
@@ -2846,33 +2227,12 @@ export function registerText(bot: Telegraf): void {
         await ctx.reply("⚠️ Заказ уже оплачен или закрыт — реквизиты не отправлял.");
         return;
       }
-      const payUser = await db.user.findUnique({ where: { id: dirOrder.userId } });
-      if (payUser?.tgId) {
-        try {
-          await bot.telegram.sendMessage(
-            payUser.tgId,
-            `💳 <b>Реквизиты для оплаты заказа на ${dirOrder.amount} R$:</b>\n\n` +
-            `<code>${text}</code>\n\n` +
-            `Переведите деньги и пришлите скриншот подтверждения сюда (фотографией, не файлом) 👇`,
-            {
-              parse_mode: "HTML",
-              reply_markup: {
-                inline_keyboard: [[{ text: "📊 Проверить статус", callback_data: CB.refreshStatus }]],
-              },
-            }
-          );
-          pendingPaymentScreenshot.set(parseInt(payUser.tgId), dirOrder.id);
-        } catch { }
-      } else if (payUser?.vkId) {
-        try {
-          await vkSend(payUser.vkId,
-            `💳 Реквизиты для оплаты заказа на ${dirOrder.amount} R$:\n\n` +
-            `${text}\n\n` +
-            `Переведите деньги и пришлите скриншот подтверждения сюда (фотографией, не файлом) 👇`
-          );
-        } catch { }
-      }
-      await ctx.reply(`✅ Реквизиты отправлены пользователю (заказ <code>${dirOrder.wbCode}</code>)`, { parse_mode: "HTML" });
+      const payUser = await db.user.findUnique({ where: { id: dirOrder.userId }, select: { tgId: true, vkId: true } });
+      const via = payUser ? await sendClientScreen(payUser, payByDetailsScreen({ amount: dirOrder.amount, details: text })) : null;
+      if (via === "tg") pendingPaymentScreenshot.set(parseInt(payUser!.tgId!), dirOrder.id);
+      await ctx.reply(via
+        ? `✅ Реквизиты отправлены пользователю (заказ <code>${dirOrder.wbCode}</code>)`
+        : `⚠️ Реквизиты не дошли (заказ <code>${dirOrder.wbCode}</code>) — напишите клиенту сами.`, { parse_mode: "HTML" });
       return;
     }
 
@@ -2880,7 +2240,7 @@ export function registerText(bot: Telegraf): void {
     const paymentEmail = pendingDirectPaymentEmail.get(ctx.from.id);
     if (!isAdmin && paymentEmail) {
       if (!RECEIPT_EMAIL_RE.test(text) || text.length > 254) {
-        await ctx.reply("⚠️ Не похоже на email. Проверьте адрес и пришлите ещё раз, например: name@example.com");
+        await showFlow(ctx, receiptEmailScreen({ wrong: true }));
         return;
       }
       pendingDirectPaymentEmail.delete(ctx.from.id);
@@ -2889,7 +2249,7 @@ export function registerText(bot: Telegraf): void {
         await completeTelegramBotPayment(ctx, paymentEmail.intentId, paymentEmail.method, text.trim());
       } catch (error) {
         console.error("[TG] bot payment create failed:", error);
-        await replyTelegramPaymentFailure(ctx, paymentEmail.intentId, error, true);
+        await showFlow(ctx, paymentFailedScreen(error, { intentId: paymentEmail.intentId, afterEmail: true }));
       }
       return;
     }
@@ -2900,10 +2260,7 @@ export function registerText(bot: Telegraf): void {
       if (dirFlow.step === "amount") {
         const num = parseInt(text.replace(/[\s,]/g, ""), 10);
         if (isNaN(num) || num < CUSTOM_MIN || num > CUSTOM_MAX) {
-          await ctx.reply(
-            `⚠️ Введите число от ${CUSTOM_MIN} до ${CUSTOM_MAX.toLocaleString("ru-RU")}.\n\nНапример: <code>500</code>`,
-            { parse_mode: "HTML" }
-          );
+          await showFlow(ctx, directCustomScreen({ wrong: true }));
           return;
         }
         await handleDirectPackChosen(bot, ctx, num);
@@ -2923,12 +2280,7 @@ export function registerText(bot: Telegraf): void {
         }
         const nick = text.replace(/^@/, "").trim();
         if (!ROBLOX_NICK_RE.test(nick)) {
-          await ctx.reply("⚠️ Ник Roblox: 3–20 символов (буквы, цифры, _). Или пришлите ссылку на геймпасс — тоже подойдёт:", {
-            parse_mode: "HTML",
-            ...Markup.inlineKeyboard([
-              [Markup.button.callback("◀️ Назад", CB.directBack), Markup.button.callback("❌ Отменить", CB.directCancel)],
-            ]),
-          });
+          await showFlow(ctx, nickFormatScreen({ rows: [leaveRow] }));
           return;
         }
         await handleDirectNickResolved(bot, ctx, nick);
@@ -2941,19 +2293,19 @@ export function registerText(bot: Telegraf): void {
       pendingNickEdit.delete(ctx.from.id);
       const nick = text.replace(/^@/, "").trim();
       if (!ROBLOX_NICK_RE.test(nick)) {
-        await ctx.reply("⚠️ Ник Roblox: 3–20 символов (буквы, цифры, _). Попробуйте ещё раз.");
+        await showFlow(ctx, nickFormatScreen({ rows: [] }));
         pendingNickEdit.set(ctx.from.id, true);
         return;
       }
       const { resolveRobloxUserId } = await import("../shared/roblox");
       const rId = await resolveRobloxUserId(nick);
       if (!rId) {
-        await ctx.reply(`❌ Пользователь <b>${escapeHtml(nick)}</b> не найден на Roblox. Проверьте написание.`, { parse_mode: "HTML" });
+        await showFlow(ctx, nickMissingScreen(nick));
         pendingNickEdit.set(ctx.from.id, true);
         return;
       }
       await db.user.update({ where: { tgId }, data: { robloxUsername: nick } });
-      await ctx.reply(`✅ Ник сохранён: <b>${escapeHtml(nick)}</b>`, { parse_mode: "HTML" });
+      await showFlow(ctx, nickSavedScreen(nick));
       return;
     }
 
@@ -3053,26 +2405,7 @@ export function registerText(bot: Telegraf): void {
               if (await offerPreselectedGamepass(ctx, state.wbCode, state.denomination, recoverGuideUrl)) return;
               // Пасс уже выбран на сайте — важнее любого ответа ИИ (выше); дальше вопрос посреди инструкции.
               if (await aiTakes(`код ${state.wbCode} активирован, заказ ждёт ${neededPassesText(state.denomination)} — человек проходит инструкцию (создать пасс, прислать ник или ссылку)`)) return;
-              const recoverNick = tgUser.robloxUsername;
-              const recoverNickLine = recoverNick ? `\n🎮 Ник: <b>${escapeHtml(recoverNick)}</b>` : "";
-              const recoverSearchBtns = recoverNick
-                ? [[Markup.button.callback(`✅ Найти геймпассы у ${recoverNick}`, CB.findGpSaved)],
-                   [Markup.button.callback("🔎 Другой ник", CB.findGpStart)]]
-                : [[Markup.button.callback("🔎 Ввести ник Roblox", CB.findGpStart)]];
-              await ctx.reply(
-                `Ваш код уже активирован! 📌 ${passPriceLine(state.denomination, bold)}${recoverNickLine}\n\n` +
-                `📖 Откройте свою <b>персональную инструкцию</b> — заказ оформляется <b>там же</b>: создайте геймпасс и найдите его по нику Roblox 🔎\n` +
-                `👉 ${recoverGuideUrl}\n\n` +
-                `🔔 Здесь, в боте, придут <b>уведомления о заказе</b>.`,
-                {
-                  parse_mode: "HTML",
-                  link_preview_options: { is_disabled: true },
-                  ...Markup.inlineKeyboard([
-                    [Markup.button.url("📖 ОТКРЫТЬ МОЮ ИНСТРУКЦИЮ", recoverGuideUrl)],
-                    ...recoverSearchBtns,
-                  ]),
-                }
-              );
+              await showFlow(ctx, orderStartScreen({ reason: "back", code: state.wbCode, amount: state.denomination, nick: knownNickOf(awaitingOrder, tgUser) }));
               return;
             }
             // Text is a gamepass URL — fall through to processing below
@@ -3092,19 +2425,7 @@ export function registerText(bot: Telegraf): void {
               orderBy: { updatedAt: "desc" },
             });
             if (rejectedOrder) {
-              const reasonLine = rejectedOrder.rejectionReason
-                ? `\n💬 Причина: <i>${rejectedOrder.rejectionReason}</i>\n`
-                : "";
-              await ctx.reply(
-                `❌ Заказ отклонён.` + reasonLine + `\nИсправьте геймпасс и нажмите кнопку:`,
-                {
-                  parse_mode: "HTML",
-                  ...Markup.inlineKeyboard([
-                    [Markup.button.callback("🔄 Исправить ссылку", `user_resubmit:${rejectedOrder.wbCode}:${rejectedOrder.amount}`)],
-                    [faqBtn()],
-                  ]),
-                }
-              );
+              await showFlow(ctx, orderRejectedScreen({ code: rejectedOrder.wbCode, amount: rejectedOrder.amount, reason: rejectedOrder.rejectionReason }));
               return;
             }
           }
@@ -3147,15 +2468,7 @@ export function registerText(bot: Telegraf): void {
             return;
           }
           if (await aiTakes("активного заказа нет: ждём код с карты WB или прямой заказ")) return;
-          await ctx.reply(
-            "У вас сейчас нет активных заявок.\n\n" +
-            "🔑 Есть код с WB-карты? Напишите его прямо сюда.",
-            {
-              parse_mode: "HTML",
-              link_preview_options: { is_disabled: true },
-              ...menuReplyKb(),
-            }
-          );
+          await showFlow(ctx, noOrderScreen());
           return;
         }
       } else {
@@ -3178,21 +2491,7 @@ export function registerText(bot: Telegraf): void {
       const fc = getFailCounts(ctx.from.id);
       fc.formatError++;
       void recordBuyerDeadEnd(stepDb, { wbCode: state.wbCode, via: "tg-bot", reason: "link_format", sentLength: text.length, sent: text });
-      const fmtGuideUrl = state.wbCode.startsWith("DIR-")
-        ? `https://robloxbank.ru/guide?source=direct`
-        : `https://robloxbank.ru/guide?source=wb&skip=1&code=${state.wbCode}`;
-      const formatHint =
-        "⚠️ Не удалось распознать.\n\n" +
-        "Подойдёт любое из двух:\n" +
-        "• свой <b>ник в Roblox</b> (латиница, 3–20 символов) — найду геймпасс сам;\n" +
-        "• <b>ссылка на геймпасс</b> или его номер — оформлю прямо по ней.\n\n" +
-        "📖 Как создать геймпасс и найти ник — в инструкции:";
-      const formatKb = [
-        [Markup.button.url("📖 ИНСТРУКЦИЯ", fmtGuideUrl)],
-        [Markup.button.callback("🔎 Найти по моему нику Roblox", CB.findGpStart)],
-        [gpLinkBtn()],
-      ];
-      await ctx.reply(formatHint, { parse_mode: "HTML", link_preview_options: { is_disabled: true }, ...Markup.inlineKeyboard(formatKb) });
+      await showFlow(ctx, unclearInputScreen(state.wbCode));
       return;
     }
 
@@ -3201,23 +2500,6 @@ export function registerText(bot: Telegraf): void {
 }
 
 /* ─────────────────────── Find-by-nick search (item 7) ────────────────────── */
-
-/**
- * Запасной вход в заказ, когда поиск по нику ничего не нашёл.
- *
- * Поиск живёт на публичных списках Roblox (`accessFilter=Public` + перебор игр),
- * и они регулярно молчат при живом геймпассе: скрытый плейс (треть застрявших
- * заказов по разбору 22.08), только что созданный пасс, лаг API. Ссылку на свой
- * геймпасс покупатель при этом видит в браузере — она и становится входом.
- * Бот и так умеет принимать ссылку (processGamepassSubmission), но раньше
- * НИГДЕ об этом не говорил на тупиковых ветках — человек упирался в
- * «пройди инструкцию ещё раз» и уходил.
- */
-function gpLinkBtn() {
-  return Markup.button.callback("🔗 Прислать ссылку на геймпасс", CB.sendGpLink);
-}
-
-/** Allowed Roblox username regex. */
 
 /**
  * Website Step-9 handoff. Two cases when the user picked a gamepass on the site:
@@ -3342,15 +2624,17 @@ async function sweepStaleOrderState(ctx: any, wbCode: string, text: string): Pro
   }, wbCode, text);
 }
 
-/** Клавиатура экрана квеста: `url` рисуется ссылкой, остальное — callback'ом. */
+/** Кнопка экрана: «скопировать», ссылка или callback; главная — зелёная (`buttonStyle`). */
+function screenButton(b: FlowButton & { copy?: string }): InlineKeyboardButton {
+  const button = b.copy
+    ? copyButton(b.label, b.copy)
+    : { text: b.label, ...(b.url ? { url: b.url } : { callback_data: b.id }), ...buttonStyle(b.tone) };
+  return button as unknown as InlineKeyboardButton;
+}
+
+/** Клавиатура экрана квеста. Цвет и «скопировать» типы Telegraf ещё не знают — собираем сами. */
 function questKb(screen: QuestScreen) {
-  // Кнопку «скопировать» типы Telegraf ещё не знают — собираем клавиатуру сами.
-  const inline_keyboard = screen.rows.map((row) =>
-    row.map((b) =>
-      b.copy ? copyButton(b.label, b.copy)
-        : b.id === "url" && b.url ? { text: b.label, url: b.url }
-        : { text: b.label, callback_data: b.id }));
-  return { reply_markup: { inline_keyboard } };
+  return { reply_markup: { inline_keyboard: screen.rows.map((row) => row.map(screenButton)) } };
 }
 
 /**
@@ -3361,19 +2645,20 @@ function questKb(screen: QuestScreen) {
 async function showQuest(
   ctx: any,
   screen: QuestScreen,
-  edit?: (text: string, extra: Record<string, unknown>) => Promise<void>,
+  edit?: (text: string, extra: Record<string, unknown>, picture?: ScreenPicture) => Promise<void>,
 ): Promise<void> {
+  const html = screenHtml(screen);
   const extra = {
     parse_mode: "HTML" as const,
-    // Аватар аккаунта / кадр «не та строка» — превью над текстом: сообщение
-    // остаётся текстовым и редактируется на месте (13.12.2026).
+    // Аватар аккаунта — превью над текстом: сообщение остаётся текстовым и
+    // редактируется на месте (13.12.2026). Своя картинка (`picture`) его заменяет.
     link_preview_options: screen.previewUrl
       ? { url: screen.previewUrl, show_above_text: true, prefer_small_media: true }
       : { is_disabled: true },
     ...questKb(screen),
   };
-  if (edit) await edit(screen.text, extra);
-  else await ctx.reply(screen.text, extra);
+  if (edit) await edit(html, extra, screen.picture);
+  else await sendScreen(ctx, html, extra, screen.picture);
 }
 
 /**
@@ -3381,18 +2666,17 @@ async function showQuest(
  * кнопкой `sup:<повод>`, показ с `hurdle` — сигнал админам «человек упёрся».
  */
 async function showFlow(ctx: Context, screen: FlowScreen): Promise<void> {
-  await ctx.reply(screen.text, flowExtra(ctx, screen));
+  await sendScreen(ctx, screenHtml(screen), flowExtra(ctx, screen), screen.picture);
 }
 
 /** Разметка экрана сценария для TG: HTML, кнопки, «напишите нам» — кнопкой `sup:<повод>`. */
 function flowExtra(ctx: Context, screen: FlowScreen) {
-  const rows = (screen.rows ?? []).map((row) =>
-    row.map((b) => (b.url ? Markup.button.url(b.label, b.url) : Markup.button.callback(b.label, b.id))));
+  const rows: object[][] = (screen.rows ?? []).map((row) => row.map(screenButton));
   if (screen.support) rows.push([supportBtn(screen.support.label, screen.support.reason, screen.support.hurdle ? ctx : undefined)]);
   return {
     parse_mode: "HTML" as const,
     link_preview_options: { is_disabled: true },
-    ...(rows.length ? Markup.inlineKeyboard(rows) : screen.menu ? menuReplyKb() : {}),
+    ...(rows.length ? { reply_markup: { inline_keyboard: rows } } : screen.menu ? menuReplyKb() : {}),
   };
 }
 
@@ -3435,14 +2719,14 @@ async function runStoredKeyCreate(bot: Telegraf, ctx: any, opts: { bubble?: Flow
 /** Пузырь TG: итог правит сообщение «Ищу… / Создаём…», не вышло — новым ниже (`dropOnFail` — старое убрать). */
 function tgBubble(bot: Telegraf, ctx: TgFlowCtx, messageId: number, opts: { dropOnFail?: boolean } = {}): FlowBubble {
   const chatId = ctx.chat.id;
-  const edit = async (text: string, extra: Record<string, unknown>): Promise<void> => {
+  const edit = async (text: string, extra: Record<string, unknown>, picture?: ScreenPicture): Promise<void> => {
     try {
-      await bot.telegram.editMessageText(chatId, messageId, undefined, text, extra as Parameters<typeof bot.telegram.editMessageText>[4]);
+      await editIntoScreen(bot.telegram, { chatId, messageId }, text, extra, picture);
     } catch {
       if (opts.dropOnFail) {
         try { await bot.telegram.deleteMessage(chatId, messageId); } catch { /* уже нет */ }
       }
-      await ctx.reply(text, extra);
+      await sendScreen(ctx, text, extra, picture);
     }
   };
   return {
@@ -3527,10 +2811,7 @@ async function showQuestFork(ctx: any, quest: { wbCode: string; nick: string; pl
 async function handleQuestConfirm(bot: Telegraf, ctx: any): Promise<void> {
   const quest = questPlans.get(ctx.from.id);
   if (!quest || quest.plan.kind === "empty") {
-    await ctx.reply(
-      "Проверка устарела — пришлите ник ещё раз, посмотрим аккаунт заново.",
-      Markup.inlineKeyboard([[Markup.button.callback("🔎 Ввести ник Roblox", CB.findGpStart)]]),
-    );
+    await showFlow(ctx, staleCheckScreen());
     return;
   }
   if (!planIsReady(quest.plan)) {
@@ -3869,7 +3150,7 @@ async function handleDirectApiKeyInput(bot: Telegraf, ctx: any, raw: string): Pr
   if (verdict.needsGameLink) heldGameKeys.hold(ctx.from.id, key);
   else heldGameKeys.drop(ctx.from.id);
   keyAsks.remember(ctx.from.id, verdict);
-  await showQuest(ctx, questKeyFailScreen({ verdict, wbCode: "", nick: pending.nick, scopes: outcome.keyScopes, direct: DIRECT_KEY_BUTTONS }), edit);
+  await showQuest(ctx, questKeyFailScreen({ verdict, wbCode: "", scopes: outcome.keyScopes, direct: DIRECT_KEY_BUTTONS }), edit);
   if (verdict.placeHelp) await sendPlaceHelpTg(ctx, verdict.placeHelp, { wbCode: null, denomination: null, nick: pending.nick });
 }
 
@@ -3904,16 +3185,17 @@ async function processGamepassSubmission(
       let consumed = false;
       return async (screen) => {
         const extra = flowExtra(ctx, screen);
+        const html = screenHtml(screen);
         if (!consumed && chatId !== undefined) {
           consumed = true;
           try {
-            await bot.telegram.editMessageText(chatId, checkingMsg.message_id, undefined, screen.text, extra as never);
+            await editIntoScreen(bot.telegram, { chatId, messageId: checkingMsg.message_id }, html, extra, screen.picture);
             return;
           } catch {
             try { await bot.telegram.deleteMessage(chatId, checkingMsg.message_id); } catch {}
           }
         }
-        await ctx.reply(screen.text, extra);
+        await sendScreen(ctx, html, extra, screen.picture);
       };
     },
     quest: () => questPlans.get(tgIdNum),
@@ -4325,11 +3607,7 @@ async function handleWbCodeTextEntry(bot: Telegraf, ctx: any, tgId: string, text
   const wbCode = typedCode ? await db.wbCode.findFirst({ where: { code: typedCode } }) : null;
 
   if (!wbCode) {
-    await ctx.reply(
-      `❌ Код <b>${codeInput}</b> не найден.\n\n` +
-      `Проверьте правильность ввода или обратись в поддержку:`,
-      { parse_mode: "HTML", ...withSupportKb() }
-    );
+    await showFlow(ctx, codeNotFoundScreen());
     return;
   }
 
@@ -4342,7 +3620,7 @@ async function handleWbCodeTextEntry(bot: Telegraf, ctx: any, tgId: string, text
       // Б1: вторая площадка того же человека — не тупик.
       if (await settleForeignCodeClaim(ctx, tgId, wbCode.code, wbCode.denomination) === "handled") return;
     }
-    await ctx.reply("⚠️ Этот код уже был активирован ранее.", { parse_mode: "HTML", ...withSupportKb("💬 Это не мой заказ?", "code_mine", ctx) });
+    await showFlow(ctx, codeUsedScreen());
     return;
   }
 
@@ -4415,23 +3693,12 @@ async function handleWbCodeTextEntry(bot: Telegraf, ctx: any, tgId: string, text
     return;
   }
 
-  const textGuideUrl = `https://robloxbank.ru/guide?source=wb&skip=1&code=${codeInput}`;
   await pinOrderCodeTg(ctx, codeInput, wbCode.denomination);
-  await ctx.reply(
-    `✅ Код <b>${codeInput}</b> активирован!\n` +
-    `💎 Номинал: <b>${wbCode.denomination} R$</b>\n\n` +
-    `🔎 <b>Начнём с ника Roblox.</b> Посмотрю, что у вас уже выставлено: часто заказ собирается из готового и создавать ничего не нужно. Если нужно — покажу, что именно, и дам выбрать способ (сделать самому, прислать номер готового или <b>сделать за вас</b>).\n\n` +
-    `📖 Та же проверка и инструкция со скринами — на сайте: ${textGuideUrl}\n\n` +
-    `🔔 А здесь, в боте, придут <b>уведомления о заказе</b> — приняли → выкупаем → готово.`,
-    {
-      parse_mode: "HTML",
-      link_preview_options: { is_disabled: true },
-      ...Markup.inlineKeyboard([
-        [Markup.button.callback("🔎 Проверить мой аккаунт", CB.findGpStart)],
-        [Markup.button.url("📖 Открыть инструкцию", textGuideUrl)],
-      ]),
-    }
-  );
+  const liveOrders = await findActiveOrders(user.id).catch(() => []);
+  await showFlow(ctx, orderStartScreen({
+    reason: "activated", code: codeInput, amount: wbCode.denomination, nick: user.robloxUsername, orders: liveOrders.length,
+    hello: startHello(await getCustomerStatus(tgId, "TG"), ctx.from.first_name),
+  }));
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -4464,7 +3731,7 @@ export function registerPhoto(bot: Telegraf): void {
       pendingPaymentScreenshot.delete(ctx.from.id);
       const fileId = ctx.message.photo.at(-1)!.file_id;
       const payOrder = await db.wbOrder.findUnique({ where: { id: paymentOrderId }, select: { amount: true } });
-      await ctx.reply("✅ Скриншот получен! Менеджер проверит — обычно до 15 минут.");
+      await showFlow(ctx, receiptGotScreen());
       await sendAdminPaymentCard({
         orderId: paymentOrderId,
         userId: user.id as string,
@@ -4490,7 +3757,7 @@ export function registerPhoto(bot: Telegraf): void {
       });
       if (pendingPayOrder) {
         const fileId = ctx.message.photo.at(-1)!.file_id;
-        await ctx.reply("✅ Скриншот получен! Менеджер проверит — обычно до 15 минут.");
+        await showFlow(ctx, receiptGotScreen());
         await sendAdminPaymentCard({
           orderId: pendingPayOrder.id,
           userId: user.id as string,
@@ -4588,22 +3855,14 @@ export function registerPhoto(bot: Telegraf): void {
     // приносил +100 R$ (YS3NU3X, 26.10.2026).
     if (!reviewExplicit) {
       pendingPhotoKind.set(ctx.from.id, { fileId, orderId, at: Date.now() });
-      await ctx.reply(photoKindQuestionText("html"), {
-        parse_mode: "HTML",
-        ...Markup.inlineKeyboard([
-          [Markup.button.callback(PHOTO_KIND_BUTTONS.review, PHOTO_KIND_CMD.review)],
-          [Markup.button.callback(PHOTO_KIND_BUTTONS.pending, PHOTO_KIND_CMD.pending)],
-        ]),
-      });
+      await showFlow(ctx, whatPhotoScreen());
       return;
     }
     await submitReviewPhotoTg(bot, ctx, user, orderId, fileId);
   });
 
   bot.on("document", async (ctx) => {
-    await ctx.reply(
-      "📸 Пожалуйста, отправьте скриншот в виде фотографии (сжатым изображением), а не файлом (документом)."
-    );
+    await showFlow(ctx, photoNotFileScreen());
   });
 }
 
@@ -4862,7 +4121,7 @@ async function performAdminReject(bot: Telegraf, ctx: any, orderId: string, reas
     await ctx.reply(`❌ <b>Заказ <code>${order.wbCode}</code> отклонён.</b>\nПричина: <i>${displayReason}</i>`, { parse_mode: "HTML" });
 
     if (order.user) {
-      await notifyUserRejected(bot, order.user, order.id, displayReason, order.amount, order.wbCode);
+      await sendClientScreen(order.user, orderRejectedScreen({ code: order.wbCode, amount: order.amount, reason: displayReason }));
     }
   } catch (err) {
     console.error("[TG] Reject error:", err);
@@ -4949,12 +4208,9 @@ export function registerCallbacks(bot: Telegraf): void {
       if (declined) {
         pendingRobloxNick.set(ctx.from.id, { wbCode: declined.wbCode, denomination: declined.amount });
       }
-      await ctx.answerCbQuery("Понял, не ваш ник").catch(() => {});
+      await ctx.answerCbQuery("Хорошо, не ваш ник").catch(() => {});
       try { await ctx.editMessageReplyMarkup(undefined); } catch {}
-      await ctx.reply(
-        "Понял 👍 Если знаете свой точный ник Roblox — пришлите его сюда, и я найду ваш геймпасс.",
-        { parse_mode: "HTML" },
-      );
+      await ctx.reply(GP_WATCH_DECLINED);
       return;
     }
 
@@ -4967,7 +4223,7 @@ export function registerCallbacks(bot: Telegraf): void {
         select: { id: true },
       });
       if (!user) {
-        await ctx.answerCbQuery("Сессия истекла — напишите /start").catch(() => {});
+        await ctx.answerCbQuery("Напишите /start — начнём заново").catch(() => {});
         return;
       }
       const order = await db.wbOrder.findFirst({
@@ -4987,13 +4243,7 @@ export function registerCallbacks(bot: Telegraf): void {
       changeNickWindow.open(tgIdNum, order.wbCode);
       pendingRobloxNick.set(tgIdNum, state);
       await ctx.answerCbQuery().catch(() => {});
-      await ctx.reply(
-        `⚠️ <b>Внимание: меняем ник и геймпасс в заказе!</b>\n\n` +
-        `Текущий геймпасс будет заменён на новый.\n` +
-        `Пришлите <b>новый ник Roblox</b> — найду ${needsSplit(order.amount) ? `${neededPassesText(order.amount, bold)} —` : `геймпассы за <b>${expectedGamepassPrice(order.amount)} R$</b>`} и переоформлю заказ.\n\n` +
-        `<i>Используйте это только если ошибся с ником при оформлении.</i>`,
-        { parse_mode: "HTML" }
-      );
+      await showFlow(ctx, nickPromptScreen({ amount: order.amount, code: order.wbCode, change: true }));
       return;
     }
 
@@ -5019,28 +4269,12 @@ export function registerCallbacks(bot: Telegraf): void {
       const gateCode = gateState?.wbCode ?? pendingOrder?.wbCode;
       const gateDenom = gateState?.denomination ?? pendingOrder?.amount;
       if (!gateCode || !gateDenom) {
-        await ctx.reply("✅ Подписка подтверждена! Отправьте свой код с карточки Wildberries — бот выдаст инструкцию.");
+        await showFlow(ctx, subThanksScreen());
         return;
       }
       // Ник со страницы кода — сразу разбор аккаунта (11.12.2026).
       if (await runGateNickSearch(bot, ctx, gateCode, gateDenom)) return;
-      const gateNick = pendingOrder?.probableNick ?? pendingOrder?.robloxUsername ?? subUser?.robloxUsername ?? null;
-      await ctx.reply(
-        `✅ Код <code>${gateCode}</code> активирован 🎉\n\n` +
-        `📖 Вот ваша <b>персональная инструкция</b> — заказ оформляется <b>прямо там</b>: создадите ${passesToCreate(gateDenom, bold)} по <b>своему нику Roblox</b> 🔎 — на этот аккаунт и придут робуксы.\n\n` +
-        `🔔 А здесь, в боте, придут <b>уведомления о заказе</b> — приняли → выкупаем → готово.`,
-        {
-          parse_mode: "HTML",
-          link_preview_options: { is_disabled: true },
-          ...Markup.inlineKeyboard([
-            [Markup.button.url("📖 ОТКРЫТЬ МОЮ ИНСТРУКЦИЮ", `https://robloxbank.ru/guide?source=wb&skip=1&code=${gateCode}`)],
-            ...(gateNick
-              ? [[Markup.button.callback(`✅ Найти геймпассы у ${gateNick}`, CB.findGpRetry)],
-                 [Markup.button.callback("🔎 Другой ник", CB.findGpStart)]]
-              : [[Markup.button.callback("🔎 Ввести ник Roblox", CB.findGpStart)]]),
-          ]),
-        }
-      );
+      await showFlow(ctx, orderStartScreen({ reason: "subscribed", code: gateCode, amount: gateDenom, nick: knownNickOf(pendingOrder, subUser) }));
       return;
     }
 
@@ -5064,10 +4298,7 @@ export function registerCallbacks(bot: Telegraf): void {
       await ctx.answerCbQuery().catch(() => {});
       pendingApiKey.delete(ctx.from.id);
       if (!quest) {
-        await ctx.reply(
-          "Сначала посмотрим ваш аккаунт — пришлите ник Roblox.",
-          Markup.inlineKeyboard([[Markup.button.callback("🔎 Ввести ник Roblox", CB.findGpStart)]]),
-        );
+        await showFlow(ctx, nickFirstScreen());
         return;
       }
       await showQuestFork(ctx, quest);
@@ -5086,8 +4317,9 @@ export function registerCallbacks(bot: Telegraf): void {
     // 📸 Форма не открылась: кадры приложения и шаги руками. Шаг не меняем.
     if (data === QUEST.keyAlbum) {
       await ctx.answerCbQuery().catch(() => {});
+      const quest = questPlans.get(ctx.from.id);
       await sendTgKeyAlbum(ctx);
-      await showQuest(ctx, keyManualScreen());
+      await showQuest(ctx, keyManualScreen({ wbCode: quest?.wbCode, nick: quest?.nick }));
       return;
     }
 
@@ -5104,17 +4336,11 @@ export function registerCallbacks(bot: Telegraf): void {
       if (!gamepassAutocreateEnabled()) {
         // Кнопки без метода быть не должно, но клавиатура живёт в чате дольше
         // флага: старое сообщение не имеет права обещать то, чего уже нет.
-        await ctx.reply(
-          "Этот способ сейчас недоступен — создайте геймпасс по инструкции, там всё по шагам.",
-          Markup.inlineKeyboard([[Markup.button.callback("↩️ Другой способ", QUEST.fork)]]),
-        );
+        await showFlow(ctx, keyOffScreen());
         return;
       }
       if (!quest || targetsToCreate(quest.plan).length === 0) {
-        await ctx.reply(
-          "Сначала посмотрим ваш аккаунт — пришлите ник Roblox.",
-          Markup.inlineKeyboard([[Markup.button.callback("🔎 Ввести ник Roblox", CB.findGpStart)]]),
-        );
+        await showFlow(ctx, nickFirstScreen());
         return;
       }
       // Следующее текстовое сообщение — ключ. Ник и ссылку в этот момент не
@@ -5124,9 +4350,6 @@ export function registerCallbacks(bot: Telegraf): void {
       pendingApiKey.set(ctx.from.id, { wbCode: quest.wbCode, denomination: quest.denomination, nick: quest.nick });
       await showQuest(ctx, questKeyScreen({
         targets: createTargetsFor(quest.denomination),
-        wbCode: quest.wbCode,
-        nick: quest.nick,
-        gamesVisibility: quest.gamesVisibility,
       }));
       return;
     }
@@ -5138,16 +4361,13 @@ export function registerCallbacks(bot: Telegraf): void {
         select: { id: true, balance: true, robloxUsername: true },
       });
       if (!user) {
-        await ctx.answerCbQuery("Сессия истекла — напишите /start").catch(() => {});
+        await ctx.answerCbQuery("Напишите /start — начнём заново").catch(() => {});
         return;
       }
       const working = await resolveWorkingOrder(tgIdNum, user.id);
       if (!working) {
         await ctx.answerCbQuery("Активного заказа нет").catch(() => {});
-        await ctx.reply(
-          "У вас сейчас нет активного заказа. Введите код WB чтобы начать.",
-          { parse_mode: "HTML" }
-        );
+        await showFlow(ctx, noOrderScreen());
         return;
       }
       if ("choose" in working) {
@@ -5173,15 +4393,7 @@ export function registerCallbacks(bot: Telegraf): void {
       pendingRobloxNick.set(tgIdNum, state);
       pendingApiKey.delete(tgIdNum);
       await ctx.answerCbQuery().catch(() => {});
-      // Обещание изменилось вместе с флоу: раньше бот искал пассы РОВНО за
-      // цену всего номинала, теперь смотрит аккаунт целиком и складывает заказ
-      // из того, что уже выставлено (то же самое делает инструкция на сайте).
-      await ctx.reply(
-        `🔎 Введите свой <b>ник в Roblox</b> (то, как вы заходите в игру).\n\n` +
-        `Посмотрю, что у вас уже выставлено, и соберу заказ на <b>${order.amount} R$</b> из этого — создавать что-то новое нужно не всегда.\n` +
-        `<i>Если под рукой есть ссылка на геймпасс — пришлите её, этого тоже достаточно.</i>`,
-        { parse_mode: "HTML" }
-      );
+      await showFlow(ctx, nickPromptScreen({ amount: order.amount, code: order.wbCode }));
       return;
     }
 
@@ -5196,13 +4408,13 @@ export function registerCallbacks(bot: Telegraf): void {
         select: { id: true },
       });
       if (!user) {
-        await ctx.answerCbQuery("Сессия истекла — напишите /start").catch(() => {});
+        await ctx.answerCbQuery("Напишите /start — начнём заново").catch(() => {});
         return;
       }
       const working = await resolveWorkingOrder(tgIdNum, user.id);
       if (!working) {
         await ctx.answerCbQuery("Активного заказа нет").catch(() => {});
-        await ctx.reply("У вас сейчас нет активного заказа. Введите код WB чтобы начать.", { parse_mode: "HTML" });
+        await showFlow(ctx, noOrderScreen());
         return;
       }
       if ("choose" in working) {
@@ -5216,21 +4428,12 @@ export function registerCallbacks(bot: Telegraf): void {
       pendingApiKey.delete(tgIdNum);
       pendingLink.set(tgIdNum, linkState);
       await ctx.answerCbQuery().catch(() => {});
-      // 13.11.2026: номер (Pass ID) вместо адреса — с телефона так проще; скрин таблицы Passes.
-      await ctx.replyWithPhoto(PASS_ID_IMAGE, { caption: PASS_ID_IMAGE_CAPTION })
-        .catch((err) => console.warn("[TG] скрин Pass ID не ушёл:", err?.message ?? err));
-      await ctx.reply(
+      await showFlow(ctx, passIdScreen({
+        code: working.order.wbCode,
         // Цены НЕДОСТАЮЩИХ пассов, а не «цена всего заказа».
-        passIdHelpText("html", missingPassPrices(questPlans.get(tgIdNum), working.order), working.order.robloxUsername),
-        {
-          parse_mode: "HTML",
-          link_preview_options: { is_disabled: true },
-          ...Markup.inlineKeyboard([
-            [Markup.button.url("📖 ИНСТРУКЦИЯ", `https://robloxbank.ru/guide?source=wb&skip=1&code=${working.order.wbCode}`)],
-            [Markup.button.callback("🔎 Лучше поиск по нику", CB.findGpStart)],
-          ]),
-        }
-      );
+        prices: missingPassPrices(questPlans.get(tgIdNum), working.order),
+        nick: working.order.robloxUsername,
+      }));
       return;
     }
 
@@ -5277,7 +4480,7 @@ export function registerCallbacks(bot: Telegraf): void {
         select: { id: true, balance: true },
       });
       if (!user) {
-        await ctx.answerCbQuery("Сессия истекла — напишите /start").catch(() => {});
+        await ctx.answerCbQuery("Напишите /start — начнём заново").catch(() => {});
         return;
       }
       // Re-derive state from the active order — pendingRobloxNick may have expired
@@ -5307,58 +4510,38 @@ export function registerCallbacks(bot: Telegraf): void {
     }
 
     // ── ❓ FAQ — self-service answers (hides support for first 24h) ──────
-    if (data === CB.faq || data === CB_FAQ_ALL) {
+    if (data === FLOW.faq || data === FLOW.faqAll) {
       await ctx.answerCbQuery("Частые вопросы 👇").catch(() => {});
-      const menu = await buildFaqMenu(tgId, data === CB_FAQ_ALL);
-      await ctx.reply(menu.text, { parse_mode: "HTML", link_preview_options: { is_disabled: true }, ...menu.keyboard });
+      const { order, stage } = await faqOrderFor(tgId);
+      await showFlow(ctx, faqMenuScreen(order, stage, "TG", data === FLOW.faqAll ? "all" : "stage"));
       return;
     }
 
     if (data.startsWith("fq:")) {
       const key = data.slice(3);
-      const item = FAQ_ITEMS.find(i => i.key === key);
-      if (!item) { await ctx.answerCbQuery("❌").catch(() => {}); return; }
-      await ctx.answerCbQuery(item.label).catch(() => {});
-
+      const { order, stage } = await faqOrderFor(tgId);
+      const answer = faqAnswerScreen(key, order, stage);
+      await ctx.answerCbQuery(answer ? undefined : "❌").catch(() => {});
       // when_rbx: есть свежий выкуп — вместо общего ответа карточка по заказу.
-      if (key === "when_rbx" && await replyRobuxEta(ctx, tgId, { forceFull: true }).catch(() => false)) return;
-      // 🧭 Ответ под заказ и кнопки следующего шага по этапу (15.11.2026).
-      const { order: faqOrder, stage } = await faqOrderFor(tgId);
-      const answer = personalFaqAnswer(key, faqOrder, stage, "html", "tg") ?? item.answer;
+      if (!answer || (key === "when_rbx" && await replyRobuxEta(ctx, tgId, { forceFull: true }).catch(() => false))) return;
+      await showFlow(ctx, answer);
+      return;
+    }
 
-      const rows: any[][] = (item.buttons ?? []).map(row => row.map(b => Markup.button.callback(b.label, b.cb)));
-      rows.push(...faqNextRows(faqOrder, stage));
-      if (key === "when_rbx" || key === "how_gp") rows.push([Markup.button.url(PENDING_PAGE_BUTTON, PENDING_PAGE_URL)]);
-      rows.push([Markup.button.callback("⬅️ Все вопросы", CB.faq)]);
-      rows.push([supportBtn("💬 Не помогло — написать менеджеру")]);
-      await ctx.reply(
-        `<b>${item.label}</b>\n\n${answer}`,
-        {
-          parse_mode: "HTML",
-          link_preview_options: { is_disabled: true },
-          ...Markup.inlineKeyboard(rows),
-        }
-      );
+    // «🔑 Сделайте за меня» без разбора аккаунта — те же шаги, что у `?start=key`.
+    if (data === FLOW.keyStart) {
+      await ctx.answerCbQuery().catch(() => {});
+      await showQuest(ctx, keyStartScreen());
       return;
     }
 
     // ── «Робуксов нет» — самопроверка до поддержки (23.10.2026) ───────────
     // 24.10.2026: спрашиваем ЧИСЛО в Pending Robux (строка есть у всех, с
     // нулём), а «меньше номинала» принимаем только со скриншотом.
-    if (data === "rbx_chk" || data === "rbx_where") {
+    if (data === FLOW.robuxCheck || data === FLOW.robuxWhere) {
       await ctx.answerCbQuery().catch(() => {});
       const sc = await selfCheckContextTg(tgId);
-      const btn = selfCheckButtons(sc);
-      const rows = [
-        [Markup.button.callback(btn.enough, "rbx_pend")],
-        [Markup.button.callback(btn.low, "rbx_low")],
-        ...(data === "rbx_chk" ? [[Markup.button.callback(btn.notFound, "rbx_where")]] : []),
-      ];
-      await ctx.reply(data === "rbx_chk" ? robuxSelfCheckText("html", sc) : robuxPendingWhereText("html", sc), {
-        parse_mode: "HTML",
-        link_preview_options: { is_disabled: true },
-        ...Markup.inlineKeyboard(rows),
-      });
+      await showFlow(ctx, data === FLOW.robuxCheck ? checkPendingScreen(sc) : wherePendingScreen(sc));
       return;
     }
     // «Что на скриншоте?» (26.10.2026): отзыв → карточка админам, Pending → подсказка.
@@ -5367,13 +4550,7 @@ export function registerCallbacks(bot: Telegraf): void {
       pendingPhotoKind.delete(ctx.from.id);
       await ctx.answerCbQuery().catch(() => {});
       if (data === PHOTO_KIND_CMD.pending) {
-        await ctx.reply(pendingPhotoReplyText("html"), {
-          parse_mode: "HTML",
-          ...Markup.inlineKeyboard([
-            [Markup.button.callback(ROBUX_CONFIRM.label, ROBUX_CONFIRM.command)],
-            [Markup.button.callback(NO_ROBUX_BUTTON, "rbx_chk")],
-          ]),
-        });
+        await showFlow(ctx, pendingPhotoScreen());
         return;
       }
       if (!held || Date.now() - held.at > PHOTO_KIND_TTL_MS) {
@@ -5768,7 +4945,6 @@ export function registerCallbacks(bot: Telegraf): void {
             [Markup.button.callback("🔕 Не на продаже",    CB.orderRejectReason(orderId, "notsale"))],
             [Markup.button.callback("💰 Неверная цена",    CB.orderRejectReason(orderId, "price"))],
             [Markup.button.callback("🔗 Ссылка не та",     CB.orderRejectReason(orderId, "badlink"))],
-            [Markup.button.callback("🔒 Закрытая игра",    CB.orderRejectReason(orderId, "privgame"))],
             [Markup.button.callback("✏️ Написать причину", CB.orderRejectCustom(orderId))],
             [Markup.button.callback("🚫 Без причины",      `admin_reject_none:${orderId}`)],
           ])
@@ -5788,7 +4964,8 @@ export function registerCallbacks(bot: Telegraf): void {
         notsale:  "Геймпасс не выставлен на продажу",
         price:    "Неверная цена геймпасса",
         badlink:  "Неверная ссылка на геймпасс",
-        privgame: "Игра закрытая (private) — нужно сделать публичной. Подробная инструкция ниже.",
+        // Кнопки больше нет (закрытая игра выкупу не мешает) — это старые карточки в беседе.
+        privgame: "Roblox не показывает этот геймпасс",
       };
       const reason = reasonMap[key] ?? key;
       pendingRejectionReason.delete(ctx.from.id);
@@ -5837,35 +5014,14 @@ export function registerCallbacks(bot: Telegraf): void {
     // dp:custom: user wants to enter a custom amount
     if (data === CB.customDirect) {
       pendingDirectFlow.set(ctx.from.id, { step: "amount" });
-      const customParams = await getDirectKbParams(String(ctx.from.id));
-      const customPrompt = `${stepBar(1, customParams.bonus > 0 ? 5 : 4, "Своё количество")}\n\nВведите количество робуксов от ${CUSTOM_MIN} до ${CUSTOM_MAX.toLocaleString("ru-RU")}:`;
-      const customKb = Markup.inlineKeyboard([
-        [Markup.button.callback("◀️ К пакам", CB.startDirect), Markup.button.callback("❌ Отменить", CB.cancelDirect)],
-      ]);
-      try {
-        await ctx.editMessageText(customPrompt, { parse_mode: "HTML", ...customKb });
-      } catch {
-        await ctx.reply(customPrompt, { parse_mode: "HTML", ...customKb });
-      }
+      await showStep(ctx, directCustomScreen());
       await ctx.answerCbQuery().catch(() => {});
       return;
     }
 
     // dp:all / dp:back — раскрыть каталог паков / вернуться к компакту (+5.C).
-    // Редактируем клавиатуру того же сообщения; фолбэк — новое сообщение.
     if (data === CB.directCatalog || data === CB.directCompact) {
-      const kbParams = await getDirectKbParams(String(ctx.from.id));
-      const kb = data === CB.directCatalog
-        ? buildPackCatalogKb(kbParams.bonus, kbParams.rubleDiscount)
-        : buildPackKb(kbParams.bonus, kbParams.rubleDiscount, kbParams.lastOrderAmount);
-      try {
-        await ctx.editMessageReplyMarkup(kb.reply_markup);
-      } catch {
-        await ctx.reply(
-          `${stepBar(1, kbParams.bonus > 0 ? 5 : 4, "Выберите пак")}\n\nВыберите количество:`,
-          { parse_mode: "HTML", ...kb }
-        );
-      }
+      await showStep(ctx, directPacksScreen({ ...await directPacksInput(String(ctx.from.id)), catalog: data === CB.directCatalog }));
       await ctx.answerCbQuery().catch(() => {});
       return;
     }
@@ -5874,7 +5030,7 @@ export function registerCallbacks(bot: Telegraf): void {
     if (data.startsWith("dp:")) {
       const amt = parseInt(data.slice(3), 10);
       if (isNaN(amt) || !DIRECT_PACKS.includes(amt)) {
-        await ctx.answerCbQuery("Неверный пак").catch(() => {});
+        await ctx.answerCbQuery("Выберите сумму ещё раз").catch(() => {});
         return;
       }
       // Клавиатура с паками живёт в чате вечно: тап по старому сообщению — это
@@ -5892,13 +5048,8 @@ export function registerCallbacks(bot: Telegraf): void {
     if (data === CB.confirmDirect) {
       const flow = pendingDirectFlow.get(ctx.from.id);
       if (!flow || flow.step !== "bonus") {
-        await ctx.answerCbQuery("Начните заново").catch(() => {});
-        try {
-          await ctx.editMessageText(
-            "⏳ <b>Время подтверждения вышло.</b>\n\nНажмите кнопку — начнём заново.",
-            { parse_mode: "HTML", ...Markup.inlineKeyboard([[Markup.button.callback("💎 Заказать напрямую", CB.startDirect)]]) }
-          );
-        } catch { }
+        await ctx.answerCbQuery("Начнём заново").catch(() => {});
+        await showStep(ctx, directResetScreen());
         return;
       }
       // bonus stays as-is (already set by handleDirectPackChosen)
@@ -5911,13 +5062,8 @@ export function registerCallbacks(bot: Telegraf): void {
     if (data === CB.confirmDirectNb) {
       const flow = pendingDirectFlow.get(ctx.from.id);
       if (!flow || flow.step !== "bonus") {
-        await ctx.answerCbQuery("Начните заново").catch(() => {});
-        try {
-          await ctx.editMessageText(
-            "⏳ <b>Время подтверждения вышло.</b>\n\nНажмите кнопку — начнём заново.",
-            { parse_mode: "HTML", ...Markup.inlineKeyboard([[Markup.button.callback("💎 Заказать напрямую", CB.startDirect)]]) }
-          );
-        } catch { }
+        await ctx.answerCbQuery("Начнём заново").catch(() => {});
+        await showStep(ctx, directResetScreen());
         return;
       }
       // Strip bonus — recalculate
@@ -5936,26 +5082,16 @@ export function registerCallbacks(bot: Telegraf): void {
     // cancel_direct: user cancelled from pack selection or bonus step
     if (data === CB.cancelDirect) {
       pendingDirectFlow.delete(ctx.from.id);
-      try {
-        await ctx.editMessageText(
-          "Заказ отменён.",
-          { parse_mode: "HTML", ...Markup.inlineKeyboard([[Markup.button.callback("💎 Заказать снова", CB.startDirect)]]) }
-        );
-      } catch { }
-      await ctx.answerCbQuery("Отменено").catch(() => {});
+      await showStep(ctx, directCancelledScreen());
+      await ctx.answerCbQuery("Отменили").catch(() => {});
       return;
     }
 
     // dir_cancel: user cancelled from nick/gamepass/summary steps
     if (data === CB.directCancel) {
       pendingDirectFlow.delete(ctx.from.id);
-      try {
-        await ctx.editMessageText(
-          "Заказ отменён.",
-          { parse_mode: "HTML", ...Markup.inlineKeyboard([[Markup.button.callback("💎 Заказать снова", CB.startDirect)]]) }
-        );
-      } catch { }
-      await ctx.answerCbQuery("Отменено").catch(() => {});
+      await showStep(ctx, directCancelledScreen());
+      await ctx.answerCbQuery("Отменили").catch(() => {});
       return;
     }
 
@@ -6008,20 +5144,7 @@ export function registerCallbacks(bot: Telegraf): void {
       const flow = pendingDirectFlow.get(ctx.from.id);
       if (!flow) { await ctx.answerCbQuery("Начните заново").catch(() => {}); return; }
       flow.step = "nick_input";
-      const nickNewKb = Markup.inlineKeyboard([
-        [Markup.button.callback("◀️ Назад", CB.directBack), Markup.button.callback("❌ Отменить", CB.directCancel)],
-      ]);
-      try {
-        await ctx.editMessageText(
-          `🎮 <b>Введите ник Roblox</b>\n\nНапишите его в чат:`,
-          { parse_mode: "HTML", ...nickNewKb }
-        );
-      } catch {
-        await ctx.reply(
-          `🎮 <b>Введите ник Roblox</b>\n\nНапишите его в чат:`,
-          { parse_mode: "HTML", ...nickNewKb }
-        );
-      }
+      await showStep(ctx, directNickScreen({ hasBonusStep: flow.hasBonusStep }));
       await ctx.answerCbQuery().catch(() => {});
       return;
     }
@@ -6062,7 +5185,7 @@ export function registerCallbacks(bot: Telegraf): void {
         await startTelegramBotPayment(ctx, intentId, method);
       } catch (error) {
         console.error("[TG] payment choice failed:", error);
-        await replyTelegramPaymentFailure(ctx, intentId, error, false);
+        await showFlow(ctx, paymentFailedScreen(error, { intentId, afterEmail: false }));
       }
       return;
     }
@@ -6094,19 +5217,11 @@ export function registerCallbacks(bot: Telegraf): void {
       const flow = pendingDirectFlow.get(ctx.from.id);
       await ctx.answerCbQuery().catch(() => {});
       if (!flow?.robloxUsername || !flow.passPrice) {
-        await ctx.reply("Начните заново — пришлите ник Roblox.", Markup.inlineKeyboard([
-          [Markup.button.callback("◀️ Назад", CB.directBack)],
-        ]));
+        await showFlow(ctx, directResetScreen());
         return;
       }
       if (!gamepassAutocreateEnabled()) {
-        await ctx.reply(
-          "Этот способ сейчас недоступен — создайте геймпасс по инструкции, там всё по шагам.",
-          Markup.inlineKeyboard([
-            [Markup.button.url("📖 Инструкция", "https://robloxbank.ru/guide?source=direct")],
-            [Markup.button.callback("◀️ Назад", CB.directBack)],
-          ]),
-        );
+        await showFlow(ctx, keyOffScreen({ direct: true }));
         return;
       }
       await startDirectKey(ctx, flow);
@@ -6120,9 +5235,7 @@ export function registerCallbacks(bot: Telegraf): void {
       const flow = pendingDirectFlow.get(ctx.from.id);
       await ctx.answerCbQuery().catch(() => {});
       if (!flow?.robloxUsername || !flow.totalAmount) {
-        await ctx.reply("Начните заново — пришлите ник Roblox.", Markup.inlineKeyboard([
-          [Markup.button.callback("◀️ Назад", CB.directBack)],
-        ]));
+        await showFlow(ctx, directResetScreen());
         return;
       }
       const nick = flow.robloxUsername;
@@ -6168,13 +5281,7 @@ export function registerCallbacks(bot: Telegraf): void {
       });
       if (!accepted.ok) {
         await ctx.answerCbQuery("Геймпасс изменился").catch(() => {});
-        await ctx.reply(`⚠️ ${escapeHtml(accepted.message)}`, {
-          parse_mode: "HTML",
-          ...Markup.inlineKeyboard([
-            [Markup.button.callback("🔄 Проверить заново", CB.directBack)],
-            [Markup.button.callback("❌ Отменить", CB.directCancel)],
-          ]),
-        });
+        await showFlow(ctx, directPassChangedScreen(accepted));
         return;
       }
       pendingDirectFlow.delete(ctx.from.id);
@@ -6196,28 +5303,19 @@ export function registerCallbacks(bot: Telegraf): void {
         where: { userId: dirUser.id, status: "PENDING" },
       });
       if (existingIntent) {
-        await ctx.answerCbQuery("У вас уже есть активная заявка").catch(() => {});
-        try {
-          await ctx.editMessageText(
-            `⏳ У вас уже есть активная заявка на <b>${existingIntent.totalAmount} R$</b>.\n\n` +
-            `Выберите, как оплатить: на готовой странице сайта, через Т‑Банк здесь или переводом по реквизитам.`,
-            { parse_mode: "HTML", ...botPaymentChoiceKb(existingIntent.id) }
-          );
-        } catch { }
+        await ctx.answerCbQuery("Прошлый заказ ждёт оплаты").catch(() => {});
+        await showStep(ctx, directPayScreen({
+          intentId: existingIntent.id, totalAmount: existingIntent.totalAmount, rublePrice: existingIntent.rublePrice,
+          nick: existingIntent.robloxUsername, email: dirUser.email, waiting: true,
+        }));
         return;
       }
       const existingOrder = await db.wbOrder.findFirst({
         where: { userId: dirUser.id, status: { in: ["AWAITING_PAYMENT", "PAYMENT_PENDING"] } },
       });
       if (existingOrder) {
-        await ctx.answerCbQuery("У вас уже есть активный заказ").catch(() => {});
-        try {
-          await ctx.editMessageText(
-            `⏳ У вас уже есть активный заказ на <b>${existingOrder.amount} R$</b>.\n\n` +
-            `Заверши или дождитесь обработки текущей оплаты, а затем оформите новый.`,
-            { parse_mode: "HTML", ...Markup.inlineKeyboard([[Markup.button.callback("📊 Статус заказа", CB.refreshStatus)]]) }
-          );
-        } catch { }
+        await ctx.answerCbQuery("Прошлый заказ ждёт оплаты").catch(() => {});
+        await showStep(ctx, unpaidOrderScreen({ amount: existingOrder.amount }));
         return;
       }
 
@@ -6240,8 +5338,8 @@ export function registerCallbacks(bot: Telegraf): void {
         });
       } catch (err) {
         console.error("[TG] DirectIntent create error:", err);
-        await ctx.answerCbQuery("Ошибка — попробуйте снова").catch(() => {});
-        await ctx.reply("❌ Не удалось оформить заявку. Попробуйте снова.", { parse_mode: "HTML" });
+        await ctx.answerCbQuery("Не получилось — попробуйте ещё раз").catch(() => {});
+        await showFlow(ctx, directResetScreen());
         return;
       }
 
@@ -6251,21 +5349,10 @@ export function registerCallbacks(bot: Telegraf): void {
         passPrice: flow.gamepassRobux, needPrice: flow.passPrice!, parts: flow.parts, ownerSwitchedFrom: accepted.ownerSwitchedFrom,
       }));
 
-      const receiptLine = dirUser.email
-        ? `\n🧾 Чек: <b>${escapeHtml(dirUser.email)}</b>`
-        : `\n🧾 Перед оплатой попрошу email для чека.`;
-      const intentMsg =
-        `✅ <b>Заказ подготовлен</b>\n\n` +
-        `📦 ${flow.totalAmount} R$ → <b>${escapeHtml(recipient)}</b>\n` +
-        `💰 К оплате: <b>${fmtRub(flow.rublePrice!)}</b>${receiptLine}\n\n` +
-        `🌐 На сайте удобнее: всё уже будет заполнено. Но можно остаться здесь — оплатить через Т‑Банк или переводом по реквизитам.\n\n` +
-        `Нажимая способ оплаты, вы принимаете оферту и политику конфиденциальности.`;
-      try {
-        await ctx.editMessageText(intentMsg, { parse_mode: "HTML", ...botPaymentChoiceKb(intent.id) });
-      } catch {
-        await ctx.reply(intentMsg, { parse_mode: "HTML", ...botPaymentChoiceKb(intent.id) });
-      }
-      await ctx.answerCbQuery("✅ Выберите способ оплаты").catch(() => {});
+      await showStep(ctx, directPayScreen({
+        intentId: intent.id, totalAmount: flow.totalAmount!, rublePrice: flow.rublePrice!, nick: recipient, email: dirUser.email,
+      }));
+      await ctx.answerCbQuery("✅ Осталось оплатить").catch(() => {});
       return;
     }
 
@@ -6279,24 +5366,19 @@ export function registerCallbacks(bot: Telegraf): void {
       }>(tgActor(ctx.from.id), intentId, { status: true, robloxUsername: true, totalAmount: true });
       if (!owned.ok) {
         await ctx.answerCbQuery(
-          owned.reason === "forbidden" ? "Эта заявка не ваша" : "Заявка уже обработана",
+          owned.reason === "forbidden" ? "Это не ваш заказ" : "Этот заказ уже закрыт",
         ).catch(() => {});
         return;
       }
       const intent = owned.entity;
       if (intent.status !== "PENDING") {
-        await ctx.answerCbQuery("Заявка уже обработана").catch(() => {});
+        await ctx.answerCbQuery("Этот заказ уже закрыт").catch(() => {});
         return;
       }
       await db.directIntent.update({ where: { id: intentId }, data: { status: "CANCELLED" } });
-      try {
-        await ctx.editMessageText("❌ Заявка отменена.", {
-          parse_mode: "HTML",
-          ...Markup.inlineKeyboard([[Markup.button.callback("💎 Заказать снова", CB.startDirect)]]),
-        });
-      } catch { }
+      await showStep(ctx, directCancelledScreen());
       await sendAdminNotice(...intentCancelledNotice({ channel: "TG", buyer: userDisplay(ctx.from), nick: intent.robloxUsername, totalAmount: intent.totalAmount }));
-      await ctx.answerCbQuery("Заявка отменена").catch(() => {});
+      await ctx.answerCbQuery("Отменили").catch(() => {});
       pendingDirectPaymentEmail.delete(ctx.from.id);
       return;
     }
@@ -6304,14 +5386,7 @@ export function registerCallbacks(bot: Telegraf): void {
     // edit_nick: user wants to change their saved Roblox nick from /menu
     if (data === CB.editNick) {
       pendingNickEdit.set(ctx.from.id, true);
-      try {
-        await ctx.editMessageText(
-          `🎮 <b>Введите новый ник Roblox</b>\n\nНапишите его в чат:`,
-          { parse_mode: "HTML" }
-        );
-      } catch {
-        await ctx.reply(`🎮 <b>Введите новый ник Roblox</b>\n\nНапишите его в чат:`, { parse_mode: "HTML" });
-      }
+      await showStep(ctx, menuNickScreen());
       await ctx.answerCbQuery().catch(() => {});
       return;
     }
@@ -6351,18 +5426,7 @@ export function registerCallbacks(bot: Telegraf): void {
         kind: "DIRECT",
       });
 
-      const refundLine =
-        refund.bonusRobux > 0 || refund.discountKopecks > 0
-          ? `\n\n♻️ Вернул на счёт:` +
-            (refund.bonusRobux > 0 ? `\n• бонус <b>${refund.bonusRobux} R$</b>` : "") +
-            (refund.discountKopecks > 0 ? `\n• скидку <b>${refund.discountKopecks / 100} ₽</b>` : "")
-          : "";
-      try {
-        await ctx.editMessageText(
-          `❌ <b>Заказ на ${baseAmount} R$ отменён.</b>${refundLine}\n\nЕсли хотите — создайте новый заказ.`,
-          { parse_mode: "HTML", ...Markup.inlineKeyboard([[Markup.button.callback("💎 Заказать напрямую", CB.startDirect)]]) }
-        );
-      } catch { }
+      await showStep(ctx, directRefundedScreen({ amount: baseAmount, bonusRobux: refund.bonusRobux, discountRub: refund.discountKopecks / 100 }));
       await ctx.answerCbQuery("Заказ отменён").catch(() => {});
 
       await sendAdminNotice(...directCancelledNotice({ channel: "TG", buyer: userDisplay(ctx.from), code, amount: baseAmount, refund }));
@@ -6422,6 +5486,7 @@ export function registerCallbacks(bot: Telegraf): void {
       if (!asked.moved) { await ctx.answerCbQuery("Заказ уже обрабатывается или завершён").catch(() => {}); return; }
 
       const sqrUser = await db.user.findUnique({ where: { id: sqrOrder.userId } });
+      const qrScreen = payByQrScreen({ amount: sqrOrder.amount, rublePrice });
       let delivered = false;
 
       if (sqrUser?.tgId) {
@@ -6430,16 +5495,10 @@ export function registerCallbacks(bot: Telegraf): void {
             sqrUser.tgId,
             { source: qr },
             {
-              caption:
-                `💳 <b>Оплата заказа на ${sqrOrder.amount} R$</b>\n\n` +
-                `Сумма к оплате: <b>${rublePrice} ₽</b>\n` +
-                `Отсканируйте QR в приложении банка (по СБП) и переведите <b>точную сумму</b>.\n\n` +
-                `После перевода пришлите сюда <b>скриншот или чек об оплате</b> (фотографией, не файлом) 👇`,
+              caption: screenHtml(qrScreen),
               parse_mode: "HTML",
-              reply_markup: {
-                inline_keyboard: [[{ text: "📊 Проверить статус", callback_data: CB.refreshStatus }]],
-              },
-            }
+              ...tgScreenMarkup(qrScreen),
+            } as never
           );
           pendingPaymentScreenshot.set(parseInt(sqrUser.tgId), sqrOrderId);
           delivered = true;
@@ -6451,10 +5510,7 @@ export function registerCallbacks(bot: Telegraf): void {
         delivered = await vkSendPhoto(
           sqrUser.vkId,
           qr,
-          `💳 Оплата заказа на ${sqrOrder.amount} R$\n\n` +
-          `Сумма к оплате: ${rublePrice} ₽\n` +
-          `Отсканируйте QR в приложении банка (по СБП) и переведите точную сумму.\n\n` +
-          `После перевода пришлите сюда скриншот или чек об оплате (фотографией, не файлом) 👇`
+          vkScreenText(qrScreen),
         );
       }
 
@@ -6488,27 +5544,8 @@ export function registerCallbacks(bot: Telegraf): void {
       });
       if (!cancelled.moved) { await ctx.answerCbQuery("Заказ уже обрабатывается или завершён").catch(() => {}); return; }
       await revertOrderBenefits(cdoOrderId, { reason: "CANCELLED_BY_MANAGER", kind: "DIRECT" });
-      const cdoUser = await db.user.findUnique({ where: { id: cdoOrder.userId } });
-      if (cdoUser?.tgId) {
-        try {
-          await bot.telegram.sendMessage(
-            cdoUser.tgId,
-            `❌ <b>Заказ на ${cdoOrder.amount} R$ отменён.</b>\n\nЕсли хотите — создайте новый заказ.`,
-            // No ctx here: this keyboard goes to the USER, but ctx belongs to the
-            // admin callback — passing it fired a false «admin застрял» hurdle alert.
-            { parse_mode: "HTML", ...Markup.inlineKeyboard([
-              [Markup.button.callback("💎 Новый заказ", CB.startDirect)],
-              [faqBtn()],
-            ]) }
-          );
-        } catch { }
-      } else if (cdoUser?.vkId) {
-        try {
-          await vkSend(cdoUser.vkId,
-            `❌ Заказ на ${cdoOrder.amount} R$ отменён.\n\nЕсли хотите — создайте новый заказ напрямую (нажмите кнопку "💎 Купить напрямую").\n\nЕсли считаете, что это ошибка — https://t.me/RobloxBank_PA`
-          );
-        } catch { }
-      }
+      const cdoUser = await db.user.findUnique({ where: { id: cdoOrder.userId }, select: { tgId: true, vkId: true } });
+      if (cdoUser) await sendClientScreen(cdoUser, directClosedScreen({ amount: cdoOrder.amount }));
       await appendToNotice(ctx, `❌ Отменён — ${adminTag}`);
       await ctx.answerCbQuery("Заказ отменён").catch(() => {});
       return;
@@ -6594,7 +5631,7 @@ export function registerCallbacks(bot: Telegraf): void {
         return;
       }
 
-      const sqiRublePrice = intent.rublePrice;
+      const qrScreen = payByQrScreen({ amount: intent.totalAmount, rublePrice: intent.rublePrice });
       let delivered = false;
       if (intent.user.tgId) {
         try {
@@ -6602,14 +5639,10 @@ export function registerCallbacks(bot: Telegraf): void {
             intent.user.tgId,
             { source: qr },
             {
-              caption:
-                `💳 <b>Оплата заказа на ${intent.totalAmount} R$</b>\n\n` +
-                `Сумма к оплате: <b>${sqiRublePrice} ₽</b>\n` +
-                `Отсканируйте QR в приложении банка (по СБП) и переведите <b>точную сумму</b>.\n\n` +
-                `После перевода пришлите сюда <b>скриншот или чек об оплате</b> (фотографией, не файлом) 👇`,
+              caption: screenHtml(qrScreen),
               parse_mode: "HTML",
-              reply_markup: { inline_keyboard: [[{ text: "📊 Проверить статус", callback_data: CB.refreshStatus }]] },
-            }
+              ...tgScreenMarkup(qrScreen),
+            } as never
           );
           pendingPaymentScreenshot.set(parseInt(intent.user.tgId), newOrder.id);
           delivered = true;
@@ -6617,7 +5650,7 @@ export function registerCallbacks(bot: Telegraf): void {
       } else if (intent.user.vkId) {
         delivered = await vkSendPhoto(
           intent.user.vkId, qr,
-          `💳 Оплата заказа на ${intent.totalAmount} R$\n\nСумма к оплате: ${sqiRublePrice} ₽\nОтсканируйте QR в приложении банка (по СБП) и переведите точную сумму.\n\nПосле перевода пришлите скриншот (фотографией, не файлом) 👇`
+          vkScreenText(qrScreen),
         );
       }
       const outcome = delivered ? "✅ QR отправлен" : "⚠️ QR не дошёл, напишите клиенту";
@@ -6717,16 +5750,7 @@ export function registerCallbacks(bot: Telegraf): void {
       if (!intent) { await ctx.answerCbQuery("Заявка не найдена").catch(() => {}); return; }
       if (intent.status !== "PENDING") { await ctx.answerCbQuery("Заявка уже обработана").catch(() => {}); return; }
       await db.directIntent.update({ where: { id: intentId }, data: { status: "CANCELLED" } });
-      if (intent.user.tgId) {
-        try {
-          await bot.telegram.sendMessage(intent.user.tgId,
-            `❌ <b>Заявка отклонена</b>\n\nМенеджер отклонил вашу заявку. Попробуйте оформить новую.`,
-            { parse_mode: "HTML", ...Markup.inlineKeyboard([[Markup.button.callback("💎 Заказать снова", CB.startDirect)]]) }
-          );
-        } catch { }
-      } else if (intent.user.vkId) {
-        try { await vkSend(intent.user.vkId, `❌ Заявка отклонена. Попробуйте оформить новую.`); } catch { }
-      }
+      await sendClientScreen(intent.user, directClosedScreen({ amount: intent.totalAmount }));
       try { await ctx.editMessageText(`❌ Заявка ${escapeHtml(intent.robloxUsername)} · ${intent.totalAmount} R$ отклонена — ${adminTag}`, { parse_mode: "HTML" }); } catch { }
       await ctx.answerCbQuery("Заявка отклонена").catch(() => {});
       return;
@@ -6797,37 +5821,10 @@ export function registerCallbacks(bot: Telegraf): void {
           actor: tgAdminActor(ctx), reason: "оплата подтверждена, ждём пасс", data: { paidAt: new Date() },
         });
         const payOkUser = await db.user.findUnique({ where: { id: payOkUserId } });
-        if (payOkUser?.tgId) {
-          pendingLink.set(parseInt(payOkUser.tgId), { wbCode: payOkOrder.wbCode, denomination: payOkOrder.amount });
-          try {
-            await bot.telegram.sendMessage(
-              payOkUser.tgId,
-              `✅ <b>Оплата подтверждена!</b>\n\n` +
-              `Теперь создайте геймпасс по инструкции:\n` +
-              `📌 ${passPriceLine(payOkOrder.amount, bold)}\n\n` +
-              `Когда создадите — пришлите свой ник в Roblox, найду геймпасс сам 🔎\n` +
-              `<i>Также можно прислать ссылку или Asset ID.</i>`,
-              {
-                parse_mode: "HTML",
-                link_preview_options: { is_disabled: true },
-                ...Markup.inlineKeyboard([
-                  [Markup.button.callback("🔎 Найти по моему нику Roblox", CB.findGpStart)],
-                  [Markup.button.url("📖 Инструкция", "https://robloxbank.ru/guide?source=direct")],
-                  [faqBtn()],
-                ]),
-              }
-            );
-          } catch { }
-        } else if (payOkUser?.vkId) {
-          try {
-            await vkSend(payOkUser.vkId,
-              `✅ Оплата подтверждена!\n\n` +
-              `Теперь создайте геймпасс по инструкции:\n` +
-              `📌 ${passPriceLine(payOkOrder.amount)}\n\n` +
-              `Когда создадите — пришлите свой ник в Roblox, найду геймпасс сам 🔎\nТакже можно прислать ссылку или Asset ID.\n\n` +
-              `Инструкция: https://robloxbank.ru/guide?source=direct`
-            );
-          } catch { }
+        if (payOkUser?.tgId) pendingLink.set(parseInt(payOkUser.tgId), { wbCode: payOkOrder.wbCode, denomination: payOkOrder.amount });
+        if (payOkUser) {
+          const paid = orderStartScreen({ reason: "paid", code: payOkOrder.wbCode, amount: payOkOrder.amount, nick: knownNickOf(payOkOrder, payOkUser) });
+          await sendClientScreen(payOkUser, paid, { picture: screenPictureBytes });
         }
       }
       const payOkCaption = `✅ Оплата принята — ${adminTag}\nЗаказ <code>${payOkOrder.wbCode}</code> · ${payOkOrder.amount} R$`;
@@ -6841,33 +5838,11 @@ export function registerCallbacks(bot: Telegraf): void {
       if (!ADMIN_IDS.includes(adminId)) return ctx.answerCbQuery("⛔ Доступ запрещён").catch(() => {});
       const [, payNoOrderId, payNoUserId] = data.split(":");
       const payNoOrder = await db.wbOrder.findUnique({ where: { id: payNoOrderId }, select: { paymentDetails: true } });
-      const payNoUser = await db.user.findUnique({ where: { id: payNoUserId } });
-      if (payNoUser?.tgId) {
-        pendingPaymentScreenshot.set(parseInt(payNoUser.tgId), payNoOrderId);
-        const detailsLine = payNoOrder?.paymentDetails && !payNoOrder.paymentDetails.startsWith("MANUAL_TRANSFER:")
-          ? `\n\n💳 Реквизиты:\n<code>${payNoOrder.paymentDetails}</code>\n`
-          : "";
-        try {
-          await bot.telegram.sendMessage(
-            payNoUser.tgId,
-            `❌ <b>Не смогли подтвердить оплату.</b>` +
-            detailsLine +
-            `\nПришлите скриншот ещё раз (фотографией, не файлом) 👇`,
-            // No ctx: message goes to the user, ctx is the admin's callback.
-            { parse_mode: "HTML", ...Markup.inlineKeyboard([[faqBtn()]]) }
-          );
-        } catch { }
-      } else if (payNoUser?.vkId) {
-        const detailsLine = payNoOrder?.paymentDetails && !payNoOrder.paymentDetails.startsWith("MANUAL_TRANSFER:")
-          ? `\n\n💳 Реквизиты:\n${payNoOrder.paymentDetails}\n`
-          : "";
-        try {
-          await vkSend(payNoUser.vkId,
-            `❌ Не смогли подтвердить оплату.` +
-            detailsLine +
-            `\nПришлите скриншот ещё раз (фотографией, не файлом) 👇\n\nНужна помощь? https://t.me/RobloxBank_PA`
-          );
-        } catch { }
+      const payNoUser = await db.user.findUnique({ where: { id: payNoUserId }, select: { tgId: true, vkId: true } });
+      if (payNoUser) {
+        if (payNoUser.tgId) pendingPaymentScreenshot.set(parseInt(payNoUser.tgId), payNoOrderId);
+        const details = payNoOrder?.paymentDetails;
+        await sendClientScreen(payNoUser, payNotSeenScreen({ details: details?.startsWith("MANUAL_TRANSFER:") ? null : details }));
       }
       await closeAdminCard(ctx, `❌ Оплата отклонена — ${adminTag}`);
       await ctx.answerCbQuery("Отклонено").catch(() => {});
@@ -6919,7 +5894,7 @@ export function registerCallbacks(bot: Telegraf): void {
 
       // Don't allow resubmit on already-processing or completed orders
       if (existingOrder.status === "IN_PROGRESS" || existingOrder.status === "COMPLETED" || existingOrder.status === "PENDING") {
-        await ctx.reply("✅ Ваш заказ уже принят в работу — исправлять ссылку не нужно.\n\nОжидай уведомления.", {
+        await ctx.reply("✅ Ваш заказ уже принят в работу — исправлять ссылку не нужно.\n\nВыкупим и сразу напишем сюда.", {
           parse_mode: "HTML",
           ...Markup.inlineKeyboard([[Markup.button.callback("📊 Проверить статус", CB.refreshStatus)]]),
         });
@@ -6931,20 +5906,7 @@ export function registerCallbacks(bot: Telegraf): void {
 
       pendingLink.set(ctx.from.id, { wbCode: code, denomination });
 
-      await ctx.reply(
-        `🔄 <b>Исправление ссылки</b>\n\n` +
-        `💎 Номинал: <b>${denomination} R$</b>\n` +
-        `📌 ${passPriceLine(denomination, bold)}\n\n` +
-        `Пришлите свой ник в Roblox — найду геймпасс сам 🔎\n` +
-        `<i>Или отправьте ссылку / Asset ID.</i>`,
-        {
-          parse_mode: "HTML",
-          ...Markup.inlineKeyboard([
-            [Markup.button.callback("🔎 Найти по моему нику Roblox", CB.findGpStart)],
-            [supportBtn("💬 Нужна помощь?")],
-          ]),
-        }
-      );
+      await showFlow(ctx, orderStartScreen({ reason: "fix", code, amount: denomination, nick: knownNickOf(existingOrder, null) }));
       await ctx.answerCbQuery().catch(() => {});
       return;
     }
@@ -6975,26 +5937,8 @@ export function registerCallbacks(bot: Telegraf): void {
       }
 
       const user = await db.user.findUnique({ where: { id: userId } });
-      const expiryStr = (grant.expiry ?? new Date()).toLocaleDateString("ru-RU", {
-        day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Moscow",
-      });
-      const bonusMsg =
-        `🎁 <b>+100 R$ зачислено на счёт!</b>\n\n` +
-        `Спасибо за отзыв! Действуют до ${expiryStr}.\n\n` +
-        `Используйте на прямой заказ — бонус добавится автоматически.`;
-
-      if (user?.tgId) {
-        try {
-          // ✨ З7: ❤️ — эффект на «отзыв принят, бонус на балансе».
-          const tgId = user.tgId;
-          await withoutEffectOnError(
-            { parse_mode: "HTML", ...Markup.inlineKeyboard([[Markup.button.callback("💰 Купить напрямую", CB.startDirect)]]), ...effectExtra("heart") },
-            (x) => bot.telegram.sendMessage(tgId, bonusMsg, x as never),
-          );
-        } catch { }
-      } else if (user?.vkId) {
-        await vkSend(user.vkId, stripHtml(bonusMsg));
-      }
+      // ✨ З7: ❤️ — эффект на «отзыв принят, бонус на балансе».
+      if (user) await sendClientScreen(user, reviewBonusScreen(grant.expiry ?? new Date()), { effect: effectExtra("heart") });
 
       const caption = `🎁 Бонус начислен — ${adminTag}\nЗаказ <code>${(await orderCode(orderId)) ?? "?"}</code>`;
       await closeAdminCard(ctx, caption);
@@ -7190,14 +6134,14 @@ export function registerCallbacks(bot: Telegraf): void {
       // Обновление не должно перебрасывать на другой заказ: если покупатель
       // выбрал один из нескольких, обновляем именно его.
       const { text, keyboard } = await buildStatusMessage(adminId, pendingLink.get(ctx.from.id)?.wbCode);
-      try {
-        await ctx.editMessageText(text, {
-          parse_mode: "HTML",
-          link_preview_options: { is_disabled: true },
-          ...keyboard,
-        });
-      } catch { }
-      return ctx.answerCbQuery("Обновлено").catch(() => {});
+      const extra = { parse_mode: "HTML" as const, link_preview_options: { is_disabled: true }, ...keyboard };
+      // Подпись под картинкой («Геймпасс принят») в карточку не переписать: шлём
+      // её новым сообщением. «Не изменилось» — не отказ, карточка и так верная.
+      const underPhoto = Boolean((ctx.callbackQuery.message as { photo?: unknown } | undefined)?.photo);
+      const inPlace = !underPhoto && await ctx.editMessageText(text, extra)
+        .then(() => true, (err: unknown) => /not modified/i.test(errText(err)));
+      if (!inPlace) await ctx.reply(text, extra);
+      return ctx.answerCbQuery(inPlace ? "Обновлено" : undefined).catch(() => {});
     }
 
     // ── 👤 menu: buyer mini-profile hub ──────────────────────────────────
@@ -7262,7 +6206,6 @@ export async function notifyUserCompleted(
     isDirectOrder,
     amount,
     completedCount,
-    completedAt: order?.completedAt ? new Date(order.completedAt) : new Date(),
     bonusGrantedAt: dbUser?.reviewBonusGrantedAt ? new Date(dbUser.reviewBonusGrantedAt) : null,
     bonusBalance: dbUser?.balance ?? 0,
     codeUnclaimed: codeRow ? codeRow.reviewBonusClaimed === false : false,
@@ -7271,53 +6214,13 @@ export async function notifyUserCompleted(
   });
   if (m.kind === "tier2") console.log(`[CRM] Direct pitch sent for order #${completedCount}`);
 
-  /* Исход доставки — факт заказа, а не «побочный эффект». Раньше здесь стоял
-     голый `catch { /* user may have blocked the bot *\/ }`: заблокировавший бота
-     покупатель молча оставался без единственного сообщения о том, что заказ
-     закрыт, и в заказе об этом не было ни строчки (49ANALQ, 08.09.2026). */
-  let delivered = false;
-  let bonusDelivered = false;
-  let channel: "tg" | "vk" | "none" = "none";
-
-  if (user.tgId) {
-    channel = "tg";
-    try {
-      // 🎉 З3: картинка «Заказ выкуплен» + подпись + кнопки + конфетти; не вышло — текстом.
-      const tgId = user.tgId;
-      const extra = { parse_mode: "HTML", reply_markup: completedMsg1Keyboard(), ...effectExtra("party") } as Record<string, unknown>;
-      await withoutEffectOnError(extra, (x) => bot.telegram.sendPhoto(tgId, { source: ORDER_DONE_JPG }, { caption: m.tgMsg1, ...x } as never))
-        .catch(() => withoutEffectOnError(extra, (x) => bot.telegram.sendMessage(tgId, m.tgMsg1, { link_preview_options: { is_disabled: true }, ...x } as never)));
-      delivered = true;
-    } catch (err) {
-      console.warn("[TG] сообщение о выкупе не доставлено:", (err as Error)?.message ?? err);
-    }
-    try {
-      const keyboard = Markup.inlineKeyboard(m.buttons.map((b) => [Markup.button.callback(b.label, b.command)]));
-      await bot.telegram.sendMessage(user.tgId, m.tgMsg2, { parse_mode: "HTML", ...keyboard });
-      bonusDelivered = true;
-    } catch (err) {
-      console.warn("[TG] бонусное сообщение не доставлено:", (err as Error)?.message ?? err);
-    }
-  } else if (user.vkId) {
-    channel = "vk";
-    const doneJpg = await readFile(ORDER_DONE_JPG).catch(() => null);
-    const doneAttachment = doneJpg ? await vkUploadMessagePhoto(user.vkId, doneJpg) : null;
-    delivered = Boolean(await vkSend(user.vkId, m.vkMsg1, {
-      ...(doneAttachment ? { attachment: doneAttachment } : {}),
-      keyboard: JSON.stringify({ inline: true, buttons: [[{
-        action: { type: "text", label: COMPLETED_MSG1_BUTTON.label, payload: JSON.stringify({ command: COMPLETED_MSG1_BUTTON.command }) },
-        color: "positive",
-      }]] }),
-    }));
-    const vkKb = JSON.stringify({
-      inline: true,
-      buttons: m.buttons.map((b) => [{
-        action: { type: "text", label: b.label, payload: JSON.stringify({ command: b.command }) },
-        color: b.command === "start_direct" ? "positive" : "primary",
-      }]),
-    });
-    bonusDelivered = Boolean(await vkSend(user.vkId, m.vkMsg2, { keyboard: vkKb }));
-  }
+  /* Исход доставки — факт заказа, а не «побочный эффект»: покупатель, который
+     заблокировал бота, молча оставался без единственного сообщения о том, что
+     заказ закрыт, и в заказе об этом не было ни строчки (49ANALQ, 08.09.2026). */
+  const via = await sendClientScreen(user, m.done, { effect: effectExtra("party"), picture: screenPictureBytes });
+  const bonusDelivered = (await sendClientScreen(user, m.more)) !== null;
+  const delivered = via !== null;
+  const channel: "tg" | "vk" | "none" = via ?? (user.tgId ? "tg" : user.vkId ? "vk" : "none");
 
   // 🔗 Копия «выкуплен» аккаунтам, подключённым к заказу (17.11.2026).
   await notifyOrderWatchers(db, { orderId }, { kind: "completed" }, {
@@ -7338,54 +6241,6 @@ export async function notifyUserCompleted(
   }).catch((err) => console.warn("[TG] след доставки не записан:", err?.message ?? err));
 }
 
-async function notifyUserRejected(
-  bot: Telegraf,
-  user: { tgId?: string | null; vkId?: string | null },
-  orderId: string,
-  reason: string,
-  amount: number,
-  wbCode: string
-): Promise<void> {
-  const reasonLine = reason && reason !== "не указана"
-    ? `💬 Причина: <i>${reason}</i>\n\n`
-    : "";
-
-  const isPrivateGame = reason.toLowerCase().includes("закрыт");
-  const fixInstructions = isPrivateGame
-    ? `Как исправить:\n` +
-      `1. Нажмите на плейс → <b>Configure → Settings</b> → Audience → выберите <b>Public</b>\n` +
-      `   Не помогло? <b>Configure → Questionnaire → Restart</b> → ответьте «No» на 10 вопросов\n` +
-      `2. ${needsSplit(amount) ? needText(passPricesFor(amount), bold) : `Установите цену геймпасса: <b>${expectedGamepassPrice(amount)} R$</b>`}\n` +
-      `3. Нажмите кнопку ниже и пришлите новую ссылку:`
-    : `Чаще всего причина в одном из двух:\n` +
-      `• Цена геймпасса неверная — нужно ${passPriceChoice(amount)}\n` +
-      `• Геймпасс не выставлен на продажу\n\n` +
-      `Исправьте и нажмите кнопку ниже, чтобы отправить ссылку заново:`;
-
-  // Прямой заказ клиент узнаёт по сумме — без внутреннего номера (C2).
-  const codeLabel = wbCode && !wbCode.startsWith("DIR-")
-    ? `Код ВБ: ${wbCode}`
-    : `Заказ на ${amount} R$`;
-  const msg =
-    `❌ <b>${codeLabel} — отклонён</b>\n\n` +
-    reasonLine +
-    fixInstructions;
-
-  if (user.tgId) {
-    try {
-      await bot.telegram.sendMessage(user.tgId, msg, {
-        parse_mode: "HTML",
-        ...Markup.inlineKeyboard([
-          [Markup.button.callback("🔄 Исправить ссылку", `user_resubmit:${wbCode}:${amount}`)],
-          [supportBtn("💬 Нужна помощь?", "rejected")],
-        ])
-      });
-    } catch { }
-  } else if (user.vkId) {
-    await vkSend(user.vkId, stripHtml(msg) + "\n\nЧтобы исправить, просто пришлите новую ссылку на геймпасс в этот чат.\nЕсли нужна помощь — https://t.me/RobloxBank_PA");
-  }
-}
-
 /**
  * Notify a user that their review screenshot was rejected, and restore
  * the AWAITING_REVIEW state so they can immediately send a new one.
@@ -7399,26 +6254,12 @@ async function notifyReviewRejected(
   const user = await db.user.findUnique({ where: { id: userId } });
   if (!user) return;
 
-  const tgMsg =
-    `📸 Скриншот не подошёл: <b>${escapeReviewReason(reason)}</b>.\n\n` +
-    `Пришлите новый — бонус 100 R$ всё ещё ждёт вас (действует на любой номинал)! 🎁`;
-
-  const vkMsg =
-    `📸 Скриншот не подошёл: ${reason}.\n\n` +
-    `Пришлите новый — бонус 100 R$ всё ещё ждёт вас (действует на любой номинал)! 🎁`;
-
-  if (user.tgId) {
-    try {
-      await bot.telegram.sendMessage(user.tgId, tgMsg, {
-        parse_mode: "HTML",
-        ...Markup.inlineKeyboard([[supportBtn("💬 Нужна помощь?", "review_rej")]]),
-      });
-      // Restore review state so the next photo from this user is processed
-      pendingReview.set(parseInt(user.tgId), orderId);
-      explicitReviewAt.set(parseInt(user.tgId), Date.now());
-    } catch { }
-  } else if (user.vkId) {
-    await vkSend(user.vkId, vkMsg + "\n\nЕсли нужна помощь — https://t.me/RobloxBank_PA");
+  const via = await sendClientScreen(user, reviewRejectedScreen(reason));
+  if (via === "tg") {
+    // Restore review state so the next photo from this user is processed
+    pendingReview.set(parseInt(user.tgId!), orderId);
+    explicitReviewAt.set(parseInt(user.tgId!), Date.now());
+  } else if (via === "vk" && user.vkId) {
     // Restore VK review state — lazy import to avoid circular deps
     try {
       const { setState } = await import("../vk/session");
@@ -7465,21 +6306,8 @@ export function registerChatMember(bot: Telegraf): void {
       const denomination = state?.denomination ?? pendingOrder.amount;
       const code = state?.wbCode ?? pendingOrder.wbCode;
 
-      await bot.telegram.sendMessage(
-        userId,
-        `✅ <b>Добро пожаловать в канал!</b>\n\n` +
-        `Ваш код <code>${code}</code> активирован 🎉\n\n` +
-        `📖 Вот ваша <b>персональная инструкция</b> — заказ оформляется <b>прямо там</b>: создадите ${passesToCreate(denomination, bold)} по <b>своему нику Roblox</b> 🔎 — на этот аккаунт и придут робуксы.\n\n` +
-        `🔔 А здесь, в боте, вы будете получать <b>уведомления о заказе</b> — приняли → выкупаем → готово.`,
-        {
-          parse_mode: "HTML",
-          link_preview_options: { is_disabled: true },
-          ...Markup.inlineKeyboard([
-            [Markup.button.url("📖 ОТКРЫТЬ МОЮ ИНСТРУКЦИЮ", `https://robloxbank.ru/guide?source=wb&skip=1&code=${code}`)],
-            [Markup.button.callback("🔎 Ввести ник Roblox", CB.findGpStart)],
-          ]),
-        }
-      );
+      const screen = orderStartScreen({ reason: "subscribed", code, amount: denomination, nick: knownNickOf(pendingOrder, user) });
+      await sendClientScreen({ tgId: String(userId) }, screen, { picture: screenPictureBytes });
     } catch (err) {
       console.error("[TG] chat_member handler error:", err);
     }

@@ -46,8 +46,8 @@ export function subGateOrderText(opts: {
 }
 
 /**
- * Проверка аккаунта для экрана подписки: те же строки, что в карточке
- * «Проверили аккаунт». Пусто — Roblox не ответил: экран обходится без них.
+ * Проверка аккаунта для экрана подписки: те же слова, что в карточке «Нашли
+ * аккаунт». Пусто — Roblox не ответил: экран обходится без них.
  */
 export async function gateCheckLines(nick: string, denomination: number): Promise<string[]> {
   try {
@@ -62,9 +62,7 @@ export async function gateCheckLines(nick: string, denomination: number): Promis
       nick,
       amount: denomination,
       plan: planFromOwned(denomination, owned),
-      owned,
-      gamesVisibility: outcome.games?.visibility,
-      account: { ...outcome.account, gamesCount: outcome.games?.count ?? null },
+      account: outcome.account,
       keyEnabled: gamepassAutocreateEnabled(),
     });
   } catch (err) {

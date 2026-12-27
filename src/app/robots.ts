@@ -22,6 +22,7 @@ export default function robots(): MetadataRoute.Robots {
         "/pay",
         "/gift/",
         "/r/",
+        "/key",
       ],
     },
     sitemap: "https://robloxbank.ru/sitemap.xml",

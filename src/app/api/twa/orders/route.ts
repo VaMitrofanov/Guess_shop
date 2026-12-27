@@ -2503,7 +2503,7 @@ export async function POST(req: NextRequest) {
        поведения на одно и то же действие — хуже любого из них. */
     let notified: string | null = null;
     if (nextStatus === "PENDING" && data.gamepassUrl) {
-      notified = await notifyGamepassAttached(order.user, order.wbCode).catch(() => null);
+      notified = await notifyGamepassAttached(order.user, { wbCode: order.wbCode, amount: data.amount ?? order.amount }).catch(() => null);
     }
     cachedCounts = null;
     return NextResponse.json({ ok: true, changes, notified, note: noteAfter });
@@ -2664,7 +2664,7 @@ export async function POST(req: NextRequest) {
 
     // Дожидаемся реальной отправки: менеджер должен знать, дошло ли уведомление
     // (VK error 901 у юзеров без диалога с сообществом теряется молча).
-    const notified = await notifyGamepassAttached(order.user, order.wbCode).catch(() => null);
+    const notified = await notifyGamepassAttached(order.user, order).catch(() => null);
 
     return NextResponse.json({
       ok: true,

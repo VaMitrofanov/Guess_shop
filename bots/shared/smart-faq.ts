@@ -2,16 +2,18 @@
    🧭 Умный FAQ (15.11.2026, владелец: «бот понимает статус заказа и от этого
    строит ссылки… ушёл читать — а в конце кнопка вернуться к геймпассу»).
 
-   Чистый модуль, общий для TG и ВК: этап заказа → шапка FAQ, порядок
-   вопросов, ответы с цифрами заказа и строка «что дальше». Кнопки строят
-   адаптеры (`bots/tg/handlers.ts`, `bots/vk/handlers.ts`).
+   Общий для TG и ВК: этап заказа → шапка FAQ, порядок вопросов, ответы с
+   цифрами заказа и строка «что дальше». Тексты — в разметке Telegram, ВК
+   снимает теги сам; список вопросов и кнопки — `flows/faq.ts`.
    ───────────────────────────────────────────────────────────────────────── */
 
 import { expectedGamepassPrice, neededPassesText, needsSplit, passPricesFor } from "./gamepass-plan";
+import { HAVE_PASS_LABEL } from "./gamepass-quest";
+import { escapeHtml } from "./notify";
+import { isWbCardCode } from "./order-code";
 import { fmtDateRu } from "./robux-eta";
 
 export type FaqStage = "gp" | "queue" | "done" | "none";
-type Fmt = "html" | "plain";
 
 export interface FaqOrder {
   wbCode: string | null;
@@ -41,76 +43,73 @@ export const STAGE_KEYS: Record<FaqStage, string[]> = {
   none: [],
 };
 
-/** Новый пункт: пасс создан, а поиск по нику его не находит. */
+/** Геймпасс создан, а поиск по нику его не находит. */
 export const GP_HIDDEN_ITEM = {
   key: "gp_hidden",
-  label: "🙈 Создал пасс, а бот его не видит",
+  label: "🙈 Геймпасс есть, а бот его не видит",
 };
 
-const esc = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-const b = (fmt: Fmt, s: string) => (fmt === "html" ? `<b>${s}</b>` : s);
-const code = (fmt: Fmt, s: string) => (fmt === "html" ? `<code>${esc(s)}</code>` : s);
-const isWbCode = (c: string | null) => Boolean(c && !c.startsWith("DIR-"));
+/** Кнопка карточки заказа: поменять ник или геймпасс, пока заказ не выкуплен. */
+export const CHANGE_NICK_LABEL = "✏️ Поменять ник или геймпасс";
+
+const b = (s: string) => `<b>${s}</b>`;
 
 function stageWord(order: FaqOrder, stage: FaqStage): string {
-  if (order.heldAt && stage === "queue") return "🔎 на проверке у поддержки";
+  if (order.heldAt && stage === "queue") return "🔎 на проверке у менеджера";
   if (stage === "gp") return "⏳ ждём ваш геймпасс";
-  if (stage === "queue") return order.status === "IN_PROGRESS" ? "⚙️ выкупаем геймпасс" : "🕐 в очереди на выкуп";
-  if (stage === "done") return `✅ выкуплен ${order.completedAt ? fmtDateRu(order.completedAt) : ""} — Robux в Pending у Roblox`.replace("  ", " ");
+  if (stage === "queue") return order.status === "IN_PROGRESS" ? "🔧 выкупаем геймпасс" : "🕐 в очереди на выкуп";
+  if (stage === "done") return `✅ выкуплен${order.completedAt ? ` ${fmtDateRu(order.completedAt)}` : ""}, робуксы в Pending`;
   return "";
 }
 
 /** Шапка над вопросами: заказ и этап. Пусто — заказа, о котором стоит говорить, нет. */
-export function faqContextLines(order: FaqOrder | null | undefined, stage: FaqStage, fmt: Fmt): string[] {
+export function faqContextLines(order: FaqOrder | null | undefined, stage: FaqStage): string[] {
   if (!order || stage === "none") return [];
-  const who = isWbCode(order.wbCode) && stage !== "done"
-    ? `🎟 Ваш заказ: ${code(fmt, order.wbCode!)} · ${order.amount} R$`
-    : `🎟 Заказ на ${order.amount} R$${order.robloxUsername ? ` · ник ${code(fmt, order.robloxUsername)}` : ""}`;
-  return [who, `📊 Сейчас: ${b(fmt, stageWord(order, stage))}`];
+  const ref = stage !== "done" && isWbCardCode(order.wbCode)
+    ? ` · код <code>${escapeHtml(order.wbCode)}</code>`
+    : order.robloxUsername ? ` · ник <code>${escapeHtml(order.robloxUsername)}</code>` : "";
+  return [`📦 Заказ на ${order.amount} R$${ref}`, `Сейчас: ${b(stageWord(order, stage))}`];
 }
 
 /** Последняя строка объяснения «Геймпасс и Pending»: куда вернуться. */
-export function stageNextLine(stage: FaqStage, fmt: Fmt): string | null {
-  if (stage === "gp") return "⏳ Ваш заказ ждёт геймпасс — создайте его и пришлите сюда, кнопки ниже.";
-  if (stage === "queue") return "🕐 Ваш заказ в очереди на выкуп — статус в «Мой заказ».";
-  if (stage === "done") return `✅ Ваш заказ выкуплен — проверьте строку ${b(fmt, "Pending Robux")} в Transactions.`;
+export function stageNextLine(stage: FaqStage): string | null {
+  if (stage === "gp") return "⏳ Ваш заказ ждёт геймпасс — продолжить можно кнопкой ниже.";
+  if (stage === "queue") return "🕐 Ваш заказ в очереди на выкуп. Выкупим и сразу напишем сюда.";
+  if (stage === "done") return `✅ Ваш заказ выкуплен — загляните в строку ${b("Pending Robux")}.`;
   return null;
 }
 
 /**
- * Ответ под заказ или `null` — тогда общий текст пункта. Только там, где
+ * Ответ под заказ (HTML) или `null` — тогда общий текст пункта. Только там, где
  * этап меняет смысл ответа: цена (своя цифра), «что делать», «не тот ник»,
- * «бот не видит пасс».
+ * «бот не видит геймпасс».
  */
-export function personalFaqAnswer(key: string, order: FaqOrder | null | undefined, stage: FaqStage, fmt: Fmt, platform: "tg" | "vk"): string | null {
+export function personalFaqAnswer(key: string, order: FaqOrder | null | undefined, stage: FaqStage): string | null {
   if (key === "price" && order && stage === "gp") {
-    const mark = (s: string) => b(fmt, s);
     const what = needsSplit(order.amount)
-      ? `нужны ${neededPassesText(order.amount, mark)}`
-      : `поставьте цену геймпасса ${mark(`${expectedGamepassPrice(order.amount)} R$`)}`;
-    return `Для вашего заказа на ${b(fmt, `${order.amount} R$`)} ${what}.\n\n` +
-      `Roblox забирает 30% комиссии с продажи, поэтому после выкупа на ваш аккаунт придёт ровно ${order.amount}.\n\n` +
-      "⚠️ Managed pricing (региональные цены) — выключен, иначе Roblox сам поменяет цену и выкупить не получится.";
+      ? `нужны ${neededPassesText(order.amount, b)}`
+      : `поставьте цену ${b(`${expectedGamepassPrice(order.amount)} R$`)}`;
+    return `Для вашего заказа на ${b(`${order.amount} R$`)} ${what}.\n\n` +
+      `Roblox забирает себе 30% с продажи, поэтому придёт ровно ${order.amount} R$.\n\n` +
+      `⚠️ Проверьте на странице <b>Sales</b>, что ${b("Managed pricing")} выключен: иначе Roblox поменяет цену сам и выкупить не получится.`;
   }
   if (key === "what_now") {
-    if (stage === "gp") return `Ваш заказ ждёт геймпасс. Откройте ${b(fmt, "📖 Мою инструкцию")} — там все шаги. Создали пасс — пришлите ссылку на него или свой ник Roblox сюда.`;
+    if (stage === "gp") return "Пришлите свой ник в Roblox — проверим аккаунт и скажем, что дальше. Геймпасс можем сделать за вас.";
     if (stage === "queue") return order?.heldAt
-      ? "Заказ на проверке у поддержки — ничего делать не нужно, менеджер напишет сюда."
-      : "Ничего делать не нужно: заказ в очереди на выкуп. Как только выкупим — бот пришлёт уведомление сюда.";
-    if (stage === "done") return "Заказ выкуплен — робуксы уже на вашем аккаунте, в статусе Pending. Проверьте строку Pending Robux в Transactions (кнопка ниже).";
+      ? "Ничего: заказ на проверке у менеджера, он напишет сюда."
+      : "Ничего: заказ в очереди. Выкупим и сразу напишем сюда.";
+    if (stage === "done") return `Ничего: заказ выкуплен, робуксы уже на вашем аккаунте в статусе Pending. Увидеть их можно в строке ${b("Pending Robux")} — кнопка ниже.`;
   }
   if (key === "wrong_gp") {
-    if (stage === "gp") return `Пока пасс не отправлен, просто введите нужный ник: кнопка ${b(fmt, "🔎 Ввести ник Roblox")} ниже — и выберите свой геймпасс.`;
+    if (stage === "gp") return "Заказ ещё не оформлен, поэтому всё просто: пришлите нужный ник — и выберите геймпасс заново.";
     if (stage === "queue") return order?.isDirectOrder
-      ? "Напишите менеджеру — поменяем ник до выкупа."
-      : `Нажмите ${b(fmt, "⚠️ Ошибся с ником? Изменить заказ")} ниже — можно перевыбрать ник и геймпасс, пока заказ не выкуплен.`;
-    if (stage === "done") return "Заказ уже выкуплен — робуксы ушли на ник из заказа. Поменять его после выкупа нельзя.";
+      ? "Напишите нам — поменяем ник, пока заказ не выкуплен."
+      : `Пока заказ не выкуплен, поменять можно и то и другое — кнопка ${b(CHANGE_NICK_LABEL)} ниже.`;
+    if (stage === "done") return "Этот заказ уже выкуплен, робуксы ушли владельцу геймпасса — поменять ник больше нельзя. Если это ошибка, напишите нам.";
   }
-  if (key === "gp_hidden") {
-    const send = "🔗 Прислать ссылку на геймпасс";
-    return "Так бывает, если игра (плейс) закрыта или пасс создан только что — поиск по нику его ещё не видит. Это не ошибка.\n\n" +
-      `Нажмите ${b(fmt, send)} и пришлите ссылку на пасс: откройте его на create.roblox.com или в Roblox и скопируйте адрес страницы. ` +
-      "Главное — пасс в продаже и с нужной ценой.";
+  if (key === GP_HIDDEN_ITEM.key) {
+    return "Так бывает, если игра закрыта или геймпасс создан только что: поиск по нику его ещё не видит. Ничего страшного, открывать игру не нужно.\n\n" +
+      `Нажмите ${b(HAVE_PASS_LABEL)} и пришлите его номер или ссылку. Главное, чтобы он был в продаже и с нужной ценой.`;
   }
   return null;
 }

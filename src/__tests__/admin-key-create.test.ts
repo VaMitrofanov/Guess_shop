@@ -16,6 +16,8 @@ import { readFileSync } from "fs";
 import { join } from "path";
 
 import { keyCreatedNotice, passNeedsHands } from "@/lib/gamepass-key-admin-notify";
+import { passCreatedScreen } from "../../bots/shared/client-notices";
+import { screenPlain } from "../../bots/shared/screen-look";
 import { noticeText, telegramHtmlErrors } from "../../bots/shared/testing/notice";
 
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
@@ -219,20 +221,22 @@ describe("карточка админам «реально ли создалос
 });
 
 describe("что получает покупатель", () => {
-  const notify = read("src/lib/twa-notify.ts");
-  const text = notify.slice(notify.indexOf("notifyGamepassCreatedForBuyer"), notify.indexOf("export async function notifyOrderRejected"));
+  const screen = passCreatedScreen({ code: "ABC1234", nick: "Kid_1", many: false });
 
   it("ему говорят, что делать больше ничего не нужно", () => {
-    expect(text).toContain("ничего не нужно");
-    expect(text).toContain("Сделали за вас");
+    expect(screen.text).toContain("ничего не нужно");
+    expect(screen.text).toContain("Сделали за вас");
   });
 
-  it("называет аккаунт, на котором создан пасс", () => {
-    expect(text).toContain("opts.nick");
+  it("называет аккаунт, на котором создан пасс, и не расписывает цены", () => {
+    expect(screen.text).toContain("Kid_1");
+    expect(screen.text).not.toContain("R$");
+    expect(read("src/lib/twa-notify.ts")).toContain("passCreatedScreen({ code: wbCode, nick: opts.nick, many: opts.prices.length > 1 })");
   });
 
   it("VK получает тот же текст без HTML", () => {
-    expect(text).toContain('replace(/<[^>]+>/g, "")');
+    expect(screenPlain(screen)).not.toMatch(/<[^>]+>/);
+    expect(screenPlain(screen)).toContain("Сделали за вас");
   });
 });
 

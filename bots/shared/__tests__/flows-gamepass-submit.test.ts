@@ -32,23 +32,21 @@ jest.mock("../gamepass-autocreate-flag", () => ({ gamepassAutocreateEnabled: () 
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import {
-  commitGamepassOrder,
-  commitResultScreen,
-  gamepassAcceptedScreen,
-  submitGamepass,
-  type GamepassSubmitChannel,
-} from "../flows/gamepass-submit";
-import { flowPlainText, type FlowScreen } from "../flows/screen";
+import { commitResultScreen, gamepassAcceptedScreen } from "../flows/gamepass-answers";
+import { commitGamepassOrder, submitGamepass, type GamepassSubmitChannel } from "../flows/gamepass-submit";
+import type { FlowScreen } from "../flows/screen";
 import { targetsToCreate } from "../gamepass-plan";
 import { QUEST } from "../gamepass-quest";
 import type { StoredQuestPlan } from "../quest-steps";
 import { getGamepassDetails } from "../roblox";
+import { screenHtml, screenPlain } from "../screen-look";
 import { sendAdminNotice } from "../admin-notice";
 import { noticeText } from "../testing/notice";
 import { recordOrderMove } from "../order-status";
 import { auditGamepassSubmitted } from "../order-audit";
 
+/** Экран словами, как его читает клиент ВК; пробел в тысячах обычный. */
+const said = (screen: FlowScreen): string => screenPlain(screen).replace(/\u00a0/g, " ");
 const detailsMock = getGamepassDetails as jest.Mock;
 const moveMock = recordOrderMove as jest.Mock;
 
@@ -200,7 +198,7 @@ describe("транзакция приёма пасса", () => {
     });
     const r = await commitGamepassOrder(f.db, { ...BASE, passId: "999" });
     expect(r).toEqual({ kind: "exists", completed: true });
-    expect(flowPlainText(commitResultScreen(r as never).text)).toContain("уже выполнен");
+    expect(said(commitResultScreen(r as never))).toContain("уже выполнен");
   });
 
   it("разбивка не сходится — откат, частей нет", async () => {
@@ -239,23 +237,37 @@ describe("транзакция приёма пасса", () => {
 });
 
 describe("экраны ответа", () => {
-  it("принят: создатель, цена, код; заморожен — без «просто ждите»", () => {
-    const ok = flowPlainText(gamepassAcceptedScreen({ wbCode: "ABC1234", creator: "Kid", prices: [715], held: null }).text);
-    expect(ok).toContain("👤 Создатель: Kid");
-    expect(ok).toContain("Ваш геймпасс принят");
-    expect(ok).toContain("Цена: 715 R$");
-    const set = flowPlainText(gamepassAcceptedScreen({ wbCode: "ABC1234", creator: "Kid", prices: [2143, 715], held: null }).text);
-    expect(set).toContain("Ваши геймпассы приняты");
-    expect(set).toContain("Цены: 2143 R$ + 715 R$");
-    expect(ok).toContain("Код ВБ: ABC1234");
+  const accepted = { wbCode: "ABC1234", amount: 2000, creator: "Kid", parts: 1, held: null };
+
+  it("принят: сумма, аккаунт, код и «дальше делаем мы» — без цен и состава набора", () => {
+    const ok = said(gamepassAcceptedScreen({ ...accepted, amount: 500 }));
+    expect(ok).toContain("Геймпасс принят!");
+    expect(ok).toContain("500 R$ для Kid");
+    expect(ok).toContain("Код ABC1234");
+    expect(ok).toContain("Пока не меняйте цену геймпасса");
     expect(ok).not.toContain("<");
-    const held = gamepassAcceptedScreen({ wbCode: "ABC1234", creator: "Kid", prices: [715], held: "плохой отзыв" });
-    expect(held.text).not.toContain("просто ждите");
+    const set = said(gamepassAcceptedScreen({ ...accepted, parts: 2 }));
+    expect(set).toContain("Геймпассы приняты!");
+    // Владелец, 14.12.2026: «приняли, создали, выкупили» — каждый пасс не расписываем.
+    expect(set).not.toMatch(/2 ?143|715/);
+  });
+
+  it("заморожен: пасс у нас, выкуп ждёт проверки — «в очереди» не обещаем", () => {
+    const held = said(gamepassAcceptedScreen({ ...accepted, held: "плохой отзыв" }));
+    expect(held).toContain("Геймпасс получили и сохранили");
+    expect(held).toContain("менеджер проверяет");
+    expect(held).not.toContain("в очереди");
+  });
+
+  it("внутренний код прямого заказа клиенту не показываем", () => {
+    for (const held of [null, "ручная заморозка"]) {
+      expect(screenHtml(gamepassAcceptedScreen({ ...accepted, wbCode: "DIR-12345678", held }))).not.toContain("DIR-");
+    }
   });
 
   it("код чужой — на «вы» и с помощью", () => {
     const s = commitResultScreen({ kind: "claimed" });
-    expect(s.text).toContain("Если уверены");
+    expect(said(s)).toContain("Если карта ваша, напишите нам");
     expect(s.support).toBeDefined();
   });
 });
@@ -293,7 +305,7 @@ describe("сценарий: проверка пасса", () => {
     const parts = [{ gamepassId: "555", amount: 1500, price: 2143 }, { gamepassId: "556", amount: 500, price: 715 }] as never;
     await submitGamepass(f.db, ch, { ...INPUT, parts });
     await new Promise((r) => setImmediate(r));
-    expect(flowPlainText(shown[0].text)).toContain("ровно 2143 R$");
+    expect(said(shown[0])).toContain("ровно 2143 R$");
     const notice = (sendAdminNotice as jest.Mock).mock.calls[0];
     expect(notice[0]).toMatchObject({ marker: "action", title: "пасс принят без проверки цены" });
     expect(noticeText(notice)).toContain("ВК");
@@ -308,7 +320,7 @@ describe("сценарий: проверка пасса", () => {
     const { ch, shown, log, quest } = channel();
     await submitGamepass(f.db, ch, INPUT);
     expect(log).toEqual(["owner:Kid"]);
-    expect(flowPlainText(shown[0].text)).toContain("закрывает 1000 из 2000 R$");
+    expect(said(shown[0])).toMatch(/1 000 R\$.*2 000/);
     expect(quest()?.owned).toMatchObject([{ gamepassId: "555", price: 1429, sent: true }]);
     expect(f.writes).toEqual([]);
   });
@@ -326,7 +338,7 @@ describe("сценарий: проверка пасса", () => {
     await submitGamepass(f.db, ch, { ...INPUT, passId: "556" });
     expect(f.orders).toMatchObject([{ status: "PENDING", amount: 2000 }]);
     expect(f.parts.map((p) => [p.gamepassId, p.amount])).toEqual(saved);
-    expect(flowPlainText(shown.at(-1)!.text)).toContain("Ваши геймпассы приняты");
+    expect(said(shown.at(-1)!)).toContain("Геймпассы приняты");
     expect(log.slice(-2)).toEqual(["clear", "after"]);
   });
 
@@ -346,10 +358,11 @@ describe("сценарий: проверка пасса", () => {
     const f = fakeDb({ codes: [FREE_CODE] });
     const { ch, shown, log, quest } = channel();
     await submitGamepass(f.db, ch, INPUT);
-    const text = flowPlainText(shown[0].text);
-    expect(text).toContain("Геймпасс за 2858 R$ слишком крупный");
-    expect(text).toContain("этому поставьте цену 2143 R$");
-    expect(text).toContain("создайте ещё один — за 715 R$");
+    const text = said(shown[0]);
+    expect(text).toContain("Нужны два геймпасса вместо одного");
+    expect(text).toContain("С одного выкупаем до 1 500 R$");
+    expect(text).toContain("У этого поменяйте цену на 2143 R$");
+    expect(text).toContain("Создайте ещё один — за 715 R$");
     expect(text).toContain("Подойдут и два по 1429 R$");
     expect(shown[0].rows?.flat().map((b) => b.id)).toContain(QUEST.key);
     // Кнопке ключа нужен аккаунт и набор — владелец присланного пасса.
@@ -364,8 +377,8 @@ describe("сценарий: проверка пасса", () => {
     const f = fakeDb({ codes: [FREE_CODE] });
     const { ch, shown, log } = channel();
     await submitGamepass(f.db, ch, INPUT);
-    expect(flowPlainText(shown[0].text)).toContain("Пришлите ссылку ещё раз через пару минут");
-    expect(flowPlainText(shown[0].text)).toContain("за 2143 R$ и за 715 R$");
+    expect(said(shown[0])).toContain("Пришлите ссылку ещё раз через пару минут");
+    expect(said(shown[0])).toContain("за 2143 R$ и за 715 R$");
     expect(f.writes).toEqual([]);
     expect(sendAdminNotice).not.toHaveBeenCalled();
     expect(log).toEqual([]);
@@ -381,7 +394,7 @@ describe("сценарий: проверка пасса", () => {
     const before = f.writes.length;
     for (const passId of ["555", "556"]) {
       await submitGamepass(f.db, ch, { ...INPUT, passId });
-      expect(flowPlainText(shown.at(-1)!.text)).toContain("уже принят");
+      expect(said(shown.at(-1)!)).toContain("уже принят");
     }
     expect(detailsMock).not.toHaveBeenCalled();
     expect(f.writes).toHaveLength(before);
@@ -421,8 +434,8 @@ describe("те же слова про продажу пасса: боты, ча�
       checking: async () => async (s) => { shown.push(s); }, quest: () => undefined, rememberPlan: () => undefined,
       searchOwner: async () => undefined, buyerHtml: "tg", clearStep: () => undefined, afterAccepted: async () => undefined,
     }, { wbCode: "ABC1234", denomination: 500, passId: "555" });
-    const text = flowPlainText(shown[0].text);
-    expect(text).toContain("«Sales» → включите «Item for sale»");
+    const text = said(shown[0]);
+    expect(text).toMatch(/→ Sales\n.*Включите Item for sale, впишите цену 715 R\$ и нажмите Save Changes/);
     expect(text).not.toContain("On Sale");
     const guide = read("src/app/guide/guide-steps.tsx");
     expect(guide).toContain("<b>Sales</b> → <b>Item for sale</b>");

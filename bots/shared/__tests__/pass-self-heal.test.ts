@@ -12,7 +12,9 @@ jest.mock("../roblox-api-key-store", () => ({
   loadRobloxApiKey: async () => null,
 }));
 
-import { healPassByKey, passBrokenText } from "../pass-self-heal";
+import { passBrokenScreen } from "../client-notices";
+import { healPassByKey } from "../pass-self-heal";
+import { plainText } from "../screen-look";
 
 const noWait = { sleep: async () => undefined };
 const db = (universeId: string | null) => ({
@@ -56,9 +58,11 @@ describe("чиним сами", () => {
 
   it("текст клиенту без ключа: без сроков, без номеров заказа", () => {
     details.mockResolvedValue({ id: "1", name: "P", price: 1429, creatorId: 1, isActive: true });
-    expect(passBrokenText("price", { price: 1429, was: 1000 })).toMatch(/сейчас 1\s000 R\$, а нужна <b>1\s429 R\$<\/b>/u);
-    const broken = passBrokenText("off_sale", { price: 1429 });
-    expect(broken).toContain("включите продажу");
+    const price = plainText(passBrokenScreen({ kind: "price", code: "ABC1234", price: 1429, was: 1000 }).text);
+    expect(price).toMatch(/Сейчас 1\s000 R\$, а для заказа нужно 1\s429 R\$/u);
+    const broken = plainText(passBrokenScreen({ kind: "off_sale", code: "ABC1234", price: 1429 }).text);
+    expect(broken).toContain("Включите Item for sale");
+    expect(broken).toContain("увидим сами");
     expect(broken).not.toMatch(/дн|час|сутк/);
   });
 });

@@ -1,6 +1,5 @@
-import { KEY_FORM_URL } from "../key-steps";
-import { existsSync } from "fs";
-import { join } from "path";
+import { KEY_FORM_URL, KEY_SHORT_URL } from "../key-steps";
+import { screenHtml, screenPlain } from "../screen-look";
 export {};
 
 /**
@@ -16,11 +15,14 @@ export {};
  *   • **Дверь ключа не рисуется, когда метод выключен флагом.**
  *   • **Ветка ключа называет ПРАВИЛЬНЫЙ пункт Roblox.** `legacy-game-passes`
  *     стоит соседней строкой и не работает вовсе — час отладки 06.09.2026.
+ *   • **Сверху — что делать, а не как устроено** (владелец, 27.12.2026: «огромное,
+ *     бездушное, техническое»). Названия прав и кнопок Roblox — в цитате.
  */
 
 import { createTargetsFor, planFromOwned, targetsToCreate, type OwnedPass } from "../gamepass-plan";
 import {
   QUEST,
+  keyManualScreen,
   plainText,
   questForkScreen,
   questKeyScreen,
@@ -38,6 +40,8 @@ const pass = (id: string, price: number, name = `Pass ${price}`): OwnedPass => (
 });
 
 const screenButtons = (screen: QuestScreen) => screen.rows.flat();
+/** Текст экрана целиком — с подробностями в цитатах; пробел в тысячах обычный. */
+const whole = (screen: QuestScreen) => screenHtml(screen).replace(/\u00a0/g, " ");
 
 /** Лимиты VK — потолок для КАЖДОГО экрана: он самый тесный из двух ботов. */
 function expectFitsVk(screen: QuestScreen): void {
@@ -52,10 +56,10 @@ describe("экран результата", () => {
     const screen = questResultScreen({ amount: 500, nick: "Nick", plan, keyEnabled: true, wbCode: "ABC1234" });
 
     expect(plan.kind).toBe("ready");
-    expect(screen.text).toContain("Создавать ничего не нужно");
-    expect(screen.text).toContain("Итого на руки");
-    expect(screen.text).toContain("Это ваш аккаунт?");
-    expect(screen.text).not.toContain("ЧТО НУЖНО СДЕЛАТЬ");
+    expect(screen.text).toContain("создавать ничего не нужно");
+    expect(screen.text).toContain("на руки придёт <b>500 R$</b>");
+    expect(screen.text).toMatch(/Аккаунт <b>Nick<\/b>.* ваш\?/);
+    expect(screen.text).not.toMatch(/сделаем|Нужен/);
     expect(screenButtons(screen).map((b) => b.id)).toContain(QUEST.confirm);
     expectFitsVk(screen);
   });
@@ -65,14 +69,12 @@ describe("экран результата", () => {
     const screen = questResultScreen({ amount: 1000, nick: "Nick", plan, keyEnabled: true, wbCode: "ABC1234", gamesVisibility: "ok" });
 
     expect(plan.kind).toBe("empty");
-    expect(screen.text).toContain("Проверили аккаунт Nick");
-    expect(screen.text.replace(/\u00a0/g, " ")).toContain("Нужен геймпасс на 1 000 R$");
-    expect(screen.text).toContain("Геймпассов в продаже нет");
-    // Ключ — одна дверь: шаги прямо здесь, кнопки «сделайте за меня» нет.
-    expect(screen.text).toContain("Пришлите ключ из Roblox");
-    expect(screen.text).toContain("game-pass:write");
-    expect(screen.text).toContain("universe:write");
-    // Список найденного не рисуется вовсе: находить было нечего.
+    expect(screen.text).toContain("Нашли аккаунт Nick");
+    expect(whole(screen)).toContain("Геймпасса на <b>1 000 R$</b> пока нет — сделаем за вас. Нужен только ключ из Roblox.");
+    // Ключ — одна дверь: форма прямо здесь, кнопки «сделайте за меня» нет.
+    expect(screen.rows[0][0].url).toBe(KEY_FORM_URL);
+    expect(screen.picture).toBe("keySteps");
+    // Списка найденного нет: находить было нечего.
     expect(screen.text).not.toContain("Берём ваш геймпасс");
     const ids = screenButtons(screen).map((b) => b.id);
     expect(ids).not.toContain(QUEST.confirm);
@@ -87,47 +89,45 @@ describe("экран результата", () => {
     const screen = questResultScreen({ amount: 2000, nick: "Nick", plan, keyEnabled: true, wbCode: "ABC1234", owned: [pass("1", 2143)] });
 
     expect(plan.kind).toBe("build");
-    expect(screen.text.replace(/\u00a0/g, " ")).toContain("(2 143 R$) — на весь заказ не хватит");
-    expect(screen.text.replace(/\u00a0/g, " ")).toContain("Закрыто <b>1 500 R$</b> из 2 000 — не хватает ещё одного геймпасса, за <b>715 R$</b>");
-    expect(screen.text).toContain("Сделаем его сами");
-    expect(screen.text).toContain("Уже есть геймпасс за 715 R$? Пришлите его ссылку или номер.");
-    expect(screen.text.replace(/\u00a0/g, " ")).not.toMatch(/2 ?858/);
+    expect(whole(screen)).toContain("Ваш геймпасс закрывает <b>1 500 R$</b> из 2 000. Не хватает ещё одного, за <b>715 R$</b> — сделаем его за вас.");
+    expect(screen.text).toContain("Геймпасс за 715 R$ уже есть? Пришлите ссылку или номер.");
+    expect(whole(screen)).not.toMatch(/2 ?858/);
     expectFitsVk(screen);
   });
 
   test("без ключа (флаг выключен) — по-старому: недостающее задачей и выбор способа", () => {
     const plan = planFromOwned(2000, [pass("1", 2143)]);
     const screen = questResultScreen({ amount: 2000, nick: "Nick", plan, keyEnabled: false, wbCode: "ABC1234" });
-    expect(screen.text).toContain("нужен ещё один");
-    expect(screen.text).toContain("ЧТО НУЖНО СДЕЛАТЬ");
+    expect(whole(screen)).toContain("Нужен ещё один геймпасс за <b>715 R$</b> — с него придёт 500 R$");
+    expect(whole(screen)).not.toMatch(/ключ/i);
     expect(screenButtons(screen).map((b) => b.id)).toContain(QUEST.fork);
     expectFitsVk(screen);
   });
 
-  test("карточка говорит, что проверили сами: год аккаунта, игры, аватар над текстом", () => {
+  test("карточка говорит, что проверили сами: год аккаунта, что в продаже, аватар над текстом", () => {
     const plan = planFromOwned(1000, [pass("1", 100), pass("2", 25)]);
     const screen = questResultScreen({
       amount: 1000, nick: "Player_2014", plan, keyEnabled: true, wbCode: "ABC1234", gamesVisibility: "ok",
       owned: [pass("1", 100), pass("2", 25)],
       account: { created: "2021-05-01T00:00:00Z", avatarUrl: "https://tr.rbxcdn.com/a.png", gamesCount: 3 },
     });
-    expect(screen.text).toContain("Аккаунт найден, создан в 2021");
-    expect(screen.text).toContain("Игр на аккаунте: 3");
-    expect(screen.text).toContain("Геймпассы в продаже: 2 (100 и 25 R$) — по цене не подходят");
+    expect(screen.text).toContain("<b>Нашли аккаунт Player_2014</b>, создан в 2021 году");
+    expect(whole(screen)).toContain("В продаже есть геймпассы за 100 и 25 R$, а нужен на <b>1 000 R$</b>. Сделаем за вас.");
     expect(screen.previewUrl).toBe("https://tr.rbxcdn.com/a.png");
   });
 
   test("скрытые игры — не помеха, нет игры — создадим сами", () => {
     const hidden = questResultScreen({ amount: 1000, nick: "N", plan: planFromOwned(1000, []), keyEnabled: true, wbCode: "A", gamesVisibility: "hidden" });
-    expect(hidden.text).toContain("Игры скрыты настройками Roblox — это не помеха");
-    expect(hidden.text).not.toContain("Геймпассов в продаже нет");
+    expect(hidden.text).toContain("Игры скрыты настройками Roblox, это не помеха");
+    expect(hidden.text).not.toContain("пока нет");
     const none = questResultScreen({ amount: 1000, nick: "N", plan: planFromOwned(1000, []), keyEnabled: true, wbCode: "A", gamesVisibility: "none" });
-    expect(none.text).toContain("Игры пока нет");
+    expect(none.text).toContain("Игры и геймпасса на");
+    expect(none.text).toContain("Сделаем всё за вас");
   });
 
   test("ключ от аккаунта уже у нас — без кнопки «создать», бот делает сам", () => {
     const screen = questResultScreen({ amount: 1000, nick: "N", plan: planFromOwned(1000, []), keyEnabled: true, wbCode: "A", storedKey: true });
-    expect(screen.text).toContain("Ключ от этого аккаунта уже у нас");
+    expect(screen.text).toContain("Ключ от аккаунта <b>N</b> уже у нас");
     expect(screenButtons(screen).map((b) => b.id)).not.toContain(QUEST.keyStored);
     expectFitsVk(screen);
   });
@@ -159,9 +159,9 @@ describe("экран результата", () => {
     const screen = questResultScreen({ amount: 2000, nick: "Nick", plan, keyEnabled: true, wbCode: "ABC1234" });
 
     expect(plan.kind === "ready" || plan.kind === "assembled").toBe(true);
-    expect(screen.text).toContain("Заказ соберём так");
-    expect(screen.text).toContain("1.");
-    expect(screen.text).toContain("2.");
+    expect(whole(screen)).toContain("Заказ на <b>2 000 R$</b> соберём из ваших геймпассов:");
+    expect(whole(screen)).toContain("1. «Pass 2143» за 2 143 R$ → <b>1 500 R$</b> на руки");
+    expect(whole(screen)).toContain("2. «Pass 715» за 715 R$ → <b>500 R$</b> на руки");
     expectFitsVk(screen);
   });
 });
@@ -175,15 +175,16 @@ describe("экран выбора способа", () => {
     expect(ids).toContain("url");        // инструкция
     expect(ids).toContain(QUEST.key);    // сделаем за вас
     expect(ids).toContain(QUEST.passid); // уже есть
-    expect(screen.text).toContain("тремя способами");
+    // Ключ — первым (владелец, 25.12.2026).
+    expect(ids[0]).toBe(QUEST.key);
     expectFitsVk(screen);
   });
 
   test("выключенный флаг убирает и кнопку, и обещание в тексте", () => {
     const screen = questForkScreen({ targets, keyEnabled: false, wbCode: "ABC1234", nick: "Nick" });
     expect(screenButtons(screen).map((b) => b.id)).not.toContain(QUEST.key);
-    expect(screen.text).toContain("двумя способами");
-    expect(screen.text).not.toContain("Сделайте за меня");
+    expect(screen.text).toContain("Сделаю сам");
+    expect(screen.text).not.toMatch(/Сделайте за меня|зелёную/);
     expectFitsVk(screen);
   });
 
@@ -195,7 +196,7 @@ describe("экран выбора способа", () => {
     expect(ids[0]).toBe(QUEST.keyStored);
     // Второй кнопки «пришли ключ» при этом нет — он уже прислан.
     expect(ids).not.toContain(QUEST.key);
-    expect(screen.text).toContain("ключ уже привязан");
+    expect(screen.text).toContain("ключ уже у нас");
     expectFitsVk(screen);
   });
 
@@ -208,31 +209,33 @@ describe("экран выбора способа", () => {
 });
 
 describe("ветка ключа", () => {
-  const screen = questKeyScreen({ targets: [{ price: 1429, amount: 1000 }], wbCode: "ABC1234", nick: "Nick" });
+  const screen = questKeyScreen({ targets: [{ price: 1429, amount: 1000 }] });
 
   test("первой — форма с готовыми правами, руками — запасной путь", () => {
-    expect(screen.rows[0][0].url).toBe(KEY_FORM_URL);
-    expect(screen.text).toContain("Права уже стоят");
-    expect(screen.text).toContain("game-pass:write");
-    expect(screen.text).toContain("universe:write");
-    expect(screen.text).toContain("Форма не открылась");
-    expect(screen.text).not.toContain("Select API System");
+    expect(screen.rows[0][0]).toMatchObject({ url: KEY_FORM_URL, tone: "positive" });
+    expect(screenButtons(screen).map((b) => b.id)).toContain(QUEST.keyAlbum);
+    expect(whole(screen)).toContain("ключ делается и в приложении Roblox");
+    expect(whole(screen)).not.toContain("Select API System");
   });
 
-  test("обещает то, что метод действительно делает: сумму и «в продаже», без состава набора", () => {
-    expect(screen.text.replace(/\u00a0/g, " ")).toContain("1 000 R$");
-    expect(screen.text).toContain("в продажу");
-    expect(screen.text).not.toContain("1429");
+  test("сверху — одно действие словами, без названий прав Roblox", () => {
+    expect(screen.text).not.toMatch(/write|universe|API|scope/i);
+    expect(plainText(screen.text).length).toBeLessThan(420);
+    expect(screen.picture).toBe("keySteps");
+  });
+
+  test("обещает сумму, а состав набора не расписывает", () => {
+    expect(whole(screen)).toContain("1 000 R$");
+    expect(whole(screen)).not.toContain("1429");
   });
 
   test("говорит, что пароль Roblox не нужен, и не просит удалять сообщение с ключом", () => {
-    expect(screen.text).toContain("мы его не видим и никогда не спросим");
-    expect(screen.text).toContain("войти в аккаунт с ним нельзя");
-    expect(screen.text).not.toMatch(/удалим|удалите/);
+    expect(whole(screen)).toContain("Только на сайте Roblox, мы его не видим и не спросим");
+    expect(whole(screen)).not.toMatch(/удалим|удалите/);
   });
 
   test("про хранение ключа сказано честно: храним, чтобы поправить пасс", () => {
-    expect(screen.text).toContain("Ключ храним зашифрованным");
+    expect(whole(screen)).toMatch(/храним/i);
   });
 
   test("влезает в клавиатуру VK", () => expectFitsVk(screen));
@@ -249,18 +252,18 @@ describe("ветка ключа", () => {
     expect(KEY_FORM_URL.length).toBeLessThanOrEqual(256); // предел `copy_text`
     const vk = withoutCopyButtons(screen);
     expect(vk.rows.flat().some((b) => b.copy)).toBe(false);
-    expect(vk.text).toContain(`Ссылка для своего браузера:\n${KEY_FORM_URL}`);
-    expect(plainText(vk.text).length).toBeLessThanOrEqual(4096);
+    // В тексте — короткий адрес на нашем сайте: он ведёт на ту же форму (`src/app/key/route.ts`).
+    expect(screenPlain(vk)).toContain(KEY_SHORT_URL);
+    expect(screenPlain(vk).length).toBeLessThanOrEqual(4096);
   });
 
   test("безопасность — фактами: не пишем, что у нас ничего не остаётся", () => {
-    expect(screen.text).toContain("Форма — на сайте самого Roblox");
-    expect(screen.text).toContain("Потратить робуксы, купить что-то или войти в аккаунт с ним нельзя");
-    expect(screen.text).not.toMatch(/не хран|не оста[её]тся/i);
+    expect(whole(screen)).toMatch(/потратить робуксы|войти в аккаунт/i);
+    expect(whole(screen)).not.toMatch(/не хран|не оста[её]тся/i);
   });
 
-  test("кнопка с картинками открывает ветку ключа, а не начало проверки", () => {
-    const url = screenButtons(screen).find((b) => b.label.includes("с картинками"))?.url ?? "";
+  test("шаги руками на сайте открывают ветку ключа, а не начало проверки", () => {
+    const url = screenButtons(keyManualScreen({ wbCode: "ABC1234", nick: "Nick" })).find((b) => b.label.includes("на сайте"))?.url ?? "";
     expect(url).toContain("stage=key");
     expect(url).not.toContain("#");
     expect(url).toContain("code=ABC1234");
@@ -287,10 +290,10 @@ describe("plainText", () => {
     const screens = [
       questResultScreen({ amount: 1000, nick: "N", plan: planFromOwned(1000, []), keyEnabled: true, wbCode: "ABC1234" }),
       questForkScreen({ targets: [{ price: 1429, amount: 1000 }], keyEnabled: true, wbCode: "ABC1234" }),
-      questKeyScreen({ targets: [{ price: 1429, amount: 1000 }], wbCode: "ABC1234" }),
+      questKeyScreen({ targets: [{ price: 1429, amount: 1000 }] }),
       questNoAccountScreen({ nick: "N", wbCode: "ABC1234" }),
     ];
-    for (const screen of screens) expect(plainText(screen.text)).not.toMatch(/<\/?[a-z]/i);
+    for (const screen of screens) expect(screenPlain(screen)).not.toMatch(/<\/?[a-z]/i);
   });
 });
 
@@ -324,7 +327,7 @@ describe("что создаём по ключу", () => {
 });
 
 describe("права ключа галочками", () => {
-  const { keyRightsLines, questKeyFailScreen, KEY_RIGHTS_PICTURE } = jest.requireActual("../gamepass-quest") as typeof import("../gamepass-quest");
+  const { keyRightsLines, questKeyFailScreen } = jest.requireActual("../gamepass-quest") as typeof import("../gamepass-quest");
   const { keyCreateVerdict } = jest.requireActual("../gamepass-create-messages") as typeof import("../gamepass-create-messages");
 
   test("соседнее право с точкой — ✗ и что стоит вместо нужного", () => {
@@ -338,13 +341,13 @@ describe("права ключа галочками", () => {
     expect(keyRightsLines(undefined)).toEqual([]);
   });
 
-  test("экран отказа: галочки, схема прав, «Поправил — проверить» сохранённым ключом", () => {
+  test("экран отказа: сверху — новый ключ по форме, галочки — в цитате, «Поправил — проверить» сохранённым ключом", () => {
     const verdict = { ...keyCreateVerdict("scope_wrong_universe"), saved: true };
-    const screen = questKeyFailScreen({ verdict, wbCode: "ABC1234", nick: "N", scopes: ["game-pass:write", "legacy-universes:write"] });
-    expect(screen.text).toContain("✗ <code>universe:write</code>");
-    expect(screen.previewUrl).toBe(KEY_RIGHTS_PICTURE);
-    // Картинку Telegram берёт по ссылке: файла нет — превью молча пропадёт.
-    expect(existsSync(join(__dirname, "../../../public", new URL(KEY_RIGHTS_PICTURE).pathname))).toBe(true);
+    const screen = questKeyFailScreen({ verdict, wbCode: "ABC1234", scopes: ["game-pass:write", "legacy-universes:write"] });
+    expect(screen.text).toContain("не хватает одной галочки");
+    expect(screen.text).not.toContain("<code>");
+    expect(whole(screen)).toContain("✗ <code>universe:write</code>");
+    expect(screen.rows[0][0].url).toBe(KEY_FORM_URL);
     expect(screen.rows.flat().map((b) => b.label)).toContain("🔄 Поправил — проверить");
   });
 });

@@ -21,6 +21,8 @@
 
 import type { PrismaClient } from "@prisma/client";
 import { expectedGamepassPrice, neededPassesText, needsSplit } from "./gamepass-plan";
+import { HAVE_PASS_LABEL, QUEST, guideUrlFor } from "./gamepass-quest";
+import { buttonStyle } from "./screen-look";
 import { copyButton } from "./tg-flair";
 
 export type OrderPinStage = "wait" | "queue" | "done";
@@ -83,8 +85,8 @@ export function orderPinText(opts: {
 export function orderPinMarkupTg(stage: OrderPinStage, code: string): { inline_keyboard: Array<Array<Record<string, string>>> } {
   if (stage === "wait") {
     return { inline_keyboard: [
-      [{ text: "🔗 Прислать ссылку на геймпасс", callback_data: "send_gp_link" }],
-      [{ text: "📖 Моя инструкция", url: `https://robloxbank.ru/guide?source=wb&skip=1&code=${encodeURIComponent(code)}` }],
+      [{ text: "🔎 Ввести ник Roblox", callback_data: QUEST.nick, ...buttonStyle("positive") }],
+      [{ text: HAVE_PASS_LABEL, callback_data: QUEST.passid }, { text: "📖 Инструкция", url: guideUrlFor(code) }],
     ] };
   }
   if (stage === "queue") return { inline_keyboard: [[copyButton("📋 Код заказа", code) as never, { text: "📊 Мой заказ", callback_data: "refresh_status" }]] };

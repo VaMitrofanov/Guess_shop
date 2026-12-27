@@ -1,5 +1,6 @@
-import { numbersIn, readPendingFromText, pendingVerdict, pendingCheckNote, pendingOkReplyText, isWrongPage, wrongPageReplyText } from "../pending-ocr";
+import { numbersIn, readPendingFromText, pendingVerdict, pendingCheckNote, isWrongPage, wrongPageScreen } from "../pending-ocr";
 import { intakeNeedsScreenshot, isPendingScreenshotContext, ROBUX_LOW_PENDING_RETRY_CONTEXT } from "../robux-eta";
+import { screenPlain } from "../screen-look";
 
 describe("числа в строке", () => {
   it.each([
@@ -62,10 +63,9 @@ describe("разбор текста Transactions", () => {
 });
 
 describe("тексты", () => {
-  it("заметка менеджеру и ответ покупателю", () => {
+  it("заметка менеджеру", () => {
     expect(pendingCheckNote({ labelFound: true, pending: 1000, nickSeen: true }, "ok", 1000)).toContain("✅ в Pending 1000");
     expect(pendingCheckNote({ labelFound: true, pending: 0, nickSeen: false }, "low", 500)).toContain("НЕ найден");
-    expect(pendingOkReplyText(1000)).toContain("Pending Robux — 1000");
   });
 });
 
@@ -76,7 +76,7 @@ describe("не та страница (EP8VZDU прислал магазин ро
     expect(isWrongPage(check)).toBe(true);
     const blurred = { labelFound: true, pending: null, nickSeen: null };
     expect(isWrongPage({ verdict: "unreadable", read: blurred, note: "" })).toBe(false);
-    expect(wrongPageReplyText("plain")).toContain("roblox.com/transactions");
+    expect(screenPlain(wrongPageScreen())).toContain("roblox.com/transactions");
   });
 
   it("второй скрин тоже требует фото и идёт через автопроверку", () => {

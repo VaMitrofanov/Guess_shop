@@ -135,3 +135,12 @@ test("does not compensate benefits when provider Init succeeded but DB persisten
   expect(mockRevert).not.toHaveBeenCalled();
   consoleSpy.mockRestore();
 });
+
+test("перевод уже выбран — бот узнаёт об этом и предложит показать реквизиты, а не те же кнопки по кругу", async () => {
+  const chosen = canonicalResult();
+  mockCreateCanonical.mockResolvedValue({ ...chosen, attempt: { ...chosen.attempt, provider: "MANUAL_TRANSFER" } });
+  const response = await POST(request());
+  expect(response.status).toBe(409);
+  expect(await response.json()).toMatchObject({ code: "MANUAL_CHOSEN" });
+  expect(mockInit).not.toHaveBeenCalled();
+});

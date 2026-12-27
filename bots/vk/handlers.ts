@@ -12,11 +12,11 @@
 import type { MessageContext } from "vk-io";
 import { handleContactPayloadVk, offerInBotVk } from "./order-contacts-vk";
 import { orderPinText, recordOrderPin } from "../shared/order-pin";
-import { db, getCustomerStatus, getGreeting, getIdleGreeting } from "../shared/db";
-import { orderCode, sendAdminOrderCard, sendAdminReviewCard, sendAdminPaymentCard, notifySupportShown, DIRECT_PACKS, directPrice, customRate, BONUS_MIN_PACK, CUSTOM_MIN, CUSTOM_MAX, ROBLOX_NICK_RE } from "../shared/admin";
+import { db, getCustomerStatus } from "../shared/db";
+import { orderCode, sendAdminOrderCard, sendAdminReviewCard, sendAdminPaymentCard, notifySupportShown, DIRECT_PACKS, directPrice, BONUS_MIN_PACK, CUSTOM_MIN, CUSTOM_MAX, ROBLOX_NICK_RE } from "../shared/admin";
 import { sendAdminNotice } from "../shared/admin-notice";
 import { codeActivatedNotice, directCancelledNotice, intentCancelledNotice, intentNotice, reviewByHandNotice } from "../shared/order-notices";
-import { vkGetName, vkSend, vkSendPhoto, stripHtml, tgSend, escapeHtml } from "../shared/notify";
+import { vkGetName, vkSend, stripHtml, tgSend, escapeHtml } from "../shared/notify";
 import { getState, setState, clearState, getQuestPlan, setQuestPlan, clearQuestPlan, heldGameKeys, keyOwnerSwitch, keyAsks } from "./session";
 import { STEP_SCREENSHOT_TEXT, keyStepForAi, keyWaitOffersStoredRetry, keyWaitRepromptText, textStepForAi, type TextStep } from "../shared/key-wait";
 import {
@@ -36,7 +36,9 @@ import {
 } from "./support-pause";
 import { Keyboard } from "vk-io";
 import { getGamepassDetails, getGamepassProductInfo, keyOwnerName } from "../shared/roblox";
-import { vkUploadMessagePhotos } from "../shared/vk-photo";
+import { vkUploadMessagePhoto, vkUploadMessagePhotos } from "../shared/vk-photo";
+import { screenPlain, type ScreenPicture } from "../shared/screen-look";
+import { screenPictureBytes } from "../shared/screen-pictures";
 import { ownedFromSearch, searchGamepassesByNick, type GamepassSearchOutcome } from "../shared/gamepass-search";
 import { parseExperienceRef, type GamesVisibility } from "../shared/roblox-owned-games";
 import {
@@ -86,27 +88,37 @@ import { classifyBuyerInput, errText, recordBuyerDeadEnd, type BuyerStepClient }
 
 /** Узкие представления `db` для шага геймпасса — без `any`. */
 const stepDb = db as unknown as BuyerStepClient;
-import { REVOKED_CODE_REFUSAL, isRevokedCode } from "../shared/wb-code-revocation";
-import { corridorHoldText, createCorridorOverride, findUnfinishedCorridorOrder, type CorridorGuardClient } from "../shared/corridor-guard";
+import { isRevokedCode } from "../shared/wb-code-revocation";
+import { createCorridorOverride, findUnfinishedCorridorOrder, type CorridorGuardClient } from "../shared/corridor-guard";
 import { VK_HELP_REF } from "../shared/bot-links";
 import { issueBindToken } from "../shared/bot-bind";
 import { resolveWbOrderSource } from "../shared/wb-order-source";
-import { resolveReviewEligibility, reviewIneligibleMessage, REVIEW_BONUS_FAQ, REVIEW_PROOF_HINT } from "../shared/review-eligibility";
+import { resolveReviewEligibility, reviewIneligibleMessage, REVIEW_PROOF_HINT } from "../shared/review-eligibility";
 import {
-  buildRobuxEtaReply, buildRobuxEtaShort, isRepeatEtaQuestion, NO_ROBUX_BUTTON,
-  loadRobuxEtaOrders, ROBLOX_TRANSACTIONS_URL, fmtDateRu, type RobuxEtaDb,
-  robuxSelfCheckText, robuxPendingSeenText, isArrivalQuestion,
-  selfCheckTarget, selfCheckButtons, robuxPendingWhereText, robuxScreenshotRequestText,
-  robuxScreenshotRepeatText, intakeNeedsScreenshot, ROBUX_LOW_PENDING_CONTEXT,
-  activeOrderLeadText, ACTIVE_ORDER_STATUSES, type SelfCheckContext, SURVEY_CMD, ROBUX_CONFIRM,
-  isPendingScreenshotContext, ROBUX_LOW_PENDING_RETRY_CONTEXT,
-  PHOTO_KIND_CMD, PHOTO_KIND_BUTTONS, PHOTO_KIND_TTL_MS, photoKindQuestionText, pendingPhotoReplyText,
+  ACTIVE_ORDER_STATUSES, intakeNeedsScreenshot, isArrivalQuestion, isPendingScreenshotContext, isRepeatEtaQuestion, loadRobuxEtaOrders,
+  PHOTO_KIND_CMD, PHOTO_KIND_TTL_MS, ROBUX_LOW_PENDING_CONTEXT, ROBUX_LOW_PENDING_RETRY_CONTEXT, selfCheckTarget, SURVEY_CMD,
+  type RobuxEtaDb, type SelfCheckContext,
 } from "../shared/robux-eta";
+import { passNotFoundScreen } from "../shared/flows/gamepass-answers";
+import {
+  codeUsedScreen, directPassChangedScreen, directRefundedScreen, keyOffScreen, nickFirstScreen, nickMissingScreen, nickSavedScreen, orderClosedScreen,
+  orderHereScreen, photoNotFileScreen, receiptGotScreen, subThanksScreen,
+} from "../shared/flows/replies";
+import {
+  checkPendingScreen, notBoughtYetLine, pendingFineScreen, pendingPhotoScreen, robuxGotScreen, screenshotAgainScreen, screenshotFineScreen, screenshotScreen,
+  wherePendingScreen, whereRobuxAgainScreen, whereRobuxScreen, whatPhotoScreen,
+} from "../shared/flows/pending";
 
-import { checkPendingScreenshot, pendingOkReplyText, isWrongPage, wrongPageReplyText, type PendingCheck } from "../shared/pending-ocr";
+import { checkPendingScreenshot, isWrongPage, wrongPageScreen, type PendingCheck } from "../shared/pending-ocr";
 import { PENDING_PAGE_BUTTON, PENDING_PAGE_URL } from "../shared/pending-info";
-import { GP_HIDDEN_ITEM, STAGE_KEYS, faqContextLines, faqStage, personalFaqAnswer, priceLabelSuffix, type FaqStage } from "../shared/smart-faq";
-import { codesRecommendation, pendingTimeSuffix, robuxWaitText } from "../shared/robux-wait";
+import { faqAnswerScreen, faqMenuScreen, faqNextButtons } from "../shared/flows/faq";
+import {
+  directResetScreen, knownNickOf, nickPromptScreen, noOrderScreen, orderStartScreen, placedOrderScreen, staleCheckScreen, startHello, unclearInputScreen,
+  findOrderScreen, orderPickerScreen,
+  nickFormatScreen,
+} from "../shared/flows/order-start";
+import { orderStatusScreen } from "../shared/order-status-screen";
+import { CHANGE_NICK_LABEL, faqStage } from "../shared/smart-faq";
 import { answerVkIntake, rememberVkOutbox, tryVkAi, vkStateAllowsAi } from "./vk-ai";
 import { learnFromVkManager } from "./vk-ai-learn";
 import { SUPPORT_CONTEXT_LABELS } from "../shared/support-context-labels";
@@ -114,16 +126,13 @@ import { SUPPORT_CONTEXT_LABELS } from "../shared/support-context-labels";
 /** Темы кнопки поддержки, где сначала отвечает ИИ (28.11.2026). Робуксы/Pending — свой путь со скрином. */
 const AI_FIRST_INTAKE = new Set(["general", "no_place", "code_not_found", "pass_format", "pass_not_found", "pass_private", "pass_inactive", "pass_price", "pass_deleted", "rejected", "resubmit"]);
 import { fetchSupportImage, SCREENSHOT_OWN_FLOW_RE } from "../shared/support-ai";
-import { PASS_ID_IMAGE, PASS_ID_IMAGE_CAPTION, passIdHelpText } from "../shared/passid-help";
-import { reviewPitchDue, robuxGotCardText, WB_REVIEW_BUTTON } from "../shared/robux-got-card";
+import { passIdScreen } from "../shared/passid-help";
+import { reviewPitchDue } from "../shared/robux-got-card";
 
 /** Фото, ждущее ответа «что на нём» (26.10.2026): vkUserId → URL + момент. */
 const vkPendingPhotoKind = new Map<number, { url: string; at: number }>();
 import { requoteForPass } from "../shared/direct-requote";
-import { bonusPassLine, priceMismatchText } from "../shared/direct-gamepass-copy";
-import {
-  expectedGamepassPrice, neededPassesText, needsSplit, passPriceLabel, passPriceLine, passShortText,
-} from "../shared/gamepass-plan";
+import { expectedGamepassPrice, needsSplit, passShortText } from "../shared/gamepass-plan";
 import { missingPassPrices } from "../shared/quest-steps";
 import { buildBuyerMenuText } from "../shared/buyer-menu";
 import {
@@ -145,19 +154,21 @@ import {
   acceptDirectSelection,
   directKeyTargets,
   directNeedsScreen,
-  directPartsLines,
+  directOtherAmountScreen,
+  directPassProblemScreen,
   directPlan,
   intentPartsJson,
   mergeOwned,
   readyParts,
+  type DirectPassProblem,
   type DirectPlanScreen,
 } from "../shared/direct-plan";
 import { passFitsAmount } from "../shared/direct-requote";
 import { loadRobloxApiKeyForUser, rememberRobloxApiKey, type RobloxApiKeyClient } from "../shared/roblox-api-key-store";
 import { confirmGpWatch, declineGpWatch } from "../shared/gp-watch-confirm";
-import { gpWatchReplyPlain } from "../shared/gp-watch-ping";
+import { GP_WATCH_DECLINED, gpWatchReplyPlain } from "../shared/gp-watch-ping";
 import { assertOwnsIntent, vkActor } from "../shared/ownership";
-import { createBotPayment, isTerminalBotPaymentError, type BotPaymentMethod } from "../shared/bot-payment-api";
+import { createBotPayment, type BotPaymentMethod } from "../shared/bot-payment-api";
 import {
   isServiceOwned,
 } from "../shared/wb-buyer-link";
@@ -171,13 +182,18 @@ import { sendPlaceHelp } from "../shared/flows/place-help";
 import { handleStrayKey, type StrayKeyChannel } from "../shared/flows/stray-key";
 import { showQuestPlan as showQuestPlanFlow, type QuestPlanInput } from "../shared/flows/quest-plan";
 import { offerPreselectedPass } from "../shared/flows/preselected-pass";
-import { BUYOUT_ETA_NOTE as BUYOUT_ETA_NOTE_HTML, submitGamepass, type AcceptedInfo } from "../shared/flows/gamepass-submit";
+import { submitGamepass, type AcceptedInfo } from "../shared/flows/gamepass-submit";
 import { handleDeliveryCode } from "../shared/flows/delivery-code";
 import { handleNickInput, type NickStepChannel } from "../shared/flows/nick-step";
 import { handleKeyInput, routeOffKey, runStoredKey, switchKeyOwner, type KeyStepChannel } from "../shared/flows/key-step";
 import { sweepStaleStep, type StepSweep } from "../shared/flows/step-sweep";
-import { pendingStage } from "../shared/order-age";
-import { flowPlainText, vkPayloadFor, vkScreenText, type FlowBubble, type FlowButton, type FlowScreen } from "../shared/flows/screen";
+import {
+  corridorHoldScreen, directBonusScreen, directCancelledScreen, directCustomScreen, directNickScreen, directPacksScreen, directStepLine, directSummaryScreen,
+  leaveRow,
+} from "../shared/flows/direct-order";
+import { directPayScreen, paymentFailedScreen, paymentReadyScreen, receiptEmailScreen, unpaidOrderScreen } from "../shared/flows/direct-pay";
+import { codeNotFoundScreen, codeRevokedScreen, idleScreen, passBeforeCodeScreen, welcomeScreen, menuNickScreen } from "../shared/flows/welcome";
+import { FLOW, VK_SUPPORT_LINE, vkPayloadFor, vkRows, vkScreenText, type FlowBubble, type FlowButton, type FlowScreen } from "../shared/flows/screen";
 import { SUPPORT_METRIC_EVENT, isRobuxSupportContext, recordSupportMetric } from "../shared/support-metric";
 import {
   BUYER_HINT_REQUEST_TEXT, extractBuyerHints, findOrderByBuyerHints, matchedByLabel,
@@ -192,7 +208,6 @@ import {
   resolveWorkingOrder as resolveWorkingOrderIn,
 } from "../shared/active-order";
 import { exactCode } from "../shared/search-keys";
-import { http } from "../shared/http";
 
 // VK API instance injected from bot.ts to avoid circular import.
 let _vkApi: any = null;
@@ -229,10 +244,9 @@ async function rePromptAfterSupport(vkUserId: number): Promise<void> {
       await tryRestoreState(vkUserId);
       state = getState(vkUserId);
     }
-    let msg = "🤖 Бот снова на связи!";
-    if (state?.type === "AWAITING_LINK") {
-      msg = `🤖 Бот снова на связи! ${passPriceLine(state.denomination)}\n\nНапишите свой ник в Roblox — найду геймпасс 🔎`;
-    }
+    const msg = state?.type === "AWAITING_LINK"
+      ? "🤖 Бот снова на связи!\n\nПродолжим заказ: пришлите свой ник в Roblox — проверим аккаунт и поможем с остальным."
+      : "🤖 Бот снова на связи!";
     await _vkApi.messages.send({ peer_id: vkUserId, message: msg, random_id: Date.now() + Math.floor(Math.random() * 1000) });
   } catch (e) {
     console.error("[VK] rePromptAfterSupport failed:", e);
@@ -363,7 +377,7 @@ async function deliverSupportIntake(
           platform: "VK", contextKey: ROBUX_LOW_PENDING_RETRY_CONTEXT,
           wbCode: hint.wbCode ?? undefined, denomination: hint.denom ?? undefined,
         });
-        await ctx.reply(wrongPageReplyText("plain"));
+        await ctx.reply(screenPlain(wrongPageScreen()));
         return;
       }
     } catch (err) {
@@ -397,12 +411,7 @@ async function deliverSupportIntake(
   });
   if (ocr?.verdict === "ok" && ocr.read.pending !== null) {
     // Робуксы на скрине на месте — бот не замолкает в «живую поддержку».
-    await ctx.reply({
-      message: pendingOkReplyText(ocr.read.pending),
-      keyboard: Keyboard.builder()
-        .textButton({ label: ROBUX_CONFIRM.label, payload: { command: ROBUX_CONFIRM.command }, color: "positive" })
-        .inline(),
-    });
+    await showVkFlow(ctx, screenshotFineScreen(ocr.read.pending), "vk-screenshot-fine");
     return;
   }
   await pauseSupport(vkUserId, "клиент описал проблему");
@@ -422,7 +431,7 @@ function buildVkEditInPlace(ctx: MessageContext, vkUserId: number, sentMsg: any)
   // Одноразовый: первый вызов редактирует плейсхолдер, последующие (ветки,
   // шлющие несколько сообщений) уходят обычным reply.
   let consumed = false;
-  return async (payload: string | { message: string; keyboard?: unknown }): Promise<void> => {
+  return async (payload: string | { message: string; keyboard?: unknown; attachment?: string }): Promise<void> => {
     const p = typeof payload === "string" ? { message: payload } : payload;
     const cmid = sentMsg?.conversationMessageId ?? sentMsg?.id;
     if (!consumed) {
@@ -434,6 +443,7 @@ function buildVkEditInPlace(ctx: MessageContext, vkUserId: number, sentMsg: any)
           conversation_message_id: cmid,
           message: p.message,
           ...(p.keyboard ? { keyboard: p.keyboard } : {}),
+          ...(p.attachment ? { attachment: p.attachment } : {}),
         });
         return;
       } catch { /* fall through to reply */ }
@@ -442,25 +452,7 @@ function buildVkEditInPlace(ctx: MessageContext, vkUserId: number, sentMsg: any)
   };
 }
 
-/** Format roubles with thousands separator, e.g. 3500 → "3 500 ₽". */
-function fmtRub(n: number): string {
-  if (n >= 1000) return `${Math.floor(n / 1000)} ${String(n % 1000).padStart(3, "0")} ₽`;
-  return `${n} ₽`;
-}
-
 const RECEIPT_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-function vkPaymentChoiceKb(intentId: string) {
-  const base = (process.env.NEXT_PUBLIC_APP_URL ?? "https://robloxbank.ru").replace(/\/$/, "");
-  return Keyboard.builder()
-    .textButton({ label: "🌐 На сайте", payload: { command: "direct_pay", method: "SITE", intentId }, color: "positive" }).row()
-    .textButton({ label: "🏦 Эквайринг здесь", payload: { command: "direct_pay", method: "BOT_ACQUIRING", intentId }, color: "primary" }).row()
-    .textButton({ label: "💳 По реквизитам", payload: { command: "direct_pay", method: "MANUAL_TRANSFER", intentId }, color: "secondary" }).row()
-    .urlButton({ label: "Оферта", url: `${base}/legal/offer` })
-    .urlButton({ label: "Политика", url: `${base}/legal/policy` }).row()
-    .textButton({ label: "❌ Отменить", payload: { command: "direct_cancel_intent", intentId }, color: "negative" })
-    .inline();
-}
 
 async function completeVkBotPayment(ctx: MessageContext, vkUserId: number, intentId: string, method: BotPaymentMethod, receiptEmail: string) {
   const result = await createBotPayment({
@@ -470,64 +462,16 @@ async function completeVkBotPayment(ctx: MessageContext, vkUserId: number, inten
     platform: "VK",
     subject: String(vkUserId),
   });
-  const amount = fmtRub(result.amountKopecks / 100);
-  const kb = Keyboard.builder();
-  if (method === "MANUAL_TRANSFER" && result.manual) {
-    setState(vkUserId, { type: "AWAITING_DIRECT_PAYMENT", orderId: result.orderId });
-    kb.urlButton({ label: "📊 Статус заказа", url: result.statusUrl });
-    await ctx.reply({
-      message:
-        `💳 Перевод по реквизитам\n\n` +
-        `Банк: ${result.manual.bank}\nПолучатель: ${result.manual.recipient}\n` +
-        `Телефон: ${result.manual.phone}\nСумма: ${amount}\n\n` +
-        `Переведите точную сумму и пришлите сюда скриншот чека фотографией. Менеджер подтвердит оплату вручную.`,
-      keyboard: kb.inline(),
-    });
-  } else if (method === "SITE") {
-    clearState(vkUserId);
-    kb.urlButton({ label: "🌐 Открыть готовый заказ", url: result.statusUrl });
-    await ctx.reply({
-      message: `🌐 Оплатить на сайте будет удобнее\n\nВсё уже подгружено: заказ, геймпасс, сумма ${amount} и email для чека. Останется только нажать «Оплатить».`,
-      keyboard: kb.inline(),
-    });
-  } else {
-    clearState(vkUserId);
-    kb.urlButton({ label: "🔐 Оплатить в Т‑Банке", url: result.paymentUrl! }).row();
-    kb.urlButton({ label: "📊 Статус на сайте", url: result.statusUrl });
-    await ctx.reply({
-      message: `🏦 Оплата через Т‑Банк\n\nСумма: ${amount}. Статус подтверждается автоматически — скриншот не нужен.`,
-      keyboard: kb.inline(),
-    });
-  }
+  // Перевод подтверждает менеджер по скриншоту: следующее фото — чек.
+  if (method === "MANUAL_TRANSFER" && result.manual) setState(vkUserId, { type: "AWAITING_DIRECT_PAYMENT", orderId: result.orderId });
+  else clearState(vkUserId);
+  await showVkFlow(ctx, paymentReadyScreen({ ...result, method }), "vk-pay");
 }
 
 /* Email, который человек уже прислал в этой сессии. Без него отказ после ввода
    email (сеть, «реквизиты недоступны») снова просил email — и человек видел
    ответ про пасс прямо под своим адресом, будто бот принял email за пасс. */
 const vkReceiptEmails = new Map<number, string>();
-
-/**
- * Ответ на отказ подготовить оплату. Отказ, который повтором не лечится (пасс,
- * срок, бонус), получает «Оформить заново», а не кнопки способов: те вели в
- * петлю «способ → email → тот же отказ» (05.11.2026).
- */
-async function replyVkPaymentFailure(ctx: MessageContext, intentId: string, error: unknown, afterEmail: boolean) {
-  const reason = error instanceof Error ? error.message : "Не удалось подготовить оплату";
-  const emailOk = afterEmail ? "✅ Email принят.\n\n" : "";
-  if (isTerminalBotPaymentError(error)) {
-    await ctx.reply({
-      message: `${emailOk}❌ ${reason}.`,
-      keyboard: Keyboard.builder()
-        .textButton({ label: "💎 Оформить заново", payload: { command: "start_direct" }, color: "positive" })
-        .inline(),
-    });
-    return;
-  }
-  await ctx.reply({
-    message: `${emailOk}❌ ${reason}. Выберите способ ещё раз — email вводить заново не нужно.`,
-    keyboard: vkPaymentChoiceKb(intentId),
-  });
-}
 
 async function startVkBotPayment(ctx: MessageContext, vkUserId: number, intentId: string, method: BotPaymentMethod) {
   const user = await db.user.findUnique({ where: { vkId: String(vkUserId) }, select: { email: true } });
@@ -537,80 +481,31 @@ async function startVkBotPayment(ctx: MessageContext, vkUserId: number, intentId
     return;
   }
   setState(vkUserId, { type: "AWAITING_DIRECT_RECEIPT", intentId, method });
-  await ctx.reply("🧾 Email для электронного чека\n\nПришлите email одним сообщением. После этого подготовлю оплату автоматически.\n\nПродолжая, вы принимаете оферту и политику конфиденциальности.");
+  await showVkFlow(ctx, receiptEmailScreen(), "vk-receipt");
 }
 
-/** Visual step indicator (plain text for VK).
- *  Ф4: число шагов динамическое — 4 без экрана «Бонус», 5 с ним (О1). */
-function stepBar(current: number, total: number, label: string): string {
-  const bar = Array.from({ length: total }, (_, i) => i < current ? "●" : "○").join(" ");
-  return `${bar}  Шаг ${current}/${total} · ${label}`;
+/** Что показать рядом с суммами прямого заказа: бонус, скидка и прошлый заказ — кнопкой «повторить». */
+async function vkDirectPacksInput(vkUserId: number): Promise<Parameters<typeof directPacksScreen>[0]> {
+  const user = await db.user.findUnique({
+    where: { vkId: String(vkUserId) },
+    select: { id: true, balance: true, bonusExpiresAt: true, rubleDiscount: true },
+  }).catch(() => null);
+  const expired = user?.bonusExpiresAt ? user.bonusExpiresAt <= new Date() : false;
+  const lastOrder = user?.id
+    ? await db.wbOrder.findFirst({
+      where: { userId: user.id, status: "COMPLETED", isDirectOrder: true },
+      orderBy: { createdAt: "desc" },
+      select: { amount: true },
+    }).catch(() => null)
+    : null;
+  return {
+    platform: "VK",
+    bonus: expired ? 0 : Math.max(0, user?.balance ?? 0),
+    rubleDiscount: user?.rubleDiscount ?? 0,
+    ...(lastOrder ? { lastAmount: lastOrder.amount } : {}),
+  };
 }
 
-/** Номер и total шага для фаз после выбора пака (сдвиг на −1 без экрана «Бонус»). */
-function dirStep(fd: { hasBonusStep?: boolean }, phase: "nick" | "gamepass" | "summary"): [number, number] {
-  const base = { nick: 3, gamepass: 4, summary: 5 }[phase];
-  return fd.hasBonusStep ? [base, 5] : [base - 1, 4];
-}
-
-// ── Клавиатура паков прямого заказа (PLAN +5.C) ──────────────────────────
-// Шаг 1 компактный: [🔄 прошлый пак] + топ-3 (500/1000/2000) + «📋 Все паки»
-// + [✏️ Своё][❌ Отменить] = максимум 7 кнопок / 5 рядов (лимит VK: 10/6/5).
-// Каталог: 8 паков (без 400 и 1200 — полный набор из 10 в inline не влезает)
-// по 2 в ряд + [✏️][❌] = ровно 10 кнопок / 5 рядов.
-
-const VK_PACKS = [100, 200, 300, 500, 800, 1000, 1500, 2000];
-const VK_FEATURED_PACKS = [500, 1000, 2000];
-
-function vkPackBtnLabel(amt: number, userBonus: number, rubleDiscount: number): string {
-  const tag = userBonus > 0 && amt >= BONUS_MIN_PACK ? ` +${userBonus}🎁` : "";
-  const basePrice = directPrice(amt);
-  const price = rubleDiscount > 0 ? Math.max(0, basePrice - rubleDiscount) : basePrice;
-  return `${amt}${tag} R$ — ${fmtRub(price)}`;
-}
-
-/** Компактный первый экран выбора пака. */
-function buildVkPackKb(userBonus = 0, rubleDiscount = 0, lastOrderAmount?: number) {
-  const kb = Keyboard.builder();
-  if (lastOrderAmount && DIRECT_PACKS.includes(lastOrderAmount)) {
-    kb.textButton({
-      label: `🔄 ${vkPackBtnLabel(lastOrderAmount, userBonus, rubleDiscount)}`,
-      payload: { command: "direct_pack", amount: lastOrderAmount },
-      color: "positive",
-    });
-    kb.row();
-  }
-  for (const amt of VK_FEATURED_PACKS) {
-    kb.textButton({
-      label: vkPackBtnLabel(amt, userBonus, rubleDiscount),
-      payload: { command: "direct_pack", amount: amt },
-      color: "primary",
-    });
-  }
-  kb.row();
-  kb.textButton({ label: "📋 Все паки (100–2000)", payload: { command: "direct_catalog" }, color: "secondary" });
-  kb.row();
-  kb.textButton({ label: "✏️ Своё количество", payload: { command: "direct_custom" }, color: "secondary" });
-  kb.textButton({ label: "❌ Отменить", payload: { command: "direct_cancel" }, color: "negative" });
-  return enforceVkInlineKbLimits(kb.inline(), "VK/pack-kb");
-}
-
-/** Каталог: 8 паков по 2 в ряд + сервисный ряд — ровно 10 кнопок. */
-function buildVkPackCatalogKb(userBonus = 0, rubleDiscount = 0) {
-  const kb = Keyboard.builder();
-  for (let i = 0; i < VK_PACKS.length; i++) {
-    const amt = VK_PACKS[i];
-    kb.textButton({
-      label: vkPackBtnLabel(amt, userBonus, rubleDiscount),
-      payload: { command: "direct_pack", amount: amt },
-      color: userBonus > 0 && amt >= BONUS_MIN_PACK ? "positive" : "primary",
-    });
-    if ((i + 1) % 2 === 0) kb.row();
-  }
-  kb.textButton({ label: "✏️ Своё количество", payload: { command: "direct_custom" }, color: "secondary" });
-  kb.textButton({ label: "❌ Отменить", payload: { command: "direct_cancel" }, color: "negative" });
-  return enforceVkInlineKbLimits(kb.inline(), "VK/pack-catalog");
-}
 export function initVkHandlers(vkInstance: any): void {
   _vkApi = vkInstance.api;
 }
@@ -878,26 +773,6 @@ async function isVkSubscribed(_ctx: MessageContext, vkUserId: number): Promise<b
 }
 
 
-const VK_FAQ_ITEMS: { key: string; label: string; answer: string }[] = [
-  { key: "when_buy",  label: "⏳ Когда выкупят?",           answer: "Сейчас у Roblox задержки, поэтому выкуп может занять до нескольких суток — часто получается быстрее. Заказ стоит в очереди и никуда не пропадёт.\nКак только выкупим — бот пришлёт уведомление прямо сюда. Ничего делать не нужно, просто ждите 👌" },
-  { key: "when_rbx",  label: "💎 Когда придут робуксы?",    answer: robuxWaitText("vy") + "\n\nПроверить в браузере: https://www.roblox.com/transactions → Pending Robux (Ожидание робуксов).\n\n" + codesRecommendation() },
-  REVIEW_BONUS_FAQ,
-  { key: "what_now",  label: "🤔 Что мне делать сейчас?",   answer: "Если заказ оформлен — просто ждите. Бот сам пришлёт уведомление, когда геймпасс будет выкуплен.\n\nЕсли геймпасса ещё нет — откройте 📖 Инструкцию и пройдите все шаги." },
-  { key: "wrong_gp",  label: "✏️ Не тот геймпасс/ник",     answer: "Напишите «сменить ник» — можно перевыбрать ник и геймпасс в любой момент до выкупа." },
-  // 🧭 15.11.2026: ответ строится под заказ (`personalFaqAnswer`).
-  { key: GP_HIDDEN_ITEM.key, label: GP_HIDDEN_ITEM.label, answer: personalFaqAnswer(GP_HIDDEN_ITEM.key, null, "none", "plain", "vk") ?? "" },
-  { key: "how_gp",    label: "📖 Как создать геймпасс?",    answer: "Полная пошаговая инструкция — по кнопке 📖 ИНСТРУКЦИЯ.\n\nВкратце: зайдите на create.roblox.com → выберите свою игру → Monetization → Passes → Create Pass → поставьте нужную цену → сохраните." },
-  { key: "price",     label: "💰 Какую цену ставить?",      answer: "Цена геймпасса = номинал ÷ 0,7 (округлённо вверх).\n\nНапример: 500 R$ → 715 R$, 1000 R$ → 1429 R$.\n\nБольше 1500 R$ — несколькими геймпассами: 2000 R$ → 2143 R$ и 715 R$.\n\nТочная цена написана в карточке заказа и в инструкции." },
-  { key: "managed",   label: "⚠️ Managed pricing?",         answer: "Managed pricing (региональные цены) должен быть ОТКЛЮЧЁН.\n\nЕсли он включён — Roblox автоматически меняет цену геймпасса и мы не сможем его выкупить. Робуксы вы получите только когда всё будет сделано правильно.\n\nПроверьте: Passes → ваш пасс → ☰ → Sales → переключатель Managed pricing = OFF.\n\nПо умолчанию он отключён, но если случайно включил — отключите и нажмите Save Changes." },
-];
-
-function vkFaqKb() {
-  return Keyboard.builder()
-    .textButton({ label: "❓ Частые вопросы", payload: { command: "faq" }, color: "secondary" })
-    .inline();
-}
-
-
 function orderAgeMsFromOrder(order: any): number {
   if (!order?.createdAt) return Infinity;
   return Date.now() - new Date(order.createdAt).getTime();
@@ -994,6 +869,23 @@ function popGateDirectPending(vkUserId: number): boolean {
   return !!at && Date.now() - at < GATE_STASH_TTL_MS;
 }
 
+/** Ник, который уже знаем про этот заказ, — тот же порядок, что у кнопки «Да, на …» (`find_gp_recheck`). */
+async function vkKnownNick(vkUserId: number, wbCode: string): Promise<string | null> {
+  const user = await db.user.findUnique({ where: { vkId: String(vkUserId) }, select: { id: true, robloxUsername: true } }).catch(() => null);
+  const order = user
+    ? await db.wbOrder.findFirst({ where: { userId: user.id, wbCode }, select: { probableNick: true, robloxUsername: true } }).catch(() => null)
+    : null;
+  return knownNickOf(order, user);
+}
+
+/** Заказ ждёт геймпасс, а человек зашёл снова: один экран на «Начать» и на любое сообщение. */
+async function showVkOrderBack(ctx: MessageContext, vkUserId: number, order: { wbCode: string; denomination: number }): Promise<void> {
+  const hello = startHello(await getCustomerStatus(String(vkUserId), "VK"), await vkGetName(vkUserId));
+  await showVkFlow(ctx, orderStartScreen({
+    reason: "back", code: order.wbCode, amount: order.denomination, nick: await vkKnownNick(vkUserId, order.wbCode), hello,
+  }), "vk-order-back");
+}
+
 /**
  * Продолжение флоу после подтверждённой подписки (кнопка «Я вступил» или
  * событие group_join). Возвращает true, если продолжение отправлено.
@@ -1010,38 +902,7 @@ async function sendPostSubscribeContinuation(ctx: MessageContext, vkUserId: numb
   }
   // Ник со страницы кода — сразу разбор аккаунта (11.12.2026).
   if (await runVkGateNickSearch(ctx, vkUserId, st.wbCode, st.denomination)) return true;
-  const user = await db.user.findUnique({
-    where: { vkId: String(vkUserId) },
-    select: { id: true, robloxUsername: true },
-  }).catch(() => null);
-  const order = user
-    ? await db.wbOrder.findFirst({
-        where: { userId: user.id, wbCode: st.wbCode },
-        select: { probableNick: true, robloxUsername: true },
-      }).catch(() => null)
-    : null;
-  const knownNick = order?.probableNick ?? order?.robloxUsername ?? user?.robloxUsername ?? null;
-  if (knownNick) {
-    await ctx.reply({
-      message:
-        `✅ Подписка подтверждена!\n\n` +
-        `🎮 Ваш ник: ${knownNick}\n` +
-        `📌 ${passPriceLine(st.denomination)}\n\n` +
-        `Продолжим? Найду ваши геймпассы сам 🔎`,
-      keyboard: Keyboard.builder()
-        .textButton({ label: `✅ Найти у ${knownNick}`, payload: { command: "find_gp_recheck" }, color: "positive" })
-        .row()
-        .textButton({ label: "🔎 Другой ник", payload: { command: "find_gp_start" }, color: "secondary" })
-        .inline(),
-    });
-  } else {
-    await ctx.reply(
-      `✅ Подписка подтверждена!\n\n` +
-      `Пришлите свой ник в Roblox — найду геймпасс сам 🔎\n` +
-      `📌 ${passPriceLine(st.denomination)}\n\n` +
-      `Также можно прислать ссылку или Asset ID.`
-    );
-  }
+  await showVkFlow(ctx, orderStartScreen({ reason: "subscribed", code: st.wbCode, amount: st.denomination, nick: await vkKnownNick(vkUserId, st.wbCode) }), "vk-subscribed");
   return true;
 }
 
@@ -1178,7 +1039,7 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
 
   // 🔑 Шаги ключа без заказа (13.12.2026, пост «Игру и геймпасс создаём за
   // вас»): ref `key` или слово «ключ». Присланный потом ключ бот сохранит.
-  if ((ref && ref.trim().toLowerCase() === "key") || (!ref && isKeyWord(text))) {
+  if ((ref && ref.trim().toLowerCase() === "key") || (!ref && isKeyWord(text)) || msgPayload?.command === FLOW.keyStart) {
     // Первой — ссылка на форму; кадры приложения — по кнопке (`quest_key_album`).
     await showVkQuest(ctx, keyStartScreen(), "key-start");
     return;
@@ -1240,19 +1101,9 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
   // ── «Робуксов нет» — самопроверка до поддержки (23.10.2026) ─────────────
   // 24.10.2026: спрашиваем ЧИСЛО в Pending Robux (строка есть у всех, с
   // нулём), а «меньше номинала» принимаем только со скриншотом.
-  if (msgPayload?.command === "rbx_chk" || msgPayload?.command === "rbx_where") {
-    const first = msgPayload.command === "rbx_chk";
+  if (msgPayload?.command === FLOW.robuxCheck || msgPayload?.command === FLOW.robuxWhere) {
     const sc = await selfCheckContextVk(vkUserId);
-    const btn = selfCheckButtons(sc);
-    const kb = Keyboard.builder()
-      .textButton({ label: btn.enough, payload: { command: "rbx_pend" }, color: "positive" })
-      .row()
-      .textButton({ label: btn.low, payload: { command: "rbx_low" }, color: "secondary" });
-    if (first) kb.row().textButton({ label: btn.notFound, payload: { command: "rbx_where" }, color: "secondary" });
-    await ctx.reply({
-      message: first ? robuxSelfCheckText("plain", sc) : robuxPendingWhereText("plain", sc),
-      keyboard: kb.inline(),
-    });
+    await showVkFlow(ctx, msgPayload.command === FLOW.robuxCheck ? checkPendingScreen(sc) : wherePendingScreen(sc), "vk-robux-check");
     return;
   }
   // «Что на скриншоте?» (26.10.2026, зеркало TG).
@@ -1260,14 +1111,7 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
     const held = vkPendingPhotoKind.get(vkUserId);
     vkPendingPhotoKind.delete(vkUserId);
     if (msgPayload.command === PHOTO_KIND_CMD.pending) {
-      await ctx.reply({
-        message: pendingPhotoReplyText("plain"),
-        keyboard: Keyboard.builder()
-          .textButton({ label: ROBUX_CONFIRM.label, payload: { command: ROBUX_CONFIRM.command }, color: "positive" })
-          .row()
-          .textButton({ label: NO_ROBUX_BUTTON, payload: { command: "rbx_chk" }, color: "secondary" })
-          .inline(),
-      });
+      await showVkFlow(ctx, pendingPhotoScreen(), "vk-pending-photo");
       return;
     }
     if (!held || Date.now() - held.at > PHOTO_KIND_TTL_MS) {
@@ -1308,80 +1152,15 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
   }
 
   // ── 🧭 Умный FAQ (15.11.2026): вопросы и кнопки по этапу заказа ─────────
-  // Этап знаем — разделы кнопками (не простыня); этапа нет или «Другие» —
-  // общий список ниже. Тексты и этапы — `bots/shared/smart-faq.ts`.
-  if (msgPayload?.command === "faq" || msgPayload?.command === "faq_item") {
+  // Вопросы, ответы и кнопки — `bots/shared/flows/faq.ts` (общие с TG).
+  if (["faq", "faq_item", "faq_all", "faq_more"].includes(msgPayload?.command)) {
     const faqUser = await db.user.findUnique({ where: { vkId: String(vkUserId) }, select: { id: true } }).catch(() => null);
     const faqOrder = faqUser ? await findRelevantOrder(faqUser.id).catch(() => null) : null;
     const stage = faqStage(faqOrder);
-    const ctxLine = faqContextLines(faqOrder, stage, "plain").join("\n");
-    if (msgPayload.command === "faq_item") {
-      const key = String(msgPayload.key ?? "");
-      const item = VK_FAQ_ITEMS.find((i) => i.key === key);
-      if (item) {
-        let answer = personalFaqAnswer(key, faqOrder, stage, "plain", "vk") ?? item.answer;
-        if (key === "when_rbx" && stage === "done" && faqOrder?.completedAt) {
-          answer += `\n\n📌 Ваш заказ на ${faqOrder.amount} R$ выкуплен ${fmtDateRu(new Date(faqOrder.completedAt))} — робуксы в Pending у Roblox.`;
-        }
-        const kb = Keyboard.builder();
-        vkFaqNextRows(kb, faqOrder, stage);
-        if (key === "when_rbx" || key === "how_gp") kb.urlButton({ label: PENDING_PAGE_BUTTON, url: PENDING_PAGE_URL }).row();
-        kb.textButton({ label: "⬅️ Все вопросы", payload: { command: "faq" }, color: "secondary" })
-          .textButton({ label: "👤 В моё меню", payload: { command: "menu" }, color: "secondary" });
-        await ctx.reply({ message: `${item.label}\n\n${answer}`, keyboard: kb.inline() });
-        return;
-      }
-    } else if (stage !== "none") {
-      const kb = Keyboard.builder();
-      for (const k of STAGE_KEYS[stage].slice(0, 4)) {
-        const item = VK_FAQ_ITEMS.find((i) => i.key === k);
-        if (!item) continue;
-        const label = k === "price" ? `${item.label}${priceLabelSuffix(faqOrder, stage)}` : item.label;
-        kb.textButton({ label: label.slice(0, 40), payload: { command: "faq_item", key: k }, color: "primary" }).row();
-      }
-      kb.urlButton({ label: PENDING_PAGE_BUTTON, url: PENDING_PAGE_URL }).row()
-        .textButton({ label: "➕ Другие вопросы", payload: { command: "faq_all" }, color: "secondary" })
-        .textButton({ label: "👤 В моё меню", payload: { command: "menu" }, color: "secondary" });
-      await ctx.reply({ message: `❓ Частые вопросы\n\n${ctxLine}\n\nСверху — вопросы про ваш этап 👇`, keyboard: kb.inline() });
-      return;
-    }
-  }
-
-  // ── ❓ FAQ — self-service answers ─────────────────────────────────────────
-  if (msgPayload?.command === "faq" || msgPayload?.command === "faq_all") {
-    // Ф6.2: when_rbx персонализируется датой разблокировки последнего заказа.
-    let whenRbxExtra = "";
-    try {
-      const faqUser = await db.user.findUnique({ where: { vkId: String(vkUserId) }, select: { id: true } });
-      const lastDone = faqUser
-        ? await db.wbOrder.findFirst({
-            where: { userId: faqUser.id, status: "COMPLETED", completedAt: { not: null } },
-            orderBy: { completedAt: "desc" },
-            select: { amount: true, completedAt: true },
-          })
-        : null;
-      if (lastDone) {
-        whenRbxExtra = `\n📌 Ваш заказ на ${lastDone.amount} R$ выкуплен ${fmtDateRu(new Date(lastDone.completedAt!))} — робуксы в Pending у Roblox.`;
-      }
-    } catch { /* персонализация — не повод ронять FAQ */ }
-
-    const lines = ["❓ Частые вопросы\n", `📖 Что такое геймпасс и Pending — коротко и со скриншотами: ${PENDING_PAGE_URL}\n`];
-    for (const item of VK_FAQ_ITEMS) {
-      lines.push(`${item.label}\n${item.answer}${item.key === "when_rbx" ? whenRbxExtra : ""}\n`);
-    }
-    lines.push("💬 Не нашли ответ? Напишите прямо сюда — ответим здесь, или в Telegram: https://t.me/RobloxBank_PA");
-    await ctx.reply({
-      message: lines.join("\n"),
-      keyboard: Keyboard.builder()
-        .textButton({ label: "📊 Мой заказ", payload: { command: "status" }, color: "primary" })
-        .row()
-        .urlButton({ label: PENDING_PAGE_BUTTON, url: PENDING_PAGE_URL })
-        .row()
-        .textButton({ label: "💎 Купить напрямую", payload: { command: "start_direct" }, color: "positive" })
-        .row()
-        .textButton({ label: "👤 В моё меню", payload: { command: "menu" }, color: "secondary" })
-        .inline(),
-    });
+    const screen = msgPayload.command === "faq_item"
+      ? faqAnswerScreen(String(msgPayload.key ?? ""), faqOrder, stage)
+      : faqMenuScreen(faqOrder, stage, "VK", msgPayload.command === "faq_all" ? "all" : msgPayload.command === "faq_more" ? "more" : "stage");
+    await showVkFlow(ctx, screen ?? faqMenuScreen(faqOrder, stage, "VK"), "vk-faq");
     return;
   }
 
@@ -1434,7 +1213,7 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
     if (declined) {
       setState(vkUserId, { type: "AWAITING_ROBLOX_NICK", wbCode: declined.wbCode, denomination: declined.amount });
     }
-    await ctx.reply("Понял 👍 Если знаете свой точный ник Roblox — пришлите его сюда, и я найду ваш геймпасс.");
+    await ctx.reply(GP_WATCH_DECLINED);
     return;
   }
 
@@ -1452,22 +1231,11 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
       const order = await db.wbOrder.findFirst({ where: { wbCode: resubCode, userId: user.id } });
       if (order && (order.status === "REJECTED" || order.status === "AWAITING_GAMEPASS")) {
         setState(vkUserId, { type: "AWAITING_LINK", wbCode: resubCode, denomination: order.amount });
-        await ctx.reply({
-          message:
-            `🔄 Исправление ссылки\n\n💎 Номинал: ${order.amount} R$\n` +
-            `📌 ${passPriceLine(order.amount)}\n\n` +
-            `Пришлите свой ник в Roblox — найду геймпасс сам 🔎\nИли отправьте ссылку / Asset ID.\n\n` +
-            `Если нужна помощь — https://t.me/RobloxBank_PA`,
-          keyboard: Keyboard.builder()
-            .textButton({ label: "🔎 Найти по моему нику Roblox", payload: { command: "find_gp_start" }, color: "primary" })
-            .row()
-            .textButton({ label: "❓ Частые вопросы", payload: { command: "faq" }, color: "secondary" })
-            .inline(),
-        });
+        await showVkFlow(ctx, orderStartScreen({ reason: "fix", code: resubCode, amount: order.amount, nick: knownNickOf(order, user) }), "vk-fix");
         return;
       }
     }
-    await ctx.reply("Заказ не найден или уже не требует исправления.\n\nЕсть вопросы? https://t.me/RobloxBank_PA");
+    await ctx.reply(`✅ Этот заказ уже не нужно исправлять. Что с ним сейчас — в «Моём заказе».\n\n${VK_SUPPORT_LINE}`);
     return;
   }
 
@@ -1498,7 +1266,7 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
         await handleIdleMessage(ctx, vkUserId, stashed);
         return;
       }
-      await ctx.reply("✅ Подписка подтверждена! Теперь отправьте свой код с карточки Wildberries — бот выдаст инструкцию.");
+      await showVkFlow(ctx, subThanksScreen(), "vk-sub-thanks");
       return;
     } catch (err) {
       console.error("[VK] check_sub handler failed:", err);
@@ -1537,7 +1305,7 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
       (intakePhoto && !intakeNeedsScreenshot(intake.contextKey) && intakeState?.type === "AWAITING_REVIEW");
     if (!intakeIsFlow && intakeNeedsScreenshot(intake.contextKey) && !intakePhoto) {
       // «В Pending меньше номинала» — только со скриншотом (владелец, 24.10.2026).
-      await ctx.reply(robuxScreenshotRepeatText());
+      await showVkFlow(ctx, screenshotAgainScreen(), "vk-screenshot-again");
       return;
     }
     if (!intakeIsFlow) {
@@ -1585,7 +1353,7 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
       !(await isSupportPaused(vkUserId)) &&
       await vkHasActiveOrder(vkUserId)
     ) {
-      await ctx.reply(activeOrderLeadText("plain"));
+      await ctx.reply(plainText(notBoughtYetLine));
       await handleIdleMessage(ctx, vkUserId, "статус");
       void vkActiveOrderId(vkUserId).then((orderId) => recordSupportMetric(db as any, {
         type: SUPPORT_METRIC_EVENT.SELF_SERVED, orderId, via: "vk-bot", payload: { kind: "stage" },
@@ -1705,34 +1473,7 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
   if (!ref && (text === "Начать" || text.toLowerCase() === "start")) {
     // 1. If already in AWAITING_LINK, remind user about pending code
     if (state?.type === "AWAITING_LINK") {
-      const custStatus = await getCustomerStatus(String(vkUserId), "VK");
-      const firstName = await vkGetName(vkUserId);
-      const isDirect = state.wbCode.startsWith("DIR-");
-      const startGuideUrl = isDirect
-        ? `https://robloxbank.ru/guide?source=direct`
-        : `https://robloxbank.ru/guide?source=wb&skip=1&code=${state.wbCode}`;
-      const awUserData = await db.user.findUnique({ where: { vkId: String(vkUserId) }, select: { robloxUsername: true } });
-      const awNick = awUserData?.robloxUsername;
-      const awNickLine = awNick ? `\n🎮 Ник: ${awNick}` : "";
-      const awKb = Keyboard.builder()
-        .urlButton({ label: "📖 ОТКРЫТЬ МОЮ ИНСТРУКЦИЮ", url: startGuideUrl })
-        .row();
-      if (awNick) {
-        awKb.textButton({ label: `✅ Найти у ${awNick}`, payload: { command: "find_gp_saved" }, color: "positive" })
-            .row()
-            .textButton({ label: "🔎 Другой ник", payload: { command: "find_gp_start" }, color: "primary" });
-      } else {
-        awKb.textButton({ label: "🔎 Ввести ник Roblox", payload: { command: "find_gp_start" }, color: "primary" });
-      }
-      await ctx.reply({
-        message:
-          `${getGreeting(custStatus, firstName)}\n` +
-          `✅ Код активирован! 📌 ${passPriceLine(state.denomination)}${awNickLine}\n\n` +
-          `📖 Откройте свою персональную инструкцию — заказ оформляется там же: создайте геймпасс и найдите его по нику Roblox 🔎\n` +
-          `👉 ${startGuideUrl}\n\n` +
-          `🔔 Здесь, в боте, придут уведомления о заказе.`,
-        keyboard: awKb.inline(),
-      });
+      await showVkOrderBack(ctx, vkUserId, state);
       return;
     }
 
@@ -1744,35 +1485,9 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
     if (outcome === "handled") return;
     if (outcome === "restored") {
       const restoredState = getState(vkUserId) as { type: "AWAITING_LINK"; wbCode: string; denomination: number };
-      const custStatus = await getCustomerStatus(String(vkUserId), "VK");
-      const firstName = await vkGetName(vkUserId);
-      const isDirect = restoredState.wbCode.startsWith("DIR-");
-      const restoredGuideUrl = isDirect
-        ? `https://robloxbank.ru/guide?source=direct`
-        : `https://robloxbank.ru/guide?source=wb&skip=1&code=${restoredState.wbCode}`;
       // One-tap: gamepass already picked on the website → offer confirm.
-      if (await vkOfferPreselectedGamepass(ctx, restoredState.wbCode, restoredState.denomination, restoredGuideUrl)) return;
-      const resUser = await db.user.findUnique({ where: { vkId: String(vkUserId) }, select: { robloxUsername: true } });
-      const resNick = resUser?.robloxUsername;
-      const resNickLine = resNick ? `\n🎮 Ник: ${resNick}` : "";
-      const resKb = Keyboard.builder()
-        .urlButton({ label: "📖 ОТКРЫТЬ МОЮ ИНСТРУКЦИЮ", url: restoredGuideUrl })
-        .row();
-      if (resNick) {
-        resKb.textButton({ label: `✅ Найти у ${resNick}`, payload: { command: "find_gp_saved" }, color: "positive" })
-             .row()
-             .textButton({ label: "🔎 Другой ник", payload: { command: "find_gp_start" }, color: "primary" });
-      } else {
-        resKb.textButton({ label: "🔎 Ввести ник Roblox", payload: { command: "find_gp_start" }, color: "primary" });
-      }
-      await ctx.reply({
-        message:
-          `${getGreeting(custStatus, firstName)}\n` +
-          `✅ Код активирован · ${passPriceLabel(restoredState.denomination)}${resNickLine}\n\n` +
-          `📖 Вот ваша персональная инструкция — заказ оформляется там же: создайте геймпасс и найдите его по нику Roblox 🔎\n\n` +
-          `🔔 Здесь, в боте, вы получите уведомления о заказе — приняли → выкупаем → готово.`,
-        keyboard: resKb.inline(),
-      });
+      if (await vkOfferPreselectedGamepass(ctx, restoredState.wbCode, restoredState.denomination, guideUrlFor(restoredState.wbCode))) return;
+      await showVkOrderBack(ctx, vkUserId, restoredState);
       return;
     }
 
@@ -1781,37 +1496,13 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
     console.log(`[VK] Начать command: vkUserId=${vkUserId}, isReturning=${custStatus.isReturning}`);
     if (custStatus.isReturning) {
       const firstName = await vkGetName(vkUserId);
-      await ctx.reply({
-        message: getIdleGreeting(custStatus, firstName) + "\n\nНужна помощь? Напишите прямо сюда — ответим здесь 👇 Если удобнее в Telegram: https://t.me/RobloxBank_PA",
-        keyboard: Keyboard.builder()
-          .textButton({ label: "📊 Мой заказ",         payload: { command: "status" },       color: "primary"   })
-          .row()
-          .textButton({ label: "💎 Купить напрямую", payload: { command: "start_direct" },  color: "positive"  })
-          .row()
-          .textButton({ label: "❓ Частые вопросы",   payload: { command: "faq" }, color: "secondary" })
-          .inline(),
-      });
+      await showVkFlow(ctx, idleScreen({ platform: "VK", status: custStatus, name: firstName }), "vk-idle");
       return;
     }
 
     const coldGroupId  = process.env.VK_GROUP_ID;
     const coldGroupUrl = coldGroupId ? `https://vk.com/club${coldGroupId}` : "https://vk.com";
-    await ctx.reply({
-      message:
-        "👋 Привет! Я бот RobloxBank — помогу получить робуксы 💎\n\n" +
-        `⭐ Подпишитесь на наше сообщество 👇 ${SUB_GATE_WHY}\n\n` +
-        `${coldGroupUrl}\n\n` +
-        "🔑 Есть код с WB-карты? Напишите его прямо сюда.\n" +
-        "💎 Нет кода? Можно купить Robux напрямую — без карты WB, быстрее и выгоднее.",
-      keyboard: Keyboard.builder()
-        .urlButton({ label: "🔔 Подписаться", url: coldGroupUrl })
-        .row()
-        .textButton({ label: "✅ Я вступил", payload: { command: "check_sub" }, color: "positive" })
-        .textButton({ label: "💎 Купить напрямую", payload: { command: "start_direct" }, color: "positive" })
-        .row()
-        .textButton({ label: "❓ Частые вопросы", payload: { command: "faq" }, color: "secondary" })
-        .inline(),
-    });
+    await showVkFlow(ctx, welcomeScreen({ platform: "VK", channelUrl: coldGroupUrl }), "vk-welcome");
     return;
   }
 
@@ -1840,17 +1531,7 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
   }
   // «📋 Все паки» — полный каталог (PLAN +5.C)
   if (msgPayload?.command === "direct_catalog") {
-    const cu = await db.user.findUnique({
-      where: { vkId: String(vkUserId) },
-      select: { balance: true, bonusExpiresAt: true, rubleDiscount: true },
-    }).catch(() => null);
-    const cRaw = cu?.balance ?? 0;
-    const cExpired = cu?.bonusExpiresAt ? cu.bonusExpiresAt <= new Date() : false;
-    const cBonus = cRaw > 0 && !cExpired ? cRaw : 0;
-    await ctx.reply({
-      message: "📋 Все паки — выберите количество:",
-      keyboard: buildVkPackCatalogKb(cBonus, cu?.rubleDiscount ?? 0),
-    });
+    await showVkFlow(ctx, directPacksScreen({ ...await vkDirectPacksInput(vkUserId), catalog: true }), "vk-packs");
     return;
   }
   if (msgPayload?.command === "direct_confirm") {
@@ -1863,20 +1544,12 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
   }
   if (msgPayload?.command === "direct_custom") {
     setState(vkUserId, { type: "AWAITING_DIRECT_AMOUNT" });
-    const customKb = Keyboard.builder();
-    customKb.textButton({ label: "◀️ К пакам", payload: { command: "start_direct" }, color: "secondary" });
-    customKb.textButton({ label: "❌ Отменить", payload: { command: "direct_cancel" }, color: "negative" });
-    await ctx.reply({
-      message: `✏️ Своё количество\n\nВведите количество робуксов от ${CUSTOM_MIN} до ${CUSTOM_MAX.toLocaleString("ru-RU")}:`,
-      keyboard: customKb.inline(),
-    });
+    await showVkFlow(ctx, directCustomScreen(), "vk-custom");
     return;
   }
   if (msgPayload?.command === "direct_cancel") {
     clearState(vkUserId);
-    const cancelKb = Keyboard.builder();
-    cancelKb.textButton({ label: "💎 Заказать снова", payload: { command: "start_direct" }, color: "positive" });
-    await ctx.reply({ message: "Заказ отменён.", keyboard: cancelKb.inline() });
+    await showVkFlow(ctx, directCancelledScreen(), "vk-direct-cancel");
     return;
   }
   if (msgPayload?.command === "direct_back") {
@@ -1912,25 +1585,25 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
   if (msgPayload?.command === "direct_nick_ok") {
     const nickState = getState(vkUserId);
     if (!nickState || nickState.type !== "AWAITING_DIRECT_NICK") {
-      await ctx.reply("⏳ Сессия истекла. Начните заново.");
+      await showVkFlow(ctx, directResetScreen(), "vk-direct-reset");
       return;
     }
-    const savedNick = msgPayload.nick as string;
-    if (!savedNick) { await ctx.reply("Ошибка — начните заново."); return; }
+    // Старые кнопки несут ник в себе, у новых он — сохранённый в профиле.
+    const savedNick = typeof msgPayload.nick === "string" && msgPayload.nick
+      ? msgPayload.nick
+      : (await db.user.findUnique({ where: { vkId: String(vkUserId) }, select: { robloxUsername: true } }))?.robloxUsername;
+    if (!savedNick) { await showVkFlow(ctx, directResetScreen(), "vk-direct-reset"); return; }
     await handleVkDirectNickResolved(ctx, vkUserId, savedNick);
     return;
   }
   if (msgPayload?.command === "direct_nick_new") {
     const nickState = getState(vkUserId);
     if (!nickState || (nickState.type !== "AWAITING_DIRECT_NICK" && nickState.type !== "AWAITING_DIRECT_NICK_INPUT" && nickState.type !== "AWAITING_DIRECT_GAMEPASS" && nickState.type !== "AWAITING_DIRECT_SUMMARY")) {
-      await ctx.reply("⏳ Сессия истекла. Начните заново.");
+      await showVkFlow(ctx, directResetScreen(), "vk-direct-reset");
       return;
     }
     setState(vkUserId, { type: "AWAITING_DIRECT_NICK_INPUT", amount: nickState.amount, totalAmount: nickState.totalAmount, bonus: nickState.bonus, rubleDiscount: nickState.rubleDiscount, rublePrice: nickState.rublePrice, hasBonusStep: nickState.hasBonusStep });
-    const kb = Keyboard.builder();
-    kb.textButton({ label: "◀️ Назад", payload: { command: "direct_back" }, color: "secondary" });
-    kb.textButton({ label: "❌ Отменить", payload: { command: "direct_cancel" }, color: "negative" });
-    await ctx.reply({ message: "🎮 Введите ник Roblox\n\nНапишите его в чат:", keyboard: kb.inline() });
+    await showVkFlow(ctx, directNickScreen({ hasBonusStep: nickState.hasBonusStep }), "vk-direct-nick");
     return;
   }
   if (msgPayload?.command === "direct_gp_pick" && typeof msgPayload.passId === "string") {
@@ -1941,7 +1614,7 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
   if (msgPayload?.command === "direct_requote") {
     const st = getState(vkUserId);
     if (!st || st.type !== "AWAITING_DIRECT_SUMMARY") {
-      await ctx.reply("⏳ Сессия истекла. Начните заново.");
+      await showVkFlow(ctx, directResetScreen(), "vk-direct-reset");
       return;
     }
     const q = requoteForPass({
@@ -1980,14 +1653,14 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
     const intentId = String(msgPayload.intentId);
     const method = String(msgPayload.method) as BotPaymentMethod;
     if (!["SITE", "BOT_ACQUIRING", "MANUAL_TRANSFER"].includes(method)) {
-      await ctx.reply("Некорректный способ оплаты.");
+      await showVkFlow(ctx, paymentFailedScreen(new Error("неизвестный способ оплаты"), { intentId, afterEmail: false }), "vk-pay-method");
       return;
     }
     try {
       await startVkBotPayment(ctx, vkUserId, intentId, method);
     } catch (error) {
       console.error("[VK] payment choice failed:", error);
-      await replyVkPaymentFailure(ctx, intentId, error, false);
+      await showVkFlow(ctx, paymentFailedScreen(error, { intentId, afterEmail: false }), "vk-pay-failed");
     }
     return;
   }
@@ -1997,15 +1670,13 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
       status: string; robloxUsername: string; totalAmount: number;
     }>(vkActor(vkUserId), intentId, { status: true, robloxUsername: true, totalAmount: true });
     if (!owned.ok) {
-      await ctx.reply(owned.reason === "forbidden" ? "⛔ Эта заявка не ваша." : "Заявка уже обработана.");
+      await showVkFlow(ctx, orderClosedScreen(), "vk-order-closed");
       return;
     }
     const intent = owned.entity;
-    if (intent.status !== "PENDING") { await ctx.reply("Заявка уже обработана."); return; }
+    if (intent.status !== "PENDING") { await showVkFlow(ctx, orderClosedScreen(), "vk-order-closed"); return; }
     await db.directIntent.update({ where: { id: intentId }, data: { status: "CANCELLED" } });
-    const kb = Keyboard.builder();
-    kb.textButton({ label: "💎 Заказать снова", payload: { command: "start_direct" }, color: "positive" });
-    await ctx.reply({ message: "❌ Заявка отменена.", keyboard: kb.inline() });
+    await showVkFlow(ctx, directCancelledScreen(), "vk-direct-cancel");
     await sendAdminNotice(...intentCancelledNotice({
       channel: "VK", buyer: vkUserDisplay(await vkGetName(vkUserId), vkUserId), nick: intent.robloxUsername, totalAmount: intent.totalAmount,
     }));
@@ -2013,7 +1684,7 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
   }
   if (msgPayload?.command === "edit_nick") {
     setState(vkUserId, { type: "AWAITING_NICK_EDIT" });
-    await ctx.reply("🎮 Введите новый ник Roblox:");
+    await showVkFlow(ctx, menuNickScreen(), "vk-menu-nick");
     return;
   }
   if (msgPayload?.command === "user_cancel_direct" && msgPayload?.orderId) {
@@ -2022,13 +1693,8 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
       where: { id: ucdOrderId },
       include: { user: { select: { id: true, vkId: true } } },
     });
-    if (!ucdOrder) { await ctx.reply("Заказ не найден."); return; }
-    if (ucdOrder.status !== "AWAITING_PAYMENT") {
-      await ctx.reply("Этот заказ уже нельзя отменить.");
-      return;
-    }
-    if (ucdOrder.user?.vkId !== String(vkUserId)) {
-      await ctx.reply("⛔ Это не ваш заказ.");
+    if (!ucdOrder || ucdOrder.status !== "AWAITING_PAYMENT" || ucdOrder.user?.vkId !== String(vkUserId)) {
+      await showVkFlow(ctx, orderClosedScreen(), "vk-order-closed");
       return;
     }
     const baseAmount = ucdOrder.amount;
@@ -2037,19 +1703,11 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
       reason: "Отменён покупателем", data: { rejectionReason: "Отменён покупателем" },
     });
     // Пока жали кнопку, пришла оплата — оплаченный заказ не отменяем.
-    if (!cancelled.moved) { await ctx.reply("Этот заказ уже нельзя отменить."); return; }
+    if (!cancelled.moved) { await showVkFlow(ctx, orderClosedScreen(), "vk-order-closed"); return; }
     // Бонус и скидку возвращает то же ядро, что в TG: до 27.12.2026 здесь считали по коду WB,
     // которого у прямых заказов нет, и возвращали ноль.
     const refund = await revertOrderBenefits(ucdOrderId, { reason: "CANCELLED_BY_CUSTOMER", kind: "DIRECT" });
-    const refundLine =
-      (refund.bonusRobux > 0 ? `\n• бонус ${refund.bonusRobux} R$` : "") +
-      (refund.discountKopecks > 0 ? `\n• скидку ${refund.discountKopecks / 100} ₽` : "");
-    await ctx.reply({
-      message: `❌ Заказ на ${baseAmount} R$ отменён.${refundLine ? `\n\n♻️ Вернул на счёт:${refundLine}` : ""}\n\nЕсли хотите — создайте новый заказ.`,
-      keyboard: Keyboard.builder()
-        .textButton({ label: "💎 Заказать напрямую", payload: { command: "start_direct" }, color: "positive" })
-        .inline(),
-    });
+    await showVkFlow(ctx, directRefundedScreen({ amount: baseAmount, bonusRobux: refund.bonusRobux, discountRub: refund.discountKopecks / 100 }), "vk-refunded");
     await sendAdminNotice(...directCancelledNotice({
       channel: "VK", buyer: vkUserDisplay(await vkGetName(vkUserId), vkUserId), code: ucdOrder.wbCode, amount: baseAmount, refund,
     }));
@@ -2064,7 +1722,8 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
   }
   // 📸 Форма не открылась: шаги руками, кадры догружаются следом. Шаг не меняем.
   if (msgPayload?.command === "quest_key_album") {
-    await showVkQuest(ctx, keyManualScreen(), "key-manual");
+    const quest = getQuestPlan(vkUserId);
+    await showVkQuest(ctx, keyManualScreen({ wbCode: quest?.wbCode, nick: quest?.nick }), "key-manual");
     void sendVkKeyAlbum(ctx, vkUserId);
     return;
   }
@@ -2220,7 +1879,7 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
   // ── Direct order amount input ──────────────────────────────────────────────
   if (state?.type === "AWAITING_DIRECT_RECEIPT") {
     if (!RECEIPT_EMAIL_RE.test(text) || text.length > 254) {
-      await ctx.reply("⚠️ Не похоже на email. Проверьте адрес и пришлите ещё раз, например: name@example.com");
+      await showVkFlow(ctx, receiptEmailScreen({ wrong: true }), "vk-receipt");
       return;
     }
     const paymentState = state;
@@ -2230,7 +1889,7 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
       await completeVkBotPayment(ctx, vkUserId, paymentState.intentId, paymentState.method, text.trim());
     } catch (error) {
       console.error("[VK] bot payment create failed:", error);
-      await replyVkPaymentFailure(ctx, paymentState.intentId, error, true);
+      await showVkFlow(ctx, paymentFailedScreen(error, { intentId: paymentState.intentId, afterEmail: true }), "vk-pay-failed");
     }
     return;
   }
@@ -2264,10 +1923,7 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
     }
     const nick = text.replace(/^@/, "").trim();
     if (!ROBLOX_NICK_RE.test(nick)) {
-      const kb = Keyboard.builder();
-      kb.textButton({ label: "◀️ Назад", payload: { command: "direct_back" }, color: "secondary" });
-      kb.textButton({ label: "❌ Отменить", payload: { command: "direct_cancel" }, color: "negative" });
-      await ctx.reply({ message: "⚠️ Ник Roblox: 3–20 символов (буквы, цифры, _). Или пришлите ссылку на геймпасс — тоже подойдёт:", keyboard: kb.inline() });
+      await showVkFlow(ctx, nickFormatScreen({ rows: [leaveRow] }), "vk-direct-nick-format");
       return;
     }
     await handleVkDirectNickResolved(ctx, vkUserId, nick);
@@ -2301,18 +1957,18 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
     const nick = text.replace(/^@/, "").trim();
     if (!ROBLOX_NICK_RE.test(nick)) {
       setState(vkUserId, { type: "AWAITING_NICK_EDIT" });
-      await ctx.reply("⚠️ Ник Roblox: 3–20 символов (буквы, цифры, _). Попробуйте ещё раз:");
+      await showVkFlow(ctx, nickFormatScreen({ rows: [] }), "vk-nick-format");
       return;
     }
     const { resolveRobloxUserId } = await import("../shared/roblox");
     const rId = await resolveRobloxUserId(nick);
     if (!rId) {
       setState(vkUserId, { type: "AWAITING_NICK_EDIT" });
-      await ctx.reply(`❌ Пользователь ${nick} не найден на Roblox. Проверьте написание.`);
+      await showVkFlow(ctx, nickMissingScreen(nick), "vk-nick-missing");
       return;
     }
     await db.user.updateMany({ where: { vkId: String(vkUserId) }, data: { robloxUsername: nick } });
-    await ctx.reply(`✅ Ник сохранён: ${nick}`);
+    await showVkFlow(ctx, nickSavedScreen(nick), "vk-nick-saved");
     return;
   }
 
@@ -2350,14 +2006,7 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
       const url = await extractPhotoUrl(ctx);
       if (url) {
         vkPendingPhotoKind.set(vkUserId, { url, at: Date.now() });
-        await ctx.reply({
-          message: photoKindQuestionText("plain"),
-          keyboard: Keyboard.builder()
-            .textButton({ label: PHOTO_KIND_BUTTONS.review, payload: { command: PHOTO_KIND_CMD.review }, color: "positive" })
-            .row()
-            .textButton({ label: PHOTO_KIND_BUTTONS.pending, payload: { command: PHOTO_KIND_CMD.pending }, color: "secondary" })
-            .inline(),
-        });
+        await showVkFlow(ctx, whatPhotoScreen(), "vk-what-photo");
         return;
       }
     }
@@ -2455,19 +2104,7 @@ async function handleHelpRef(ctx: MessageContext, vkUserId: number): Promise<voi
       return;
     }
   }
-  await ctx.reply({
-    message:
-      "Привет! 👋 Вы открыли меня со страницы инструкции — заказа за вами я пока не вижу.\n\n" +
-      "Пришлите сюда одно из двух, и я его найду:\n" +
-      "🔑 код с карточки WB — 7 символов, буквы и цифры\n" +
-      "📦 код доставки — цифры из чата Wildberries, тот самый, которым закрывают доставку\n\n" +
-      "Просто отправьте его сообщением — разберусь сам.",
-    keyboard: Keyboard.builder()
-      .urlButton({ label: "📖 Где взять код", url: "https://robloxbank.ru/guide?source=wb" })
-      .row()
-      .textButton({ label: "💬 Не нашёл код — помогите", payload: { command: "support", context: "wbhelp_no_code" }, color: "secondary" })
-      .inline(),
-  });
+  await showVkFlow(ctx, findOrderScreen(), "vk-find-order");
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2524,20 +2161,11 @@ async function pinOrderCodeVk(ctx: MessageContext, vkUserId: number, code: strin
 async function replyVkRobuxSurvey(ctx: MessageContext, vkUserId: number, kind: "got" | "pend" | "low"): Promise<void> {
   const sc = await selfCheckContextVk(vkUserId);
   if (kind === "got") {
-    const askReview = await reviewPitchDue(db, sc.wbCode);
-    const kb = Keyboard.builder();
-    if (askReview) kb.urlButton(WB_REVIEW_BUTTON).row();
-    kb.textButton({ label: "💎 Купить напрямую", payload: { command: "start_direct" }, color: "positive" });
-    await ctx.reply({ message: robuxGotCardText({ askReview, fmt: "plain" }), keyboard: kb.inline() });
+    await showVkFlow(ctx, robuxGotScreen({ askReview: await reviewPitchDue(db, sc.wbCode) }), "vk-robux-got");
     return;
   }
   if (kind === "pend") {
-    const kb = Keyboard.builder();
-    kb.textButton({ label: ROBUX_CONFIRM.label, payload: { command: ROBUX_CONFIRM.command }, color: "positive" });
-    await ctx.reply({
-      message: robuxPendingSeenText("plain"),
-      keyboard: kb.inline(),
-    });
+    await showVkFlow(ctx, pendingFineScreen(), "vk-pending-fine");
     return;
   }
   await openIntake(intakeDb, intakeSubject(vkUserId), {
@@ -2546,7 +2174,7 @@ async function replyVkRobuxSurvey(ctx: MessageContext, vkUserId: number, kind: "
     wbCode: sc.wbCode ?? undefined,
     denomination: sc.amount ?? undefined,
   });
-  await ctx.reply(robuxScreenshotRequestText("plain", sc));
+  await showVkFlow(ctx, screenshotScreen(sc), "vk-screenshot");
 }
 
 async function handleRefActivation(
@@ -2574,13 +2202,13 @@ async function handleRefActivation(
   const linkCode = parseWbActivationCode(code);
   const wbCode = linkCode ? await db.wbCode.findFirst({ where: { code: linkCode } }) : null;
   if (!wbCode) {
-    await ctx.reply("❌ Код не найден. Проверьте правильность ввода на карточке.\n💡 Часто путают букву «О» и цифру «0» — проверьте эти символы в коде.\n\nНужна помощь? Напишите прямо сюда — ответим здесь 👇 Если удобнее в Telegram: https://t.me/RobloxBank_PA");
+    await showVkFlow(ctx, codeNotFoundScreen(), "vk-code-unknown");
     return;
   }
 
   // Заказ на WB отменён, деньги вернулись покупателю: активировать нечего.
   if (isRevokedCode(wbCode)) {
-    await ctx.reply(`🚫 ${REVOKED_CODE_REFUSAL}\n\nНапишите прямо сюда — разберёмся 👇`);
+    await showVkFlow(ctx, codeRevokedScreen(), "vk-code-revoked");
     return;
   }
   // Block only when code was truly completed (isUsed=true + userId set).
@@ -2596,20 +2224,7 @@ async function handleRefActivation(
         select: { id: true, status: true },
       });
       if (!placedOrder || !["PENDING", "IN_PROGRESS", "COMPLETED"].includes(placedOrder.status)) return false;
-      const done = placedOrder.status === "COMPLETED";
-      await ctx.reply({
-        message: done
-          ? `✅ Заказ выполнен — спасибо! 🎉\n\nХотите ещё робуксов? 💎`
-          : `✅ Заказ оформлен — ваш геймпасс принят! 🙌\n\n` +
-            `🔑 Код ВБ: ${code}\n` +
-            `📊 Слежу за статусом: приняли → выкупаем → готово ✨\n\n` +
-            `Как только выкупим — сразу напишу сюда.`,
-        keyboard: Keyboard.builder()
-          .textButton({ label: "📊 Мой заказ", payload: { command: "status" }, color: "positive" })
-          .row()
-          .textButton({ label: "💎 Купить напрямую", payload: { command: "start_direct" }, color: "primary" })
-          .inline(),
-      });
+      await showVkFlow(ctx, placedOrderScreen({ code, done: placedOrder.status === "COMPLETED" }), "vk-placed");
       return true;
     };
 
@@ -2628,15 +2243,10 @@ async function handleRefActivation(
     // Зеркало TG: после «нашёл твой заказ» фраза «код уже активирован» читается
     // как сбой. Ведём в «Мой заказ», а не в тупик.
     if (justLinked) {
-      await ctx.reply({
-        message: "📊 Заказ открыт здесь. Нажмите «Мой заказ» — покажу, на чём он сейчас.",
-        keyboard: Keyboard.builder()
-          .textButton({ label: "📊 Мой заказ", payload: { command: "status" }, color: "positive" })
-          .inline(),
-      });
+      await showVkFlow(ctx, orderHereScreen(), "vk-order-here");
       return;
     }
-    await ctx.reply("⚠️ Этот код уже был активирован.\n\nЕсли карточка ваша — напишите нам: https://t.me/RobloxBank_PA");
+    await showVkFlow(ctx, codeUsedScreen(), "vk-code-used");
     return;
   }
 
@@ -2673,7 +2283,7 @@ async function handleRefActivation(
   const totalAmount = wbCode.denomination;
   const custStatus = await getCustomerStatus(String(vkUserId), "VK");
   const firstName = fullName.split(" ")[0] || "друг";
-  const greetLine = getGreeting(custStatus, firstName);
+  const helloLine = startHello(custStatus, firstName);
 
   setState(vkUserId, { type: "AWAITING_LINK", wbCode: wbCode.code, denomination: totalAmount });
 
@@ -2761,42 +2371,11 @@ async function handleRefActivation(
   if (await vkOfferPreselectedGamepass(ctx, code, totalAmount, vkGuideUrl)) return;
   // Ник со страницы кода — сразу разбор аккаунта (11.12.2026).
   if (await runVkGateNickSearch(ctx, vkUserId, code, totalAmount)) return;
-  // Returning user with saved nick — show it and offer auto-search.
-  //
-  // Только когда заказ один. Вторая карточка почти всегда берётся на другой
-  // аккаунт Roblox, и кнопка «✅ Найти у <прошлый ник>» толкает оформить её на
-  // тот же — ровно то, на что пожаловалась покупательница 21.08.
-  const vkParallelOrders = await findActiveOrders(user.id);
-  const vkMultiOrder = vkParallelOrders.length > 1;
-  const vkSavedNick = vkMultiOrder ? null : user.robloxUsername;
-  const vkNickLine = vkSavedNick ? `\n🎮 Ник: ${vkSavedNick}` : "";
-  const vkMultiLine = vkMultiOrder
-    ? `\n\n📦 Активных заказов: ${vkParallelOrders.length} — они независимы. Для этого кода укажите ник Roblox, на который придут робуксы именно по нему.`
-    : "";
-  // Порядок кнопок = порядок шагов: сначала проверка аккаунта (она часто
-  // закрывает заказ без единого действия), инструкция — вторым входом.
-  const kb = Keyboard.builder();
-  if (vkSavedNick) {
-    kb.textButton({ label: `✅ Найти у ${vkSavedNick}`, payload: { command: "find_gp_saved" }, color: "positive" })
-      .row()
-      .textButton({ label: "🔎 Другой ник", payload: { command: "find_gp_start" }, color: "primary" });
-  } else {
-    kb.textButton({ label: "🔎 Проверить мой аккаунт", payload: { command: "find_gp_start" }, color: "positive" });
-  }
-  kb.row().urlButton({ label: "📖 Открыть инструкцию", url: vkGuideUrl });
-  if (vkMultiOrder) {
-    kb.row().textButton({ label: "📦 Мои заказы", payload: { command: "orders_list" }, color: "secondary" });
-  }
+  const liveOrders = await findActiveOrders(user.id);
   await pinOrderCodeVk(ctx, vkUserId, code, totalAmount);
-  await ctx.reply({
-    message:
-      greetLine + `\n` +
-      `✅ Код ${code} активирован · номинал ${totalAmount} R$${vkNickLine}\n\n` +
-      `🔎 Начнём с ника Roblox: посмотрю, что у вас уже выставлено — часто заказ собирается из готового и создавать ничего не нужно. Если нужно — покажу, что именно, и дам выбрать способ.\n\n` +
-      `📖 Та же проверка и инструкция со скринами — на сайте.` +
-      vkMultiLine,
-    keyboard: enforceVkInlineKbLimits(kb.inline(), "vk-code-activated"),
-  });
+  await showVkFlow(ctx, orderStartScreen({
+    reason: "activated", code, amount: totalAmount, nick: user.robloxUsername, orders: liveOrders.length, hello: helloLine,
+  }), "vk-code-activated");
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2822,22 +2401,7 @@ async function handleGamepassLink(
       return;
     }
     void recordBuyerDeadEnd(stepDb, { wbCode, via: "vk-bot", reason: "link_format", sentLength: input.length, sent: input });
-    const fmtGuideUrl = `https://robloxbank.ru/guide?source=wb&skip=1&code=${wbCode}`;
-    await ctx.reply({
-      message:
-        "⚠️ Не удалось распознать.\n\n" +
-        "Подойдёт любое из двух:\n" +
-        "• свой ник в Roblox (латиница, 3–20 символов) — найду геймпасс сам;\n" +
-        "• ссылка на геймпасс или его номер — оформлю прямо по ней.\n\n" +
-        "📖 Как создать геймпасс и найти ник — в инструкции:",
-      keyboard: Keyboard.builder()
-        .urlButton({ label: "📖 ИНСТРУКЦИЯ", url: fmtGuideUrl })
-        .row()
-        .textButton({ label: "🔎 Ввести ник Roblox", payload: { command: "find_gp_start" }, color: "primary" })
-        .row()
-        .textButton({ label: GP_LINK_LABEL, payload: { command: "send_gp_link" }, color: "secondary" })
-        .inline(),
-    });
+    await showVkFlow(ctx, unclearInputScreen(wbCode), "vk-unclear");
     return;
   }
 
@@ -2850,7 +2414,7 @@ async function handleGamepassLink(
       // Проверка идёт 10–30 с: «⏳ Проверяем…», первый ответ правит этот пузырь (пункт F).
       const checkingMsg: unknown = await ctx.reply("⏳ Проверяем геймпасс…");
       const edit = buildVkEditInPlace(ctx, vkUserId, checkingMsg);
-      return (screen) => edit(vkFlowPayload(screen, "VK/gamepass"));
+      return async (screen) => edit({ ...vkFlowPayload(screen, "VK/gamepass"), ...(await vkPicture(vkUserId, screen.picture)) });
     },
     quest: () => getQuestPlan(vkUserId),
     rememberPlan: (plan) => setQuestPlan(vkUserId, plan),
@@ -2925,55 +2489,19 @@ async function afterVkGamepassAccepted(
 // ─────────────────────────────────────────────────────────────────────────────
 
 
-/**
- * Запасной вход в заказ, когда поиск по нику ничего не нашёл.
- *
- * Поиск живёт на публичных списках Roblox (`accessFilter=Public` + перебор игр)
- * и регулярно молчит при живом геймпассе: скрытый плейс (треть застрявших
- * заказов по разбору 22.08), только что созданный пасс, лаг API. Ссылку на свой
- * геймпасс покупатель при этом видит в браузере — она и становится входом.
- * Бот всегда умел принимать ссылку, но на тупиковых ветках об этом не говорил.
- */
-const GP_LINK_LABEL = "🔗 Прислать ссылку на геймпасс";
-
-/** 🧭 «Что дальше» под ответом умного FAQ — по этапу заказа (≤3 ряда: лимит VK — 6). */
-function vkFaqNextRows(kb: any, order: any, stage: FaqStage): void {
-  const guide = order?.isDirectOrder
-    ? "https://robloxbank.ru/guide?source=direct"
-    : order?.wbCode && !String(order.wbCode).startsWith("DIR-")
-      ? `https://robloxbank.ru/guide?source=wb&skip=1&code=${order.wbCode}`
-      : "https://robloxbank.ru/guide?source=wb";
-  if (stage === "gp") {
-    kb.urlButton({ label: "📖 Моя инструкция", url: guide }).row()
-      .textButton({ label: GP_LINK_LABEL, payload: { command: "send_gp_link" }, color: "primary" }).row()
-      .textButton({ label: "🔎 Ввести ник Roblox", payload: { command: "find_gp_start" }, color: "secondary" }).row();
-  } else if (stage === "queue") {
-    kb.textButton({ label: "📊 Мой заказ", payload: { command: "status" }, color: "primary" }).row();
-    if (!order?.isDirectOrder) kb.textButton({ label: "⚠️ Ошибся с ником? Изменить заказ", payload: { command: "change_nick" }, color: "negative" }).row();
-  } else if (stage === "done") {
-    kb.urlButton({ label: "🔍 Открыть Transactions", url: ROBLOX_TRANSACTIONS_URL }).row()
-      .textButton({ label: NO_ROBUX_BUTTON, payload: { command: "rbx_chk" }, color: "secondary" }).row();
-  } else {
-    kb.urlButton({ label: "📖 Инструкция", url: guide }).row()
-      .textButton({ label: "💎 Купить напрямую", payload: { command: "start_direct" }, color: "positive" }).row();
-  }
-}
-
-/** Текст-подсказка, откуда взять ссылку. Общий для всех точек входа. */
-
-/** «🔗 Прислать ссылку» — переводим в AWAITING_LINK и объясняем, где её взять. */
+/** «🔢 Уже есть геймпасс» — ждём ссылку или номер и показываем, где его взять. */
 async function handleSendGpLink(ctx: MessageContext, vkUserId: number): Promise<void> {
   const user = await db.user.findUnique({
     where: { vkId: String(vkUserId) },
     select: { id: true },
   });
   if (!user) {
-    await ctx.reply("Сессия истекла — напишите «Начать», чтобы продолжить.");
+    await showVkFlow(ctx, noOrderScreen(), "vk-no-order");
     return;
   }
   const working = await resolveWorkingOrder(vkUserId, user.id);
   if (!working) {
-    await ctx.reply("У вас сейчас нет активного заказа. Введите код WB чтобы начать.");
+    await showVkFlow(ctx, noOrderScreen(), "vk-no-order");
     return;
   }
   if ("choose" in working) {
@@ -2987,23 +2515,12 @@ async function handleSendGpLink(ctx: MessageContext, vkUserId: number): Promise<
     denomination: order.amount,
     viaManualLink: true,
   });
-  // VK не берёт фото по ссылке — качаем свой кадр и загружаем; не вышло — только текст.
-  try {
-    const img = await http(PASS_ID_IMAGE, { timeoutMs: 10_000 });
-    if (!img.ok) throw new Error(`HTTP ${img.status}`);
-    await vkSendPhoto(vkUserId, Buffer.from(await img.arrayBuffer()), PASS_ID_IMAGE_CAPTION);
-  } catch (err: unknown) {
-    console.warn("[VK] скрин Pass ID не ушёл:", errText(err));
-  }
-  await ctx.reply({
+  await showVkFlow(ctx, passIdScreen({
+    code: order.wbCode,
     // Цены НЕДОСТАЮЩИХ пассов, а не «цена всего заказа».
-    message: passIdHelpText("plain", missingPassPrices(getQuestPlan(vkUserId), order), order.robloxUsername),
-    keyboard: Keyboard.builder()
-      .urlButton({ label: "📖 ИНСТРУКЦИЯ", url: `https://robloxbank.ru/guide?source=wb&skip=1&code=${order.wbCode}` })
-      .row()
-      .textButton({ label: "🔎 Лучше поиск по нику", payload: { command: "find_gp_start" }, color: "secondary" })
-      .inline(),
-  });
+    prices: missingPassPrices(getQuestPlan(vkUserId), order),
+    nick: order.robloxUsername,
+  }), "vk-pass-id");
 }
 
 /** "🔎 Найти по моему нику" tap — set state and ask for the nick. */
@@ -3013,12 +2530,12 @@ async function handleFindGpStart(ctx: MessageContext, vkUserId: number): Promise
     select: { id: true },
   });
   if (!user) {
-    await ctx.reply("Сессия истекла — напишите «Начать», чтобы продолжить.");
+    await showVkFlow(ctx, noOrderScreen(), "vk-no-order");
     return;
   }
   const working = await resolveWorkingOrder(vkUserId, user.id);
   if (!working) {
-    await ctx.reply("У вас сейчас нет активного заказа. Введите код WB чтобы начать.");
+    await showVkFlow(ctx, noOrderScreen(), "vk-no-order");
     return;
   }
   if ("choose" in working) {
@@ -3036,17 +2553,7 @@ async function handleFindGpStart(ctx: MessageContext, vkUserId: number): Promise
     wbCode: order.wbCode,
     denomination: order.amount,
   });
-  // Код в тексте — не украшение: у покупателя нескольких карточек это
-  // единственный способ убедиться, что ник уйдёт в тот заказ, который он выбрал.
-  const forOrder = String(order.wbCode).startsWith("DIR-") ? "" : ` для заказа ${order.wbCode}`;
-  // Обещание изменилось вместе с флоу: раньше бот искал пассы РОВНО за
-  // цену всего номинала, теперь смотрит аккаунт целиком и складывает заказ из
-  // того, что уже выставлено (то же самое делает инструкция на сайте).
-  await ctx.reply(
-    `🔎 Введите ник Roblox${forOrder} — то, как вы заходите в игру.\n\n` +
-    `Посмотрю, что у вас уже выставлено, и соберу заказ на ${order.amount} R$ из этого — создавать что-то новое нужно не всегда.\n` +
-    `Если под рукой есть ссылка на геймпасс — пришлите её, этого тоже достаточно.`
-  );
+  await showVkFlow(ctx, nickPromptScreen({ amount: order.amount, code: order.wbCode }), "vk-nick");
 }
 
 async function handleFindGpSaved(ctx: MessageContext, vkUserId: number): Promise<void> {
@@ -3060,7 +2567,7 @@ async function handleFindGpSaved(ctx: MessageContext, vkUserId: number): Promise
   }
   const working = await resolveWorkingOrder(vkUserId, user.id);
   if (!working) {
-    await ctx.reply("У вас сейчас нет активного заказа. Введите код WB чтобы начать.");
+    await showVkFlow(ctx, noOrderScreen(), "vk-no-order");
     return;
   }
   if ("choose" in working) {
@@ -3089,12 +2596,12 @@ async function handleFindGpRecheck(ctx: MessageContext, vkUserId: number): Promi
     select: { id: true, robloxUsername: true },
   });
   if (!user) {
-    await ctx.reply("Сессия истекла — напишите «Начать», чтобы продолжить.");
+    await showVkFlow(ctx, noOrderScreen(), "vk-no-order");
     return;
   }
   const working = await resolveWorkingOrder(vkUserId, user.id);
   if (!working) {
-    await ctx.reply("У вас сейчас нет активного заказа. Введите код WB чтобы начать.");
+    await showVkFlow(ctx, noOrderScreen(), "vk-no-order");
     return;
   }
   if ("choose" in working) {
@@ -3127,12 +2634,12 @@ async function handleChangeNick(ctx: MessageContext, vkUserId: number): Promise<
     select: { id: true },
   });
   if (!user) {
-    await ctx.reply("Сессия истекла — напишите «Начать», чтобы продолжить.");
+    await showVkFlow(ctx, noOrderScreen(), "vk-no-order");
     return;
   }
   const working = await resolveWorkingOrder(vkUserId, user.id, { wbOnly: true });
   if (!working) {
-    await ctx.reply("Нет заказа, который можно изменить.");
+    await showVkFlow(ctx, noOrderScreen(), "vk-no-order");
     return;
   }
   if ("choose" in working) {
@@ -3145,12 +2652,7 @@ async function handleChangeNick(ctx: MessageContext, vkUserId: number): Promise<
     wbCode: order.wbCode,
     denomination: order.amount,
   });
-  await ctx.reply(
-    `⚠️ Внимание: меняем ник и геймпасс в заказе!\n\n` +
-    `Текущий геймпасс будет заменён на новый.\n` +
-    `Пришлите новый ник Roblox — найду ${needsSplit(order.amount) ? `${neededPassesText(order.amount)} —` : `геймпассы за ${expectedGamepassPrice(order.amount)} R$`} и переоформлю заказ.\n\n` +
-    `Используйте это только если ошибся с ником при оформлении.`
-  );
+  await showVkFlow(ctx, nickPromptScreen({ amount: order.amount, code: order.wbCode, change: true }), "vk-change-nick");
 }
 
 /**
@@ -3192,13 +2694,28 @@ function buildQuestVkButton(kb: ReturnType<typeof Keyboard.builder>, button: Flo
  * payload, «напишите нам» — строкой (кнопки поддержки в ВК нет).
  */
 async function showVkFlow(ctx: MessageContext, screen: FlowScreen, tag: string): Promise<void> {
-  await ctx.reply(vkFlowPayload(screen, tag));
+  await ctx.reply({ ...vkFlowPayload(screen, tag), ...(await vkPicture(ctx.senderId, screen.picture)) });
+}
+
+/**
+ * Картинка экрана вложением к тому же сообщению. ВК берёт её только загрузкой
+ * в диалог: не вышло за пару попыток — сообщение уходит без неё.
+ */
+async function vkPicture(vkUserId: number, name: ScreenPicture | undefined): Promise<{ attachment?: string }> {
+  if (!name) return {};
+  try {
+    const attachment = await vkUploadMessagePhoto(vkUserId, new Uint8Array(screenPictureBytes(name)), undefined, { type: "image/jpeg", name: `${name}.jpg` }, { attempts: 2, timeoutMs: 4000 });
+    return attachment ? { attachment } : {};
+  } catch (err) {
+    console.warn(`[VK/screen] картинка ${name} не ушла:`, errText(err));
+    return {};
+  }
 }
 
 /** Экран сценария для ВК: текст без HTML, payload-кнопки (без кнопок — без клавиатуры). */
 function vkFlowPayload(screen: FlowScreen, tag: string): { message: string; keyboard?: ReturnType<typeof enforceVkInlineKbLimits> } {
   const message = vkScreenText(screen);
-  const rows = screen.rows ?? [];
+  const rows = vkRows(screen);
   if (rows.length === 0) return { message };
   const kb = Keyboard.builder();
   rows.forEach((row, rowIndex) => {
@@ -3213,13 +2730,15 @@ async function showVkQuest(
   ctx: MessageContext,
   source: QuestScreen,
   tag: string,
-  edit?: (payload: { message: string; keyboard?: unknown }) => Promise<void>,
+  edit?: (payload: { message: string; keyboard?: unknown; attachment?: string }) => Promise<void>,
 ): Promise<void> {
   const screen = withoutCopyButtons(source);
-  // Экран без кнопок («ключ принят») — без клавиатуры: пустую inline VK не гарантирует.
-  const payload = screen.rows.length > 0
-    ? { message: plainText(screen.text), keyboard: questVkKeyboard(screen, tag) }
-    : { message: plainText(screen.text) };
+  const payload = {
+    message: screenPlain(screen),
+    // Экран без кнопок («ключ принят») — без клавиатуры: пустую inline VK не гарантирует.
+    ...(screen.rows.length > 0 ? { keyboard: questVkKeyboard(screen, tag) } : {}),
+    ...(await vkPicture(ctx.senderId, screen.picture)),
+  };
   if (edit) await edit(payload);
   else await ctx.reply(payload);
 }
@@ -3301,12 +2820,7 @@ async function handleRobloxNickInput(
 async function handleQuestConfirm(ctx: MessageContext, vkUserId: number): Promise<void> {
   const quest = getQuestPlan(vkUserId);
   if (!quest || quest.plan.kind === "empty") {
-    await ctx.reply({
-      message: "Проверка устарела — пришлите ник ещё раз, посмотрим аккаунт заново.",
-      keyboard: Keyboard.builder()
-        .textButton({ label: "🔎 Ввести ник Roblox", payload: { command: "find_gp_start" }, color: "primary" })
-        .inline(),
-    });
+    await showVkFlow(ctx, staleCheckScreen(), "vk-stale");
     return;
   }
   if (!planIsReady(quest.plan)) {
@@ -3348,12 +2862,7 @@ async function vkDbUserId(vkUserId: number): Promise<string | null> {
 async function handleQuestFork(ctx: MessageContext, vkUserId: number): Promise<void> {
   const quest = getQuestPlan(vkUserId);
   if (!quest) {
-    await ctx.reply({
-      message: "Сначала посмотрим ваш аккаунт — пришлите ник Roblox.",
-      keyboard: Keyboard.builder()
-        .textButton({ label: "🔎 Ввести ник Roblox", payload: { command: "find_gp_start" }, color: "primary" })
-        .inline(),
-    });
+    await showVkFlow(ctx, nickFirstScreen(), "vk-nick-first");
     return;
   }
   setState(vkUserId, { type: "AWAITING_LINK", wbCode: quest.wbCode, denomination: quest.denomination });
@@ -3430,21 +2939,11 @@ async function handleQuestKey(ctx: MessageContext, vkUserId: number): Promise<vo
   if (!gamepassAutocreateEnabled()) {
     // Кнопка живёт в диалоге дольше флага: старое сообщение не имеет права
     // обещать то, чего уже нет.
-    await ctx.reply({
-      message: "Этот способ сейчас недоступен — создайте геймпасс по инструкции, там всё по шагам.",
-      keyboard: Keyboard.builder()
-        .textButton({ label: "↩️ Другой способ", payload: { command: "quest_fork" }, color: "secondary" })
-        .inline(),
-    });
+    await showVkFlow(ctx, keyOffScreen(), "vk-key-off");
     return;
   }
   if (!quest || targetsToCreate(quest.plan).length === 0) {
-    await ctx.reply({
-      message: "Сначала посмотрим ваш аккаунт — пришлите ник Roblox.",
-      keyboard: Keyboard.builder()
-        .textButton({ label: "🔎 Ввести ник Roblox", payload: { command: "find_gp_start" }, color: "primary" })
-        .inline(),
-    });
+    await showVkFlow(ctx, nickFirstScreen(), "vk-nick-first");
     return;
   }
   setState(vkUserId, {
@@ -3453,14 +2952,8 @@ async function handleQuestKey(ctx: MessageContext, vkUserId: number): Promise<vo
     denomination: quest.denomination,
     nick: quest.nick,
   });
-  await showVkQuest(ctx, questKeyScreen({
-    // Эталонный набор под номинал, а не «чего не хватает»: см. createTargetsFor.
-    targets: createTargetsFor(quest.denomination),
-    wbCode: quest.wbCode,
-    nick: quest.nick,
-    gamesVisibility: quest.gamesVisibility,
-    // Сообщество ВК не может удалить сообщение человека — просим его самого.
-  }), "VK/quest-key");
+  // Эталонный набор под номинал, а не «чего не хватает»: см. createTargetsFor.
+  await showVkQuest(ctx, questKeyScreen({ targets: createTargetsFor(quest.denomination) }), "VK/quest-key");
 }
 
 /**
@@ -3615,7 +3108,7 @@ async function handleGpPick(
   passId: string,
 ): Promise<void> {
   if (!/^\d{3,15}$/.test(passId)) {
-    await ctx.reply("⚠️ Не удалось распознать геймпасс.");
+    await showVkFlow(ctx, passNotFoundScreen(), "vk-pass-not-found");
     return;
   }
   const user = await db.user.findUnique({
@@ -3623,12 +3116,12 @@ async function handleGpPick(
     select: { id: true },
   });
   if (!user) {
-    await ctx.reply("Сессия истекла — напишите «Начать».");
+    await showVkFlow(ctx, noOrderScreen(), "vk-no-order");
     return;
   }
   const working = await resolveWorkingOrder(vkUserId, user.id);
   if (!working) {
-    await ctx.reply("У вас сейчас нет активного заказа.");
+    await showVkFlow(ctx, noOrderScreen(), "vk-no-order");
     return;
   }
   if ("choose" in working) {
@@ -3660,7 +3153,7 @@ async function handleOrderPick(ctx: MessageContext, vkUserId: number, code: stri
       })
     : null;
   if (!order) {
-    await ctx.reply("Этот заказ уже не активен. Напишите «статус», чтобы увидеть актуальные.");
+    await showVkFlow(ctx, orderClosedScreen(), "vk-order-closed");
     return;
   }
   setState(vkUserId, { type: "AWAITING_LINK", wbCode: order.wbCode, denomination: order.amount });
@@ -3703,17 +3196,11 @@ async function corridorHoldShown(
   opts?: { force?: boolean },
 ): Promise<boolean> {
   if (opts?.force || corridorOverride.taken(vkUserId)) return false;
-  const user = await db.user.findUnique({ where: { vkId: String(vkUserId) }, select: { id: true } });
+  const user = await db.user.findUnique({ where: { vkId: String(vkUserId) }, select: { id: true, robloxUsername: true } });
   if (!user?.id) return false;
   const held = await findUnfinishedCorridorOrder(db as unknown as CorridorGuardClient, user.id);
   if (!held) return false;
-  const kb = Keyboard.builder()
-    .urlButton({ label: "📖 ОТКРЫТЬ ИНСТРУКЦИЮ", url: guideUrlFor(held.wbCode, held.nick ?? undefined) })
-    .row()
-    .textButton({ label: "🔎 Продолжить заказ", payload: { command: "find_gp_start" }, color: "primary" })
-    .row()
-    .textButton({ label: "💎 Всё равно купить напрямую", payload: { command: "start_direct_any" }, color: "secondary" });
-  await ctx.reply({ message: plainText(corridorHoldText(held)), keyboard: kb.inline() });
+  await showVkFlow(ctx, corridorHoldScreen(held, { savedNick: user.robloxUsername }), "vk-hold");
   return true;
 }
 
@@ -3734,55 +3221,18 @@ async function handleStartDirect(
     }
   }
 
-  const user = await db.user.findUnique({
-    where: { vkId: String(vkUserId) },
-    select: { id: true, balance: true, bonusExpiresAt: true, rubleDiscount: true, robloxUsername: true },
-  });
-  const now = new Date();
-  const rawBonus = user?.balance ?? 0;
-  const bonusExpired = user?.bonusExpiresAt ? user.bonusExpiresAt <= now : false;
-  const bonus = rawBonus > 0 && !bonusExpired ? rawBonus : 0;
-  const rubleDiscount = user?.rubleDiscount ?? 0;
-  const robloxNick = user?.robloxUsername;
-
-  let lastOrderAmount: number | undefined;
-  if (user?.id) {
-    const lastOrder = await db.wbOrder.findFirst({
-      where: { userId: user.id, status: "COMPLETED", isDirectOrder: true },
-      orderBy: { createdAt: "desc" },
-      select: { amount: true },
-    });
-    if (lastOrder) lastOrderAmount = lastOrder.amount;
-  }
-
   // Сначала — оплаченное. Тот же экран, что и в Telegram: не запрет, а выбор,
   // где «продолжить заказ» стоит первым.
   if (await corridorHoldShown(ctx, vkUserId, opts)) return;
 
-  const notes: string[] = [];
-  if (bonus > 0) notes.push(`🎁 Бонус ${bonus} R$ — добавится автоматически.`);
-  if (rubleDiscount > 0) notes.push(`💰 Скидка ${rubleDiscount} ₽ на этот заказ.`);
-  const nickNote = robloxNick ? `\n🎮 Ник: ${robloxNick}` : "";
-  const notesBlock = notes.length > 0 ? "\n" + notes.join("\n") : "";
-
   setState(vkUserId, { type: "AWAITING_DIRECT_AMOUNT" });
-
-  await ctx.reply({
-    message: `${stepBar(1, bonus > 0 ? 5 : 4, "Выберите пак")}\n\n💎 Прямой заказ Robux${nickNote}${notesBlock}\n\nВыберите количество:`,
-    keyboard: buildVkPackKb(bonus, rubleDiscount, lastOrderAmount),
-  });
+  await showVkFlow(ctx, directPacksScreen(await vkDirectPacksInput(vkUserId)), "vk-packs");
 }
 
 async function handleDirectAmountInput(ctx: MessageContext, vkUserId: number, text: string): Promise<void> {
   const num = parseInt(text.replace(/[\s,]/g, ""), 10);
   if (isNaN(num) || num < CUSTOM_MIN || num > CUSTOM_MAX) {
-    const kb = Keyboard.builder();
-    kb.textButton({ label: "◀️ К пакам", payload: { command: "start_direct" }, color: "secondary" });
-    kb.textButton({ label: "❌ Отменить", payload: { command: "direct_cancel" }, color: "negative" });
-    await ctx.reply({
-      message: `⚠️ Введите число от ${CUSTOM_MIN} до ${CUSTOM_MAX.toLocaleString("ru-RU")}.\n\nНапример: 500`,
-      keyboard: kb.inline(),
-    });
+    await showVkFlow(ctx, directCustomScreen({ wrong: true }), "vk-custom");
     return;
   }
   await handleDirectPackSelect(ctx, vkUserId, num);
@@ -3811,43 +3261,13 @@ async function handleDirectPackSelect(ctx: MessageContext, vkUserId: number, amo
   }
 
   setState(vkUserId, { type: "AWAITING_DIRECT_CONFIRM", ...flowData });
-
-  const discountLine = discount > 0 ? `💰 Скидка:          −${discount} ₽\n` : "";
-  const customerRate = totalAmount > 0 ? rublePrice / totalAmount : customRate(amount);
-  const rateLine = `📊 Ваш курс:       ${customerRate.toFixed(3)} ₽/R$\n`;
-
-  const kb = Keyboard.builder();
-  kb.textButton({ label: `✅ С бонусом (+${bonus} R$)`, payload: { command: "direct_confirm" }, color: "positive" });
-  kb.row();
-  kb.textButton({ label: "Без бонуса", payload: { command: "direct_confirm_nb" }, color: "secondary" });
-  kb.row();
-  kb.textButton({ label: "◀️ Назад", payload: { command: "direct_back" }, color: "secondary" });
-  kb.textButton({ label: "❌ Отменить", payload: { command: "direct_cancel" }, color: "negative" });
-
-  await ctx.reply({
-    message:
-      `${stepBar(2, 5, "Бонус")}\n\n` +
-      `🎁 У вас бонус +${bonus} R$ — использовать в этом заказе?\n\n` +
-      `💎 Запрос:          ${amount} R$\n` +
-      `🎁 Ваш бонус:     +${bonus} R$\n` +
-      `─────────────────\n` +
-      `📦 Итого получите:  ${totalAmount} R$\n` +
-      rateLine + discountLine +
-      `💰 К оплате:       ${fmtRub(rublePrice)} (бонус бесплатный)\n\n` +
-      `📌 ${bonusPassLine(totalAmount, amount)}`,
-    keyboard: kb.inline(),
-  });
+  await showVkFlow(ctx, directBonusScreen({ amount, bonus, rublePrice }), "vk-bonus");
 }
 
 async function handleDirectConfirm(ctx: MessageContext, vkUserId: number, skipBonus = false): Promise<void> {
   const state = getState(vkUserId);
   if (state?.type !== "AWAITING_DIRECT_CONFIRM") {
-    await ctx.reply({
-      message: "⏳ Время подтверждения вышло. Начните заново:",
-      keyboard: Keyboard.builder()
-        .textButton({ label: "💎 Купить напрямую", payload: { command: "start_direct" }, color: "primary" })
-        .inline(),
-    });
+    await showVkFlow(ctx, directResetScreen(), "vk-direct-reset");
     return;
   }
 
@@ -3869,31 +3289,8 @@ async function showVkNickStep(ctx: MessageContext, vkUserId: number, flowData: {
     where: { vkId: String(vkUserId) }, select: { robloxUsername: true },
   });
   const savedNick = user?.robloxUsername;
-  const nickHeader = stepBar(...dirStep(flowData, "nick"), "Ник Roblox");
-
-  if (savedNick) {
-    setState(vkUserId, { type: "AWAITING_DIRECT_NICK", ...flowData });
-    const kb = Keyboard.builder();
-    kb.textButton({ label: `✅ ${savedNick}`, payload: { command: "direct_nick_ok", nick: savedNick }, color: "positive" });
-    kb.row();
-    kb.textButton({ label: "✏️ Другой ник", payload: { command: "direct_nick_new" }, color: "secondary" });
-    kb.row();
-    kb.textButton({ label: "◀️ Назад", payload: { command: "direct_back" }, color: "secondary" });
-    kb.textButton({ label: "❌ Отменить", payload: { command: "direct_cancel" }, color: "negative" });
-    await ctx.reply({
-      message: `${nickHeader}\n\nВаш сохранённый ник: ${savedNick}\n\nПродолжить с ним?`,
-      keyboard: kb.inline(),
-    });
-  } else {
-    setState(vkUserId, { type: "AWAITING_DIRECT_NICK_INPUT", ...flowData });
-    const kb = Keyboard.builder();
-    kb.textButton({ label: "◀️ Назад", payload: { command: "direct_back" }, color: "secondary" });
-    kb.textButton({ label: "❌ Отменить", payload: { command: "direct_cancel" }, color: "negative" });
-    await ctx.reply({
-      message: `${nickHeader}\n\nВведите свой ник Roblox — напишите его в чат:`,
-      keyboard: kb.inline(),
-    });
-  }
+  setState(vkUserId, { type: savedNick ? "AWAITING_DIRECT_NICK" : "AWAITING_DIRECT_NICK_INPUT", ...flowData });
+  await showVkFlow(ctx, directNickScreen({ hasBonusStep: flowData.hasBonusStep, nick: savedNick }), "vk-direct-nick");
 }
 
 /**
@@ -3915,39 +3312,14 @@ async function handleVkDirectGamepassLink(ctx: MessageContext, vkUserId: number,
 
   const checkingMsg = await ctx.reply("⏳ Проверяем геймпасс по ссылке…");
   const showResult = buildVkEditInPlace(ctx, vkUserId, checkingMsg);
-  const backKb = () => {
-    const kb = Keyboard.builder();
-    kb.urlButton({ label: "📖 Инструкция", url: "https://robloxbank.ru/guide?source=direct" });
-    kb.row();
-    kb.textButton({ label: "◀️ Назад", payload: { command: "direct_back" }, color: "secondary" });
-    kb.textButton({ label: "❌ Отменить", payload: { command: "direct_cancel" }, color: "negative" });
-    return kb.inline();
-  };
+  const showProblem = (problem: DirectPassProblem): Promise<void> => showResult(vkDirectProblem(problem, knownNick ?? ""));
 
   const gp = await getGamepassDetails(passId).catch(() => null);
   setState(vkUserId, { type: "AWAITING_DIRECT_NICK_INPUT", ...flowData });
 
-  if (!gp || gp.validationSkipped) {
-    await showResult({
-      message: "⚠️ Не удалось проверить геймпасс — Roblox сейчас не отвечает.\n\nПодождите минуту и пришлите ссылку (или свой ник) ещё раз:",
-      keyboard: backKb(),
-    });
-    return;
-  }
-  if (!gp.isActive) {
-    await showResult({
-      message: `⚠️ Геймпасс ${gp.name} не выставлен на продажу.\n\nВключите Item for sale и пришлите ссылку ещё раз:`,
-      keyboard: backKb(),
-    });
-    return;
-  }
-  if (!gp.creatorName) {
-    await showResult({
-      message: "⚠️ Геймпасс найден, но не удалось определить его владельца.\n\nПришлите, пожалуйста, свой ник Roblox — на него придут робуксы:",
-      keyboard: backKb(),
-    });
-    return;
-  }
+  if (!gp || gp.validationSkipped) return showProblem({ kind: "offline" });
+  if (!gp.isActive) return showProblem({ kind: "notForSale", name: gp.name });
+  if (!gp.creatorName) return showProblem({ kind: "noOwner" });
 
   const owner = gp.creatorName;
   await db.user.updateMany({ where: { vkId: String(vkUserId) }, data: { robloxUsername: owner } });
@@ -3994,6 +3366,7 @@ function vkDirectPlanKb(screen: DirectPlanScreen, nick: string) {
           : button.tone === "primary" ? "primary" : "secondary";
       switch (button.action) {
         case "guide": kb.urlButton({ label: button.label, url: button.url ?? "https://robloxbank.ru/guide?source=direct" }); break;
+        case "requote": kb.textButton({ label: button.label, payload: { command: "direct_requote" }, color }); break;
         case "keyStored": kb.textButton({ label: button.label, payload: { command: "direct_key_saved", nick }, color }); break;
         case "key": kb.textButton({ label: button.label, payload: { command: "direct_key", nick }, color }); break;
         case "pick": kb.textButton({ label: button.label, payload: { command: "direct_gp_pick", passId: button.gamepassId ?? "" }, color }); break;
@@ -4004,6 +3377,12 @@ function vkDirectPlanKb(screen: DirectPlanScreen, nick: string) {
     }
   });
   return enforceVkInlineKbLimits(kb.inline(), "VK/direct-plan");
+}
+
+/** Ник или геймпасс не подошёл: что случилось и что прислать. */
+function vkDirectProblem(problem: DirectPassProblem, nick: string): { message: string; keyboard: string } {
+  const screen = directPassProblemScreen(problem);
+  return { message: plainText(screen.text), keyboard: vkDirectPlanKb(screen, nick) };
 }
 
 /** Готовый план → итог прямого заказа (одна часть — обычный пасс, несколько — набор). */
@@ -4063,10 +3442,10 @@ async function showVkDirectPlan(
     storedKey,
     gamesVisibility,
     bonus: fd.bonus,
+    step: directStepLine(fd.hasBonusStep, "gamepass"),
     guideUrl: `https://robloxbank.ru/guide?source=direct&username=${encodeURIComponent(nick)}`,
   });
-  const header = stepBar(...dirStep(fd, "gamepass"), "Геймпасс");
-  const payload = { message: plainText(`${header}\n\n${screen.text}`), keyboard: vkDirectPlanKb(screen, nick) };
+  const payload = { message: plainText(screen.text), keyboard: vkDirectPlanKb(screen, nick) };
   if (edit) await edit(payload);
   else await ctx.reply(payload);
 }
@@ -4087,7 +3466,7 @@ async function finishVkDirectKey(
     const verdict = keyStoredVerdict(outcome.error);
     armVkDirectKey(vkUserId, fd, nick);
     keyAsks.remember(vkUserId, verdict);
-    await showVkQuest(ctx, questKeyFailScreen({ verdict, wbCode: "", nick, scopes: outcome.keyScopes, direct: VK_DIRECT_KEY_BUTTONS }), "VK/direct-key-stored-fail");
+    await showVkQuest(ctx, questKeyFailScreen({ verdict, wbCode: "", scopes: outcome.keyScopes, direct: VK_DIRECT_KEY_BUTTONS }), "VK/direct-key-stored-fail");
     return;
   }
   const created: OwnedPass[] = outcome.created.map((pass) => ({
@@ -4124,13 +3503,7 @@ async function handleVkDirectNickResolved(ctx: MessageContext, vkUserId: number,
     // («⚠️ Произошла ошибка») и юзер оставался в AWAITING_DIRECT_GAMEPASS-тупике.
     console.error("[VK/direct] searchGamepassesByNick failed:", err?.message ?? err);
     setState(vkUserId, { type: "AWAITING_DIRECT_NICK_INPUT", ...flowData });
-    const kb = Keyboard.builder();
-    kb.textButton({ label: "◀️ Назад", payload: { command: "direct_back" }, color: "secondary" });
-    kb.textButton({ label: "❌ Отменить", payload: { command: "direct_cancel" }, color: "negative" });
-    await showResult({
-      message: "⚠️ Поиск по нику временно недоступен — не получилось связаться с Roblox.\n\nПодождите минуту и пришлите ник ещё раз:",
-      keyboard: kb.inline(),
-    });
+    await showResult(vkDirectProblem({ kind: "offline" }, nick));
     return;
   }
 
@@ -4141,10 +3514,7 @@ async function handleVkDirectNickResolved(ctx: MessageContext, vkUserId: number,
 
   if (result.status === "user_not_found") {
     setState(vkUserId, { type: "AWAITING_DIRECT_NICK_INPUT", ...flowData });
-    const kb = Keyboard.builder();
-    kb.textButton({ label: "◀️ Назад", payload: { command: "direct_back" }, color: "secondary" });
-    kb.textButton({ label: "❌ Отменить", payload: { command: "direct_cancel" }, color: "negative" });
-    await showResult({ message: `❌ Пользователь ${nick} не найден на Roblox.\n\nПроверьте написание и отправьте ещё раз — или пришлите ссылку на геймпасс, этого тоже достаточно:`, keyboard: kb.inline() });
+    await showResult(vkDirectProblem({ kind: "noNick", nick }, nick));
     return;
   }
   // ── Дальше решает разбор плана, как в коридоре ВБ ────────────────────────
@@ -4156,20 +3526,14 @@ async function handleVkDirectNickResolved(ctx: MessageContext, vkUserId: number,
 }
 
 async function showVkSummary(ctx: MessageContext, flowState: { totalAmount: number; bonus: number; rubleDiscount: number; rublePrice: number; hasBonusStep: boolean; parts?: PlanPart[] }, nick: string, gamepassId: string, gpRobux: number, gpName: string, edit?: (p: { message: string; keyboard?: unknown }) => Promise<void>): Promise<void> {
-  const bonusLine = flowState.bonus > 0 ? `\n🎁 Бонус:       +${flowState.bonus} R$` : "";
-  const discountLine = flowState.rubleDiscount > 0 ? `\n💰 Скидка:      −${flowState.rubleDiscount} ₽` : "";
   /* Набор (как коридор ВБ): каждая часть сверена со своим номиналом при
      разборе, общая «цена пасса» к нему неприменима. */
   const set = flowState.parts && flowState.parts.length > 1 ? flowState.parts : null;
 
-  let mpLine = "";
+  let managedPrice = false;
   if (!set) try {
     const info = await getGamepassProductInfo(gamepassId);
-    if (info && info.priceInRobux !== info.userBasePriceInRobux) {
-      mpLine = `\n⚠️ Managed pricing ВКЛЮЧЁН — выкуп может задержаться`;
-    } else if (info) {
-      mpLine = `\n✅ Managed pricing отключён`;
-    }
+    managedPrice = Boolean(info && info.priceInRobux !== info.userBasePriceInRobux);
   } catch { /* non-critical */ }
 
   /* Цена пасса ≠ расчётной. Зеркало TG: не предупреждение при живой кнопке
@@ -4183,53 +3547,21 @@ async function showVkSummary(ctx: MessageContext, flowState: { totalAmount: numb
       bonus: flowState.bonus,
       rubleDiscount: flowState.rubleDiscount,
     });
-    const kbM = Keyboard.builder();
-    if (requote) {
-      kbM.textButton({
-        label: `✅ Едем на ${requote.totalAmount} R$ — ${fmtRub(requote.rublePrice)}`,
-        payload: { command: "direct_requote" },
-        color: "positive",
-      });
-      kbM.row();
-    }
-    // Ключ — только когда метод включён: иначе кнопка вела в «способ недоступен».
-    if (gamepassAutocreateEnabled()) {
-      kbM.textButton({ label: "🔑 Сделайте пасс за меня", payload: { command: "direct_key", nick }, color: "primary" });
-      kbM.row();
-    }
-    kbM.textButton({ label: "✏️ Другой ник", payload: { command: "direct_nick_new" }, color: "secondary" });
-    kbM.row();
-    kbM.textButton({ label: "◀️ Назад", payload: { command: "direct_back" }, color: "secondary" });
-    kbM.textButton({ label: "❌ Отменить", payload: { command: "direct_cancel" }, color: "negative" });
-    const text = priceMismatchText({ passRobux: gpRobux, totalAmount: flowState.totalAmount, requote, plain: true })
-      + `\n\n📖 Инструкция: https://robloxbank.ru/guide?source=direct`;
-    const kbInline = enforceVkInlineKbLimits(kbM.inline(), "VK/direct-mismatch");
-    if (edit) await edit({ message: text, keyboard: kbInline });
-    else await ctx.reply({ message: text, keyboard: kbInline });
+    const screen = directOtherAmountScreen({ passPrice: gpRobux, totalAmount: flowState.totalAmount, requote, keyEnabled: gamepassAutocreateEnabled() });
+    const payload = { message: plainText(screen.text), keyboard: vkDirectPlanKb(screen, nick) };
+    if (edit) await edit(payload);
+    else await ctx.reply(payload);
     return;
   }
 
-  const summaryText =
-    `${stepBar(...dirStep(flowState, "summary"), "Подтверждение")}\n\n` +
-    `📦 Получите:    ${flowState.totalAmount} R$${bonusLine}\n` +
-    `🎮 Ник:         ${nick}\n` +
-    (set
-      ? `🧩 Соберём из ${set.length} геймпассов — каждую часть выкупаем отдельно:\n${plainText(directPartsLines(set).join("\n"))}${discountLine}\n`
-      : `🎫 Геймпасс:    ${gpRobux} R$ · "${gpName.slice(0, 30)}"${discountLine}\n`) +
-    `📊 Ваш курс:   ${(flowState.rublePrice / flowState.totalAmount).toFixed(3)} ₽/R$\n` +
-    `💰 К оплате:    ${fmtRub(flowState.rublePrice)}` +
-    mpLine;
-
-  const kb = Keyboard.builder();
-  kb.textButton({ label: "✅ Оформить", payload: { command: "direct_submit" }, color: "positive" });
-  kb.row();
-  kb.textButton({ label: "◀️ Назад", payload: { command: "direct_back" }, color: "secondary" });
-  kb.textButton({ label: "❌ Отменить", payload: { command: "direct_cancel" }, color: "negative" });
-
-  // Автопропуск после текстового ввода ника: итог редактируется в пузырь
-  // «Ищу…», чтобы ответ был виден без пролистывания (edit-in-place, пункт F).
-  if (edit) await edit({ message: summaryText, keyboard: kb.inline() });
-  else await ctx.reply({ message: summaryText, keyboard: kb.inline() });
+  const payload = vkFlowPayload(directSummaryScreen({
+    hasBonusStep: flowState.hasBonusStep, totalAmount: flowState.totalAmount, bonus: flowState.bonus, rubleDiscount: flowState.rubleDiscount,
+    rublePrice: flowState.rublePrice, nick, pass: { name: gpName, price: gpRobux }, parts: set, managedPrice,
+  }), "vk-summary");
+  // Автопропуск после текстового ввода ника: итог встаёт в пузырь «Ищу…»,
+  // чтобы ответ был виден без пролистывания.
+  if (edit) await edit(payload);
+  else await ctx.reply(payload);
 }
 
 /**
@@ -4247,22 +3579,15 @@ async function startVkDirectKey(ctx: MessageContext, vkUserId: number, nickFromP
     ? { ...st, robloxUsername: nick }
     : null;
   if (!flowState) {
-    await ctx.reply("⏳ Сессия истекла. Начните заново.");
+    await showVkFlow(ctx, directResetScreen(), "vk-direct-reset");
     return;
   }
   if (!gamepassAutocreateEnabled()) {
-    await ctx.reply({
-      message: "Этот способ сейчас недоступен — создайте геймпасс по инструкции: https://robloxbank.ru/guide?source=direct",
-    });
+    await showVkFlow(ctx, keyOffScreen({ direct: true }), "vk-key-off");
     return;
   }
   const targets = armVkDirectKey(vkUserId, flowState, flowState.robloxUsername);
-  await showVkQuest(ctx, questKeyScreen({
-    targets,
-    wbCode: "",
-    nick: flowState.robloxUsername,
-    backTo: VK_DIRECT_KEY_BUTTONS.back,
-  }), "VK/direct-key");
+  await showVkQuest(ctx, questKeyScreen({ targets, backTo: VK_DIRECT_KEY_BUTTONS.back }), "VK/direct-key");
 }
 
 /** Команды экрана ключа в прямом заказе: кода и заказа ещё нет, кнопки квеста ВБ не подходят. */
@@ -4349,7 +3674,7 @@ async function handleVkDirectApiKey(ctx: MessageContext, vkUserId: number, raw: 
     if (verdict.needsGameLink) heldGameKeys.hold(vkUserId, key);
     else heldGameKeys.drop(vkUserId);
     keyAsks.remember(vkUserId, verdict);
-    await showVkQuest(ctx, questKeyFailScreen({ verdict, wbCode: "", nick: st.robloxUsername, scopes: outcome.keyScopes, direct: VK_DIRECT_KEY_BUTTONS }), "VK/direct-key-fail");
+    await showVkQuest(ctx, questKeyFailScreen({ verdict, wbCode: "", scopes: outcome.keyScopes, direct: VK_DIRECT_KEY_BUTTONS }), "VK/direct-key-fail");
     if (verdict.placeHelp) await sendPlaceHelpVk(ctx, vkUserId, verdict.placeHelp, { wbCode: null, denomination: null, nick: st.robloxUsername });
     return;
   }
@@ -4379,7 +3704,7 @@ async function startVkDirectStoredKey(ctx: MessageContext, vkUserId: number, nic
   const st = getState(vkUserId);
   const nick = st && "robloxUsername" in st ? (st as { robloxUsername: string }).robloxUsername : nickFromPayload;
   if (!st || !nick || (st.type !== "AWAITING_DIRECT_GAMEPASS" && st.type !== "AWAITING_DIRECT_SUMMARY" && st.type !== "AWAITING_DIRECT_API_KEY")) {
-    await ctx.reply("⏳ Сессия истекла. Начните заново.");
+    await showVkFlow(ctx, directResetScreen(), "vk-direct-reset");
     return;
   }
   const userId = gamepassAutocreateEnabled() ? await vkDbUserId(vkUserId) : null;
@@ -4409,13 +3734,13 @@ async function startVkDirectStoredKey(ctx: MessageContext, vkUserId: number, nic
 async function handleVkDirectGpPick(ctx: MessageContext, vkUserId: number, passId: string): Promise<void> {
   const state = getState(vkUserId);
   if (!state || state.type !== "AWAITING_DIRECT_GAMEPASS") {
-    await ctx.reply("⏳ Сессия истекла. Начните заново.");
+    await showVkFlow(ctx, directResetScreen(), "vk-direct-reset");
     return;
   }
 
   const gpDetails = await getGamepassDetails(passId);
   if (!gpDetails) {
-    await ctx.reply("❌ Геймпасс не найден. Попробуйте другой.");
+    await showVkFlow(ctx, passNotFoundScreen(), "vk-pass-not-found");
     return;
   }
 
@@ -4443,7 +3768,7 @@ async function handleVkDirectGpPick(ctx: MessageContext, vkUserId: number, passI
 async function handleVkDirectSubmit(ctx: MessageContext, vkUserId: number): Promise<void> {
   const state = getState(vkUserId);
   if (!state || state.type !== "AWAITING_DIRECT_SUMMARY") {
-    await ctx.reply("⏳ Сессия истекла. Начните заново.");
+    await showVkFlow(ctx, directResetScreen(), "vk-direct-reset");
     return;
   }
   // Последняя проверка — общее правило приёма (как гейт ВБ и касса сайта).
@@ -4454,10 +3779,7 @@ async function handleVkDirectSubmit(ctx: MessageContext, vkUserId: number): Prom
     nick: state.robloxUsername,
   });
   if (!accepted.ok) {
-    const kb = Keyboard.builder();
-    kb.textButton({ label: "🔄 Проверить заново", payload: { command: "direct_back" }, color: "primary" });
-    kb.textButton({ label: "❌ Отменить", payload: { command: "direct_cancel" }, color: "negative" });
-    await ctx.reply({ message: `⚠️ ${accepted.message}`, keyboard: kb.inline() });
+    await showVkFlow(ctx, directPassChangedScreen(accepted), "vk-pass-changed");
     return;
   }
   clearState(vkUserId);
@@ -4474,20 +3796,17 @@ async function handleVkDirectSubmit(ctx: MessageContext, vkUserId: number): Prom
     where: { userId: user.id, status: "PENDING" },
   });
   if (existingIntent) {
-    await ctx.reply({
-      message: `⏳ У вас уже есть активная заявка на ${existingIntent.totalAmount} R$.\n\nВыберите, как оплатить: на готовой странице сайта, через Т‑Банк здесь или переводом по реквизитам.`,
-      keyboard: vkPaymentChoiceKb(existingIntent.id),
-    });
+    await showVkFlow(ctx, directPayScreen({
+      intentId: existingIntent.id, totalAmount: existingIntent.totalAmount, rublePrice: existingIntent.rublePrice,
+      nick: existingIntent.robloxUsername, email: user.email, waiting: true,
+    }), "vk-pay");
     return;
   }
   const existingOrder = await db.wbOrder.findFirst({
     where: { userId: user.id, status: { in: ["AWAITING_PAYMENT", "PAYMENT_PENDING"] } },
   });
   if (existingOrder) {
-    await ctx.reply({
-      message: `⏳ У вас уже есть активный заказ на ${existingOrder.amount} R$.\n\nЗаверши или дождитесь обработки текущей оплаты, а затем оформите новый.`,
-      keyboard: vkFaqKb(),
-    });
+    await showVkFlow(ctx, unpaidOrderScreen({ amount: existingOrder.amount }), "vk-unpaid");
     return;
   }
 
@@ -4510,7 +3829,7 @@ async function handleVkDirectSubmit(ctx: MessageContext, vkUserId: number): Prom
     });
   } catch (err) {
     console.error("[VK] DirectIntent create error:", err);
-    await ctx.reply({ message: "❌ Не удалось оформить заявку. Попробуйте снова.", keyboard: vkFaqKb() });
+    await showVkFlow(ctx, directResetScreen(), "vk-direct-reset");
     return;
   }
 
@@ -4520,18 +3839,9 @@ async function handleVkDirectSubmit(ctx: MessageContext, vkUserId: number): Prom
     passPrice: state.gamepassRobux, needPrice: expectedGamepassPrice(state.totalAmount), parts: state.parts, ownerSwitchedFrom: accepted.ownerSwitchedFrom,
   }));
 
-  const receiptLine = user.email
-    ? `\n🧾 Чек: ${user.email}`
-    : `\n🧾 Перед оплатой попрошу email для чека.`;
-  await ctx.reply({
-    message:
-      `✅ Заказ подготовлен\n\n` +
-      `📦 ${state.totalAmount} R$ → ${recipient}\n` +
-      `💰 К оплате: ${fmtRub(state.rublePrice)}${receiptLine}\n\n` +
-      `🌐 На сайте удобнее: всё уже будет заполнено. Но можно остаться здесь — оплатить через Т‑Банк или переводом по реквизитам.\n\n` +
-      `Нажимая способ оплаты, вы принимаете оферту и политику конфиденциальности.`,
-    keyboard: vkPaymentChoiceKb(intent.id),
-  });
+  await showVkFlow(ctx, directPayScreen({
+    intentId: intent.id, totalAmount: state.totalAmount, rublePrice: state.rublePrice, nick: recipient, email: user.email,
+  }), "vk-pay");
 
   console.log(`[VK] DirectIntent created: ${intent.id} vkUserId=${vkUserId} amount=${state.totalAmount}`);
 }
@@ -4545,13 +3855,13 @@ async function handleDirectPaymentScreenshot(
   const url = await extractPhotoUrl(ctx);
 
   if (!url) {
-    await ctx.reply("📸 Не удалось получить фото. Отправьте скриншот оплаты как фотографию (не файлом) 👇");
+    await showVkFlow(ctx, photoNotFileScreen(), "vk-photo-not-file");
     return;
   }
 
   clearState(vkUserId);
 
-  await ctx.reply("✅ Скриншот получен! Менеджер проверит — обычно до 15 минут.");
+  await showVkFlow(ctx, receiptGotScreen(), "vk-receipt-got");
 
   try {
     await sendAdminPaymentCard({
@@ -4587,8 +3897,7 @@ async function handleReviewScreenshot(
     // them in a "resend" loop — alert admins for manual handling and reassure.
     if (await hasPendingProofPhoto(vkUserId)) {
       await ctx.reply(
-        "📸 Скриншот получили, но не смогли обработать его автоматически.\n" +
-        "Менеджер проверит вручную — это займёт немного времени. 🙌"
+        "📸 Скриншот получили, спасибо! Менеджер посмотрит его и ответит здесь."
       );
       await sendAdminNotice(...reviewByHandNotice({
         channel: "VK", buyer: vkUserDisplay(await vkGetName(vkUserId), vkUserId), why: "ВК не отдал фото — скриншот смотрите в диалоге",
@@ -4606,8 +3915,8 @@ async function handleReviewScreenshot(
     } else {
       // Photo was detected at routing level but URL extraction failed — guide user
       await ctx.reply(
-        "📸 Не удалось получить фото. Попробуйте отправить скриншот ещё раз — именно как фотографию (не файлом).\n\n" +
-        "Если не получается — напишите нам: https://t.me/RobloxBank_PA"
+        "📸 Скриншот не открылся. Пришлите его, пожалуйста, ещё раз — фотографией, а не файлом.\n\n" +
+        "Не получается — напишите сюда словами, поможем."
       );
     }
     return;
@@ -4617,9 +3926,8 @@ async function handleReviewScreenshot(
   if (!user) {
     console.log(`[VK] handleReviewScreenshot: user not found for vkId=${vkUserId} — notifying admins`);
     await ctx.reply(
-      "📸 Получили ваш скриншот, но не смогли найти ваш заказ в базе.\n\n" +
-      "Свяжитесь с нами напрямую: https://t.me/RobloxBank_PA — " +
-      "укажите свой VK ID, и мы разберёмся вручную."
+      "📸 Скриншот получили, а вашего заказа здесь пока не видим.\n\n" +
+      "Напишите сюда код с карты или ник в Roblox — менеджер найдёт заказ и ответит."
     );
     await sendAdminNotice(...reviewByHandNotice({
       channel: "VK", buyer: vkUserDisplay(await vkGetName(vkUserId), vkUserId), why: "Клиента нет в базе — заказ ищите по диалогу", photoUrl: url,
@@ -4646,8 +3954,8 @@ async function handleReviewScreenshot(
         await ctx.reply(reviewIneligibleMessage(elig, { html: false }));
       } else {
         await ctx.reply(
-          "📸 У вас сейчас нет выполненных заявок, ожидающих отзыва.\n\n" +
-          "Если у вас возникла проблема или вопрос — напишите сюда, ответим здесь. Или в Telegram: https://t.me/RobloxBank_PA"
+          "📸 Скриншот получили. Заказа, который ждёт отзыва, сейчас нет.\n\n" +
+          "Если это вопрос или что-то пошло не так — напишите словами, ответим здесь."
         );
       }
       return;
@@ -4735,30 +4043,11 @@ async function resolveWorkingOrder(vkUserId: number, userId: string, opts: { wbO
 /** Экран «какой из заказов?» — один и тот же для «Начать», статуса и ветки ника. */
 async function replyOrderPicker(ctx: MessageContext, orders: any[]): Promise<void> {
   const shown = orders.slice(0, VK_ORDER_PICKER_LIMIT);
-  const rest = orders.length - shown.length;
-  const kb = Keyboard.builder();
-  for (const o of shown) {
-    kb.textButton({ label: orderPickerLabel(o), payload: { command: "order_pick", code: o.wbCode }, color: "primary" }).row();
-  }
-  kb.textButton({ label: "👤 Моё меню", payload: { command: "menu" }, color: "secondary" });
-  await ctx.reply({
-    message:
-      `📦 Активных заказов: ${orders.length} — они независимы: у каждого свой код, ` +
-      `свой ник Roblox и свой геймпасс.\n\n` +
-      shown.map((o, i) => `${i + 1}. ${orderPickerLabel(o)}`).join("\n") +
-      (rest > 0 ? `\n…и ещё ${rest}` : "") +
-      `\n\nВыберите, с каким работаем 👇`,
-    // 5 рядов при лимите 6 — но пикер строится из данных, так что рубеж лишним
-    // не бывает: переполнение клавиатуры VK отвергает целиком (P0 04.07).
-    keyboard: enforceVkInlineKbLimits(kb.inline(), "vk-order-picker"),
-  });
+  await showVkFlow(ctx, orderPickerScreen(shown.map((o) => ({ code: o.wbCode, label: orderPickerLabel(o) })), orders.length), "vk-order-picker");
 }
 
 // Ф7 (2026-07-12): нейтральная нота вместо прежнего алармистского баннера
 // «Roblox ввёл ограничения… 1–3 дня». Зеркало — bots/tg/handlers.ts.
-/** Сноска про сроки выкупа — общая с TG, без HTML. */
-const BUYOUT_ETA_NOTE = flowPlainText(BUYOUT_ETA_NOTE_HTML);
-
 const vkRobuxEtaDb = db as unknown as RobuxEtaDb;
 
 /** Живой невыкупленный заказ человека (свежий) — или `null`. */
@@ -4804,17 +4093,10 @@ async function replyVkRobuxEta(ctx: MessageContext, vkUserId: number, opts: { fo
   const orders = await loadRobuxEtaOrders(vkRobuxEtaDb, user.id).catch(() => null);
   if (!orders) return false;
   const question = opts.forceFull ? "" : ctx.text ?? "";
-  const reply = buildRobuxEtaReply(orders, "plain", new Date(), question);
-  if (!reply) return false;
-  const short = !opts.forceFull && isRepeatEtaQuestion(`vk:${vkUserId}`) ? buildRobuxEtaShort(orders, "plain") : null;
-  // Самопроверка доступна сразу (26.10.2026) — срока больше нет.
-  const kb = Keyboard.builder()
-    .textButton({ label: ROBUX_CONFIRM.label, payload: { command: ROBUX_CONFIRM.command }, color: "positive" })
-    .row()
-    .urlButton({ label: "🔍 Открыть Transactions", url: ROBLOX_TRANSACTIONS_URL })
-    .row()
-    .textButton({ label: NO_ROBUX_BUTTON, payload: { command: "rbx_chk" }, color: "secondary" });
-  await ctx.reply({ message: short ? short + pendingTimeSuffix(question) : reply.text, keyboard: kb.inline() });
+  const screen = whereRobuxScreen(orders, new Date(), question);
+  if (!screen) return false;
+  const repeat = isRepeatEtaQuestion(`vk:${vkUserId}`) && !opts.forceFull;
+  await showVkFlow(ctx, repeat ? whereRobuxAgainScreen(question) : screen, "vk-where-robux");
   void recordSupportMetric(db as any, {
     type: SUPPORT_METRIC_EVENT.SELF_SERVED, wbCode: orders[0]?.wbCode, via: "vk-bot",
     payload: { kind: "eta" },
@@ -4995,11 +4277,7 @@ async function handleIdleMessage(
       await handleGamepassLink(ctx, vkUserId, text.trim(), st.wbCode, st.denomination);
       return;
     }
-    await ctx.reply(
-      "❌ Код не найден. Проверьте правильность ввода на карточке.\n" +
-      "💡 Часто путают букву «О» и цифру «0» — проверьте эти символы в коде.\n\n" +
-      "Нужна помощь? Напишите прямо сюда — ответим здесь 👇 Если удобнее в Telegram: https://t.me/RobloxBank_PA"
-    );
+    await showVkFlow(ctx, codeNotFoundScreen(), "vk-code-unknown");
     return;
   }
 
@@ -5021,12 +4299,7 @@ async function handleIdleMessage(
       await handleGamepassLink(ctx, vkUserId, text, restoredState.wbCode, restoredState.denomination);
       return;
     }
-    await ctx.reply(
-      "⚠️ Сначала активируйте код с WB-карты — напишите его прямо сюда или на сайте:\n" +
-      "🔗 https://robloxbank.ru/guide?source=wb\n\n" +
-      "После активации пришлите свой ник в Roblox или ссылку на геймпасс.\n" +
-      "Нужна помощь? Напишите прямо сюда — ответим здесь 👇 Если удобнее в Telegram: https://t.me/RobloxBank_PA"
-    );
+    await showVkFlow(ctx, passBeforeCodeScreen(), "vk-code-first");
     return;
   }
 
@@ -5052,11 +4325,7 @@ async function handleIdleMessage(
   if (lower.includes("статус") || lower.includes("заявк") || lower.includes("заказ") || hasLiveOrder) {
     const user = await db.user.findUnique({ where: { vkId: String(vkUserId) } });
     if (!user) {
-      await ctx.reply(
-        "У вас пока нет заявок.\n\n" +
-        "Есть код с WB-карты? Напишите его прямо сюда — и мы всё оформим.\n" +
-        "Нужна помощь? Напишите прямо сюда — ответим здесь 👇 Если удобнее в Telegram: https://t.me/RobloxBank_PA"
-      );
+      await showVkFlow(ctx, noOrderScreen(), "vk-no-order");
       return;
     }
 
@@ -5072,55 +4341,9 @@ async function handleIdleMessage(
     const order = activeOrders[0] ?? await findRelevantOrder(user.id);
 
     if (!order) {
-      await ctx.reply("У вас пока нет заказов.\n\nЕсть код с WB-карты? Напишите его прямо сюда.\nНужна помощь? Напишите прямо сюда — ответим здесь 👇 Если удобнее в Telegram: https://t.me/RobloxBank_PA");
+      await showVkFlow(ctx, noOrderScreen(), "vk-no-order");
       return;
     }
-
-    const label: Record<string, string> = {
-      AWAITING_PAYMENT:  "⏳ Ожидаем реквизиты",
-      PAYMENT_PENDING:   "💳 Ожидаем оплату",
-      AWAITING_GAMEPASS: "⌛ Ожидаем геймпасс",
-      PENDING:           "⏳ В обработке",
-      IN_PROGRESS:       "🔧 В работе",
-      COMPLETED:         "✅ Выполнен",
-      REJECTED:          "❌ Отклонён",
-    };
-
-    const pendingAgeMs   = Date.now() - new Date(order.createdAt).getTime();
-    const pendingOver120 = order.status === "PENDING" && pendingAgeMs > 120 * 60 * 1000;
-    // PENDING shows a time-based pseudo-stage so it visibly "moves" over time.
-    const stage     = order.status === "PENDING" ? pendingStage(order.createdAt) : null;
-    const statusStr = stage ? stage.label : (label[order.status] ?? order.status);
-
-    const hint =
-      order.status === "AWAITING_PAYMENT"
-        ? "\n\n💡 Менеджер скоро пришлёт реквизиты для оплаты. Если прошло больше 15 минут — напишите нам."
-        : order.status === "PAYMENT_PENDING"
-        ? "\n\n💳 Пришлите скриншот оплаты сюда (фотографией, не файлом)."
-        : order.status === "AWAITING_GAMEPASS"
-        ? `\n\nПройдите инструкцию, создайте геймпасс — затем напишите свой ник в Roblox 🔎\n${passPriceLine(order.amount)}` +
-          "\n💡 Ник, ссылку на геймпасс или ключ можно прислать прямо сюда — одним сообщением."
-        : order.status === "PENDING"
-        ? `\n\n💬 ${stage!.note}` + (pendingOver120 ? "\n💡 Ответы на частые вопросы — в кнопке ниже 👇" : "")
-        : order.status === "IN_PROGRESS"
-        ? "\n\n🔧 Менеджер уже работает над вашим заказом. Скоро всё будет готово!"
-        : order.status === "COMPLETED"
-        ? "\n\n💎 Робуксы уже у вас в Roblox — в статусе Pending. С нашей стороны всё сделано, дальше решает Roblox: когда перевести их на баланс, он определяет сам." +
-          "\n💡 Проверить: roblox.com/transactions → строка Pending Robux (Ожидание робуксов), там должна быть сумма заказа. Только в браузере — в приложении Roblox этой страницы нет." +
-          "\n\n🚀 Хотите заказать ещё? Постоянным клиентам — прямое обслуживание без очереди по лучшему курсу! Пишите: https://t.me/RobloxBank_PA"
-        : order.status === "REJECTED" && order.isDirectOrder
-        ? `\n\n${order.rejectionReason ? `Причина: ${order.rejectionReason}\n\n` : ""}Если хотите — оформите новый заказ.`
-        : order.status === "REJECTED"
-        ? `\n\n${order.rejectionReason ? `Причина: ${order.rejectionReason}\n\n` : ""}Исправьте геймпасс и нажмите кнопку ниже — отправим на проверку заново.`
-        : "";
-
-    // Выполненный WB-заказ отработан: код и ссылка на геймпасс больше не нужны —
-    // карточка уводит в прямые заказы (владелец: никакого WB после выкупа).
-    const isCompletedCard = order.status === "COMPLETED";
-    const gamepassLine = order.gamepassUrl && !isCompletedCard ? `🔗 Геймпасс: ${order.gamepassUrl}\n` : "";
-    // Spell out that this nick is the recipient — so the user reads it as "robux
-    // land HERE", not just some technical field.
-    const nickLine = order.robloxUsername ? `🎮 Робуксы придут на ник: ${order.robloxUsername}\n` : "";
 
     // Status-specific rows first, then always a "👤 В моё меню" row so the user
     // never dead-ends on the status screen (mirror of the TG menuRow).
@@ -5130,17 +4353,17 @@ async function handleIdleMessage(
     } else if (order.status === "REJECTED" && order.isDirectOrder) {
       kb.textButton({ label: "💎 Заказать напрямую", payload: { command: "start_direct" }, color: "positive" }).row();
     } else if (order.status === "REJECTED") {
-      kb.textButton({ label: "🔄 Исправить ссылку", payload: { command: "resubmit", code: order.wbCode }, color: "primary" }).row();
+      kb.textButton({ label: "🔄 Исправить заказ", payload: { command: "resubmit", code: order.wbCode }, color: "positive" }).row();
     } else if (order.status === "AWAITING_GAMEPASS") {
-      kb.urlButton({ label: "📖 ИНСТРУКЦИЯ", url: `https://robloxbank.ru/guide?source=wb&skip=1&code=${order.wbCode}` }).row()
-        .textButton({ label: "🔎 Ввести ник Roblox", payload: { command: "find_gp_start" }, color: "primary" }).row()
-        // Пасс уже создан, а поиск по нику его не видит — вход по ссылке.
-        .textButton({ label: GP_LINK_LABEL, payload: { command: "send_gp_link" }, color: "secondary" }).row();
+      for (const row of faqNextButtons(order, "gp")) {
+        for (const button of row) buildQuestVkButton(kb, button);
+        kb.row();
+      }
     } else if (order.status === "COMPLETED") {
-      kb.textButton({ label: "💎 Заказать напрямую", payload: { command: "start_direct" }, color: "positive" }).row();
+      kb.textButton({ label: "💎 Заказать ещё", payload: { command: "start_direct" }, color: "positive" }).row();
     } else if ((order.status === "PENDING" || order.status === "IN_PROGRESS") && !order.isDirectOrder) {
       // "Передумал" — re-pick nick/gamepass while the order isn't bought yet.
-      kb.textButton({ label: "⚠️ Ошибся с ником? Изменить заказ", payload: { command: "change_nick" }, color: "negative" }).row();
+      kb.textButton({ label: CHANGE_NICK_LABEL, payload: { command: "change_nick" }, color: "secondary" }).row();
     }
     if (orderAgeMsFromOrder(order) < SUPPORT_COOLDOWN_MS) {
       kb.row().textButton({ label: "❓ Частые вопросы", payload: { command: "faq" }, color: "secondary" });
@@ -5151,24 +4374,7 @@ async function handleIdleMessage(
     kb.row().urlButton({ label: PENDING_PAGE_BUTTON, url: PENDING_PAGE_URL });
     kb.row().textButton({ label: "👤 В моё меню", payload: { command: "menu" }, color: "secondary" });
 
-    const vkShowEtaNote = order.status === "PENDING" || order.status === "IN_PROGRESS";
-
-    await ctx.reply({
-      message:
-        (isCompletedCard
-          ? `✅ Заказ выполнен\n`
-          : String(order.wbCode).startsWith("DIR-")
-          ? `📦 Прямой заказ\n`
-          : `🔑 Код ВБ: ${order.wbCode}\n`) +
-        `📅 ${new Date(order.createdAt).toLocaleDateString("ru-RU")}\n` +
-        `💎 Номинал: ${order.amount} R$\n` +
-        nickLine +
-        gamepassLine +
-        `📊 Статус: ${statusStr}` +
-        hint +
-        (vkShowEtaNote ? BUYOUT_ETA_NOTE : ""),
-      keyboard: kb.inline(),
-    });
+    await ctx.reply({ message: screenPlain(orderStatusScreen(order)), keyboard: enforceVkInlineKbLimits(kb.inline(), "vk-status") });
     return;
   }
 
@@ -5183,24 +4389,7 @@ async function handleIdleMessage(
       await handleGamepassLink(ctx, vkUserId, text.trim(), restoredState.wbCode, restoredState.denomination);
       return;
     }
-    const firstName = await vkGetName(vkUserId);
-    const isDirect = restoredState.wbCode.startsWith("DIR-");
-    const idleGuideUrl = isDirect
-      ? `https://robloxbank.ru/guide?source=direct`
-      : `https://robloxbank.ru/guide?source=wb&skip=1&code=${restoredState.wbCode}`;
-    await ctx.reply({
-      message:
-        `${getGreeting(status, firstName)}\n` +
-        `✅ Код активирован! 📌 ${passPriceLine(restoredState.denomination)}\n\n` +
-        `📖 Откройте свою персональную инструкцию — заказ оформляется там же: создайте геймпасс и найдите его по нику Roblox 🔎\n` +
-        `👉 ${idleGuideUrl}\n\n` +
-        `🔔 Здесь, в боте, придут уведомления о заказе.`,
-      keyboard: Keyboard.builder()
-        .urlButton({ label: "📖 ОТКРЫТЬ МОЮ ИНСТРУКЦИЮ", url: idleGuideUrl })
-        .row()
-        .textButton({ label: "🔎 Ввести ник Roblox", payload: { command: "find_gp_start" }, color: "primary" })
-        .inline(),
-    });
+    await showVkOrderBack(ctx, vkUserId, restoredState);
     return;
   }
 
@@ -5208,29 +4397,9 @@ async function handleIdleMessage(
   const firstName = await vkGetName(vkUserId);
 
   if (status.isReturning) {
-    await ctx.reply({
-      message: getIdleGreeting(status, firstName) + "\n\nНужна помощь? Напишите прямо сюда — ответим здесь 👇 Если удобнее в Telegram: https://t.me/RobloxBank_PA",
-      keyboard: Keyboard.builder()
-        .textButton({ label: "👤 Моё меню",        payload: { command: "menu" },         color: "primary"   })
-        .row()
-        .textButton({ label: "📊 Мой заказ",        payload: { command: "status" },       color: "secondary" })
-        .textButton({ label: "💎 Купить напрямую", payload: { command: "start_direct" },  color: "positive"  })
-        .row()
-        .textButton({ label: "❓ Частые вопросы",   payload: { command: "faq" }, color: "secondary" })
-        .inline(),
-    });
+    await showVkFlow(ctx, idleScreen({ platform: "VK", status, name: firstName }), "vk-idle");
   } else {
-    const greeting = getGreeting(status, firstName);
-    await ctx.reply({
-      message:
-        `${greeting}Я помогу получить робуксы за код с карты Wildberries 💎\n\n` +
-        `🔑 Есть код с WB-карты? Напишите его прямо сюда — дам вашу персональную инструкцию, заказ оформите по ней, а тут будете получать уведомления о заказе.\n\n` +
-        `💎 Нет кода? Можно купить Robux напрямую — без карты WB, быстрее и выгоднее.`,
-      keyboard: Keyboard.builder()
-        .urlButton({ label: "📖 ИНСТРУКЦИЯ", url: "https://robloxbank.ru/guide?source=wb" })
-        .row()
-        .textButton({ label: "💬 Нужна помощь?", payload: { command: "support", context: "general" }, color: "secondary" })
-        .inline(),
-    });
+    const groupId = process.env.VK_GROUP_ID;
+    await showVkFlow(ctx, welcomeScreen({ platform: "VK", name: firstName, channelUrl: groupId ? `https://vk.com/club${groupId}` : "https://vk.com" }), "vk-welcome");
   }
 }

@@ -43,7 +43,7 @@ function manualDetails() {
   const phone = process.env.MANUAL_TRANSFER_PHONE?.trim();
   const version = process.env.MANUAL_TRANSFER_CONFIG_VERSION?.trim();
   if (!bank || !recipient || !phone || !version) {
-    throw new BotPaymentError("CONFIGURATION", "Оплата по реквизитам временно недоступна");
+    throw new BotPaymentError("CONFIGURATION", "Перевод сейчас недоступен");
   }
   return { bank, recipient, phone, version };
 }
@@ -74,11 +74,11 @@ async function initializeAcquiring(input: {
       actor: "client:bot-payment",
       reason: "ссылка на оплату T-Bank из бота",
     });
-    if (order.count !== 1) throw new BotPaymentError("ALREADY_PROCESSED", "Платёж уже подготавливается");
+    if (order.count !== 1) throw new BotPaymentError("PAYMENT_OPENING", "Оплата уже открывается");
     return true;
   });
   if (!claimed) {
-    throw new BotPaymentError("ALREADY_PROCESSED", "Платёж уже подготавливается");
+    throw new BotPaymentError("PAYMENT_OPENING", "Оплата уже открывается");
   }
   let providerPayment: { paymentId: string; paymentUrl: string } | null = null;
   try {
@@ -169,11 +169,10 @@ export async function POST(request: NextRequest) {
     if (!created.attempt) throw new Error("payment attempt missing");
     const expectedProvider = parsed.data.method === "MANUAL_TRANSFER" ? "MANUAL_TRANSFER" : "TBANK";
     if (created.attempt.provider !== expectedProvider) {
-      return NextResponse.json({
-        error: created.attempt.provider === "TBANK"
-          ? "Для заказа уже создана безопасная оплата через Т‑Банк"
-          : "Для заказа уже выбрана оплата по реквизитам",
-      }, { status: 409 });
+      // Способ уже выбран: бот предложит открыть именно его, а не те же кнопки по кругу.
+      return NextResponse.json(created.attempt.provider === "TBANK"
+        ? { error: "Оплата картой уже открыта", code: "TBANK_CHOSEN" }
+        : { error: "Уже выбран перевод", code: "MANUAL_CHOSEN" }, { status: 409 });
     }
 
     let currentAttempt = created.attempt;
@@ -219,7 +218,7 @@ export async function POST(request: NextRequest) {
         statusToken: currentStatusToken,
       });
     }
-    if (!paymentUrl) return NextResponse.json({ error: "Платёж уже обрабатывается" }, { status: 409 });
+    if (!paymentUrl) throw new BotPaymentError("PAYMENT_OPENING", "Оплата уже открывается");
 
     return NextResponse.json({
       ok: true,

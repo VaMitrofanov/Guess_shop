@@ -6,11 +6,10 @@
 
 import { queueAdminDigest } from "../shared/admin-digest";
 import { reminderHelp } from "../shared/support-autonomy";
-import { Markup, type Telegraf } from "telegraf";
+import { type Telegraf } from "telegraf";
 import { db } from "../shared/db";
-import { CB } from "../shared/admin";
 import { sendAdminNotice } from "../shared/admin-notice";
-import { escapeHtml, tgDeliveryOutcome, tgSend, vkSend, stripHtml } from "../shared/notify";
+import { escapeHtml } from "../shared/notify";
 import { REVIEW_BONUS_AMOUNT, REVIEW_BONUS_EXPIRY_DAYS } from "../shared/review-eligibility";
 import { expireReviewBonus } from "../shared/order-benefits";
 import { NOT_HELD } from "../shared/order-hold";
@@ -18,7 +17,12 @@ import { getGamepassDetails } from "../shared/roblox";
 import { expectedGamepassPrice } from "../shared/gamepass-plan";
 import { orderRef, passRef } from "../shared/notify-format";
 import { priceWatchFlagged, priceWatchTargets, type PriceWatchPart } from "../shared/queued-price-watch";
-import { healPassByKey, passBrokenText, type HealOutcome } from "../shared/pass-self-heal";
+import { healPassByKey, type HealOutcome } from "../shared/pass-self-heal";
+import { sendClientScreen, tgScreenMarkup } from "../shared/client-screen";
+import { passBrokenScreen } from "../shared/client-notices";
+import { bonusExpiredScreen, bonusReminderScreen, gamepassReminderScreen } from "../shared/flows/reminders";
+import { FLOW } from "../shared/flows/screen";
+import { screenHtml } from "../shared/screen-look";
 import { notifyBuyerViaWbChat, wbChatGamepassNudgeMessage } from "../shared/wb-chat-notify";
 import { isBuyerQuietHourMsk } from "../shared/quiet-hours";
 import { AWAITING_MAX_AGE_DAYS, AWAITING_SCHEDULE, dueReminderFilters } from "../shared/buyer-reminders";
@@ -34,7 +38,7 @@ const REMINDER_SCHEDULE: Array<{ level: number; dayThreshold: number }> = [
   { level: 4, dayThreshold: 27 },
 ];
 
-export async function processReviewReminders(bot: Telegraf): Promise<string | null> {
+export async function processReviewReminders(): Promise<string | null> {
   const now = Date.now();
   let expired = 0;
   let reminded = 0;
@@ -61,21 +65,7 @@ export async function processReviewReminders(bot: Telegraf): Promise<string | nu
       if (await expireReviewBonus(user.id, user.reviewBonusGrantedAt!, BONUS_AMOUNT) === 0) continue;
       expired += 1;
 
-      const expiredMsg =
-        `⏰ <b>Срок бонуса истёк.</b>\n\n` +
-        `Ваш бонус <b>${BONUS_AMOUNT} R$</b> за отзыв сгорел (действовал ${EXPIRY_DAYS} дней).\n\n` +
-        `Купить робуксы напрямую можно в любое время:`;
-      if (user.tgId) {
-        try {
-          await bot.telegram.sendMessage(user.tgId, expiredMsg, {
-            parse_mode: "HTML",
-            ...Markup.inlineKeyboard([[Markup.button.callback("💎 Купить напрямую", CB.startDirect)]]),
-          });
-        } catch { /* user may have blocked the bot */ }
-      } else if (user.vkId) {
-        // VK users used to lose the bonus silently — at least tell them.
-        await vkSend(user.vkId, stripHtml(expiredMsg) + "\nНапишите «Начать» — покажу меню с кнопкой «💎 Купить напрямую».");
-      }
+      await sendClientScreen(user, bonusExpiredScreen({ amount: BONUS_AMOUNT, days: EXPIRY_DAYS }));
       continue;
     }
 
@@ -89,45 +79,15 @@ export async function processReviewReminders(bot: Telegraf): Promise<string | nu
       day: "numeric", month: "long", timeZone: "Europe/Moscow",
     });
 
-    let msg: string;
-    if (newLevel === 4) {
-      msg =
-        `🚨 <b>Бонус сгорает через 3 дня!</b>\n\n` +
-        `У вас есть <b>${BONUS_AMOUNT} R$</b> на счёту — они действуют до <b>${expiryStr}</b>.\n\n` +
-        `Бонус автоматически добавится к следующей прямой покупке в боте или на robloxbank.ru. Отдельно он не выдаётся и к покупке на WB не применяется.`;
-    } else {
-      msg =
-        `💰 <b>Напоминание: у вас есть бонус ${BONUS_AMOUNT} R$!</b>\n\n` +
-        `Бонус за отзыв действует ещё <b>${daysLeft} ${daysWord(daysLeft)}</b> — до ${expiryStr}.\n\n` +
-        `Он автоматически добавится к следующей прямой покупке в боте или на robloxbank.ru. Отдельно бонус не выдаётся и к покупке на WB не применяется.`;
-    }
-
     await db.user.update({
       where: { id: user.id },
       data:  { reviewReminderLevel: newLevel },
     });
     reminded += 1;
 
-    if (user.tgId) {
-      try {
-        await bot.telegram.sendMessage(user.tgId, msg, {
-          parse_mode: "HTML",
-          ...Markup.inlineKeyboard([[Markup.button.callback("💎 Купить напрямую", CB.startDirect)]]),
-        });
-      } catch { }
-    } else if (user.vkId) {
-      await vkSend(user.vkId, stripHtml(msg) + "\nНапишите «Начать» — покажу меню с кнопкой «💎 Купить напрямую».");
-    }
+    await sendClientScreen(user, bonusReminderScreen({ amount: BONUS_AMOUNT, daysLeft, until: expiryStr, last: newLevel === 4 }));
   }
   return expired || reminded ? `напомнили о бонусе ${reminded}, сгорело ${expired}` : null;
-}
-
-function daysWord(n: number): string {
-  const mod10 = n % 10;
-  const mod100 = n % 100;
-  if (mod10 === 1 && mod100 !== 11) return "день";
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return "дня";
-  return "дней";
 }
 
 /* ── AWAITING_GAMEPASS reminders ──────────────────────────────────────────────
@@ -150,73 +110,6 @@ function daysWord(n: number): string {
 // Расписание (3 ч, 24 ч, 72 ч, 7 сут) и предел 30 дней — `bots/shared/buyer-reminders.ts`:
 // по ним же карточка заказа показывает «бот сам напомнит через …» (14.12.2026).
 const AWAITING_BATCH = 10;
-
-function buildReminderMsg(level: number, guideUrl: string): string {
-  if (level === 1) {
-    return (
-      `👋 Привет! Чтобы получить робуксы, осталось совсем немного:\n\n` +
-      `1. Создайте геймпасс на Roblox (по инструкции — 5 минут)\n` +
-      `2. Найдите его по нику на сайте\n` +
-      `3. Подтвердите — и мы выкупим!\n\n` +
-      `📖 <a href="${guideUrl}">Открыть инструкцию</a>`
-    );
-  }
-  if (level === 2) {
-    return (
-      `Напоминаю — геймпасс ещё не создан. Пока заказ не оформлен, робуксы не придут.\n\n` +
-      `Всё просто: создайте геймпасс → найдите по нику → готово 🙌\n\n` +
-      `📖 <a href="${guideUrl}">Открыть инструкцию</a>`
-    );
-  }
-  if (level === 3) {
-    return (
-      `Последнее напоминание: геймпасс всё ещё ждёт создания.\n` +
-      `Если нужна помощь — напишите, поможем разобраться 💬\n\n` +
-      `📖 <a href="${guideUrl}">Открыть инструкцию</a>`
-    );
-  }
-  /* Неделя. Инструкцию человек уже видел трижды — четвёртый раз она не
-     сработает. Единственное, что здесь ещё может помочь, — живой человек,
-     поэтому предложение написать стоит первым, а ссылка последней. */
-  return (
-    `Ваши робуксы всё ещё за вами — заказ открыт и не сгорает ⏳\n\n` +
-    `Обычно люди застревают на одном шаге: создать геймпасс в Roblox. ` +
-    `Если дело в нём — напишите сюда «помогите», проведу по шагам, это пара минут.\n\n` +
-    `📖 <a href="${guideUrl}">Или открыть инструкцию самому</a>`
-  );
-}
-
-function buildReminderMsgPlain(level: number, guideUrl: string): string {
-  if (level === 1) {
-    return (
-      `👋 Привет! Чтобы получить робуксы, осталось совсем немного:\n\n` +
-      `1. Создайте геймпасс на Roblox (по инструкции — 5 минут)\n` +
-      `2. Найдите его по нику на сайте\n` +
-      `3. Подтвердите — и мы выкупим!\n\n` +
-      `📖 Инструкция: ${guideUrl}`
-    );
-  }
-  if (level === 2) {
-    return (
-      `Напоминаю — геймпасс ещё не создан. Пока заказ не оформлен, робуксы не придут.\n\n` +
-      `Всё просто: создайте геймпасс → найдите по нику → готово 🙌\n\n` +
-      `📖 Инструкция: ${guideUrl}`
-    );
-  }
-  if (level === 3) {
-    return (
-      `Последнее напоминание: геймпасс всё ещё ждёт создания.\n` +
-      `Если нужна помощь — напишите, поможем разобраться 💬\n\n` +
-      `📖 Инструкция: ${guideUrl}`
-    );
-  }
-  return (
-    `Ваши робуксы всё ещё за вами — заказ открыт и не сгорает ⏳\n\n` +
-    `Обычно люди застревают на одном шаге: создать геймпасс в Roblox. ` +
-    `Если дело в нём — напишите сюда «помогите», проведу по шагам, это пара минут.\n\n` +
-    `📖 Или открыть инструкцию самому: ${guideUrl}`
-  );
-}
 
 const REMINDER_MSG_EVENT = "REMINDER_MSG";
 
@@ -305,32 +198,15 @@ export async function processAwaitingReminders(bot: Telegraf): Promise<string | 
     // Доставка. delivered=false (VK 901 «юзер не писал сообществу» и т.п.) —
     // возвращаем уровень: иначе все 3 напоминания молча сгорают в никуда, и
     // юзер, так и не открывший диалог, не получит ни одного.
+    const screen = gamepassReminderScreen({
+      level: newLevel, code: order.wbCode, amount: order.amount, nick: order.probableNick ?? order.robloxUsername, hint: help,
+    });
     let delivered = false;
     if (order.user.tgId) {
       try {
-        const extra: Record<string, unknown> = {
-          parse_mode: "HTML",
-          disable_web_page_preview: true,
-        };
-        if (newLevel >= 3) {
-          extra.reply_markup = {
-            inline_keyboard: [
-              [{ text: "📖 ОТКРЫТЬ ИНСТРУКЦИЮ", url: guideUrl }],
-              [{ text: "🔎 Ввести ник Roblox", callback_data: "find_gp" }],
-            ],
-          };
-        } else {
-          extra.reply_markup = {
-            inline_keyboard: [
-              [{ text: "📖 ОТКРЫТЬ ИНСТРУКЦИЮ", url: guideUrl }],
-            ],
-          };
-        }
-        const sentMsg = await bot.telegram.sendMessage(
-          order.user.tgId,
-          help ?? buildReminderMsg(newLevel, guideUrl),
-          extra,
-        );
+        const sentMsg = await bot.telegram.sendMessage(order.user.tgId, screenHtml(screen), {
+          parse_mode: "HTML", link_preview_options: { is_disabled: true }, ...tgScreenMarkup(screen) as object,
+        });
         delivered = true;
         // Запомнить, чтобы убрать, когда заказ уйдёт дальше (`cleanupStaleReminders`).
         await db.orderEvent.create({
@@ -342,11 +218,9 @@ export async function processAwaitingReminders(bot: Telegraf): Promise<string | 
           },
         }).catch(() => undefined);
       } catch { }
-    } else if (order.user.vkId) {
-      try {
-        delivered = await vkSend(order.user.vkId, help ? help + "\n" + guideUrl : buildReminderMsgPlain(newLevel, guideUrl));
-      } catch { }
     }
+    // Telegram не взял (или его нет) — запасной канал, ВК.
+    if (!delivered && order.user.vkId) delivered = await sendClientScreen({ vkId: order.user.vkId }, screen) !== null;
 
     /* Ни TG, ни VK не взяли — последняя дверь к покупателю DBS: чат WB, тот
        самый, которым ему пришла ссылка на гейт. Без этого откат уровня ниже
@@ -520,7 +394,7 @@ export async function watchQueuedGamepassPrices(signal?: AbortSignal): Promise<s
         ? `[ПАСС-СНЯТ ${stamp}] пасс ${target.gamepassId}${scope} снят с продажи после приёма заказа`
         : `[ЦЕНА-ИЗМЕНИЛАСЬ ${stamp}] пасс ${target.gamepassId}${scope}: ${pass.price} R$ вместо ${expected} R$ — выкупать нельзя`;
       // Ключа нет (или не вышло) — клиенту одно сообщение, что поправить.
-      const told = await notifyOrderBuyer(order.user, passBrokenText(kind, { price: expected, was: pass.price || null }));
+      const told = await sendClientScreen(order.user ?? {}, passBrokenScreen({ kind, code: order.wbCode, price: expected, was: pass.price || null })) !== null;
 
       note = (note ? `${note}\n${line}` : line).slice(-2000);
       await db.wbOrder.update({
@@ -568,19 +442,9 @@ async function reassureOnce(order: { id: string; robloxUsername: string | null; 
   } catch {
     return; // уже писали (уникальный ключ) или база не ответила — молчим
   }
-  const nick = order.robloxUsername ? ` (${order.robloxUsername})` : "";
-  await notifyOrderBuyer(
-    order.user,
-    `✅ <b>Заказ в работе, всё в порядке</b>${nick}: геймпасс на месте и в продаже. Выкупим — сразу напишем.`,
-  );
-}
-
-/** Написать покупателю заказа в его бот (TG или ВК). `true` — доставлено. */
-async function notifyOrderBuyer(user: { tgId: string | null; vkId: string | null } | null, html: string): Promise<boolean> {
-  if (user?.tgId) {
-    const res = await tgSend(user.tgId, html, { parse_mode: "HTML" }).catch(() => null);
-    return res ? tgDeliveryOutcome(res) === "delivered" : false;
-  }
-  if (user?.vkId) return Boolean(await vkSend(user.vkId, stripHtml(html)).catch(() => false));
-  return false;
+  const nick = order.robloxUsername ? ` на <b>${escapeHtml(order.robloxUsername)}</b>` : "";
+  await sendClientScreen(order.user ?? {}, {
+    text: `✅ <b>Заказ в работе, всё в порядке</b>\n\nГеймпасс${nick} на месте и в продаже. Выкупим — сразу напишем.`,
+    rows: [[{ id: FLOW.status, label: "📊 Статус заказа", tone: "primary" }]],
+  });
 }

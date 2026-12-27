@@ -11,6 +11,7 @@
 import type { PrismaClient } from "@prisma/client";
 import { errText } from "../buyer-step";
 import { expectedGamepassPrice, needsSplit } from "../gamepass-plan";
+import { placedOrderScreen } from "./order-start";
 import { FLOW, urlButton, type FlowPlatform, type FlowScreen } from "./screen";
 import { exactCode } from "../search-keys";
 
@@ -37,17 +38,7 @@ export async function offerPreselectedPass(
       select: { id: true, status: true },
     });
     if (order && order.status !== "AWAITING_GAMEPASS" && order.status !== "REJECTED") {
-      await ch.show({
-        text:
-          `✅ <b>Заказ уже оформлен</b> — ваш геймпасс принят! 🙌\n\n` +
-          `🔑 Код ВБ: <code>${code}</code>\n` +
-          `📊 Слежу за статусом: приняли → выкупаем → готово ✨\n\n` +
-          `Как только выкупим — сразу напишу сюда.`,
-        rows: [
-          [{ id: FLOW.status, label: "📊 Мой заказ", tone: "positive" }],
-          [{ id: FLOW.startDirect, label: "💎 Купить ещё напрямую", tone: "primary" }],
-        ],
-      });
+      await ch.show(placedOrderScreen({ code, done: order.status === "COMPLETED" }));
       return true;
     }
 
@@ -56,14 +47,13 @@ export async function offerPreselectedPass(
     const passPrice = needsSplit(amount) ? null : expectedGamepassPrice(amount);
     await ch.show({
       text:
-        `🎯 Вы уже выбрали геймпасс на сайте!\n\n` +
+        `🎯 <b>Геймпасс вы уже выбрали на сайте</b>\n\n` +
         (passPrice === null
-          ? `Собираем из него заказ на <b>${amount} R$</b>? Жмите «✅ Да» — проверю и скажу, хватает ли.`
-          : `Выкупаем его за <b>${passPrice} R$</b>? Жмите «✅ Да» — проверю и оформлю заказ.`),
+          ? `Собрать из него заказ на <b>${amount} R$</b>? Проверим его и скажем, хватает ли одного.`
+          : `Выкупаем его за <b>${passPrice} R$</b>? Останется только проверить и оформить заказ.`),
       rows: [
         [{ id: FLOW.gpPick(gpId), label: passPrice === null ? "✅ Да, проверить" : `✅ Да, выкупаем (${passPrice} R$)`, tone: "positive" }],
-        [{ id: FLOW.findGp, label: "🔎 Выбрать другой геймпасс", tone: "primary" }],
-        [urlButton("📖 Инструкция", guideUrl)],
+        [{ id: FLOW.findGp, label: "🔎 Другой геймпасс", tone: "secondary" }, urlButton("📖 Инструкция", guideUrl)],
       ],
     });
     return true;

@@ -183,7 +183,8 @@ describe("вердикты покупателю", () => {
     const text = keyCreateVerdict("bad_key").text;
     expect(text).toContain("не целиком");
     expect(text).toContain("Copy Key To Clipboard");
-    expect(text).toContain("сейчас стоит в списке API Keys");
+    // Закрытое окно ключ второй раз не покажет — тогда только новый.
+    expect(text).toContain("сделайте новый");
     // Сроков в часах не называем («сейчас» — не про срок).
     expect(text).not.toMatch(/(^|[^а-яё])час/i);
   });
@@ -192,10 +193,10 @@ describe("вердикты покупателю", () => {
     expect(keyCreateVerdict("key_other_account")).toMatchObject({ title: "Ключ от другого аккаунта", step: 0 });
   });
 
-  test("неизвестный код — не показываем код, зовём в бот", () => {
+  test("неизвестный код — не показываем код, зовём написать нам", () => {
     const v = keyCreateVerdict("что-то_новое");
     expect(v.text).not.toContain("что-то_новое");
-    expect(v.text).toContain("бот");
+    expect(v.text).toContain("напишите нам");
   });
 
   test("ни один вердикт не говорит «скоуп» и не сыплет кодами", () => {

@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { QUEST, questForkScreen } from "../../bots/shared/gamepass-quest";
+
 /* Прямой заказ не может быть принят с пассом не по цене.
  *
  * `DIR-39544969` (08.09.2026): заказ на 200 R$ уехал в очередь выкупа с пассом
@@ -70,9 +72,11 @@ describe("Бот не предлагает оформить пасс не по �
 
 describe("Ключ — первый путь везде", () => {
   it("в развилке квеста кнопка ключа идёт раньше инструкции", () => {
-    const rows = quest.slice(quest.indexOf("const rows: QuestButton[][] = []"));
-    expect(rows.indexOf("QUEST.key")).toBeLessThan(rows.indexOf("Создам сам (инструкция)"));
-    expect(rows.indexOf("Создам сам (инструкция)")).toBeLessThan(rows.indexOf("QUEST.passid"));
+    const fork = questForkScreen({ targets: [{ price: 715, amount: 500 }] as never, keyEnabled: true, wbCode: "ABC1234" });
+    const [first, ...rest] = fork.rows.flat();
+    expect(first).toMatchObject({ id: QUEST.key, tone: "positive" });
+    expect(rest[0].url).toContain("robloxbank.ru/guide");
+    expect(rest.filter((b) => b.tone === "positive")).toEqual([]);
   });
 
   it("в прямом заказе ключ предлагается и когда пасса нет, и когда цена не та", () => {

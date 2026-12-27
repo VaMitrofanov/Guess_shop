@@ -3,7 +3,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { offerPreselectedPass } from "../flows/preselected-pass";
-import { flowPlainText, vkPayloadFor, type FlowScreen } from "../flows/screen";
+import { vkPayloadFor, type FlowScreen } from "../flows/screen";
+import { plainText } from "../screen-look";
 
 function fakeDb(selected: string | null, status: string | null) {
   return {
@@ -31,8 +32,8 @@ describe("пасс выбран на сайте", () => {
   it("заказ уже оформлен — «заказ оформлен», кнопки статуса и прямой покупки", async () => {
     const { ch, shown } = channel();
     expect(await offerPreselectedPass(fakeDb("123456", "PENDING"), ch, INPUT)).toBe(true);
-    expect(flowPlainText(shown[0].text)).toContain("Заказ уже оформлен");
-    expect(flowPlainText(shown[0].text)).toContain("Код ВБ: ABC1234");
+    expect(plainText(shown[0].text)).toMatch(/уже/);
+    expect(plainText(shown[0].text)).toContain("ABC1234");
     expect(shown[0].rows?.flat().map((b) => vkPayloadFor(b.id).command)).toEqual(["status", "start_direct"]);
   });
 
@@ -44,15 +45,15 @@ describe("пасс выбран на сайте", () => {
       expect(vkPayloadFor(ids[0].id)).toEqual({ command: "gp_pick", passId: "123456" });
       expect(vkPayloadFor(ids[1].id)).toEqual({ command: "find_gp_start" });
       expect(ids[2].url).toBe(INPUT.guideUrl);
-      expect(flowPlainText(shown[0].text)).toContain("Выкупаем его за 715 R$?");
+      expect(plainText(shown[0].text)).toContain("Выкупаем его за 715 R$?");
     }
   });
 
   it("заказ больше 1500 — один пасс его не закроет: не обещаем выкупить, а проверяем набор", async () => {
     const { ch, shown } = channel();
     expect(await offerPreselectedPass(fakeDb("123456", null), ch, { ...INPUT, amount: 2000 })).toBe(true);
-    expect(flowPlainText(shown[0].text)).toContain("Собираем из него заказ на 2000 R$?");
-    expect(flowPlainText(shown[0].text)).not.toContain("2858");
+    expect(plainText(shown[0].text)).toContain("Собрать из него заказ на 2000 R$?");
+    expect(plainText(shown[0].text)).not.toContain("2858");
     expect(shown[0].rows?.[0][0].label).toBe("✅ Да, проверить");
   });
 

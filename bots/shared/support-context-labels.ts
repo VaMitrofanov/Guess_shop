@@ -11,6 +11,8 @@ export const SUPPORT_CONTEXT_LABELS: Record<string, string> = {
   pass_inactive:  "Геймпасс не выставлен на продажу",
   pass_price:     "Неверная цена геймпасса",
   pass_deleted:   "Геймпасс удалён",
+  pass_changed:   "Геймпасс в очереди изменился: снят с продажи или другая цена",
+  no_pass_yet:    "Геймпасса всё нет — нажал в напоминании",
   roblox_down:    "Серверы Roblox недоступны",
   order_dupe:     "Дублирующийся заказ",
   order_lost:     "Заказ не найден",

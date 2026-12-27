@@ -17,13 +17,14 @@ import type { PrismaClient } from "@prisma/client";
 import { ROBLOX_NICK_RE } from "../admin";
 import { recordBuyerDeadEnd, type BuyerStepClient } from "../buyer-step";
 import { parseGamepassUrl } from "../gamepass-id";
-import { QUEST, questNoAccountScreen } from "../gamepass-quest";
+import { questNoAccountScreen } from "../gamepass-quest";
 import { expectedGamepassPrice, ownedWithSent } from "../gamepass-plan";
 import { ownedFromSearch, searchGamepassesByNick, type GamepassSearchOutcome } from "../gamepass-search";
 import { noteProbableNick } from "../nick";
 import { sentPassesOf, type StoredQuestPlan } from "../quest-steps";
+import { nickFormatScreen, searchDownScreen } from "./order-start";
 import type { QuestPlanInput } from "./quest-plan";
-import { FLOW, type FlowBubble, type FlowPlatform, type FlowScreen, type FlowVia } from "./screen";
+import type { FlowBubble, FlowPlatform, FlowScreen, FlowVia } from "./screen";
 
 /** Заказ, по которому бот ждёт ник. */
 export interface NickStep {
@@ -49,20 +50,6 @@ export interface NickStepChannel {
   showPlan(input: QuestPlanInput, bubble: FlowBubble): Promise<void>;
 }
 
-const LINK_BUTTON = "🔗 Прислать ссылку на геймпасс";
-
-/** Ник не похож на ник Roblox — формат и запасной путь (ссылка на пасс). */
-export function nickFormatScreen(): FlowScreen {
-  return {
-    text:
-      "⚠️ Ник не похож на ник Roblox.\n\n" +
-      "Должно быть 3–20 символов: буквы, цифры или подчёркивание. " +
-      "Например: <code>lokomotiv_2018</code>\n\n" +
-      "Если под рукой есть <b>ссылка на сам геймпасс</b> — пришлите её, этого тоже достаточно.",
-    rows: [[{ id: FLOW.sendGpLink, label: LINK_BUTTON, tone: "primary" }]],
-  };
-}
-
 export async function handleNickInput(
   db: PrismaClient,
   ch: NickStepChannel,
@@ -82,24 +69,14 @@ export async function handleNickInput(
     return;
   }
 
-  const bubble = await ch.searching(`🔎 Ищу геймпассы у <b>${nick}</b>…`);
+  const bubble = await ch.searching(`🔎 Смотрим аккаунт <b>${nick}</b>…`);
   let outcome: GamepassSearchOutcome;
   try {
     outcome = await searchGamepassesByNick(nick, expectedGamepassPrice(step.denomination));
   } catch (err: unknown) {
     console.error(`[${ch.platform}/find-gp] searchGamepassesByNick failed:`, err instanceof Error ? err.message : err);
     ch.keepSearching(step);
-    await bubble.quest({
-      text:
-        "⚠️ Поиск по нику временно недоступен — не получилось связаться с Roblox.\n\n" +
-        "Попробуйте ещё раз через минуту или пришлите ссылку на геймпасс вручную.\n\n" +
-        "📖 Вся инструкция по созданию и оформлению — по кнопке ниже.",
-      rows: [
-        [{ id: "url", label: "📖 ИНСТРУКЦИЯ", url: `https://robloxbank.ru/guide?source=wb&skip=1&code=${step.wbCode}` }],
-        [{ id: QUEST.recheck, label: "🔎 Попробовать ещё раз", tone: "primary" }],
-        [{ id: QUEST.passid, label: LINK_BUTTON, tone: "secondary" }],
-      ],
-    });
+    await bubble.quest(searchDownScreen(step.wbCode));
     return;
   }
 

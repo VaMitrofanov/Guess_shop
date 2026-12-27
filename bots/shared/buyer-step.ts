@@ -22,12 +22,13 @@
  * Модуль без зависимостей от Roblox и Prisma: его читает и Web (`src/`).
  */
 
-import { GAMEPASS_WRITE, UNIVERSE_WRITE } from "./key-scopes";
 import { parseGamepassUrl } from "./gamepass-id";
-import { needText, passPriceChoice, passPricesFor } from "./gamepass-plan";
+import { boldMark, needText, passPriceChoice, passPricesFor } from "./gamepass-plan";
 import { readPastedKey } from "./key-extract";
 import { parseExperienceRef } from "./roblox-owned-games";
 import { PLACE_HELP_EVENT } from "./no-place";
+import { PASS_ID_STEPS, saleSteps } from "./pass-steps";
+import { plainText, stepLines } from "./screen-look";
 import { exactCode } from "./search-keys";
 
 /* ── 1. Что прислал покупатель ─────────────────────────────────────────── */
@@ -183,95 +184,84 @@ interface BuyerStepMessage {
   buttons: BuyerStepButton[][];
 }
 
-export function stripHtml(html: string): string {
-  return html
-    .replace(/<[^>]+>/g, "")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&amp;/g, "&");
-}
+/** Текст для ВК: без тегов, ссылка — «текст адрес». */
+export const stripHtml = plainText;
 
 /**
  * Сообщение покупателю. Код ВБ — единственный идентификатор, который он
- * знает (номера заказов клиенту не показываем). Каждое сообщение говорит
- * «пришли СЮДА, одним сообщением»: ответ принимается и без кнопки.
+ * знает (номера заказов клиенту не показываем). Каждое сообщение просит одно
+ * действие и говорит «пришлите сюда»: ответ принимается и без кнопки.
  */
 export function buyerStepMessage(kind: BuyerStepKind, order: BuyerStepOrder, customText?: string): BuyerStepMessage {
   const code = order.wbCode?.trim() ?? "";
   const corridor = !order.isDirectOrder && isCorridorCode(code);
-  const head = corridor ? `📦 Заказ по коду ВБ <code>${esc(code)}</code> · <b>${order.amount} R$</b>\n\n` : `📦 Заказ на <b>${order.amount} R$</b>\n\n`;
-  const bold = (text: string) => `<b>${text}</b>`;
+  const head = `📦 Заказ на <b>${order.amount.toLocaleString("ru-RU")} R$</b>${corridor ? ` · код <code>${esc(code)}</code>` : ""}\n\n`;
   const known = order.amount > 0;
-  const priceLine = known ? `${needText(passPricesFor(order.amount), bold)}.` : "Сколько пассов и по какой цене — бот покажет после ника.";
+  const priceLine = known ? `💰 ${needText(passPricesFor(order.amount), boldMark)}.` : "💰 Какой нужен геймпасс — скажем, как только пришлёте ник.";
   const guide = { label: "📖 Моя инструкция", url: buyerGuideUrl(order) };
 
   switch (kind) {
     case "link":
       return {
         html:
-          `${head}🔗 <b>Пришлите сюда ссылку на свой геймпасс</b> или его <b>Pass ID</b> — одним сообщением, без лишнего текста.\n\n` +
-          `${priceLine}\nPass ID — число из колонки <b>Pass ID</b> в Creator Hub → Monetization → Passes.`,
+          `${head}🔗 <b>Пришлите ссылку на свой геймпасс</b> или его номер — прямо сюда, одним сообщением.\n\n${priceLine}`,
         buttons: [
           [{ label: "🔗 Прислать ссылку", action: "link" }],
-          [{ label: "🔢 Где взять Pass ID", url: buyerGuideUrl(order, "passid") }],
+          [{ label: "🔢 Где взять номер", url: buyerGuideUrl(order, "passid") }],
         ],
       };
     case "key":
       return {
         html:
-          `${head}🔑 <b>Пришлите сюда ключ из Roblox</b> — одним сообщением. Игру и геймпасс создадим сами, пароль не нужен. Выберите только два разрешения: <b>${GAMEPASS_WRITE}</b> и <b>${UNIVERSE_WRITE}</b>.\n\n` +
-          `Как получить ключ — по кнопке, там каждое нажатие с картинкой. Скопируйте его целиком кнопкой <b>Copy Key To Clipboard</b>.`,
+          `${head}🔑 <b>Сделаем игру и геймпасс за вас</b>\n\n` +
+          "Нужен только ключ из Roblox: это минута, и пароль не понадобится. Каждое нажатие — на картинках по кнопке. Готовый ключ пришлите сюда.",
         buttons: [[{ label: "📸 Как получить ключ", url: buyerGuideUrl(order, "key") }]],
       };
     case "passid":
       return {
         html:
-          `${head}🔢 <b>Где взять Pass ID</b>\n\n` +
-          `Creator Hub → ваша игра → Monetization → <b>Passes</b>. В таблице есть колонка <b>Pass ID</b> — это число. ` +
-          `Скопируйте его и пришлите сюда одним сообщением.\n\n${priceLine}`,
+          `${head}🔢 <b>Пришлите номер геймпасса</b>\n\n${stepLines(PASS_ID_STEPS).join("\n")}\n\n${priceLine}`,
         buttons: [
-          [{ label: "📸 Показать на скрине", url: buyerGuideUrl(order, "passid") }],
-          [{ label: "🔢 Прислать Pass ID", action: "link" }],
+          [{ label: "📸 Показать на картинке", url: buyerGuideUrl(order, "passid") }],
+          [{ label: "🔢 Прислать номер", action: "link" }],
         ],
       };
     case "sale":
       return {
         html:
-          `${head}💰 <b>Включите продажу и поставьте цену</b>\n\n` +
-          `Откройте геймпасс → <b>Sales</b> → включите <b>Item for Sale</b> (ползунок синий) → ` +
-          (known ? `цена ${passPriceChoice(order.amount, bold)}` : "цена, которую назвал бот") +
-          ` → <b>Managed pricing</b> выключен → <b>Save Changes</b>.\n\n` +
-          `Пока пасс не продаётся или стоит другую сумму, мы не сможем его выкупить. Как сохраните — пришлите сюда ссылку на него.`,
+          `${head}🔎 <b>Осталось выставить геймпасс на продажу</b>\n\n` +
+          `${stepLines(saleSteps(known ? passPriceChoice(order.amount, boldMark) : "")).join("\n")}\n\n` +
+          "Там же проверьте, что <b>Managed pricing</b> выключен: иначе Roblox поменяет цену сам и выкупить не получится.",
         buttons: [
           [{ label: "📸 Где это в Roblox", url: buyerGuideUrl(order, "sale") }],
-          [{ label: "🔗 Готово — прислать ссылку", action: "link" }],
+          [{ label: "🔗 Готово, прислать ссылку", action: "link" }],
         ],
       };
     case "nick":
       return {
         html:
-          `${head}🔎 <b>Пришлите сюда свой ник в Roblox</b> — тот, под которым заходите в игру.\n\n` +
-          `Посмотрим, что у вас уже выставлено, и соберём заказ из этого. Если есть ссылка на геймпасс — пришлите её, этого тоже хватит.`,
+          `${head}🔎 <b>Пришлите сюда свой ник в Roblox</b> — посмотрим, что у вас уже есть, и соберём заказ.\n\n` +
+          "Есть ссылка на геймпасс — подойдёт и она.",
         buttons: [[{ label: "🔎 Ввести ник Roblox", action: "nick" }], [guide]],
       };
     case "create":
       return {
         html:
           `${head}📖 <b>Создайте геймпасс по своей инструкции</b> — там каждое нажатие с картинкой.\n\n` +
-          `${priceLine}\nКогда создадите — пришлите сюда ник Roblox или ссылку на геймпасс.`,
-        buttons: [[guide], [{ label: "🔎 Пасс готов — ввести ник", action: "nick" }]],
+          `${priceLine}\n\nСоздали — пришлите сюда ник в Roblox или ссылку на геймпасс.`,
+        buttons: [[guide], [{ label: "🔎 Готово, ввести ник", action: "nick" }]],
       };
     case "place":
       return {
         html:
-          `${head}🆕 Скорее всего у вас новый аккаунт, и на нём ещё нет игры — это нормально, создадим её сами.\n\n` +
-          `Нужен только ключ из Roblox: он делается прямо с телефона, компьютер и пароль не нужны. Каждое нажатие с картинкой — по кнопке. Готовый ключ пришлите сюда одним сообщением.`,
+          `${head}🆕 <b>Игры на аккаунте ещё нет — это нормально, создадим её сами</b>\n\n` +
+          "Нужен только ключ из Roblox: его делают прямо с телефона, пароль не понадобится. Каждое нажатие — на картинках по кнопке. Готовый ключ пришлите сюда.",
         buttons: [[{ label: "🔑 Как получить ключ", url: buyerGuideUrl(order, "key") }]],
       };
     case "custom": {
       const body = esc((customText ?? "").trim());
       return {
-        html: `${head}${body}\n\n<i>Ссылку на геймпасс, Pass ID, ник или ключ можно прислать прямо сюда.</i>`,
+        html: `${head}${body}\n\n<i>Ник, ссылку на геймпасс или ключ можно прислать прямо сюда.</i>`,
         buttons: [[guide], [{ label: "🔗 Прислать ссылку", action: "link" }]],
       };
     }

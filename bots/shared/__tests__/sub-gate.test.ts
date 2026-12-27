@@ -28,11 +28,11 @@ describe("экран подписки", () => {
   });
 
   it("итог для подписки: что сделаем за клиента", () => {
-    const lines = gateCheckSummary({ nick: "Kid_1", amount: 1000, plan: planFromOwned(1000, []), owned: [], gamesVisibility: "ok", keyEnabled: true });
-    expect(lines.join("\n").replace(/ /g, " ")).toContain("👉 Геймпасс на 1 000 R$ — сделаем за вас");
+    const lines = gateCheckSummary({ nick: "Kid_1", amount: 1000, plan: planFromOwned(1000, []), keyEnabled: true });
+    expect(lines.join("\n").replace(/\u00a0/g, " ")).toContain("Геймпасс на <b>1 000 R$</b> сделаем за вас");
     const ready = gateCheckSummary({
-      nick: "Kid_1", amount: 1000, owned: [{ gamepassId: "1", name: "VIP", price: 1429, isForSale: true }],
-      plan: planFromOwned(1000, [{ gamepassId: "1", name: "VIP", price: 1429, isForSale: true }]), gamesVisibility: "ok", keyEnabled: true,
+      nick: "Kid_1", amount: 1000,
+      plan: planFromOwned(1000, [{ gamepassId: "1", name: "VIP", price: 1429, isForSale: true }]), keyEnabled: true,
     });
     expect(ready.join("\n")).toContain("Подходящий геймпасс уже есть");
   });

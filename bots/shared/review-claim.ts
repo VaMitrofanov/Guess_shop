@@ -23,6 +23,7 @@
 import { fetchGateFeedbacks } from "./wb-delivery-api";
 import { attributeFeedbacks, normalizeName, reviewOrderTime, REVIEW_ORDER_WINDOW_MS, type WbFeedback } from "./buyout-gate";
 import { REVIEW_BONUS_AMOUNT } from "./review-bonus-const";
+import { reviewBonusScreen } from "./flows/review";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = any;
@@ -163,10 +164,7 @@ export async function grantReviewBonusTx(
   return { paid: true, wbCode: reviewOrder.wbCode, expiry };
 }
 
-export function reviewBonusMessageHtml(expiry: Date): string {
-  const expiryStr = expiry.toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Moscow" });
-  return `🎁 <b>+${REVIEW_BONUS_AMOUNT} R$ зачислено на счёт!</b>\n\nСпасибо за отзыв! Действуют до ${expiryStr}.\n\nИспользуйте на прямой заказ — бонус добавится автоматически.`;
-}
+export const reviewBonusMessageHtml = (expiry: Date): string => reviewBonusScreen(expiry).text;
 
 export const stripReviewHtml = (s: string) => s.replace(/<[^>]+>/g, "");
 

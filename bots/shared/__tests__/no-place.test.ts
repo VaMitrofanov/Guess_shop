@@ -9,6 +9,7 @@ import { join } from "path";
 
 import { keyCreateVerdict, keyParkedVerdict } from "../gamepass-create-messages";
 import { QUEST, questKeyFailScreen } from "../gamepass-quest";
+import { screenHtml } from "../screen-look";
 import {
   PLACE_HELP_EVENT,
   PLACE_STEPS,
@@ -43,36 +44,40 @@ describe("когда показываем инструкцию по плейсу
   });
 
   it("экран отказа «нет игры»: одно сообщение — право, кнопка «поправил», без Studio", () => {
-    const saved = questKeyFailScreen({ verdict: keyParkedVerdict("no_universe"), wbCode: "AB12CD3", nick: "lox23" });
-    expect(saved.text).toContain("Игры на аккаунте пока нет — у новых аккаунтов так всегда");
-    expect(saved.text).toContain("Select API System");
-    expect(saved.text).toContain("1. ");
-    expect(saved.text).toContain("просто подождите пару минут");
+    const saved = questKeyFailScreen({ verdict: keyParkedVerdict("no_universe"), wbCode: "AB12CD3" });
+    const text = screenHtml(saved);
+    expect(saved.text).toContain("Игры на аккаунте пока нет — создадим и её");
+    // Сверху — новый ключ по форме; как поправить прежний, — в цитате.
+    expect(saved.text).not.toContain("Select API System");
+    expect(text).toContain("Select API System");
+    expect(text).toContain("\n1. ");
+    expect(text).toContain("подождите пару минут: увидим сами и напишем");
     const buttons = saved.rows.flat();
     expect(buttons[0].url).toBe(KEY_FORM_URL);
-    expect(buttons[1].id).toBe(QUEST.keyStored);
+    expect(buttons.map((b) => b.id)).toContain(QUEST.keyStored);
     expect(buttons.some((b) => b.url?.includes("stage=place") || b.url === STUDIO_DOWNLOAD_URL)).toBe(false);
-    expect(saved.text).not.toMatch(/studio/i);
-    expect(buttons.some((b) => /Да|Нет/.test(b.label))).toBe(false);
+    expect(text).not.toMatch(/studio/i);
+    expect(buttons.some((b) => /^(Да|Нет)/.test(b.label))).toBe(false);
     expect(saved.rows.length).toBeLessThanOrEqual(5);
   });
 
   it("ключ не сохранён — просим прислать ещё раз; прямой заказ не обещает «увидим сами»", () => {
-    const notSaved = questKeyFailScreen({ verdict: keyCreateVerdict("no_universe"), wbCode: "AB12CD3", nick: "lox23" });
+    const notSaved = questKeyFailScreen({ verdict: keyCreateVerdict("no_universe"), wbCode: "AB12CD3" });
     expect(notSaved.rows.flat().some((b) => b.id === QUEST.keyStored)).toBe(false);
-    expect(notSaved.text).toContain("пришлите ключ сюда ещё раз");
-    expect(notSaved.text).toContain("Проще всего — новый ключ");
+    expect(screenHtml(notSaved)).toContain("пришлите ключ сюда ещё раз");
+    expect(notSaved.text).toContain("Проще сделать новый ключ");
     // К неоформленному прямому заказу воркеру нечего привязать.
-    const direct = questKeyFailScreen({ verdict: keyParkedVerdict("no_universe"), wbCode: "", nick: "lox23", direct: { key: "k", retry: "r", back: "b" } });
-    expect(direct.rows.flat()[1].id).toBe("r");
-    expect(direct.text).not.toContain("увидим сами");
+    const direct = questKeyFailScreen({ verdict: keyParkedVerdict("no_universe"), wbCode: "", direct: { key: "k", retry: "r", back: "b" } });
+    expect(direct.rows.flat().map((b) => b.id)).toContain("r");
+    expect(screenHtml(direct)).not.toContain("увидим сами");
   });
 
   it("экран «игры скрыты»: право universe:write, ссылка на игру — запасным", () => {
-    const screen = questKeyFailScreen({ verdict: keyParkedVerdict("games_hidden"), wbCode: "AB12CD3", nick: "lox23" });
-    expect(screen.text).toContain("universe:write");
-    expect(screen.text).not.toContain("inventory");
-    expect(screen.text).toContain("ссылку на свою игру");
+    const screen = questKeyFailScreen({ verdict: keyParkedVerdict("games_hidden"), wbCode: "AB12CD3" });
+    expect(screen.text).toContain("Игры аккаунта скрыты");
+    expect(screenHtml(screen)).toContain("universe");
+    expect(screenHtml(screen)).not.toContain("inventory");
+    expect(screenHtml(screen)).toMatch(/Игра уже есть\?.*\n.*Пришлите ссылку на неё/);
     expect(screen.rows.flat().some((b) => b.url?.includes("stage=place"))).toBe(false);
   });
 
@@ -82,11 +87,11 @@ describe("когда показываем инструкцию по плейсу
   });
 
   it("не хватает game-pass:write: шаги этому же ключу, без Studio", () => {
-    const screen = questKeyFailScreen({ verdict: keyParkedVerdict("bad_scope_write"), wbCode: "AB12CD3", nick: "lox23" });
-    expect(screen.text).toContain("game-pass:write");
-    expect(screen.rows.flat()[1].id).toBe(QUEST.keyStored);
+    const screen = questKeyFailScreen({ verdict: keyParkedVerdict("bad_scope_write"), wbCode: "AB12CD3" });
+    expect(screenHtml(screen)).toContain("game-passes");
+    expect(screen.rows.flat().map((b) => b.id)).toContain(QUEST.keyStored);
     expect(screen.rows.flat().some((b) => b.url?.includes("stage=place"))).toBe(false);
-    expect(screen.text).toContain("Проще всего — новый ключ");
+    expect(screen.text).toContain("Проще сделать новый ключ");
   });
 });
 

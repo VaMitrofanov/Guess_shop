@@ -11,8 +11,8 @@
      (в TG это починили в CXH5GAP).
 
    Здесь — проверка пасса, одна транзакция «код → заказ → части», журнал
-   перехода, ник и аудит. Ответы — экраны `FlowScreen`: TG рисует HTML и
-   кнопки, ВК — тот же текст без тегов. Каналу остаются пузырь «⏳ Проверяем…»,
+   перехода, ник и аудит. Ответы — экраны `gamepass-answers.ts`: TG рисует HTML
+   и кнопки, ВК — тот же текст без тегов. Каналу остаются пузырь «⏳ Проверяем…»,
    реакции и то, что после приёма: подписки и карточка админам.
 
    Больше 1500 на руки одним пассом не принимаем (27.12.2026,
@@ -25,15 +25,15 @@ import type { PrismaClient, User, WbOrder } from "@prisma/client";
 import { sendAdminNotice } from "../admin-notice";
 import { ROBLOX_NICK_RE } from "../admin";
 import { acceptDirectSelection } from "../direct-plan";
-import { passChecklist, passNotSoldDetail, priceMismatchMessage, SALE_TOGGLE_STEPS, splitStepsText } from "../gamepass-acceptance";
+import { passNotSoldDetail } from "../gamepass-acceptance";
 import { gamepassAutocreateEnabled } from "../gamepass-autocreate-flag";
 import {
-  PASS_PRICE_TOLERANCE, acceptablePrices, expectedGamepassPrice, isAllowedPartAmount, needsSplit, needsSplitMessage, partAmountOf, passPriceChoice, passPriceRule,
-  passPricesFor, planFromOwned, sentSet, type OwnedPass, type PlanPart,
+  PASS_PRICE_TOLERANCE, expectedGamepassPrice, isAllowedPartAmount, needsSplit, needsSplitMessage, partAmountOf, passPricesFor, planFromOwned, sentSet,
+  type OwnedPass, type PlanPart,
 } from "../gamepass-plan";
-import { planIsReady, QUEST } from "../gamepass-quest";
+import { guideUrlFor, planIsReady } from "../gamepass-quest";
 import { clearGamepassFails, reportGamepassFail, type GamepassFailReason } from "../gamepass-stuck-notice";
-import { heldOrderBuyerText, isOrderHeld } from "../held-order-notice";
+import { isOrderHeld } from "../held-order-notice";
 import { noteProbableNick } from "../nick";
 import { escapeHtml } from "../notify";
 import { orderRef, passRef } from "../notify-format";
@@ -44,24 +44,14 @@ import { sentPassesOf, type StoredQuestPlan } from "../quest-steps";
 import { getGamepassDetails, getGamepassProductInfo } from "../roblox";
 import { resolveWbOrderSource } from "../wb-order-source";
 import type { BuyerStepClient } from "../buyer-step";
+import {
+  commitResultScreen, gamepassAcceptedScreen, notForSaleScreen, offlineAcceptedScreen, offlineRetryScreen, passNotFoundScreen, splitScreen, wrongPriceScreen,
+} from "./gamepass-answers";
 import { FLOW, urlButton, type FlowPlatform, type FlowScreen, type FlowVia } from "./screen";
 import { exactCode } from "../search-keys";
-
-/** Сноска про сроки выкупа — одна на оба бота (отдельно от Pending). */
-export const BUYOUT_ETA_NOTE =
-  "\n\n<i>Заказ в очереди. Напишем сюда после выкупа.</i>";
+import { nf } from "../screen-look";
 
 export const passLink = (passId: string | number) => `https://www.roblox.com/game-pass/${passId}`;
-
-/** Инструкция под заказ: личная по коду WB, для прямого заказа — общая. */
-export function guideUrlFor(wbCode: string): string {
-  return wbCode.startsWith("DIR-")
-    ? "https://robloxbank.ru/guide?source=direct"
-    : `https://robloxbank.ru/guide?source=wb&skip=1&code=${wbCode}`;
-}
-
-const guideRow = (wbCode: string) => [urlButton("📖 ИНСТРУКЦИЯ", guideUrlFor(wbCode))];
-const statusButton = { id: FLOW.status, label: "📊 Проверить статус", tone: "positive" as const };
 
 // ── Транзакция: код → заказ → части ──────────────────────────────────────────
 
@@ -251,81 +241,6 @@ export async function commitGamepassOrder(db: PrismaClient, input: CommitInput):
   }
 }
 
-// ── Экраны ответа ─────────────────────────────────────────────────────────────
-
-/** Ответ на исход транзакции, кроме «принят» (тот — `gamepassAcceptedScreen`). */
-export function commitResultScreen(result: Exclude<CommitResult, { kind: "accepted" }>): FlowScreen {
-  switch (result.kind) {
-    case "duplicate":
-      // Не «застрял»: тот же пасс с сайта и из бота — штатный сценарий.
-      return {
-        text: "✅ Этот геймпасс уже принят — заказ в обработке, выкупим, как только дойдёт очередь.",
-        rows: [[statusButton]],
-        support: { label: "💬 Если что-то не так", reason: "order_dupe" },
-      };
-    case "changed":
-      return {
-        text: "Заказ изменился. Новый пасс не привязан. Откройте «Мой заказ» и проверьте статус.",
-        rows: [[statusButton]], support: { label: "💬 Написать в поддержку", reason: "general" },
-      };
-    case "claimed":
-      return {
-        text: "⚠️ Этот код уже был активирован другим пользователем.\n\nЕсли уверены, что код ваш — напишите нам:",
-        support: { label: "💬 Написать в поддержку", reason: "general" },
-      };
-    case "bad_split":
-      return {
-        text: "⚠️ Не сошлась разбивка заказа — проверим руками, чтобы вы получили ровно свою сумму.",
-        support: { label: "💬 Написать нам", reason: "split_mismatch", hurdle: true },
-      };
-    case "exists":
-      return result.completed
-        ? {
-          text: "✅ Заказ по этому коду уже выполнен — один код даёт один заказ.\n\nХотите ещё робуксов? Закажите напрямую в боте — без карты WB:",
-          rows: [[{ id: FLOW.startDirect, label: "💎 Купить напрямую", tone: "primary" }]],
-          support: { label: "💬 Если что-то не так", reason: "order_dupe" },
-        }
-        : {
-          text: "⚠️ Заказ по этому коду уже создан и сейчас обрабатывается.",
-          rows: [[statusButton]],
-          support: { label: "💬 Если что-то не так", reason: "order_dupe" },
-        };
-    case "error":
-      return {
-        text: "❌ Ошибка при создании заказа. Попробуйте ещё раз через минуту.\n\nЕсли ошибка повторяется:",
-        support: { label: "💬 Написать в поддержку", reason: "general" },
-      };
-  }
-}
-
-/** «Ваш геймпасс принят» — или, если заказ заморожен, честное «ждёт проверки». */
-export function gamepassAcceptedScreen(input: { wbCode: string; creator: string | null; prices: readonly number[]; held: string | null }): FlowScreen {
-  if (input.held) {
-    return { text: escapeHtml(heldOrderBuyerText(input.held, input.wbCode)), rows: [[{ ...statusButton, tone: "secondary" }]] };
-  }
-  const creatorLine = input.creator ? `👤 Создатель: ${escapeHtml(input.creator)}\n` : "";
-  const set = input.prices.length > 1;
-  const priceLine = input.prices.length > 0 ? `💰 ${set ? "Цены" : "Цена"}: ${input.prices.map((price) => `${price} R$`).join(" + ")}\n` : "";
-  return {
-    text:
-      `🎉 ${set ? "Ваши геймпассы приняты" : "Ваш геймпасс принят"}!\n` +
-      creatorLine +
-      priceLine +
-      `\n📋 <b>Что будет дальше:</b>\n` +
-      `1. Выкупим ${set ? "ваши геймпассы" : "ваш геймпасс"}\n` +
-      `2. Пришлём уведомление сюда ✅\n` +
-      `3. Робуксы попадут в Pending у Roblox — с этого момента с нашей стороны всё, на баланс их переводит сам Roblox\n\n` +
-      `⚠️ Обязательно проверьте, что <b>Managed pricing</b> отключён (Sales → переключатель OFF). Если он включён — Roblox изменит цену и мы <b>не сможем</b> выкупить геймпасс, пока вы не исправите. Как проверить — в инструкции, шаг про цену.\n\n` +
-      `Ничего делать не нужно — просто ждите сообщение 👌` +
-      BUYOUT_ETA_NOTE +
-      `\n\nКод ВБ: <code>${input.wbCode}</code> · Статус и бонусы — в меню 👇`,
-    rows: [
-      [statusButton],
-      [{ id: FLOW.menu, label: "👤 Открыть моё меню", tone: "secondary" }],
-    ],
-  };
-}
-
 // ── Сценарий ────────────────────────────────────────────────────────────────
 
 export interface AcceptedInfo {
@@ -383,7 +298,7 @@ interface CheckedPass {
   price: number | null;
 }
 
-const bold = (text: string): string => `<b>${text}</b>`;
+const guideRow = (wbCode: string) => [urlButton("📖 Инструкция", guideUrlFor(wbCode))];
 
 /** Региональную цену спрашиваем не дольше: с хоста ВК Roblox временами висит. */
 const PRODUCT_INFO_TIMEOUT_MS = 8_000;
@@ -414,11 +329,11 @@ async function collectPart(ch: GamepassSubmitChannel, input: GamepassSubmitInput
   const { wbCode, denomination, passId } = input;
   const price = Math.round(Number(info.price));
   const owner = (info.creatorName ?? "").trim();
-  const covers = `🔎 Геймпасс за ${price} R$ закрывает ${amount} из ${denomination} R$.`;
+  const covers = `✅ Этот геймпасс закрывает <b>${nf(amount)} R$</b> из ${nf(denomination)}.`;
   if (!ROBLOX_NICK_RE.test(owner)) {
     await show({
-      text: `${covers} Пришлите свой ник Roblox — посмотрю, что ещё выставлено, и скажу, чего не хватает.`,
-      rows: [[{ id: FLOW.findGp, label: "🔎 Ввести ник Roblox", tone: "primary" }], guideRow(wbCode)],
+      text: `${covers}\n\nПришлите свой <b>ник в Roblox</b> — посмотрим, что ещё выставлено, и скажем, чего не хватает.`,
+      rows: [[{ id: FLOW.findGp, label: "🔎 Ввести ник", tone: "positive" }], guideRow(wbCode)],
     });
     return null;
   }
@@ -429,35 +344,25 @@ async function collectPart(ch: GamepassSubmitChannel, input: GamepassSubmitInput
 
   // Запоминаем до поиска: Roblox может не ответить, а второй пасс придёт следующим сообщением.
   ch.rememberPlan({ wbCode, denomination, nick: owner, plan: planFromOwned(denomination, sent), owned: sent, gamesVisibility: null });
-  await show({ text: `${covers} Смотрю, что ещё выставлено на аккаунте ${bold(escapeHtml(owner))}…` });
+  await show({ text: `${covers} Смотрим, что ещё есть на аккаунте <b>${escapeHtml(owner)}</b>…` });
   await ch.searchOwner(owner);
   return null;
 }
 
 /**
- * Заказ больше 1500 одним пассом не закрыть (27.12.2026): вместо отказа —
- * какую цену поставить этому пассу и какой создать ещё, плюс «сделаем сами» по
- * ключу. Кнопке ключа нужен аккаунт — берём владельца присланного пасса.
+ * Можно ли предложить «🔑 Сделайте за меня» прямо под ошибкой: ключ включён, и
+ * владелец пасса известен. Разбор аккаунта запоминаем — кнопка ключа работает по нему.
  */
-async function showSplitSteps(ch: GamepassSubmitChannel, input: GamepassSubmitInput, info: PassInfo, show: Show): Promise<void> {
+function offerKey(ch: GamepassSubmitChannel, input: GamepassSubmitInput, info: PassInfo): boolean {
   const { wbCode, denomination } = input;
   const owner = (info.creatorName ?? "").trim();
-  const byKey = gamepassAutocreateEnabled() && ROBLOX_NICK_RE.test(owner);
-  if (byKey) {
-    const quest = ch.quest();
-    const known = quest?.wbCode === wbCode && quest.denomination === denomination && quest.nick.toLowerCase() === owner.toLowerCase();
-    if (!known || planIsReady(quest.plan)) {
-      ch.rememberPlan({ wbCode, denomination, nick: owner, plan: planFromOwned(denomination, []), owned: [], gamesVisibility: null });
-    }
+  if (!gamepassAutocreateEnabled() || !ROBLOX_NICK_RE.test(owner)) return false;
+  const quest = ch.quest();
+  const known = quest?.wbCode === wbCode && quest.denomination === denomination && quest.nick.toLowerCase() === owner.toLowerCase();
+  if (!known || planIsReady(quest.plan)) {
+    ch.rememberPlan({ wbCode, denomination, nick: owner, plan: planFromOwned(denomination, []), owned: [], gamesVisibility: null });
   }
-  await show({
-    text: splitStepsText({ orderAmount: denomination, price: Number(info.price) }) +
-      (byKey ? `\n\n🔑 Не хочется возиться — пришлите ключ из Roblox, сделаем всё сами.` : ""),
-    rows: [
-      ...(byKey ? [[{ id: QUEST.key, label: "🔑 Сделайте за меня", tone: "positive" as const }]] : []),
-      guideRow(wbCode),
-    ],
-  });
+  return true;
 }
 
 /** Roblox ответил про пасс: продаётся ли, та ли цена, весь заказ это или часть. `null` — ответ уже показан. */
@@ -482,32 +387,12 @@ async function checkPass(db: PrismaClient, ch: GamepassSubmitChannel, input: Gam
   };
 
   if (!info.isActive) {
-    const priceHtml = wantsSet ? passPriceChoice(denomination, bold) : bold(`${expectedPrice} R$`);
     ch.onPassFail?.("not_active");
-    // Закрытая игра — не помеха выкупу (11.12.2026). Сюда попадаем, когда
-    // Roblox НЕ подтвердил продажу: пасс удалён, снят с продажи или сбой.
-    if (info.isNotInCatalog || info.isGamePrivate) {
-      reportFail(info.isNotInCatalog ? "pass_not_in_catalog" : "pass_private", passNotSoldDetail(info));
-      await show({
-        text:
-          `❌ <b>Roblox не подтверждает, что геймпасс продаётся.</b>\n\n` +
-          `Откройте страницу геймпасса и проверьте: включено <b>Item for sale</b>, цена ${priceHtml}, геймпасс не удалён. ` +
-          `Если всё так — пришлите ссылку ещё раз через пару минут.\n\n` +
-          `Закрытая игра — не помеха, открывать её не нужно.`,
-        rows: [guideRow(wbCode)],
-      });
-    } else {
-      reportFail("pass_not_for_sale", passNotSoldDetail(info));
-      await show({
-        text:
-          passChecklist({ forSale: false, price: info.price, expected: wantsSet ? acceptablePrices(denomination) : expectedPrice, owner: info.creatorName }) + `\n\n` +
-          `⚠️ Геймпасс не выставлен на продажу.\n\n` +
-          `Откройте геймпасс <b>${passId}</b> в Creator Hub: ${SALE_TOGGLE_STEPS} (${priceHtml}). ` +
-          `После этого пришлите ссылку снова.\n\n` +
-          `📖 Как правильно создать и активировать — в инструкции:`,
-        rows: [guideRow(wbCode)],
-      });
-    }
+    // Roblox не ответил, что пасс снят, — только не подтвердил продажу: удалён,
+    // не в каталоге или игра закрыта. Закрытая игра выкупу не мешает (11.12.2026).
+    const unsure = Boolean(info.isNotInCatalog || info.isGamePrivate);
+    reportFail(info.isNotInCatalog ? "pass_not_in_catalog" : info.isGamePrivate ? "pass_private" : "pass_not_for_sale", passNotSoldDetail(info));
+    await show(notForSaleScreen({ wbCode, denomination, expected: expectedPrice, wantsSet, unsure }));
     return null;
   }
 
@@ -532,20 +417,17 @@ async function checkPass(db: PrismaClient, ch: GamepassSubmitChannel, input: Gam
   const wanted = wantsSet ? passPricesFor(denomination).join(" + ") : expectedPrice;
   reportFail("pass_price", isManaged ? `Managed pricing ${prodInfo?.priceInRobux} вместо ${wanted}` : `цена ${info.price} вместо ${wanted}`);
   if (wantsSet && !isManaged) {
-    await showSplitSteps(ch, input, info, show);
+    await show(splitScreen({ wbCode, orderAmount: denomination, byKey: offerKey(ch, input, info) }));
     return null;
   }
   // Managed pricing у части набора: цену человек, скорее всего, поставил верную — её и просим вернуть.
   const basePrice = prodInfo?.userBasePriceInRobux ?? null;
   const needed = !wantsSet ? expectedPrice
     : basePrice !== null && partAmountOf(basePrice, denomination) !== null ? basePrice : passPricesFor(denomination)[0];
-  await show({
-    text:
-      passChecklist({ forSale: true, price: info.price, expected: needed, managed: prodInfo ? isManaged : null, owner: info.creatorName }) + `\n\n` +
-      priceMismatchMessage({ expected: needed, actual: info.price, managed: isManaged, basePrice, part: Boolean(given) || wantsSet }) +
-      `\n\n📖 Подробная инструкция:`,
-    rows: [guideRow(wbCode)],
-  });
+  await show(wrongPriceScreen({
+    wbCode, expected: needed, actual: info.price, owner: info.creatorName, managed: isManaged, basePrice, part: Boolean(given) || wantsSet,
+    byKey: offerKey(ch, input, info),
+  }));
   return null;
 }
 
@@ -557,25 +439,12 @@ async function checkPass(db: PrismaClient, ch: GamepassSubmitChannel, input: Gam
 async function checkOffline(ch: GamepassSubmitChannel, input: GamepassSubmitInput, given: PlanPart[] | null, show: Show): Promise<CheckedPass | null> {
   const { wbCode, denomination, passId } = input;
   if (!given && needsSplit(denomination)) {
-    await show({
-      text:
-        `⚠️ Не удалось проверить геймпасс — серверы Roblox временно недоступны.\n\n` +
-        `Пришлите ссылку ещё раз через пару минут. ${passPriceRule(denomination, bold)}.`,
-      rows: [guideRow(wbCode)],
-      support: { label: "💬 Вопросы по заказу?", reason: "roblox_down", hurdle: true },
-    });
+    await show(offlineRetryScreen(wbCode, denomination));
     return null;
   }
   const expectedPrice = given ? given[0].price : expectedGamepassPrice(denomination);
   console.warn(`[${ch.platform}] Roblox API unreachable — accepting passId=${passId} without validation. Admin must verify price manually.`);
-  await show({
-    text:
-      `⚠️ Не удалось автоматически проверить геймпасс — серверы Roblox временно недоступны.\n\n` +
-      `Убедитесь, что цена геймпасса установлена ровно <b>${expectedPrice} R$</b>. ` +
-      `Мы проверим вручную — просто ждите уведомления.`,
-    rows: [[statusButton]],
-    support: { label: "💬 Вопросы по заказу?", reason: "roblox_down", hurdle: true },
-  });
+  await show(offlineAcceptedScreen(expectedPrice));
   void sendAdminNotice({
     marker: "action",
     zone: "WB",
@@ -609,16 +478,7 @@ export async function submitGamepass(db: PrismaClient, ch: GamepassSubmitChannel
   const info = await getGamepassDetails(input.passId);
   if (!info) {
     // Roblox ответил, но пасса нет — сам человек это не исправит: помощь сразу.
-    await show({
-      text:
-        "❌ Геймпасс не найден на Roblox.\n\n" +
-        "Убедитесь, что:\n" +
-        "• Геймпасс <b>опубликован</b> (не в черновиках)\n" +
-        "• Ссылка ведёт именно на Game Pass, а не на саму игру\n" +
-        "• Вы скопировали ссылку прямо из браузера Roblox\n\n" +
-        "Если геймпасс точно существует — мы поможем разобраться:",
-      support: { label: "💬 Написать нам", reason: "pass_not_found", hurdle: true },
-    });
+    await show(passNotFoundScreen());
     return;
   }
 
@@ -636,7 +496,7 @@ export async function submitGamepass(db: PrismaClient, ch: GamepassSubmitChannel
     if (!setCheck.ok) {
       await show({
         text: `⚠️ ${escapeHtml(setCheck.message)}`,
-        rows: [guideRow(wbCode), [{ id: FLOW.findGpRetry, label: "🔎 Проверить заново", tone: "primary" }]],
+        rows: [[{ id: FLOW.findGpRetry, label: "🔎 Проверить заново", tone: "positive" }], guideRow(wbCode)],
       });
       return;
     }
@@ -646,7 +506,7 @@ export async function submitGamepass(db: PrismaClient, ch: GamepassSubmitChannel
   if (!user) {
     ch.clearStep();
     await show({
-      text: "Что-то пошло не так — напишите нам, разберёмся вместе:",
+      text: "😕 <b>Что-то пошло не так</b>\n\nНапишите нам — разберёмся вместе.",
       support: { label: "💬 Написать нам", reason: "session_err", hurdle: true },
     });
     return;
@@ -664,7 +524,7 @@ export async function submitGamepass(db: PrismaClient, ch: GamepassSubmitChannel
 
   // Заказ заморожен: пасс принят, но «просто ждите выкуп» обещать нельзя.
   const held = isOrderHeld(result.order) ? (result.order.heldReason ?? "заморожен") : null;
-  await show(gamepassAcceptedScreen({ wbCode, creator, prices: parts ? parts.map((part) => part.price) : price != null ? [price] : [], held }));
+  await show(gamepassAcceptedScreen({ wbCode, amount: denomination, creator, parts: parts?.length ?? 1, held }));
   await ch.afterAccepted({
     order: result.order,
     user,

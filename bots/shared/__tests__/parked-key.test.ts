@@ -13,6 +13,7 @@ import { createPassesByKey } from "../gamepass-autocreate";
 import { CODE_VIAS } from "../order-contacts";
 import { applyKeyToOrder, keyWorthParking, orderTakesParkedKey, parkedPause, runFreshKeyWatch, runParkedKeySweep, PARKED_GAVE_UP } from "../parked-key";
 import type { KeyIntrospection } from "../key-introspect";
+import type { BuyerMessage } from "../wb-chat-key";
 
 const create = createPassesByKey as jest.Mock;
 
@@ -100,7 +101,9 @@ describe("отложенный ключ (8L3JCD5)", () => {
     expect(upd.data.gamepassUrl).toContain("111");
     expect(db.wbOrderGamepass.createMany).toHaveBeenCalled();
     expect(upd.data).not.toHaveProperty("heldAt");
-    expect(d.sendBuyer.mock.calls[0][1]).toContain("проверяем вручную");
+    const { screen, chat } = d.sendBuyer.mock.calls[0][1] as BuyerMessage;
+    expect(chat).toContain("вручную");
+    expect(screen.text).toContain("Геймпасс получили и сохранили");
     expect(d.orderCard).toHaveBeenCalled();
   });
 
@@ -193,14 +196,16 @@ describe("права поправили — видим сами (25.12.2026)", (
     expect(await run()).toEqual({ checked: 1, applied: 1, nudged: 0 });
     expect(db.wbOrder.updateMany.mock.calls[0][0].data.status).toBe("PENDING");
     expect(d.sendBuyer).toHaveBeenCalledTimes(1);
-    expect(d.sendBuyer.mock.calls[0][1]).toContain("Права ключа на месте");
+    const { screen, chat } = d.sendBuyer.mock.calls[0][1] as BuyerMessage;
+    expect(chat).toContain("Права ключа на месте");
+    expect(screen.text).toContain("Сделали за вас");
   });
 
   it("поправили не то — один раз говорим, чего ещё не хватает, и запоминаем права", async () => {
     const { db, d, run } = watch(["game-pass:write"], answers(GP, DOTTED));
     expect(await run()).toMatchObject({ applied: 0, nudged: 1 });
     expect(create).not.toHaveBeenCalled();
-    const text = d.sendBuyer.mock.calls[0][1] as string;
+    const text = (d.sendBuyer.mock.calls[0][1] as BuyerMessage).chat;
     expect(text).toContain("universe.audience-restriction:write");
     expect(text).toContain("universe:write");
     expect(db.robloxApiKey.update.mock.calls[0][0].data.scopes).toEqual(["game-pass:write", "universe.audience-restriction:write"]);
@@ -210,7 +215,7 @@ describe("права поправили — видим сами (25.12.2026)", (
     const { db, d, run } = watch(["user.inventory-item:read"], answers(GP));
     db.robloxApiKey.findMany.mockResolvedValue((await db.robloxApiKey.findMany()).map((row: object) => ({ ...row, lastResult: "parked:bad_scope" })));
     expect(await run()).toMatchObject({ applied: 0, nudged: 1 });
-    const text = d.sendBuyer.mock.calls[0][1] as string;
+    const text = (d.sendBuyer.mock.calls[0][1] as BuyerMessage).chat;
     expect(text).toContain("право на геймпассы уже есть");
     expect(text).toContain("Не хватает одного права: universe:write");
     expect(text).not.toContain("Игры на аккаунте");

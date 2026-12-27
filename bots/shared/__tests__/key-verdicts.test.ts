@@ -8,19 +8,19 @@ describe("ключ отложен", () => {
    * 12.12.2026 владелец: «бот пишет, что всё готово, а на деле ничего не готово».
    * Отложенный ключ больше не звучит как «ключ принят, делать ничего не нужно».
    */
-  it("сбой Roblox — честно «не отвечает», повтор кнопкой и (у заказа WB) в течение часа", () => {
+  it("сбой Roblox — честно «не отвечает», повтор кнопкой и (у заказа WB) сами", () => {
     for (const code of ["network", "roblox_error", "rate_limited"]) {
       const v = keyParkedVerdict(code);
       expect(v.done).toBeUndefined();
       expect(v.retry).toBe(true);
       expect(v.saved).toBe(true);
       expect(v.title).toBe("Roblox сейчас не отвечает");
-      expect(v.text).toContain("Попробуйте ещё раз");
-      expect(v.text).toContain("повторим сами в течение часа");
+      expect(v.text).toContain("попробуйте ещё раз");
+      expect(v.text).toContain("Повторим сами и напишем");
       expect(v.text).not.toMatch(/принят|готово|ничего не нужно/i);
     }
     // Прямой заказ: воркер его не повторит — и не обещаем.
-    expect(keyParkedVerdict("network", { autoRetry: false }).text).not.toContain("повторим сами");
+    expect(keyParkedVerdict("network", { autoRetry: false }).text).not.toMatch(/повторим сами/i);
   });
 
   it("нет игры — тот же вердикт, ключ помечен сохранённым, без «как только появится»", () => {
@@ -34,7 +34,7 @@ describe("ключ отложен", () => {
   });
 
   it("экран сбоя: кнопка повтора сохранённым ключом, без «✅»", () => {
-    const screen = questKeyFailScreen({ verdict: keyParkedVerdict("network"), wbCode: "ABC1234", nick: "Kid_1" });
+    const screen = questKeyFailScreen({ verdict: keyParkedVerdict("network"), wbCode: "ABC1234" });
     expect(screen.rows[0][0]).toMatchObject({ id: QUEST.keyStored, label: "🔁 Попробовать ещё раз" });
     expect(screen.text).not.toContain("✅");
   });
@@ -44,10 +44,10 @@ describe("повтор сохранённым ключом", () => {
   it("ключ умер — «сохранённый ключ не работает, пришлите новый», без «скопировали не целиком»", () => {
     for (const code of ["bad_key", "key_disabled"]) {
       const v = keyStoredVerdict(code);
-      expect(v.title).toBe("Сохранённый ключ больше не работает");
-      expect(v.text).toContain("Пришлите сюда ключ, который сейчас стоит в списке API Keys");
+      expect(v.title).toBe("Прежний ключ больше не работает");
+      expect(v.text).toContain("Пришлите новый ключ сюда");
       expect(v.text).not.toContain("не целиком");
-      const screen = questKeyFailScreen({ verdict: v, wbCode: "ABC1234", nick: "Kid_1" });
+      const screen = questKeyFailScreen({ verdict: v, wbCode: "ABC1234" });
       expect(screen.rows.flat().some((b) => b.id === QUEST.keyStored)).toBe(false);
     }
   });
@@ -68,7 +68,7 @@ describe("ключ с другого аккаунта", () => {
   });
 
   it("первая кнопка — «Да, робуксы на владельца»", () => {
-    const screen = questKeyFailScreen({ verdict: keyOtherAccountVerdict("Main_Acc", "Kid_1"), wbCode: "ABC1234", nick: "Kid_1" });
+    const screen = questKeyFailScreen({ verdict: keyOtherAccountVerdict("Main_Acc", "Kid_1"), wbCode: "ABC1234" });
     expect(screen.rows[0][0]).toMatchObject({ id: QUEST.keyOwner, label: "✅ Да, робуксы на Main_Acc" });
   });
 
@@ -89,6 +89,7 @@ describe("ключ с другого аккаунта", () => {
 
 import { keyExtraScope } from "../key-scopes";
 import { questKeyScreen } from "../gamepass-quest";
+import { screenHtml } from "../screen-look";
 import { KEY_FORM_URL, keyCreateSteps } from "../key-steps";
 import { KEY_SCOPES } from "../key-scopes";
 import { classifySentInput } from "../buyer-step";
@@ -100,12 +101,13 @@ describe("права ключа — две строки", () => {
   });
 
   const targets = [{ price: 1429, amount: 1000 }] as never;
-  it("бот: при любой проверке ника — game-pass:write и universe:write, без inventory и read", () => {
-    for (const gamesVisibility of ["ok", "hidden", "none", "error"] as const) {
-      const t = questKeyScreen({ targets, wbCode: "ABC1234", gamesVisibility }).text;
-      expect(t).toContain("game-pass:write");
-      expect(t).toContain("universe:write");
-      expect(t).toContain("Права уже стоят");
+  it("бот: форма с готовыми правами, без inventory и read", () => {
+    // Права отмечены в самой форме: в сообщении их называть незачем.
+    expect(KEY_FORM_URL).toContain("game-pass");
+    expect(KEY_FORM_URL).toContain("universe");
+    {
+      const t = screenHtml(questKeyScreen({ targets }));
+      expect(t).toContain("остальное уже заполнено");
       expect(t).not.toContain("inventory");
       expect(t).not.toContain("game-pass:read");
     }

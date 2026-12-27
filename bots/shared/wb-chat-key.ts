@@ -21,6 +21,8 @@ import { adminRouteDb } from "./admin-route";
 import { deliverOrderCard } from "./order-card-live";
 import { keyFailedNotice, keyPartialNotice } from "./key-notices";
 import { escapeHtml, tgDeliveryOutcome, tgSend, vkCanReceive, vkSend } from "./notify";
+import { sendClientScreen, type SendScreenOptions } from "./client-screen";
+import type { FlowScreen } from "./flows/screen";
 import { notifyBuyerViaWbChat } from "./wb-chat-notify";
 import { gamepassAutocreateEnabled } from "./gamepass-autocreate-flag";
 import { looksLikeApiKey } from "./gamepass-autocreate";
@@ -93,6 +95,12 @@ export async function sendToBotChannel(channel: BotChannel, text: string): Promi
   return vkSend(channel.id, text);
 }
 
+/** Одно событие для двух мест: в боте — экран с кнопками, в чате WB — текст (кнопок и ссылок там нет). */
+export interface BuyerMessage {
+  screen: FlowScreen;
+  chat: string;
+}
+
 /**
  * Сообщение покупателю туда, где оно дойдёт: бот TG/ВК, иначе чат WB.
  * Для уведомлений воркеров, у которых раньше был только бот (отложенный ключ).
@@ -100,13 +108,13 @@ export async function sendToBotChannel(channel: BotChannel, text: string): Promi
 export async function sendBuyerAnywhere(
   db: Db,
   user: { tgId: string | null; vkId: string | null },
-  text: string,
+  message: BuyerMessage,
   wbCode: string | null | undefined,
+  opts: SendScreenOptions = {},
 ): Promise<boolean> {
-  if (user.tgId && tgDeliveryOutcome(await tgSend(user.tgId, escapeHtml(text), { parse_mode: "HTML" })) === "delivered") return true;
-  if (user.vkId && (await vkSend(user.vkId, text))) return true;
+  if (await sendClientScreen(user, message.screen, opts)) return true;
   if (!wbCode) return false;
-  return (await notifyBuyerViaWbChat(db, wbCode, text, { skipIfClaimOpen: true })).sent;
+  return (await notifyBuyerViaWbChat(db, wbCode, message.chat, { skipIfClaimOpen: true })).sent;
 }
 
 /* ── Тексты (чат WB: без ссылок, кроме Roblox, без площадок и сроков) ────── */

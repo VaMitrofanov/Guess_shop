@@ -29,6 +29,7 @@ import { runParkedKeySweep } from "../shared/parked-key";
 import { runPaymentOutbox } from "../shared/payment-outbox";
 import { rbxrubyTickDue } from "../shared/rbxruby-tick";
 import { runRetention } from "../shared/retention";
+import { screenPictureBytes } from "../shared/screen-pictures";
 import { runSupportHarvest } from "../shared/support-ai-harvest";
 import { runWbChatAiSweep } from "../shared/wb-chat-ai";
 import { sendBuyerAnywhere } from "../shared/wb-chat-key";
@@ -116,7 +117,7 @@ const passJobs = (): JobSpec[] => [
     name: "gp-autopickup", title: "Автоподхват пассов по нику", everyMs: HOUR, firstMs: 4 * MINUTE, limitMs: 30 * MINUTE,
     run: async ({ signal }) => {
       const r = await runGpAutopickup(db, {
-        sendBuyer: (user, text, wbCode) => sendBuyerAnywhere(db, user, text, wbCode),
+        sendBuyer: (user, message, wbCode) => sendBuyerAnywhere(db, user, message, wbCode, { picture: screenPictureBytes }),
         feed: (html) => queueAdminDigest(db, html),
       }, new Date(), signal);
       return tally({ "подхвачено пассов": r.attached, "наборов": r.sets });
@@ -136,7 +137,7 @@ const buyerJobs = (bot: Telegraf): JobSpec[] => [
   // Расписание напоминаний и карточка заказа считают от этого же шага.
   { name: "awaiting-reminders", title: "Напоминания «создайте геймпасс»", everyMs: AWAITING_CRON_EVERY_H * HOUR, firstMs: 45 * SECOND, run: () => processAwaitingReminders(bot) },
   { name: "reminder-cleanup", title: "Убрать отработавшие напоминания", everyMs: 15 * MINUTE, firstMs: 5 * MINUTE, run: () => cleanupStaleReminders(bot) },
-  { name: "review-bonus", title: "Бонус за отзыв: напомнить и сжечь", everyMs: HOUR, firstMs: 30 * SECOND, run: () => processReviewReminders(bot) },
+  { name: "review-bonus", title: "Бонус за отзыв: напомнить и сжечь", everyMs: HOUR, firstMs: 30 * SECOND, run: processReviewReminders },
   {
     name: "buyer-contacts", title: "Обращения покупателей в «Риски»", everyMs: 3 * MINUTE, firstMs: 150 * SECOND,
     run: async () => { const r = await runBuyerContactSweep(db); return tally({ "просят отмену": r.cancel, "нужен человек": r.help }); },

@@ -1,19 +1,20 @@
 import { robuxWaitShort, robuxWaitText } from "../robux-wait";
 import { WB_CHAT_MESSAGE_MAX } from "../wb-gate-link";
 import {
-  buildRobuxEtaReply,
-  buildRobuxEtaShort,
+  checkPendingScreen, notBoughtYetLine, pendingFineScreen, pendingPhotoScreen, screenshotAgainScreen, screenshotFineScreen, screenshotScreen, wherePendingScreen,
+  whereRobuxAgainScreen, whereRobuxScreen, whatPhotoScreen,
+} from "../flows/pending";
+import { FLOW, type FlowScreen } from "../flows/screen";
+import { screenHtml, screenPlain } from "../screen-look";
+import {
   buildRobuxEtaWbChat,
   WB_CODES_ARTICLE,
   isArrivalQuestion,
   isRepeatEtaQuestion,
   isRobuxQuestion,
-  robuxPendingSeenText,
-  robuxSelfCheckText,
   loadRobuxEtaOrders,
   selfCheckTarget,
   selfCheckButtons,
-  robuxScreenshotRequestText,
   intakeNeedsScreenshot,
   ROBUX_LOW_PENDING_CONTEXT,
   PENDING_INFO_URL,
@@ -25,8 +26,6 @@ import {
   robuxConfirmText,
   PHOTO_KIND_CMD,
   PHOTO_KIND_BUTTONS,
-  photoKindQuestionText,
-  pendingPhotoReplyText,
   type RobuxEtaDb,
 } from "../robux-eta";
 
@@ -38,6 +37,10 @@ const BOUGHT = new Date("2026-10-18T09:00:00Z");
 /** Срок не называем нигде (26.10.2026): Roblox стал держать Pending дольше 7 дней. */
 // 15.11.2026: разрешён ровно один ориентир — фраза `robuxWaitText` («до 30 дней», у части 5–7); таймеры и даты по-прежнему нельзя.
 const stripWait = (t: string) => [robuxWaitText("ty"), robuxWaitText("vy"), robuxWaitShort()].reduce((acc, w) => acc.split(w).join(""), t);
+/** Всё, что прочтёт человек: в Telegram, во ВК и на кнопках. */
+const all = (screen: FlowScreen): string => `${screenHtml(screen)}\n${screenPlain(screen)}\n${labels(screen).join("\n")}`.replace(/\u00a0/g, " ");
+const labels = (screen: FlowScreen): string[] => (screen.rows ?? []).flat().map((b) => b.label);
+const ids = (screen: FlowScreen): string[] => (screen.rows ?? []).flat().map((b) => b.id);
 const NO_DEADLINE = /\d\s*(?:[–-]\s*\d+\s*)?(?:дн|дня|дней|сут)|ориентир|осталось|срок (?:прош|вышел)|▰|▱/i;
 
 describe("распознавание «где мои робуксы?»", () => {
@@ -71,45 +74,53 @@ describe("ответ", () => {
   const now = new Date(BOUGHT.getTime() + 5 * D + H);
   const late = new Date(BOUGHT.getTime() + 20 * D);
 
-  it("один заказ: «с нашей стороны всё», номинал, дата выкупа, кнопка самопроверки — без срока", () => {
+  it("один заказ: робуксы уже в Roblox, дата выкупа, сколько искать в строке — без срока", () => {
     for (const at of [now, late]) {
-      const r = buildRobuxEtaReply([{ amount: 1200, completedAt: BOUGHT }], "html", at)!;
-      expect(r.text).toContain("1200 R$");
-      expect(r.text).toContain("18 октября");
-      expect(r.text).toContain("С нашей стороны всё сделано");
-      expect(r.text).toContain("зависит от Roblox");
-      expect(r.text).toContain("не меньше 1200");
-      expect(r.text).toContain(NO_ROBUX_BUTTON);
-      expect(stripWait(r.text)).not.toMatch(NO_DEADLINE);
+      const text = all(whereRobuxScreen([{ amount: 1200, completedAt: BOUGHT }], at)!);
+      expect(text).toContain("1 200 R$ уже в Roblox");
+      expect(text).toContain("18 октября");
+      expect(text).toContain("С нашей стороны всё сделано");
+      expect(text).toContain("переведёт сам Roblox");
+      expect(text).toContain("Там 1 200 или больше");
+      expect(text).toContain("Ожидание робуксов");
+      expect(text).toContain("в приложении Roblox этой страницы нет");
+      expect(stripWait(text)).not.toMatch(NO_DEADLINE);
     }
   });
 
-  it("plain — без разметки", () => {
-    const r = buildRobuxEtaReply([{ amount: 500, completedAt: BOUGHT }], "plain", now)!;
-    expect(r.text).not.toContain("<b>");
+  it("под ответом: поступили, посмотреть, робуксов нет, почему так", () => {
+    const screen = whereRobuxScreen([{ amount: 500, completedAt: BOUGHT }], now)!;
+    expect(labels(screen)).toEqual([ROBUX_CONFIRM.label, "🔍 Посмотреть", NO_ROBUX_BUTTON, "📖 Почему так"]);
+    expect((screen.rows ?? []).flat().map((b) => b.url).filter(Boolean)).toContain(PENDING_INFO_URL);
+    expect(screen.picture).toBe("pendingRow");
   });
 
   it("несколько заказов — строка на каждый, свежий сверху", () => {
-    const r = buildRobuxEtaReply([
+    const text = all(whereRobuxScreen([
       { amount: 500, completedAt: new Date(BOUGHT.getTime() - 3 * D) },
       { amount: 1200, completedAt: BOUGHT },
-    ], "plain", now)!;
-    expect(r.text.indexOf("1200 R$")).toBeLessThan(r.text.indexOf("500 R$"));
-    expect(stripWait(r.text)).not.toMatch(NO_DEADLINE);
+    ], now)!);
+    expect(text.indexOf("1 200 R$")).toBeLessThan(text.indexOf("500 R$"));
+    expect(stripWait(text)).not.toMatch(NO_DEADLINE);
   });
 
-  it("выкуп старше 30 дней — таймера нет", () => {
-    expect(buildRobuxEtaReply([{ amount: 500, completedAt: BOUGHT }], "html", new Date(BOUGHT.getTime() + 31 * D))).toBeNull();
+  it("выкуп старше 30 дней — вопрос не сюда", () => {
+    expect(whereRobuxScreen([{ amount: 500, completedAt: BOUGHT }], new Date(BOUGHT.getTime() + 31 * D))).toBeNull();
   });
 
   it("короткий повтор и текст для чата WB — без срока, WB без разметки", () => {
-    const short = buildRobuxEtaShort([{ amount: 1200, completedAt: BOUGHT }], "plain", now)!;
-    expect(short).toContain("С нашей стороны всё сделано");
-    expect(stripWait(short)).not.toMatch(NO_DEADLINE);
+    const again = all(whereRobuxAgainScreen());
+    expect(again).toContain("С нашей стороны всё сделано");
+    expect(stripWait(again)).not.toMatch(NO_DEADLINE);
     const wb = buildRobuxEtaWbChat([{ amount: 1200, completedAt: BOUGHT }], late)!;
     expect(wb.text).not.toMatch(/https?:|<b>/);
     expect(wb.text).toContain("С нашей стороны всё сделано");
     expect(stripWait(wb.text)).not.toMatch(NO_DEADLINE);
+  });
+
+  it("заказ ещё не выкуплен — говорим об этом, а не про Pending", () => {
+    expect(notBoughtYetLine).toContain("ещё в работе");
+    expect(notBoughtYetLine).not.toContain("Pending");
   });
 
   it("ответ для чата WB влезает в лимит WB 1000 символов — вместе с промо кодов (21.11.2026)", () => {
@@ -185,26 +196,35 @@ describe("барьер перед поддержкой", () => {
     "Пришло вместо 1000 только 200?",
   ])("не вопрос о поступлении: %s", (t) => expect(isArrivalQuestion(t)).toBe(false));
 
-  it("самопроверка спрашивает аккаунт и Pending, ответ «Pending есть» не зовёт поддержку", () => {
-    expect(robuxSelfCheckText("plain")).toContain("тот аккаунт");
-    expect(robuxSelfCheckText("plain")).toContain("Pending");
-    expect(robuxPendingSeenText("plain")).not.toMatch(/менеджер|поддержк[уи] напиш/i);
+  it("проверка спрашивает аккаунт и строку, ответ «там столько» не зовёт поддержку", () => {
+    expect(all(checkPendingScreen())).toContain("тот аккаунт");
+    expect(all(checkPendingScreen())).toContain("Pending Robux");
+    expect(all(pendingFineScreen())).not.toMatch(/менеджер|поддержк/i);
   });
 
-  it("ответ «Pending есть» — без срока", () => {
-    expect(stripWait(robuxPendingSeenText("plain"))).not.toMatch(NO_DEADLINE);
-    expect(robuxPendingSeenText("plain")).toContain("С нашей стороны всё сделано");
+  it("«там столько» — всё в порядке, без срока", () => {
+    expect(stripWait(all(pendingFineScreen()))).not.toMatch(NO_DEADLINE);
+    expect(all(pendingFineScreen())).toContain("С нашей стороны всё сделано");
   });
 });
 
 describe("самопроверка по числу в Pending (24.10.2026)", () => {
   it("спрашивает ЧИСЛО и называет номинал и аккаунт", () => {
-    const t = robuxSelfCheckText("plain", { amount: 1000, robloxUsername: "Kid123" });
-    expect(t).toContain("Pending Robux");
-    expect(t).toContain("число");
-    expect(t).toContain("не меньше 1000");
-    expect(t).toContain("Kid123");
-    expect(t).toContain("а не 0");
+    // Строка есть у всех и всегда, просто с нулём — «есть ли она» спрашивать нельзя.
+    for (const screen of [checkPendingScreen({ amount: 1000, robloxUsername: "Kid123" }), wherePendingScreen({ amount: 1000, robloxUsername: "Kid123" })]) {
+      const t = all(screen);
+      expect(t).toContain("Pending Robux");
+      expect(t).toMatch(/Какое (?:число|там число)/);
+      expect(t).toContain("✅ 1000 или больше");
+      expect(t).toContain("❌ Меньше 1000 или 0");
+      expect(t).toContain("Kid123");
+      expect(ids(screen).slice(0, 2)).toEqual([FLOW.robuxEnough, FLOW.robuxLow]);
+    }
+  });
+
+  it("ник с угловой скобкой разметку не ломает", () => {
+    expect(screenHtml(checkPendingScreen({ robloxUsername: "<b>x" }))).toContain("&lt;b&gt;x");
+    expect(screenHtml(screenshotScreen({ robloxUsername: "<b>x" }))).toContain("&lt;b&gt;x");
   });
 
   it("кнопки помещаются в лимит VK (40 символов) даже на 10 000", () => {
@@ -217,7 +237,9 @@ describe("самопроверка по числу в Pending (24.10.2026)", () 
     expect(intakeNeedsScreenshot(ROBUX_LOW_PENDING_CONTEXT)).toBe(true);
     expect(intakeNeedsScreenshot("robux_overdue")).toBe(false);
     expect(intakeNeedsScreenshot(undefined)).toBe(false);
-    expect(robuxScreenshotRequestText("plain")).toMatch(/скриншот/i);
+    expect(all(screenshotScreen())).toMatch(/скриншот/i);
+    expect(all(screenshotScreen())).toContain("«отмена»");
+    expect(all(screenshotAgainScreen())).toContain("«отмена»");
   });
 
   it("проверяем самый свежий выкуп", () => {
@@ -228,9 +250,10 @@ describe("самопроверка по числу в Pending (24.10.2026)", () 
     expect(selfCheckTarget([], now)).toBeNull();
   });
 
-  it("ответ про заморозку ведёт на страницу-объяснение", () => {
-    const reply = buildRobuxEtaReply([{ amount: 1000, completedAt: BOUGHT }], "plain", new Date(BOUGHT.getTime() + D));
-    expect(reply?.text).toContain(PENDING_INFO_URL);
+  it("скриншот прочитали сами: называем сумму и просим нажать «поступили»", () => {
+    const screen = screenshotFineScreen(1000);
+    expect(all(screen)).toContain("в Pending 1 000 R$");
+    expect(ids(screen)).toEqual([ROBUX_CONFIRM.command]);
   });
 });
 
@@ -252,10 +275,9 @@ describe("опрос «пришли ли робуксы?» (26.10.2026)", () => 
 
 describe("«что на скриншоте?» (26.10.2026, YS3NU3X)", () => {
   it("вопрос называет оба варианта, ответ про Pending — без срока и с самопроверкой", () => {
-    const q = photoKindQuestionText("plain");
-    expect(q).toContain("Отзыв на Wildberries");
-    expect(q).toContain("Transactions / Pending");
-    const a = pendingPhotoReplyText("html");
+    expect(ids(whatPhotoScreen())).toEqual([PHOTO_KIND_CMD.review, PHOTO_KIND_CMD.pending]);
+    expect(labels(whatPhotoScreen())).toEqual(["💬 Отзыв на WB", "💎 Робуксы в Pending"]);
+    const a = all(pendingPhotoScreen());
     expect(stripWait(a)).not.toMatch(NO_DEADLINE);
     expect(a).toContain(NO_ROBUX_BUTTON);
   });
@@ -273,9 +295,8 @@ describe("«✅ Робуксы поступили» (27.10.2026)", () => {
   });
 
   it("просьба нажать есть в ответе «где робуксы?», в «в Pending — всё ок» и в рассылке; срока нет", () => {
-    const eta = buildRobuxEtaReply([{ amount: 800, completedAt: BOUGHT }], "plain", new Date(BOUGHT.getTime() + D))!.text;
-    expect(eta).toContain(ROBUX_CONFIRM.label);
-    expect(robuxPendingSeenText("plain")).toContain(ROBUX_CONFIRM.label);
+    const eta = whereRobuxScreen([{ amount: 800, completedAt: BOUGHT }], new Date(BOUGHT.getTime() + D))!;
+    for (const screen of [eta, whereRobuxAgainScreen(), pendingFineScreen(), pendingPhotoScreen()]) expect(ids(screen)).toContain(ROBUX_CONFIRM.command);
     const t = robuxConfirmText("html", 800);
     expect(t).toContain("800 R$");
     expect(stripWait(t)).not.toMatch(NO_DEADLINE);
@@ -283,8 +304,6 @@ describe("«✅ Робуксы поступили» (27.10.2026)", () => {
 });
 
 it("подтверждение Pending не просит отзыв до зачисления", () => {
-  for (const fmt of ["html", "plain"] as const) {
-    expect(robuxPendingSeenText(fmt)).not.toMatch(/отзыв|бонус|Wildberries/i);
-    expect(robuxPendingSeenText(fmt)).toContain(ROBUX_CONFIRM.label);
-  }
+  expect(all(pendingFineScreen())).not.toMatch(/отзыв|бонус|Wildberries/i);
+  expect(all(pendingFineScreen())).toContain(ROBUX_CONFIRM.label);
 });

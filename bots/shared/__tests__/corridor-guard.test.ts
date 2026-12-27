@@ -1,7 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { CORRIDOR_OVERRIDE_TTL_MS, corridorHoldText, createCorridorOverride, findUnfinishedCorridorOrder } from "../corridor-guard";
+import { CORRIDOR_OVERRIDE_TTL_MS, createCorridorOverride, findUnfinishedCorridorOrder } from "../corridor-guard";
+import { corridorHoldScreen } from "../flows/direct-order";
+import { FLOW } from "../flows/screen";
 
 /**
  * Пока оплаченный заказ не собран, вторую покупку не начинаем.
@@ -40,10 +42,13 @@ describe("findUnfinishedCorridorOrder", () => {
 
 describe("текст экрана", () => {
   test("это не отказ: называет заказ, сумму и говорит «второй раз платить не нужно»", () => {
-    const text = corridorHoldText({ wbCode: "JS6NQB9", amount: 500, nick: null });
+    const { text, rows } = corridorHoldScreen({ wbCode: "JS6NQB9", amount: 500, nick: null });
     expect(text).toContain("JS6NQB9");
     expect(text).toContain("500 R$");
     expect(text).toContain("второй раз платить не нужно");
+    // Продолжить — первым и зелёным, купить ещё — рядом, без запрета.
+    expect(rows?.[0][0]).toMatchObject({ label: "▶️ Продолжить заказ", tone: "positive" });
+    expect(rows?.flat().at(-1)).toMatchObject({ id: FLOW.startDirectAnyway });
   });
 });
 

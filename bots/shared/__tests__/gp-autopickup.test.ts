@@ -18,6 +18,8 @@ jest.mock("../wb-chat-gamepass", () => ({
 }));
 
 import { autopickupBuyerText, runGpAutopickup } from "../gp-autopickup";
+import { plainText } from "../screen-look";
+import type { BuyerMessage } from "../wb-chat-key";
 
 const now = new Date("2026-12-11T12:00:00Z");
 const order = {
@@ -59,7 +61,7 @@ describe("runGpAutopickup", () => {
     expect(r).toEqual({ checked: 1, attached: 1, sets: 0 });
     expect(mockAttach).toHaveBeenCalledWith(expect.anything(), small, [expect.objectContaining({ gamepassId: "2099939656", price: 1429, amount: 1000 })], "opopll89088909");
     expect(d.sendBuyer).toHaveBeenCalledTimes(1);
-    expect(d.sendBuyer).toHaveBeenCalledWith({ tgId: "5", vkId: null }, expect.stringContaining("1429 R$"), "UMFKRCN");
+    expect(d.sendBuyer).toHaveBeenCalledWith({ tgId: "5", vkId: null }, expect.objectContaining({ chat: expect.stringContaining("1429 R$") }), "UMFKRCN");
   });
 
   test("один пасс на 2000 (2858 R$) не берём — ждём набор", async () => {
@@ -88,7 +90,11 @@ describe("runGpAutopickup", () => {
     const passes = mockAttach.mock.calls[0][2] as Array<{ gamepassId: string; amount: number }>;
     expect(passes.map((p) => p.amount)).toEqual(amounts);
     expect(new Set(passes.map((p) => p.gamepassId)).size).toBe(2);
-    expect(d.sendBuyer.mock.calls[0][1]).toContain(words);
+    const { screen, chat } = d.sendBuyer.mock.calls[0][1] as BuyerMessage;
+    expect(chat).toContain(words);
+    // В боте — те же цены, экраном с картинкой.
+    expect(plainText(screen.text)).toContain(words.replace(" R$ +", " +"));
+    expect(screen.picture).toBe("passAccepted");
   });
 
   test("поставить не вышло (Roblox или гонка) — покупателю ничего не обещаем", async () => {

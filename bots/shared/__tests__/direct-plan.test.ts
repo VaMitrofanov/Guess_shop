@@ -73,7 +73,7 @@ describe("экран «чего не хватает»", () => {
   });
 
   test("Pass ID назван как путь, когда поиск пасс не видит", () => {
-    expect(screenFor([]).text).toContain("Pass ID");
+    expect(screenFor([]).text).toContain("Пришлите его номер или ссылку прямо сюда — найдём даже в закрытой игре");
   });
 });
 

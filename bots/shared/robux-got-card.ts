@@ -22,14 +22,3 @@ export async function reviewPitchDue(db: ReviewDb, wbCode?: string | null): Prom
   }).catch(() => null);
   return !!code && !code.isTest && !code.reviewBonusClaimed;
 }
-
-export function robuxGotCardText(opts: { askReview: boolean; fmt: "html" | "plain" }): string {
-  const b = (s: string) => opts.fmt === "html" ? `<b>${s}</b>` : s;
-  const thanks = `🙌 ${b("Робуксы поступили!")} Спасибо, что подтвердили.`;
-  if (!opts.askReview) return `${thanks}\n\n💎 Захотите ещё — покупка напрямую, без карты WB, по лучшему курсу.`;
-  return [
-    thanks,
-    `💜 ${b("Как прошла покупка?")} Если хотите, расскажите на Wildberries, что было понятно, а что вызвало трудности. Это поможет другим покупателям.`,
-    "В профиле WB откройте «Ждут отзыва» и выберите свою покупку.",
-  ].join("\n\n");
-}

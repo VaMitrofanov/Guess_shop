@@ -32,14 +32,12 @@ function screens(): Array<[string, QuestScreen]> {
         ["parked-direct", keyParkedVerdict(code, { autoRetry: false })],
         ["stored", keyStoredVerdict(code)],
       ] as const) {
-        out.push([`${kind}:${code}:${wbCode || "direct"}`, questKeyFailScreen({ verdict, wbCode, nick: NICK })]);
+        out.push([`${kind}:${code}:${wbCode || "direct"}`, questKeyFailScreen({ verdict, wbCode })]);
       }
     }
   }
-  out.push(["other-account", questKeyFailScreen({ verdict: keyOtherAccountVerdict(NICK, "Kid_1"), wbCode: "ABC1234", nick: "Kid_1" })]);
-  for (const gamesVisibility of ["ok", "hidden", "none", "error"] as const) {
-    out.push([`key:${gamesVisibility}`, questKeyScreen({ targets, wbCode: "ABC1234", nick: NICK, gamesVisibility })]);
-  }
+  out.push(["other-account", questKeyFailScreen({ verdict: keyOtherAccountVerdict(NICK, "Kid_1"), wbCode: "ABC1234" })]);
+  out.push(["key", questKeyScreen({ targets })]);
   for (const storedKey of [true, false]) {
     out.push([`fork:${storedKey}`, questForkScreen({ targets, keyEnabled: true, wbCode: "ABC1234", nick: NICK, storedKey })]);
   }

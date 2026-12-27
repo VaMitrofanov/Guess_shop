@@ -27,8 +27,13 @@ describe("Мост не выдаёт отказ Telegram за успех", () =>
 describe("Отправитель читает исход, а не выбрасывает его", () => {
   // `delivered: false` от моста — провал: `bots/shared/__tests__/telegram-api.test.ts`.
   it("сайт шлёт через общий вызов, своего разбора ответа нет", () => {
-    expect(twaNotify).toContain('import { telegramDelivers } from "../../bots/shared/telegram-api";');
-    expect(twaNotify).not.toContain("/tg-proxy");
+    expect(twaNotify).toMatch(/import \{[^}]*\bsendClientScreen\b[^}]*\} from "\.\.\/\.\.\/bots\/shared\/client-screen";/);
+    expect(read("bots/shared/client-screen.ts")).toContain('import { telegramDelivers } from "./telegram-api";');
+    for (const source of [twaNotify, read("bots/shared/client-screen.ts")]) expect(source).not.toContain("/tg-proxy");
+  });
+
+  it("бот шлёт выкуп тем же вызовом: Telegram не доставил — тот же экран во ВК", () => {
+    for (const source of [twaNotify, tg]) expect(source).toMatch(/(?:sendScreen|sendClientScreen)\(user, m\.done, /);
   });
 
   it("уведомление о выкупе возвращает исход", () => {

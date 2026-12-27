@@ -19,6 +19,9 @@ import {
   stripHtml,
 } from "../buyer-step";
 
+import { orderStatusScreen } from "../order-status-screen";
+import { screenPlain } from "../screen-look";
+
 const read = (rel: string) => readFileSync(join(__dirname, "..", "..", "..", rel), "utf8");
 const KEY = "aBcD1234efGH5678ijKL9012mnOP3456qrST7890uvWX_yz-0123456789abcdef";
 
@@ -74,7 +77,7 @@ describe("сообщение «попросить у покупателя»", ()
   it("💰 продажа и цена: точная цена пасса и ссылка на раздел гайда", () => {
     const msg = buyerStepMessage("sale", order);
     expect(msg.html).toContain(`${Math.ceil(order.amount / 0.7)} R$`);
-    expect(msg.html).toContain("Item for Sale");
+    expect(msg.html).toContain("Item for sale");
     const urls = msg.buttons.flat().filter((b): b is { label: string; url: string } => "url" in b).map((b) => b.url);
     expect(urls.some((u) => u.includes("stage=sale"))).toBe(true);
   });
@@ -180,8 +183,9 @@ describe("проводка в ботах", () => {
   });
 
   it("«Мой заказ» в ожидании пасса даёт вход по ссылке", () => {
-    expect(tg).toContain("Ник, ссылку на геймпасс или ключ можно прислать прямо сюда");
-    expect(vk).toContain("Ник, ссылку на геймпасс или ключ можно прислать прямо сюда");
+    const card = orderStatusScreen({ wbCode: "ABC1234", amount: 500, status: "AWAITING_GAMEPASS", createdAt: new Date() });
+    expect(screenPlain(card)).toContain("Готовый пришлите сюда — ссылкой или номером");
+    for (const source of [tg, vk]) expect(source).toContain("orderStatusScreen(");
   });
 
   it("тупики пишутся в заказ в обоих ботах", () => {

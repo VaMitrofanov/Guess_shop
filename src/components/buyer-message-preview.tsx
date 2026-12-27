@@ -16,10 +16,10 @@ import {
   type BuyerStepOrder,
 } from "../../bots/shared/buyer-step";
 
-/** Разметка Telegram → React без dangerouslySetInnerHTML: только b/i/code. */
+/** Разметка Telegram → React без dangerouslySetInnerHTML: только b/i/code/a. */
 function renderTgHtml(html: string): ReactNode[] {
   const out: ReactNode[] = [];
-  const re = /<(b|i|code)>([\s\S]*?)<\/\1>/g;
+  const re = /<(b|i|code|a)(?: href="[^"]*")?>([\s\S]*?)<\/\1>/g;
   let last = 0;
   let match: RegExpExecArray | null;
   let key = 0;
@@ -29,6 +29,7 @@ function renderTgHtml(html: string): ReactNode[] {
     const inner = plain(match[2]);
     if (match[1] === "b") out.push(<b key={key++}>{inner}</b>);
     else if (match[1] === "i") out.push(<i key={key++}>{inner}</i>);
+    else if (match[1] === "a") out.push(<span key={key++} style={{ color: "#6ab3f3" }}>{inner}</span>);
     else out.push(<code key={key++} style={{ background: "rgba(255,255,255,.08)", padding: "0 4px", borderRadius: 4, fontFamily: "ui-monospace, Menlo, monospace" }}>{inner}</code>);
     last = match.index + match[0].length;
   }

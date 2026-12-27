@@ -1,4 +1,5 @@
-import { heldOrderBuyerText, isBadReviewHold, isOrderHeld } from "../held-order-notice";
+import { heldOrderBuyerHtml, isBadReviewHold, isOrderHeld } from "../held-order-notice";
+import { telegramHtmlErrors } from "../testing/notice";
 
 describe("пасс на замороженном заказе (8L3JCD5)", () => {
   const gate = "плохой отзыв WB (покупатель, ★1, 2026-11-26) — выкуп запрещён до ручной проверки";
@@ -11,16 +12,19 @@ describe("пасс на замороженном заказе (8L3JCD5)", () => 
   });
 
   it("говорит, что пасс принят и почему выкуп ждёт, без внутренней причины и без просьбы менять отзыв", () => {
-    const text = heldOrderBuyerText(gate, "8L3JCD5");
+    const text = heldOrderBuyerHtml(gate, "8L3JCD5");
     expect(text).toContain("Геймпасс получили");
     expect(text).toContain("отзыв");
     expect(text).toContain("8L3JCD5");
     expect(text).not.toContain("выкуп запрещён");
     expect(text).not.toMatch(/исправ|измен|удал/i);
-    expect(text).not.toMatch(/[<>]/);
+    expect(telegramHtmlErrors(text)).toEqual([]);
   });
 
   it("другая заморозка — нейтральный текст", () => {
-    expect(heldOrderBuyerText("ручная заморозка", "X")).toContain("ручной проверке");
+    const text = heldOrderBuyerHtml("ручная заморозка", "DIR-12345678");
+    expect(text).toContain("ручной проверке");
+    // Внутренний код прямого заказа клиенту не показываем.
+    expect(text).not.toContain("DIR-");
   });
 });
