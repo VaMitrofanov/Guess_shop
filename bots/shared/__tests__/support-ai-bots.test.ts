@@ -7,9 +7,11 @@ jest.mock("../support-ai-context", () => ({ loadSupportCustomer: jest.fn(async (
 jest.mock("../support-ai-decide", () => ({ askWorker: jest.fn() }));
 jest.mock("../support-ai-log", () => ({ aiLogCard: jest.fn(async () => undefined), aiLogRecord: jest.fn(async () => undefined), recallTurns: jest.fn(async () => []) }));
 jest.mock("../support-metric", () => ({ SUPPORT_METRIC_EVENT: {}, recordSupportMetric: jest.fn(async () => undefined) }));
+jest.mock("../handoff", () => ({ aiAnsweredHandoff: jest.fn(async () => undefined) }));
 
+import { aiAnsweredHandoff, type HandoffWhy } from "../handoff";
 import { AI_DEBOUNCE_MS, supportChannelMode } from "../support-ai";
-import { BotAi, type BotAiDeps } from "../support-ai-bots";
+import { BotAi, intakeForAi, type BotAiDeps } from "../support-ai-bots";
 import { askWorker } from "../support-ai-decide";
 import { aiLogCard, aiLogRecord, recallTurns } from "../support-ai-log";
 
@@ -18,7 +20,7 @@ const mode = jest.mocked(supportChannelMode);
 const record = jest.mocked(aiLogRecord);
 const decision = (over: object = {}) => ({ action: "reply", category: "order_status", reply: "Заказ в очереди.", summary: "", draft: "", ...over }) as never;
 const newBot = () => new BotAi({ channel: "vk_bot", prefix: "vk", via: "vk-bot", title: "ВК", findUser: async () => ({ id: "u1", name: "Анна" }) });
-const newDeps = () => ({ name: async () => "Анна", who: () => "Анна", step: "шаг ключа", reply: jest.fn(async () => undefined), escalate: jest.fn(async () => undefined) }) satisfies BotAiDeps;
+const newDeps = () => ({ name: async () => "Анна", who: () => "Анна", step: "шаг ключа", reply: jest.fn(async () => undefined), escalate: jest.fn<Promise<void>, [string, HandoffWhy]>(async () => undefined) }) satisfies BotAiDeps;
 const pause = () => jest.advanceTimersByTimeAsync(AI_DEBOUNCE_MS);
 
 beforeEach(() => {
@@ -43,6 +45,8 @@ it("серия сообщений — один ответ, скриншот из
   expect(ask.mock.calls[0][0].notes!.join()).toContain("шаг ключа");
   expect(deps.reply.mock.calls).toEqual([["Заказ в очереди."]]);
   expect(record.mock.calls[0][1]).toMatchObject({ channel: "vk_bot", peerKey: "vk:5", action: "reply", orderCode: "ABC1234" });
+  // Ждал человека, а ИИ ответил — больше не ждёт.
+  expect(jest.mocked(aiAnsweredHandoff).mock.calls[0].slice(1)).toEqual(["vk_bot", "5", "Заказ в очереди."]);
 });
 
 it("ввод для автомата бота и короткие слова — не ИИ; ответ на вопрос самого ИИ — ему", async () => {
@@ -64,20 +68,31 @@ it("после перезапуска разговор продолжается 
 });
 
 describe("нужен человек", () => {
-  it("решила модель — обращение с сутью и черновиком", async () => {
+  it("решила модель — обращение с сутью и черновиком, а запись — со словами клиента", async () => {
     const [bot, deps] = [newBot(), newDeps()];
     ask.mockResolvedValue(decision({ action: "escalate", reply: "", summary: "спор о нике", draft: "Проверим" }));
     await bot.take("5", "робуксы ушли не туда", deps);
     await pause();
     expect(deps.reply).not.toHaveBeenCalled();
-    expect(deps.escalate.mock.calls).toEqual([["робуксы ушли не туда\n🤖 спор о нике\n🤖 Ответ воркера: Проверим"]]);
+    expect(deps.escalate.mock.calls).toEqual([[
+      "робуксы ушли не туда\n🤖 спор о нике\n🤖 Ответ воркера: Проверим",
+      { question: "робуксы ушли не туда", topic: "статус заказа", humanOnly: false, draft: "Проверим" },
+    ]]);
+    expect(aiAnsweredHandoff).not.toHaveBeenCalled();
+  });
+  it("возврат и прямая покупка — решает только человек", async () => {
+    const [bot, deps] = [newBot(), newDeps()];
+    ask.mockResolvedValue(decision({ action: "escalate", category: "refund", reply: "" }));
+    await bot.take("5", "верните мне деньги", deps);
+    await pause();
+    expect(deps.escalate.mock.calls[0][1]).toMatchObject({ humanOnly: true, draft: undefined });
   });
   it.each([[null], ["out_of_money" as const]])("модель не ответила (%s) — обращение и запись в журнал", async (answer) => {
     const [bot, deps] = [newBot(), newDeps()];
     ask.mockResolvedValue(answer);
     await bot.take("5", "робуксы ушли не туда", deps);
     await pause();
-    expect(deps.escalate.mock.calls).toEqual([["робуксы ушли не туда"]]);
+    expect(deps.escalate.mock.calls).toEqual([["робуксы ушли не туда", { question: "робуксы ушли не туда" }]]);
     expect(record.mock.calls[0][1]).toMatchObject({ action: "escalate" });
   });
   it("ответ не доставлен — тоже человеку", async () => {
@@ -128,4 +143,12 @@ it("описание проблемы из кнопки поддержки — �
   expect(await bot.answerNow("5", "Не могу создать пасс", deps)).toBe(false);
   // Дальше идёт старый путь — обращение он создаст сам.
   expect(deps.escalate).not.toHaveBeenCalled();
+});
+
+it("кнопка поддержки: сначала ИИ, а робуксы, Pending и пустое описание — сразу человеку", () => {
+  expect(intakeForAi("general", "не могу создать пасс")).toBe("не могу создать пасс");
+  expect(intakeForAi("no_place", "у меня нет игры")).toMatch(/^\[нажал кнопку поддержки: .+\] у меня нет игры$/);
+  expect(intakeForAi("pending_long", "жду третий день")).toBeNull();
+  expect(intakeForAi("robux_overdue", "где робуксы")).toBeNull();
+  expect(intakeForAi("general", "  ")).toBeNull();
 });

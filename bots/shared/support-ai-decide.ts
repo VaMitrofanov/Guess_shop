@@ -7,7 +7,9 @@
    считался выдуманным, скриншот терялся. Теперь канал собирает вопрос и
    доставляет ответ, а между ними — `askWorker`: сумма со скриншота → модель →
    переспрос, если она промолчала на вопрос, → проверки (`guardDecision`) →
-   «отвечает сам» (`workerDecides`).
+   «отвечает сам» (`workerDecides`) → остановленный проверкой ответ модель один
+   раз переписывает (27.12.2026: до этого он молча уходил человеку, а в боте
+   клиент просто ждал).
    ───────────────────────────────────────────────────────────────────────── */
 
 import { maskPastedKey } from "./key-extract";
@@ -69,7 +71,16 @@ export async function askWorker(q: WorkerQuestion, deps: WorkerDeps = {}): Promi
     known: [context, q.orderCode, ...turns.map((t) => t.text)].filter(Boolean).join("\n"),
     lastBotReply: turns.filter((t) => t.role === "assistant").at(-1)?.text,
   };
-  const checked = guardDecision(answer, q.text, q.channel, opts);
-  const decision = q.humanLeads ? checked : workerDecides(checked, q.text, q.channel, opts);
+  const check = (d: PaAiDecision) => {
+    const checked = guardDecision(d, q.text, q.channel, opts);
+    return q.humanLeads ? checked : workerDecides(checked, q.text, q.channel, opts);
+  };
+  const { retry, ...checkedOnce } = check(answer);
+  let decision: PaAiDecision = checkedOnce;
+  if (retry && !q.humanLeads) {
+    const again = await ask(retry, []);
+    const second = again && again !== "out_of_money" ? check(again) : null;
+    if (second?.action === "reply") decision = { ...second, summary: `${second.summary} (переписан: первый остановила проверка)`.trim() };
+  }
   return { ...decision, reply: plain(decision.reply), draft: plain(decision.draft), tone: first.tone };
 }

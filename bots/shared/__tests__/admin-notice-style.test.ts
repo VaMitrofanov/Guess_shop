@@ -35,6 +35,8 @@ const PUSH_SENDERS = [
   "bots/shared/admin-order-card.ts",
   "bots/shared/buyout-notice.ts",
   "bots/shared/code-stock-alert.ts",
+  "bots/shared/handoff-sweep.ts",
+  "bots/shared/handoff.ts",
   "bots/shared/hosting-billing.ts",
   "bots/shared/notice-delivery.ts",
   "bots/shared/order-status-refused.ts",
@@ -114,6 +116,7 @@ describe("единый язык уведомлений админам", () => {
 const OWN_DELIVERY: Record<string, string> = {
   "bots/shared/admin-route.ts": "сам маршрут",
   "bots/shared/admin-notice.ts": "общий отправитель",
+  "bots/shared/handoff-sweep.ts": "напоминание «клиент ждёт ответа»: новое заменяет прошлое",
   "bots/shared/order-card-live.ts": "карточка «ждёт выкупа» правится на месте",
   "bots/shared/admin.ts": "обращение (склейка сообщений) и карточки с фото",
   "bots/shared/payment-outbox.ts": "только проверка, что получатели есть",

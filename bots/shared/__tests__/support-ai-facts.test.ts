@@ -1,7 +1,8 @@
 jest.mock("../db", () => ({ db: {} }));
 import { describePass, orderProblemRu } from "../support-ai-facts";
 import { guardDecision, unknownFacts } from "../pa-ai-support";
-import { holdingText, isHoldingText, isNightMsk } from "../wb-chat-ai";
+import { isNightMsk } from "../quiet-hours";
+import { holdingText, isHoldingText } from "../wb-chat-ai";
 import { Bursts, unansweredLast } from "../support-ai";
 
 describe("сверка фактов в ответе ИИ (27.11.2026)", () => {

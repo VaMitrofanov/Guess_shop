@@ -41,18 +41,21 @@ function asMeta(value: unknown): CursorMeta {
 /**
  * Поправить JSON потока атомарно. `mutate` получает копию текущего значения
  * и возвращает новое (или правит копию и ничего не возвращает). Значение,
- * которое вернула функция, и записано.
+ * которое вернула функция, и записано. Вернула `null` — ничего не пишем: строка
+ * остаётся как была, а несуществующая не появляется.
  */
 export async function updateCursorJson<T extends CursorMeta = CursorMeta>(
   db: CursorJsonDb,
   stream: string,
-  mutate: (current: T) => T | void,
+  mutate: (current: T) => T | void | null,
 ): Promise<T> {
   return db.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${stream}))`;
     const row = await tx.wbSyncCursor.findUnique({ where: { stream }, select: { metadata: true } });
     const current = asMeta(row?.metadata) as T;
-    const next = (mutate(current) ?? current) as T;
+    const changed = mutate(current);
+    if (changed === null) return current;
+    const next = (changed ?? current) as T;
     await tx.wbSyncCursor.upsert({
       where: { stream },
       create: { stream, metadata: next as never },

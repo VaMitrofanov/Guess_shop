@@ -47,6 +47,8 @@ import { ownedFromSearch, searchGamepassesByNick, type GamepassSearchOutcome } f
 import { closingPasses, expectedGamepassPrice, neededPassesText } from "./gamepass-plan";
 import { type BotChannel, answerInBuyerBot, wbBuyerBot } from "./wb-chat-key";
 import { orNullAfter } from "./or-null-after";
+import { HUMAN_SILENT_MS } from "./handoff";
+import { isNightMsk } from "./quiet-hours";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = any;
@@ -81,12 +83,6 @@ export async function wbChatAiTakesOver(
 ): Promise<boolean> {
   if (!order.wbCodeId || order.cancelledAt || !wbChatTextForAi(text, order.nmId)) return false;
   return (await supportChannelMode(db, "wb_chat")) === "on";
-}
-
-/** Ночь по МСК (23:00–09:00): люди спят, обещать «скоро» нельзя. */
-export function isNightMsk(now = new Date()): boolean {
-  const h = (now.getUTCHours() + 3) % 24;
-  return h >= 23 || h < 9;
 }
 
 /** Заглушка покупателю, когда вопрос ушёл человеку (владелец 27.11.2026: «да»). */
@@ -157,9 +153,8 @@ export function buyerTailText(history: SupportTurn[]): string {
    пока в чате недавно писал человек (2 ч) — воркер сам не пишет, а предлагает
    ответ карточкой; его реплики идут модели с пометкой [менеджер], чтобы она
    продолжала разговор, а не начинала заново. Человек ответил и пропал, а
-   покупатель ждёт 20 мин — воркер отправляет свой ответ сам (днём). */
+   покупатель ждёт 20 мин — воркер отправляет свой ответ сам. */
 export const HUMAN_TAKEOVER_MS = 2 * 3600_000;
-export const HUMAN_SILENT_FALLBACK_MS = 20 * 60_000;
 
 /* Лента WB хранит наш текст уже без кода заказа и с другими кавычками — ответ
    из журнала приводим к тому же виду, иначе ИИ не узнаёт сам себя. */
@@ -524,7 +519,7 @@ export async function runWbChatAiSweep(db: Db, now = Date.now(), signal?: AbortS
       const leadText = lead.led
         ? lead.manual
           ? `Ведёт ${lead.manual.by} (✋) — воркер только предлагает`
-          : `Чат ведёт ${lead.by} — воркер предлагает${isNightMsk(new Date(now)) ? "" : `; молчим 20 мин — отправит сам`}`
+          : `Чат ведёт ${lead.by} — воркер предлагает; молчим 20 мин — отправит сам`
         : null;
       const cards = await sendAiEscalationCard(ref, order.id, {
         text: asked, summary: d.summary, draft, category: d.category, categoryRu: CATEGORY_RU[d.category],
@@ -554,12 +549,14 @@ export async function runWbChatAiSweep(db: Db, now = Date.now(), signal?: AbortS
 /**
  * 4️⃣ Человек ответил и пропал: покупатель ждёт 20 мин, а в чате тишина —
  * воркер отправляет предложенный ответ сам. Только если модель сама хотела
- * ответить (а не звала человека), не ночью и не в ручном режиме.
+ * ответить (а не звала человека) и не в ручном режиме; ночью — лишь на свежий
+ * вопрос (27.12.2026: раньше ночью молчал всегда, а человек как раз спит).
  */
 async function fallbackIfHumanSilent(db: Db, done: { id: string; type: string; payload: unknown; marketplaceOrderId: string }, last: ChatEvent, events: ChatEvent[], now: number): Promise<void> {
   const p = (done.payload ?? {}) as { humanLed?: boolean; sentBy?: string; autoSent?: string; closed?: string; draft?: string; code?: string };
   if (done.type !== "AI_CHAT_ESCALATED" || !p.humanLed || p.sentBy || p.autoSent || p.closed || !p.draft || !p.code) return;
-  if (now - new Date(last.sentAt).getTime() < HUMAN_SILENT_FALLBACK_MS || isNightMsk(new Date(now))) return;
+  const waited = now - new Date(last.sentAt).getTime();
+  if (waited < HUMAN_SILENT_MS || (isNightMsk(now) && waited > 60 * 60_000)) return;
   if (await manualMode(db, done.marketplaceOrderId, now)) return;
   // После сообщения покупателя кто-то ответил из TG (локальная запись) — молчим.
   if (events.some((e) => e.chatId === last.chatId && !isBuyerSender(e.sender) && new Date(e.sentAt).getTime() > new Date(last.sentAt).getTime())) return;

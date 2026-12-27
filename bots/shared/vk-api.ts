@@ -6,6 +6,20 @@ export interface VkReply<T> {
   error?: { error_code?: number; error_msg?: string };
 }
 
+/** Сообщение из `messages.getHistory`. */
+export interface VkDialogMessage {
+  out?: number;
+  date?: number;
+  text?: string;
+  /** Есть только у того, что написал человек из интерфейса сообщества; у бота поля нет. */
+  admin_author_id?: number;
+  attachments?: unknown[];
+}
+
+/** Писал ли в диалог живой менеджер после `sinceMs`. */
+export const managerWroteAfter = (items: VkDialogMessage[] | undefined, sinceMs: number): boolean =>
+  (items ?? []).some((m) => m.out === 1 && Number(m.admin_author_id) > 0 && (m.date ?? 0) * 1000 > sinceMs);
+
 /**
  * Нет сети или вышло время — бросает, как `fetch`; ответ не разобрать — пустой
  * объект. `retry` — для чтения и для вызовов, которые ВК сам не выполнит дважды.

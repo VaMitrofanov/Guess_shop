@@ -47,6 +47,8 @@ export interface PaAiDecision {
   tone?: BuyerTone;
   /** Передачу назначила проверка, а не модель (деньги/обещания/выдуманные факты) — такой черновик сам не уходит. */
   guarded?: boolean;
+  /** Что не так с остановленным ответом — подсказка модели, чтобы переписала сама (`askWorker`). */
+  retry?: string;
 }
 
 /** Тон покупателя: спокойно / спрашивает / ноет / наезжает / угрожает. */
@@ -507,10 +509,20 @@ function stripInternalLeaks(text: string): string {
   return kept.join(" ").replace(/\s{2,}/g, " ").trim();
 }
 
+/** Подсказка к переписыванию: что нашла проверка и как ответить. Клиент остановленного ответа не видел. */
+const rewriteHint = (found: string, how: string) =>
+  `ТВОЙ ПРОШЛЫЙ ОТВЕТ НЕ ОТПРАВЛЕН, покупатель его не видел: ${found}. ${how} Ответь заново сам (action="reply").`;
+
+const ACCESS_RETRY = rewriteHint(
+  "в нём просьба прислать пароль, код из письма или пустить нас в аккаунт — или фраза, похожая на неё",
+  "Объясни, что человеку сделать самому, и ничего про вход присылать не проси.",
+);
+
 /**
  * Страховка поверх модели: юридические угрозы и деньги, которые платили нам, —
- * только человеку; ответ с обещанием денег или чужой ссылкой — тоже человеку
- * (с ним же черновиком). Сроки и неправда про ключ из ответа вырезаются.
+ * только человеку. Ответ с просьбой о пароле, обещанием денег, чужой ссылкой или
+ * выдуманным фактом клиенту не уходит: в `retry` лежит, что с ним не так, — модель
+ * переписывает сама, не смогла — человеку. Сроки и неправда про ключ вырезаются.
  */
 export function guardDecision(
   decision: PaAiDecision,
@@ -518,8 +530,12 @@ export function guardDecision(
   channel: SupportChannel = "tg_pa",
   opts: GuardOptions = {},
 ): PaAiDecision {
+  const refundOurs = REFUND_RE.test(customerText) && !(channel === "wb_chat" || opts.refundViaWb);
+  // Решать всё равно человеку — переписывать ответ незачем.
+  const humanOnly = refundOurs || FORCE_ESCALATE_RE.test(customerText)
+    || (decision.action === "escalate" && HUMAN_ONLY_CATEGORIES.has(decision.category));
   if (unsafeAccessRequest(decision.reply) || unsafeAccessRequest(decision.draft)) {
-    return { ...decision, action: "escalate", guarded: true, reply: "", draft: "",
+    return { ...decision, action: "escalate", guarded: true, reply: "", draft: "", ...(humanOnly ? {} : { retry: ACCESS_RETRY }),
       summary: "Ответ остановлен. Помогите без доступа к аккаунту." };
   }
   if (decision.action === "ignore" && ignoreNeedsSecondLook(customerText)) {
@@ -532,7 +548,8 @@ export function guardDecision(
     const drop = (t: string) => t.split(PENDING_TIMING).join(" ").replace(/[ \t]{2,}/g, " ").replace(/\s*\n\s*\n\s*/g, "\n\n").trim();
     decision = { ...decision, reply: drop(decision.reply), draft: drop(decision.draft) };
     if (decision.action === "reply" && !decision.reply) {
-      return { ...decision, action: "escalate", guarded: true, draft: "", summary: "Уточните статус заказа до ответа о сроке Pending." };
+      return { ...decision, action: "escalate", guarded: true, draft: "", summary: "Уточните статус заказа до ответа о сроке Pending.",
+        retry: rewriteHint("в нём был только срок ожидания, а называть его сейчас нельзя", "Скажи, что сейчас с заказом, без сроков.") };
     }
   }
   if (opts.noKey) {
@@ -546,13 +563,17 @@ export function guardDecision(
   }
   if (decision.action === "reply" && channel === "wb_chat" && WB_FORBIDDEN_RE.test(decision.reply)) {
     return { ...decision, action: "escalate", reply: "", draft: decision.reply, guarded: true,
+      retry: rewriteHint("в чате Wildberries нельзя называть другие площадки, мессенджеры и сайты, кроме roblox.com", "Напиши то же самое без них."),
       summary: decision.summary || "Бот хотел ответить в чат WB, но упомянул другую площадку — проверьте." };
   }
   // Смена ника — сам воркер (change_nick, владелец 29.11.2026): до этого любой
   // ответ про ник уходил человеку, и JDDR6UB трижды получил «передал менеджеру».
-  const refundOurs = REFUND_RE.test(customerText) && !(channel === "wb_chat" || opts.refundViaWb);
   if (decision.action === "reply" && (FORCE_ESCALATE_RE.test(customerText) || refundOurs || FORBIDDEN_REPLY_RE.test(decision.reply) || !decision.reply.trim())) {
+    const retry = decision.reply.trim()
+      ? rewriteHint("в нём обещание вернуть деньги, компенсация или гарантия, либо посторонняя ссылка", "Напиши то же самое без них.")
+      : rewriteHint("после проверки от него ничего не осталось — там были только обещания срока или служебные фразы", "Скажи, что сейчас с заказом и что сделать человеку.");
     return {
+      ...(humanOnly ? {} : { retry }),
       action: "escalate",
       category: refundOurs ? "refund" : decision.category,
       reply: "",
@@ -565,6 +586,7 @@ export function guardDecision(
     const bad = unknownFacts(decision.reply, `${opts.known}\n${customerText}`);
     if (bad.length) {
       return { ...decision, action: "escalate", reply: "", draft: decision.reply, guarded: true,
+        ...(humanOnly ? {} : { retry: rewriteHint(`в нём то, чего нет в данных: ${bad.join(", ")}`, "Опирайся только на данные выше; чего там нет — не называй.") }),
         summary: `Ответ ИИ назвал то, чего нет в данных (${bad.join(", ")}) — проверьте перед отправкой.` };
     }
   }

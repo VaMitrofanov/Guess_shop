@@ -10,6 +10,8 @@
 ## Поддержка и контроль качества
 
 - Память и повторная проверка — `bots/shared/support-autonomy.ts`, `bots/tg/support-ai-direct.ts`.
+- Клиент ждёт человека — запись `bots/shared/handoff.ts`, правило 20 минут `handoff-sweep.ts`; каналы:
+  `bots/tg/handoff-tg.ts` (бот и чат поддержки, кнопки карточек), `bots/vk/handoff-vk.ts`. Ночь — `quiet-hours.ts`.
 - Показатели и обезличенные сценарии — `bots/shared/support-quality.ts`. Ежедневная обработка —
   `bots/tg/support-daily.ts`, утренняя сводка — `bots/tg/notice-stats-report.ts`, запуск — `bots/tg/worker-jobs.ts`.
 - Экран — `src/app/admin/(protected)/support-ai/page.tsx`. Проверяй вместе с журналом `AiSupportLog`,

@@ -1,16 +1,20 @@
 /** Фоновые задачи ВК-бота. Исполнитель, замки и журнал — `bots/shared/jobs.ts`. */
 import type { VK } from "vk-io";
 import { db } from "../shared/db";
+import { sweepHandoffs } from "../shared/handoff-sweep";
 import { tally, type JobSpec } from "../shared/jobs";
 import { syncOrderPins } from "../shared/order-pin";
 import { inspectPaymentWorkerFromIndependentProcess } from "../shared/payment-worker-watchdog";
 import { VkDialogLabelSync, loadVkLabelSnapshots } from "../shared/vk-dialog-labels";
+import { vkHandoffs } from "./handoff-vk";
 
 const SECOND = 1_000;
 const MINUTE = 60 * SECOND;
 
 export function vkJobs(vk: VK, groupId: number): JobSpec[] {
+  const handoffs = vkHandoffs(vk, groupId);
   const jobs: JobSpec[] = [
+    { name: "handoff-vk", title: "Клиент ВК ждёт человека", everyMs: MINUTE, firstMs: 75 * SECOND, run: () => sweepHandoffs("vk_bot", handoffs) },
     { name: "order-pins-vk", title: "Закреп заказа в ВК", everyMs: 2 * MINUTE, firstMs: MINUTE, run: () => syncVkPins(vk, groupId) },
   ];
   // Метки диалогов в «Сообщениях» сообщества: кто ждёт робуксы, кто пропал без пасса, кто в поддержке.

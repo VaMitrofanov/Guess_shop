@@ -130,10 +130,8 @@ import { orderStatusScreen } from "../shared/order-status-screen";
 import { CHANGE_NICK_LABEL, faqStage } from "../shared/smart-faq";
 import { answerVkIntake, rememberVkOutbox, tryVkAi, vkStateAllowsAi } from "./vk-ai";
 import { learnFromVkManager } from "./vk-ai-learn";
-import { SUPPORT_CONTEXT_LABELS } from "../shared/support-context-labels";
-
-/** Темы кнопки поддержки, где сначала отвечает ИИ (28.11.2026). Робуксы/Pending — свой путь со скрином. */
-const AI_FIRST_INTAKE = new Set(["general", "no_place", "code_not_found", "pass_format", "pass_not_found", "pass_private", "pass_inactive", "pass_price", "pass_deleted", "rejected", "resubmit"]);
+import { closeHandoff, type HandoffWhy } from "../shared/handoff";
+import { intakeForAi } from "../shared/support-ai-bots";
 import { fetchSupportImage, SCREENSHOT_OWN_FLOW_RE } from "../shared/support-ai";
 import { passIdScreen } from "../shared/passid-help";
 import { reviewPitchDue } from "../shared/robux-got-card";
@@ -315,7 +313,7 @@ async function triggerSupport(
   ctx: any,
   vkUserId: number,
   ctxKey: string,
-  opts: { problemText?: string } = {},
+  opts: { problemText?: string; why?: HandoffWhy; photoUrl?: string } = {},
 ): Promise<void> {
   const firstName = await vkGetName(vkUserId);
   const { wbCode, denom } = await supportOrderHint(vkUserId);
@@ -335,7 +333,8 @@ async function triggerSupport(
     // ❄️ vkId — по нему алерт узнаёт замороженного клиента (в TG эту роль
     // играет tgId; без него VK-обращение приходило бы без признака).
     vkId: String(vkUserId),
-    contextKey: ctxKey, wbCode, denomination: denom, problemText: said,
+    contextKey: ctxKey, wbCode, denomination: denom, problemText: said, problemPhotoUrl: opts.photoUrl,
+    handoff: opts.why ?? { question: said },
   });
   // Бот замолкает, чтобы не мешать разговору. Передал ИИ — ненадолго: если
   // менеджер не пришёл, через 20 минут бот снова отвечает сам (JDDR6UB).
@@ -369,13 +368,12 @@ async function deliverSupportIntake(
 
   // 🤖 Сначала ИИ (28.11.2026): отвечает сам или передаёт человеку с черновиком.
   const ctxKey = intake?.contextKey ?? "general";
-  if (AI_FIRST_INTAKE.has(ctxKey) && clipProblemText(text)) {
-    const label = SUPPORT_CONTEXT_LABELS[ctxKey];
-    const aiText = label && ctxKey !== "general" ? `[нажал кнопку поддержки: ${label}] ${text}` : text;
-    const image = photoUrl ? await fetchSupportImage(photoUrl).catch(() => undefined) : undefined;
-    const handled = await answerVkIntake(vkUserId, aiText, {
+  const forAi = intakeForAi(ctxKey, text);
+  if (forAi) {
+    const image = photoUrl ? await fetchSupportImage(photoUrl) : undefined;
+    const handled = await answerVkIntake(vkUserId, forAi, {
       reply: (message) => ctx.reply(message),
-      escalate: (problemText) => triggerSupport(ctx, vkUserId, ctxKey, { problemText }),
+      escalate: (problemText, why) => triggerSupport(ctx, vkUserId, ctxKey, { problemText, why, photoUrl }),
       firstName: () => vkGetName(vkUserId),
     }, image).catch((err) => { console.error("[VK] ИИ по кнопке поддержки:", err); return false; });
     if (handled) return;
@@ -414,6 +412,8 @@ async function deliverSupportIntake(
     denomination: hint.denom,
     problemText: said,
     problemPhotoUrl: photoUrl,
+    // Робуксы на скрине на месте — бот ответит сам, человека не ждут.
+    handoff: ocr?.verdict === "ok" && ocr.read.pending !== null ? false : { question: clipProblemText(text) || "[прислал скриншот]" },
   });
   void recordSupportMetric(db as any, {
     type: SUPPORT_METRIC_EVENT.DELIVERED, wbCode: hint.wbCode, via: "vk-bot",
@@ -1023,6 +1023,8 @@ export async function handleOutboxMessage(ctx: MessageContext): Promise<void> {
   if (await isHumanOutbox(ctx, peer)) {
     // Живой менеджер пишет клиенту → бот замолкает (ставим/продлеваем паузу).
     await pauseSupport(peer, MANAGER_WRITES_REASON);
+    void closeHandoff(db, "vk_bot", String(peer), { by: "менеджер", text: ctx.text ?? "" })
+      .catch((err) => console.warn("[VK] ждущий не закрыт:", err instanceof Error ? err.message : err));
     // 🧠 Ответ менеджера — пример для ИИ (28.11.2026).
     if (_vkApi) void learnFromVkManager(_vkApi, peer);
   }
@@ -1377,7 +1379,7 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
     (looksLikeNickRequest(text) || !(await isSupportPaused(vkUserId))) &&
     await tryVkAi(vkUserId, text, {
       reply: (message) => ctx.reply(message),
-      escalate: (problemText) => triggerSupport(ctx, vkUserId, "ai", { problemText }),
+      escalate: (problemText, why) => triggerSupport(ctx, vkUserId, "ai", { problemText, why }),
       firstName: () => vkGetName(vkUserId),
       // На шаге ключа ИИ знает, о чём бот просил (13.12.2026, `key-wait.ts`).
       ...(getState(vkUserId)?.type === "AWAITING_API_KEY" ? { step: keyStepForAi(keyAsks.get(vkUserId)) } : {}),
@@ -3063,7 +3065,7 @@ async function handleVkStepScreenshot(ctx: MessageContext, vkUserId: number, ste
   const took = image
     ? await tryVkAi(vkUserId, STEP_SCREENSHOT_TEXT, {
         reply: (message) => ctx.reply(message),
-        escalate: (problemText) => triggerSupport(ctx, vkUserId, "ai", { problemText }),
+        escalate: (problemText, why) => triggerSupport(ctx, vkUserId, "ai", { problemText, why, photoUrl: url }),
         firstName: () => vkGetName(vkUserId),
         step: where,
       }, image).catch((err) => { console.error("[VK] ИИ по скриншоту шага:", err); return false; })

@@ -27,6 +27,7 @@
 import { classifyBuyerMessage } from "./buyer-contact";
 import { isRobuxSupportContext } from "./support-metric";
 import { MISATTRIBUTED_ACTOR } from "./buyout-gate";
+import { managerWroteAfter, type VkDialogMessage } from "./vk-api";
 
 type VkLabelKey =
   | "human" | "badReview" | "held" | "queue" | "pass" | "stale" | "pay" | "bought" | "ready"
@@ -354,10 +355,9 @@ export class VkDialogLabelSync {
     try {
       const res = (await this.api.call("messages.getHistory", {
         group_id: this.groupId, peer_id: vkId, count: 50,
-      })) as { items?: Array<{ out?: number; date?: number; admin_author_id?: number }> };
+      })) as { items?: VkDialogMessage[] };
       await sleep(this.gapMs);
-      const replied = (res?.items ?? []).some((m) =>
-        m.out === 1 && Number(m.admin_author_id) > 0 && (m.date ?? 0) * 1000 > sinceMs);
+      const replied = managerWroteAfter(res?.items, sinceMs);
       if (replied) this.answered.set(vkId, sinceMs);
       return replied;
     } catch (err) {

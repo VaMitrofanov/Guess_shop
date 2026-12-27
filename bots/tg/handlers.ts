@@ -102,7 +102,9 @@ import { copyButton, effectExtra, withoutEffectOnError, TG_REACTION, reactionPay
 import { checkPendingScreenshot, isWrongPage, wrongPageScreen, type PendingCheck } from "../shared/pending-ocr";
 import { PENDING_MENU_BUTTON, PENDING_PAGE_BUTTON, PENDING_PAGE_URL, pendingInfoHtml } from "../shared/pending-info";
 import { passIdScreen } from "../shared/passid-help";
-import { tryTgAi } from "./tg-ai";
+import type { HandoffWhy } from "../shared/handoff";
+import { intakeForAi } from "../shared/support-ai-bots";
+import { answerTgIntake, tryTgAi, type TgAiDeps } from "./tg-ai";
 import { managerActiveTg } from "./manager-on-line";
 import { fetchSupportImage, isConversationalText, SCREENSHOT_OWN_FLOW_RE } from "../shared/support-ai";
 import { KEY_WAIT_MAX_MISSES, STEP_SCREENSHOT_TEXT, keyStepForAi, textStepForAi, type TextStep } from "../shared/key-wait";
@@ -386,6 +388,7 @@ async function deliverSupportIntakeTg(
   ctx: any,
   text: string,
   photoFileId?: string,
+  why?: HandoffWhy,
 ): Promise<void> {
   const tgId = String(ctx.from.id);
   const intake = await takeIntake(intakeDb, { tgId });
@@ -398,6 +401,15 @@ async function deliverSupportIntakeTg(
   if (matched) {
     hint = { wbCode: matched.wbCode, denomination: matched.amount };
     said = `${said}\n\n🔎 Заказ найден ${matchedByLabel(matched.by)}`;
+  }
+  // 🤖 Сначала ИИ (27.12.2026, как в ВК с 28.11): отвечает сам или передаёт человеку с черновиком.
+  const forAi = intakeForAi(intake?.contextKey ?? "general", text);
+  if (forAi) {
+    void ctx.sendChatAction?.("typing").catch(() => undefined);
+    const image = photoFileId ? await tgSupportImage(ctx, photoFileId) : undefined;
+    const step = textStepOfTg(ctx.from.id) === "key" ? keyStepForAi(keyAsks.get(ctx.from.id)) : "нажал кнопку поддержки";
+    if ((image || !photoFileId) && await answerTgIntake(forAi, tgAiDeps(bot, ctx, step, photoFileId), image)
+      .catch((err) => { console.error("[TG] ИИ по кнопке поддержки:", err); return false; })) return;
   }
   const display = ctx.from.username ? `@${ctx.from.username}` : escapeHtml(ctx.from.first_name ?? `tg:${tgId}`);
 
@@ -434,6 +446,9 @@ async function deliverSupportIntakeTg(
     wbCode: hint.wbCode,
     denomination: hint.denomination,
     problemText: said,
+    photoFileId,
+    // Робуксы на скрине на месте — бот ответит сам, человека не ждут.
+    handoff: ocr?.verdict === "ok" && ocr.read.pending !== null ? false : why ?? { question: clipProblemText(text) || "[прислал скриншот]" },
   });
   void recordSupportMetric(db as any, {
     type: SUPPORT_METRIC_EVENT.DELIVERED, wbCode: hint.wbCode, via: "tg-bot",
@@ -469,6 +484,26 @@ async function deliverSupportIntakeTg(
     await openIntake(intakeDb, { tgId }, { platform: "TG", contextKey: BUYER_HINT_CONTEXT, nudged: true });
     await showFlow(ctx, orderHintScreen());
   }
+}
+
+const tgSupportImage = async (ctx: Pick<KeyStepCtx, "telegram">, fileId: string) => {
+  const link = await ctx.telegram.getFileLink(fileId).catch(() => null);
+  return link ? fetchSupportImage(String(link)) : undefined;
+};
+
+/** Кто пишет и как ответить — для ИИ (`tg-ai.ts`). Не справился — обращение человеку, вместе со скриншотом. */
+function tgAiDeps(bot: Telegraf, ctx: Pick<KeyStepCtx, "from" | "reply">, step: string, photoFileId?: string): TgAiDeps {
+  return {
+    tgId: ctx.from.id,
+    name: [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(" ") || "Покупатель",
+    username: ctx.from.username ?? null,
+    step,
+    reply: (answer) => ctx.reply(answer, { link_preview_options: { is_disabled: true } }),
+    escalate: async (problemText, why) => {
+      await openIntake(intakeDb, { tgId: String(ctx.from.id) }, { platform: "TG", contextKey: "ai", nudged: true });
+      await deliverSupportIntakeTg(bot, ctx, problemText, photoFileId, why);
+    },
+  };
 }
 
 /** Fire-and-forget deduped "user is stuck" heads-up — sent when the bot puts
@@ -1950,17 +1985,7 @@ export function registerText(bot: Telegraf): void {
     // сам ответить не может, — вместо напоминания/формат-ошибки/«нет заявок».
     const aiTakes = (step: string): Promise<boolean> => isAdmin
       ? Promise.resolve(false)
-      : tryTgAi(text, {
-          tgId: ctx.from.id,
-          name: [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(" ") || "Покупатель",
-          username: ctx.from.username ?? null,
-          step,
-          reply: (answer) => ctx.reply(answer, { link_preview_options: { is_disabled: true } }),
-          escalate: async (problemText) => {
-            await openIntake(intakeDb, { tgId }, { platform: "TG", contextKey: "ai", nudged: true });
-            await deliverSupportIntakeTg(bot, ctx, problemText);
-          },
-        }).catch((err) => { console.error("[TG] ИИ-поддержка:", err); return false; });
+      : tryTgAi(text, tgAiDeps(bot, ctx, step)).catch((err) => { console.error("[TG] ИИ-поддержка:", err); return false; });
 
     // 0. PERSISTENT REPLY KEYBOARD buttons — always handled, even mid-flow.
     //    clearUserSession ensures the user escapes ANY pending input state.
@@ -2921,24 +2946,11 @@ interface KeyStepCtx {
  * выключен или не взял сообщение: пусть работает старый путь.
  */
 async function tryKeyStepAi(bot: Telegraf, ctx: KeyStepCtx, text: string, opts: { fileId?: string; step?: string } = {}): Promise<boolean> {
-  const tgId = String(ctx.from.id);
-  let image: Awaited<ReturnType<typeof fetchSupportImage>> | undefined;
-  if (opts.fileId) {
-    const link = await ctx.telegram.getFileLink(opts.fileId).catch(() => null);
-    image = link ? await fetchSupportImage(String(link)).catch(() => undefined) : undefined;
-    if (!image) return false;
-  }
-  return tryTgAi(text, {
-    tgId: ctx.from.id,
-    name: [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(" ") || "Покупатель",
-    username: ctx.from.username ?? null,
-    step: opts.step ?? keyStepForAi(keyAsks.get(ctx.from.id), { screenshot: Boolean(opts.fileId) }),
-    reply: (answer) => ctx.reply(answer, { link_preview_options: { is_disabled: true } }),
-    escalate: async (problemText) => {
-      await openIntake(intakeDb, { tgId }, { platform: "TG", contextKey: "ai", nudged: true });
-      await deliverSupportIntakeTg(bot, ctx, problemText, opts.fileId);
-    },
-  }, image).catch((err) => { console.error("[TG] ИИ на шаге ключа:", err); return false; });
+  const image = opts.fileId ? await tgSupportImage(ctx, opts.fileId) : undefined;
+  if (opts.fileId && !image) return false;
+  const step = opts.step ?? keyStepForAi(keyAsks.get(ctx.from.id), { screenshot: Boolean(opts.fileId) });
+  return tryTgAi(text, tgAiDeps(bot, ctx, step, opts.fileId), image)
+    .catch((err) => { console.error("[TG] ИИ на шаге ключа:", err); return false; });
 }
 
 /** Два промаха подряд на шаге ключа — менеджер с последними словами клиента (как в ВК). */
@@ -3749,22 +3761,11 @@ export function registerPhoto(bot: Telegraf): void {
       const caption = (ctx.message.caption ?? "").trim();
       // 29.11.2026 (W34975Z): любая подпись (кроме отзыва/оплаты) — к ИИ, не только вопрос.
       if (!reviewExplicit && !ADMIN_IDS.includes(tgId) && caption.length >= 3 && !SCREENSHOT_OWN_FLOW_RE.test(caption)) {
-        const link = await ctx.telegram.getFileLink(ctx.message.photo.at(-1)!.file_id).catch(() => null);
-        const image = link ? await fetchSupportImage(String(link)) : undefined;
-        const took = await tryTgAi(caption, {
-          tgId: ctx.from.id,
-          name: [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(" ") || "Покупатель",
-          username: ctx.from.username ?? null,
-          // На шаге ключа ИИ знает, о чём бот просил (`key-wait.ts`).
-          step: textStep === "key"
-            ? `${keyStepForAi(keyAsks.get(ctx.from.id))}; прислал скриншот с вопросом`
-            : "прислал скриншот с вопросом",
-          reply: (answer) => ctx.reply(answer, { link_preview_options: { is_disabled: true } }),
-          escalate: async (problemText) => {
-            await openIntake(intakeDb, { tgId }, { platform: "TG", contextKey: "ai", nudged: true });
-            await deliverSupportIntakeTg(bot, ctx, problemText, ctx.message.photo.at(-1)!.file_id);
-          },
-        }, image).catch((err) => { console.error("[TG] ИИ по скриншоту:", err); return false; });
+        const fileId = ctx.message.photo.at(-1)!.file_id;
+        // На шаге ключа ИИ знает, о чём бот просил (`key-wait.ts`).
+        const step = [textStep === "key" ? keyStepForAi(keyAsks.get(ctx.from.id)) : "", "прислал скриншот с вопросом"].filter(Boolean).join("; ");
+        const took = await tryTgAi(caption, tgAiDeps(bot, ctx, step, fileId), await tgSupportImage(ctx, fileId))
+          .catch((err) => { console.error("[TG] ИИ по скриншоту:", err); return false; });
         if (took) return;
       }
     }

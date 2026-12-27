@@ -10,17 +10,39 @@
    • on  — ответ через `AI_DEBOUNCE_MS` после последнего сообщения, один на всю
            серию; передача человеку — обычное обращение в поддержку с сутью и
            черновиком; модель не ответила — тоже человеку, с записью в журнал.
+
+   Описание с кнопки поддержки тоже сначала читает ИИ (`intakeForAi`). Человек
+   20 минут молчит — ИИ отвечает и на переданное (`handoff-sweep.ts`).
    ───────────────────────────────────────────────────────────────────────── */
 
 import { isBotFlowInput } from "./buyer-step";
 import { db } from "./db";
+import { aiAnsweredHandoff, type HandoffWhy } from "./handoff";
 import { escapeHtml } from "./notify";
-import { CATEGORY_RU } from "./pa-ai-support";
+import { CATEGORY_RU, HUMAN_ONLY_CATEGORIES } from "./pa-ai-support";
 import { Bursts, TurnMemory, isConversationalText, supportChannelMode, unansweredLast, type SupportImage } from "./support-ai";
 import { loadSupportCustomer } from "./support-ai-context";
 import { askWorker } from "./support-ai-decide";
 import { aiLogCard, aiLogRecord, recallTurns } from "./support-ai-log";
+import { SUPPORT_CONTEXT_LABELS } from "./support-context-labels";
+import { clipProblemText } from "./support-intake";
 import { SUPPORT_METRIC_EVENT, recordSupportMetric } from "./support-metric";
+
+/**
+ * Темы кнопки поддержки, где сначала отвечает ИИ: 28.11.2026 — в ВК, с 27.12 — и
+ * в Telegram. Робуксы и Pending идут своим путём со скриншотом, долгое ожидание и
+ * смена ника после выкупа — сразу человеку: там нужно действие, а не ответ.
+ */
+const AI_FIRST_INTAKE = new Set([
+  "general", "no_place", "code_not_found", "code_mine", "nick_not_found", "place_closed", "wrong_price", "no_pass_yet", "pass_format", "pass_not_found",
+  "pass_private", "pass_inactive", "pass_price", "pass_deleted", "pass_changed", "rejected", "resubmit",
+]);
+
+/** Описание с кнопки поддержки → вопрос для ИИ. `null` — сразу человеку. */
+export function intakeForAi(contextKey: string, text: string): string | null {
+  if (!AI_FIRST_INTAKE.has(contextKey) || !clipProblemText(text)) return null;
+  return contextKey === "general" ? text : `[нажал кнопку поддержки: ${SUPPORT_CONTEXT_LABELS[contextKey]}] ${text}`;
+}
 
 export interface BotAiChannel {
   channel: "tg_bot" | "vk_bot";
@@ -40,8 +62,8 @@ export interface BotAiDeps {
   /** Где человек в боте — одной фразой, для модели. */
   step?: string;
   reply: (text: string) => Promise<unknown>;
-  /** Обычное обращение в поддержку с готовым описанием. */
-  escalate: (problemText: string) => Promise<void>;
+  /** Обычное обращение в поддержку с готовым описанием; `why` — для записи «ждёт человека». */
+  escalate: (problemText: string, why: HandoffWhy) => Promise<void>;
 }
 
 type Said = { text: string; image?: SupportImage };
@@ -71,7 +93,8 @@ export class BotAi {
         console.warn(`[${this.bot.via}] ИИ упал:`, e instanceof Error ? e.message : e);
         return "failed" as const;
       });
-      if (outcome === "failed") await deps.escalate(said.map((s) => s.text).join("\n"));
+      const question = said.map((s) => s.text).join("\n");
+      if (outcome === "failed") await deps.escalate(question, { question });
     });
     return true;
   }
@@ -142,6 +165,7 @@ export class BotAi {
       await deps.reply(answer);
       record();
       this.memory.push(id, "assistant", answer, { ai: true });
+      void aiAnsweredHandoff(db, bot.channel, id, answer).catch((e) => console.warn(`[${bot.via}] ждущий не закрыт:`, e instanceof Error ? e.message : e));
       void aiLogCard(db, `🤖 <b>${bot.title}: ответил сам</b> · ${topic}\n${head}\n\n🤖 ${escapeHtml(answer)}`, { silent: true });
       void recordSupportMetric(db as never, {
         type: SUPPORT_METRIC_EVENT.SELF_SERVED, wbCode: order?.wbCode, via: bot.via, payload: { kind: "ai", category: d.category },
@@ -155,7 +179,7 @@ export class BotAi {
       "",
       `🤖 ${d.summary || topic}`,
       d.draft ? `🤖 Ответ воркера: ${d.draft}` : "",
-    ].filter(Boolean).join("\n"));
+    ].filter(Boolean).join("\n"), { question: text, topic, humanOnly: HUMAN_ONLY_CATEGORIES.has(d.category), draft: d.draft || undefined });
     return "handled";
   }
 }

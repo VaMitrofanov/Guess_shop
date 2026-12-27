@@ -13,6 +13,7 @@
 
 import { CONVERSATION_STREAM } from "./buyer-conversation-notice";
 import { db } from "./db";
+import { HANDOFF_STREAM } from "./handoff";
 
 export const RETENTION = {
   /** Неиспользованные котировки: живут 15 минут, храним неделю на разбор. */
@@ -27,6 +28,8 @@ export const RETENTION = {
   serviceStatDays: 30,
   /** Уведы-разговоры, общие для процессов: живут минуты, строку держим сутки. */
   conversationDays: 1,
+  /** Кто ждал человека (`handoff.ts`): напоминаем трое суток, «ИИ уже отвечал» помним сутки. */
+  handoffDays: 7,
 } as const;
 
 type RetentionReport = {
@@ -67,6 +70,9 @@ export async function runRetention(now = Date.now()): Promise<RetentionReport> {
   });
   await db.wbSyncCursor.deleteMany({
     where: { stream: { startsWith: CONVERSATION_STREAM }, updatedAt: { lt: new Date(now - RETENTION.conversationDays * 86_400_000) } },
+  });
+  await db.wbSyncCursor.deleteMany({
+    where: { stream: { startsWith: HANDOFF_STREAM }, updatedAt: { lt: new Date(now - RETENTION.handoffDays * 86_400_000) } },
   });
 
   return {

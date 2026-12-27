@@ -5,6 +5,7 @@
  */
 
 import { db } from "../shared/db";
+import type { HandoffWhy } from "../shared/handoff";
 import { escapeHtml } from "../shared/notify";
 import type { SupportImage } from "../shared/support-ai";
 import { BotAi, type BotAiDeps } from "../shared/support-ai-bots";
@@ -34,7 +35,7 @@ export function rememberVkOutbox(peer: number, text: string): void {
 export interface VkAiDeps {
   reply: (text: string) => Promise<unknown>;
   /** Обычный вызов поддержки с готовым описанием (алерт + пауза бота). */
-  escalate: (problemText: string) => Promise<void>;
+  escalate: (problemText: string, why: HandoffWhy) => Promise<void>;
   firstName: () => Promise<string>;
   /** Где человек в боте — одной фразой для модели (шаг ключа, скриншот на шаге). */
   step?: string;

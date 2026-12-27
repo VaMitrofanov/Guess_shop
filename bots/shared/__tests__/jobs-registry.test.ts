@@ -50,10 +50,10 @@ describe("список задач", () => {
 
   it("в процесс задач уходит большинство, в боте остаётся то, чему нужна его память", () => {
     expect(tg.map((job) => job.name).sort()).toEqual([
-      "fresh-keys", "giveaways", "ideas", "jobs-watch", "pa-desk", "pa-digest", "release-notes", "silent-weekly", "support-intake", "watch-list",
+      "fresh-keys", "giveaways", "handoff-pa", "handoff-tg", "ideas", "jobs-watch", "pa-desk", "pa-digest", "release-notes", "silent-weekly", "support-intake", "watch-list",
     ]);
     expect(worker.length).toBeGreaterThan(25);
-    expect(vk.map((job) => job.name).sort()).toEqual(["order-pins-vk", "payment-watchdog", "vk-labels"]);
+    expect(vk.map((job) => job.name).sort()).toEqual(["handoff-vk", "order-pins-vk", "payment-watchdog", "vk-labels"]);
   });
 
   it("деньги и заказы — на месте и ходят часто", () => {

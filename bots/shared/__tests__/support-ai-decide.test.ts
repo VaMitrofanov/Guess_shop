@@ -52,6 +52,41 @@ describe("модель промолчала", () => {
   });
 });
 
+describe("ответ остановила проверка", () => {
+  const good = answer({ reply: "Заказ в очереди на выкуп." });
+  it.each<[string, object, RegExp]>([
+    ["просит пароль", { reply: "Пришлите пароль от аккаунта." }, /про вход присылать не проси/],
+    ["назвал чужой код", { reply: "Заказ QQQ9999 в очереди." }, /нет в данных: QQQ9999/],
+    ["обещает вернуть деньги", { reply: "Вернём деньги сегодня." }, /обещание вернуть деньги/],
+    ["зовёт из чата WB в Telegram", { reply: "Напишите нам в Telegram." }, /другие площадки/],
+    ["осталась одна служебная фраза", { reply: "Уточните статус заказа до ответа." }, /ничего не осталось/],
+  ])("%s — модель переписывает сама, без права менять заказ", async (_name, bad, hint) => {
+    const m = model(answer(bad), good);
+    expect(await askWorker(question(), m)).toMatchObject({ action: "reply", reply: "Заказ в очереди на выкуп.", summary: expect.stringContaining("переписан") });
+    expect(m.requests).toHaveLength(2);
+    expect(m.requests[1].context).toMatch(hint);
+    expect(m.requests[1].writableCodes).toEqual([]);
+  });
+
+  it("переписала так же плохо — человеку, и третьего раза нет", async () => {
+    const m = model(answer({ reply: "Пришлите пароль от аккаунта." }));
+    const d = await askWorker(question(), m);
+    expect(d).toMatchObject({ action: "escalate", guarded: true, reply: "" });
+    expect(d).not.toHaveProperty("retry");
+    expect(m.requests).toHaveLength(2);
+  });
+
+  it.each([
+    ["грозит судом", { text: "подам в суд" }],
+    ["просит вернуть деньги, а платил нам", { text: "верните деньги", channel: "tg_bot" as const, customer: { context: "", orders: [order({ isDirectOrder: true })] as never, ownedCodes: [], codeOrders: [] } }],
+    ["чат ведёт человек", { humanLeads: true }],
+  ])("%s — не переспрашиваем, это решает человек", async (_name, over) => {
+    const m = model(answer({ reply: "Пришлите пароль, вернём деньги." }), good);
+    expect(await askWorker(question(over), m)).toMatchObject({ action: "escalate" });
+    expect(m.requests).toHaveLength(1);
+  });
+});
+
 it("сумма со скриншота попадает в данные, на которых держится ответ", async () => {
   const m = model(answer({ reply: "На снимке 1429 R$ — цена верная." }));
   const image = { data: "x", mediaType: "image/png" as const };

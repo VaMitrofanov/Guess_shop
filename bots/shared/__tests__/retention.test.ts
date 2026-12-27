@@ -14,7 +14,7 @@ jest.mock("../db", () => ({ db }));
 import { runRetention } from "../retention";
 
 describe("чистка служебных записей", () => {
-  it("убирает журнал задач через 14 дней, замеры сервисов — через 30, разговоры — через сутки", async () => {
+  it("убирает журнал задач через 14 дней, замеры сервисов — через 30, разговоры — через сутки, ждущих человека — через неделю", async () => {
     await expect(runRetention(NOW)).resolves.toEqual({
       priceQuotesDeleted: 2, emailTokensDeleted: 1, orderEventsOverdue: 5, jobRunsDeleted: 3,
     });
@@ -22,6 +22,9 @@ describe("чистка служебных записей", () => {
     expect(db.serviceCallStat.deleteMany).toHaveBeenCalledWith({ where: { hour: { lt: daysAgo(30) } } });
     expect(db.wbSyncCursor.deleteMany).toHaveBeenCalledWith({
       where: { stream: { startsWith: "conversation:" }, updatedAt: { lt: daysAgo(1) } },
+    });
+    expect(db.wbSyncCursor.deleteMany).toHaveBeenCalledWith({
+      where: { stream: { startsWith: "handoff:" }, updatedAt: { lt: daysAgo(7) } },
     });
   });
 

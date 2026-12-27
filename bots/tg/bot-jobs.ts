@@ -7,12 +7,14 @@ import type { Telegraf } from "telegraf";
 import { notifyUserHurdle } from "../shared/admin";
 import { sendAdminNotice } from "../shared/admin-notice";
 import { db } from "../shared/db";
+import { sweepHandoffs } from "../shared/handoff-sweep";
 import { tally, type JobSpec } from "../shared/jobs";
 import { watchJobs } from "../shared/jobs-watch";
 import { runFreshKeyWatch } from "../shared/parked-key";
 import { sweepSilentIntakes, type IntakeSweepDb } from "../shared/support-intake";
 import { vkDialogLink } from "../shared/vk-links";
 import { finishGiveawayIfDue } from "./giveaways";
+import { tgHandoffs } from "./handoff-tg";
 import { runIdeasTick } from "./ideas-worker";
 import { parkedKeyDeps } from "./key-sweep-deps";
 import { managerActiveTg } from "./manager-on-line";
@@ -27,6 +29,7 @@ const MINUTE = 60 * SECOND;
 
 export function botJobs(bot: Telegraf): JobSpec[] {
   const desk = paDeskMode();
+  const handoffs = tgHandoffs(bot);
   return [
     {
       // Отказ обещает «просто подождите пару минут: увидим сами и напишем» (25.12.2026).
@@ -43,6 +46,8 @@ export function botJobs(bot: Telegraf): JobSpec[] {
        10 минут админам тихая строка, через два часа ожидание снимается. Проход один
        на оба бота: база общая, а уведы и так идут в Telegram. */
     { name: "support-intake", title: "Нажали «Поддержка» и молчат", everyMs: 2 * MINUTE, firstMs: 45 * SECOND, run: () => remindSilentIntakes() },
+    { name: "handoff-tg", title: "Клиент бота ждёт человека", everyMs: MINUTE, firstMs: 70 * SECOND, run: () => sweepHandoffs("tg_bot", handoffs.tg_bot) },
+    { name: "handoff-pa", title: "Клиент @RobloxBank_PA ждёт человека", everyMs: MINUTE, firstMs: 80 * SECOND, run: () => sweepHandoffs("tg_pa", handoffs.tg_pa) },
     { name: "giveaways", title: "Итоги розыгрышей", everyMs: MINUTE, firstMs: MINUTE, run: () => finishGiveawayIfDue(bot) },
     { name: "watch-list", title: "Заказы под наблюдением", everyMs: 5 * MINUTE, firstMs: 90 * SECOND, run: () => sweepWatchList(bot) },
     {

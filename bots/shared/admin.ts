@@ -11,6 +11,7 @@ import { tgSend, tgSendPhoto, tgEdit, tgDelete, escapeHtml } from "./notify";
 import { hiddenCount, noteBuyerMessage, type ConversationView } from "./buyer-conversation-notice";
 import { downloadPhoto } from "./telegram-photo";
 import { db } from "./db";
+import { openHandoff, type HandoffWhy } from "./handoff";
 import { deliverOrderCard, type OrderCard } from "./order-card-live";
 import { orderThreadRoots } from "./order-thread";
 import { heldCustomerFor } from "./order-hold";
@@ -86,6 +87,10 @@ export interface SupportAlertPayload {
   problemText?: string;
   /** Ссылка на скриншот, если человек приложил его к описанию. */
   problemPhotoUrl?: string;
+  /** Он же в Telegram — `file_id`: карточке не нужен (фото уходит следом), но ИИ его посмотрит. */
+  photoFileId?: string;
+  /** Что известно о вопросе сверх темы; `false` — бот уже ответил, человека не ждут. */
+  handoff?: HandoffWhy | false;
 }
 
 /**
@@ -392,7 +397,22 @@ export async function notifySupportShown(p: SupportAlertPayload): Promise<void> 
   if (last && now - last < SUPPORT_ALERT_TTL_MS) return;
   supportAlertSeen.set(key, now);
   cleanupSupportAlertSeen(now);
+  // Сначала запись, потом карточка: не дойдёт карточка — через 20 минут всё равно напомним.
+  await expectHuman(p).catch((err) => console.warn("[handoff] запись не создана:", err instanceof Error ? err.message : err));
   await sendAdminSupportAlert(p);
+}
+
+/** Клиенту обещали человека — с этой минуты он ждёт (`handoff.ts`). */
+async function expectHuman(p: SupportAlertPayload): Promise<void> {
+  const peer = p.platform === "TG" ? p.tgId : p.vkId;
+  if (p.handoff === false || !peer) return;
+  const topic = SUPPORT_CONTEXT_LABELS[p.contextKey] ?? p.contextKey;
+  await openHandoff(db, p.platform === "TG" ? "tg_bot" : "vk_bot", peer, {
+    question: p.problemText || topic, topic,
+    who: p.platform === "TG" ? `<a href="tg://user?id=${peer}">${p.userDisplay}</a>` : p.userDisplay,
+    code: p.wbCode, amount: p.denomination, photo: p.photoFileId ?? p.problemPhotoUrl,
+    ...p.handoff,
+  });
 }
 
 /** "User got stuck" heads-up — fires at show-time when the bot puts a support

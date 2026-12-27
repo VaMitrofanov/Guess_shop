@@ -27,6 +27,8 @@ import { paBotRedirectReply } from "../shared/pa-business-reply";
 import { ignoreNeedsSecondLook } from "../shared/pa-ai-support";
 import { Bursts } from "../shared/support-ai";
 import { managerWroteAt, noteManagerWrote } from "./manager-on-line";
+import { closeHandoff } from "../shared/handoff";
+import { registerHandoffActions } from "./handoff-tg";
 import { handleWithAi, handledDuringHandoff, operatorReplied, paAiMode, registerPaAiAdmin, rememberOperatorTurn, rememberTurn, takeAccountEcho, type PaIncoming } from "./pa-ai";
 import { acceptKeyFromSupport } from "./pa-key";
 import { chatsIdle, inChatOrder } from "./pa-queue";
@@ -122,6 +124,7 @@ export function paBusinessReplyEnabled(env: NodeJS.ProcessEnv = process.env): bo
 export function registerPaBusiness(bot: Telegraf): void {
   // Команды беседы админов и кнопки карточек ИИ-поддержки — раньше общих обработчиков.
   registerPaAiAdmin(bot);
+  registerHandoffActions(bot);
   registerAiTeacher(bot);
   registerNickProposals(bot);
   registerAiJudge(bot);
@@ -247,7 +250,7 @@ export function registerPaBusiness(bot: Telegraf): void {
       rememberTurn(chatId, "user", said);
       if (reply) rememberTurn(chatId, "assistant", reply);
       for (const waiting of questions.cancel(String(chatId))) if (needsOwnAnswer(waiting.text)) ask(waiting);
-      await handledDuringHandoff(bot, chatId, fromName, said, what);
+      await handledDuringHandoff(chatId, said, what).catch(failed("pa-ai: чат у человека", undefined));
     };
 
     if (text) {
@@ -314,6 +317,7 @@ export function registerPaBusiness(bot: Telegraf): void {
     await api("sendMessage", { ...chat, text: reply, link_preview_options: { is_disabled: true } });
     await api("readBusinessMessage", { ...chat, message_id: q.messageId }).catch(() => undefined);
     rememberTurn(q.chatId, "assistant", reply);
+    await closeHandoff(db, "tg_pa", String(q.chatId), { by: "бот, готовым ответом", text: reply }).catch(failed("pa-ai: ждущий не закрыт", false));
     console.log(`[pa-business] ответили шаблоном (${orders[0]?.wbCode ?? "?"})`);
     return true;
   }

@@ -9,33 +9,29 @@
    • /support_mode off    — выключено (работает старый шаблон «где заказ»).
    Настройки — в `WbSyncCursor` (stream `pa-support`), миграции не нужно.
 
-   Карточка проблемы: суть, заказ, черновик и кнопки «📤 Отправить черновик» /
-   «✋ Сам отвечу». Черновики живут в памяти процесса: после рестарта кнопка
-   скажет «устарело» — открыть чат и ответить руками.
-
    Передача человеку (26.11.2026, разбор чата Татьяны К.): пока чат передан,
-   бот покупателю не пишет, но каждое новое сообщение покупателя приходит
-   карточкой «➕ дописал» со СВЕЖИМ черновиком — модель видит всю переписку.
-   Кнопка старой карточки после этого не шлёт (черновик мог спрашивать то, что
-   покупатель уже прислал). «📤 Отправить черновик» снимает передачу — бот
-   снова отвечает в чате сам; «✋ Сам отвечу» — молчит, пока не ответит оператор.
+   бот покупателю не пишет, а карточка у админов одна — на каждое новое сообщение
+   в ней обновляются слова клиента и ответ ИИ: модель видит всю переписку. Запись
+   «ждёт человека» и черновик лежат в базе (`bots/shared/handoff.ts`): выкатка их
+   не стирает, кнопки работают и после неё (`handoff-tg.ts`), а промолчит человек
+   20 минут — ответит ИИ (`handoff-sweep.ts`).
    ───────────────────────────────────────────────────────────────────────── */
 
 import type { Telegraf } from "telegraf";
 import { db } from "../shared/db";
 import { ADMIN_IDS } from "../shared/admin";
-import { escapeHtml, tgEdit } from "../shared/notify";
-import { goButton } from "../shared/notice-buttons";
-import { countNoticeSent } from "../shared/notice-stats";
+import { aiAnsweredHandoff, amendHandoff, closeHandoff, handoffButtons, loadHandoff, openHandoff, type HandoffWhy } from "../shared/handoff";
+import { escapeHtml, tgEdit, tgMessageId, tgSend } from "../shared/notify";
+import { noticeMarkup, type NoticeButton } from "../shared/notice-buttons";
 import { adminTargets } from "../shared/admin-route";
 import { heldLabel } from "../shared/notify-format";
 import { orNullAfter } from "../shared/or-null-after";
 import { aiLogRecord, recallTurns } from "../shared/support-ai-log";
 import { recordOperatorExample } from "../shared/support-ai-learn";
-import { CATEGORY_RU, HANDOFF_TEXT, type PaAiDecision } from "../shared/pa-ai-support";
+import { CATEGORY_RU, HANDOFF_TEXT, HUMAN_ONLY_CATEGORIES, type PaAiDecision } from "../shared/pa-ai-support";
 import { loadSupportCustomer } from "../shared/support-ai-context";
 import { askWorker } from "../shared/support-ai-decide";
-import { appendToNotice } from "./notice-edit";
+import type { CardRef } from "../shared/wb-ai-cards";
 import { twaOrderRows } from "./twa-order-link";
 import { resetSupportModeCache, unansweredLast, type SupportAiMode, type SupportChannelKey } from "../shared/support-ai";
 import { supportAiCallsToday } from "./support-ai-direct";
@@ -46,6 +42,7 @@ import { http } from "../shared/http";
 
 export type PaAiMode = "on" | "dry" | "off";
 const STREAM = "pa-support";
+const CHANNEL = "tg_pa";
 const DAILY_CAP = 300;
 /** Сколько последних сообщений чата помним и отдаём модели (30.11.2026: 12 → 24 — менеджер пишет короткими сериями). */
 const HISTORY = 24;
@@ -54,25 +51,11 @@ const HANDOFF_QUIET_MS = 6 * 3600_000;
 
 type Turn = { role: "user" | "assistant"; text: string; at: number };
 const history = new Map<number, Turn[]>();
-/** Чат передан человеку: когда и какой черновик сейчас актуален. */
-const openCards = new Map<number, { chat: string; id: number; at: number }>();
-function closeSupportCard(peer: number, label: string) {
-  const card = openCards.get(peer);
-  openCards.delete(peer);
-  if (card) void tgEdit(card.chat, card.id, "✅ " + escapeHtml(label), { reply_markup: { inline_keyboard: [] } });
-}
-
-const handedOff = new Map<number, { at: number; draftId: string | null }>();
-const drafts = new Map<string, { connId: string; chatId: number; text: string; at: number }>();
-/** Черновики, которые перебил «➕ дописал» со свежим черновиком. */
-const staleDrafts = new Set<string>();
 /** Темы беседы админов (форум): куда что слать. */
 export type PaTopic = "support" | "test" | "digest" | "assistant" | "ideas" | "updates";
 type Channels = Partial<Record<SupportChannelKey, SupportAiMode>>;
 export type PaSettings = { chatId: number | null; mode: PaAiMode; topics: Partial<Record<PaTopic, number>>; digestDay?: string; channels: Channels; rules: string[]; loadedAt: number };
 let settings: PaSettings = { chatId: null, mode: "dry", topics: {}, channels: {}, rules: [], loadedAt: 0 };
-/** Чат → когда последний раз звали человека, потому что ИИ не ответил. */
-const aiSilentNotified = new Map<number, number>();
 
 export function rememberTurn(chatId: number, role: Turn["role"], text: string) {
   if (!text.trim()) return;
@@ -110,7 +93,7 @@ async function botTalkBlock(chatId: number, orderCodes: string[]): Promise<strin
     : "";
 }
 
-/** Оператор написал в чат — передача закрыта, бот снова может отвечать позже. */
+/** Оператор написал клиенту — тот больше никого не ждёт: ни здесь, ни в боте (клиентам бота отвечают отсюда же). */
 export function operatorReplied(chatId: number, text?: string) {
   /* 🧠 Оператор ответил покупателю — учимся на этой паре (27.11, с 28.11 на всех). */
   // 28.11.2026: учимся на КАЖДОМ ответе оператора, не только после передачи от ИИ.
@@ -120,10 +103,10 @@ export function operatorReplied(chatId: number, text?: string) {
     for (let i = turns.length - 1; i >= 0 && turns[i].role === "user"; i--) q.unshift(turns[i].text);
     if (q.length) void recordOperatorExample(db, { channel: "tg_pa", question: q.join("\n"), answer: text, by: "оператор PA" });
   }
-  const old = handedOff.get(chatId);
-  if (old?.draftId) staleDrafts.add(old.draftId);
-  handedOff.delete(chatId);
-  closeSupportCard(chatId, "Поддержка ответила");
+  for (const channel of ["tg_pa", "tg_bot"] as const) {
+    void closeHandoff(db, channel, String(chatId), { by: "менеджер", text })
+      .catch((e) => console.warn("[pa-ai] ждущий не закрыт:", e instanceof Error ? e.message : e));
+  }
 }
 
 /**
@@ -131,27 +114,37 @@ export function operatorReplied(chatId: number, text?: string) {
  * (бот сам предложил привязать заказ по коду, принял пасс) — старый черновик
  * мог просить ровно это. Снимаем его и коротко сообщаем админам.
  */
-export async function handledDuringHandoff(bot: Telegraf, chatId: number, who: string, text: string, what: string): Promise<void> {
-  const h = handedOff.get(chatId);
-  if (!h || Date.now() - h.at >= HANDOFF_QUIET_MS) return;
-  if (h.draftId) staleDrafts.add(h.draftId);
-  h.draftId = null;
-  await card(bot, `➕ <b>${escapeHtml(who)}</b> дописал:\n💬 «${escapeHtml(text.slice(0, 600))}»\n\n🤖 ${escapeHtml(what)}. Прежний черновик снят.`, undefined, "support", false, chatId).catch(() => undefined);
+export async function handledDuringHandoff(chatId: number, text: string, what: string): Promise<void> {
+  const before = await loadHandoff(db, CHANNEL, String(chatId));
+  if (!before) return;
+  await waitForHuman(chatId, `➕ <b>Клиент дописал</b>\n👤 ${before.who}`, { question: text, who: before.who }, [
+    `💬 «${escapeHtml(text.slice(0, 600))}»`, `🤖 ${escapeHtml(what)}. Прежний черновик снят.`,
+  ]);
 }
 
-const newDraftId = () => Math.random().toString(36).slice(2, 10);
-
-function putDraft(id: string, d: { connId: string; chatId: number; text: string }) {
-  drafts.set(id, { ...d, at: Date.now() });
-  if (drafts.size > 500) drafts.delete(drafts.keys().next().value as string);
-  if (staleDrafts.size > 1000) staleDrafts.delete(staleDrafts.values().next().value as string);
+/** Клиент ждёт человека: запись в базе и одна карточка админам — прежнюю правим на месте. */
+async function waitForHuman(chatId: number, head: string, said: Parameters<typeof openHandoff>[3], lines: Array<string | null>): Promise<void> {
+  const peer = String(chatId);
+  const h = await openHandoff(db, CHANNEL, peer, said);
+  const html = [head, ...lines, said.draft ? `<blockquote expandable>🤖 ${escapeHtml(said.draft)}</blockquote>` : null].filter((line) => line !== null).join("\n");
+  const cards = await supportCard(html, h.code, handoffButtons(CHANNEL, peer, h), h.cards);
+  await amendHandoff(db, CHANNEL, peer, { cards });
 }
 
-function draftButtons(id: string, hasDraft: boolean) {
-  return [[
-    ...(hasDraft ? [goButton({ text: "📤 Отправить", callback_data: `paai:send:${id}` })] : []),
-    { text: "✋ Сам отвечу", callback_data: `paai:own:${id}` },
-  ]];
+/** Карточка в тему «Сделать» беседы уведов: все «ИИ передал вам» в одном месте. В личку её не шлём — чат аккаунт и так видит. */
+async function supportCard(html: string, code: string | undefined, rows: NoticeButton[][], previous: CardRef[]): Promise<CardRef[]> {
+  const extra = { parse_mode: "HTML", ...noticeMarkup(code, rows) };
+  const cards: CardRef[] = [];
+  for (const target of await adminTargets("action", { loud: true, groupOnly: true })) {
+    const old = previous.find((c) => c.c === String(target.chatId));
+    if (old && await tgEdit(old.c, old.m, html, extra)) {
+      cards.push(old);
+      continue;
+    }
+    const id = tgMessageId(await tgSend(target.chatId, html, { ...extra, ...target.extra }));
+    if (id !== null) cards.push({ c: String(target.chatId), m: id });
+  }
+  return cards;
 }
 
 export async function loadSettings(force = false): Promise<PaSettings> {
@@ -248,7 +241,7 @@ type DeliverResult = { ok: true; via: "bot" | "account" } | { ok: false; error: 
  * не вышло — от имени самого аккаунта. Раньше ошибка отправки оставалась
  * строкой в логе контейнера, а клиентка видела в чате один закреп.
  */
-async function deliverReply(bot: Telegraf, m: Pick<PaIncoming, "connId" | "chatId">, text: string): Promise<DeliverResult> {
+export async function deliverReply(bot: Telegraf, m: Pick<PaIncoming, "connId" | "chatId">, text: string): Promise<DeliverResult> {
   const api = (method: string, payload: Record<string, unknown>) =>
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     (bot.telegram as any).callApi(method, payload);
@@ -302,19 +295,10 @@ export async function handleWithAi(bot: Telegraf, burst: PaIncoming[]): Promise<
   const text = said.map((t) => t.text).join("\n");
   const creds = said.some((t) => t.text === CREDENTIALS_MASK);
 
-  // Передача человеку переживает рестарт (28.11.2026): иначе после каждого
-  // деплоя тот же покупатель снова получал карточку «🆘 Нужен человек».
-  if (!handedOff.has(m.chatId)) {
-    const last = await db.aiSupportLog.findFirst({
-      where: { channel: "tg_pa", peerKey: `tg:${m.chatId}`, createdAt: { gte: new Date(Date.now() - 2 * 3600_000) } },
-      orderBy: { createdAt: "desc" }, select: { action: true, createdAt: true },
-    }).catch(() => null);
-    if (last?.action === "escalate") handedOff.set(m.chatId, { at: last.createdAt.getTime(), draftId: null });
-  }
   // Уже передали человеку — покупателю бот не пишет, а админам — «➕ дописал»
   // со свежим черновиком: модель видит всю переписку, включая новое сообщение.
-  const handedRaw = handedOff.get(m.chatId);
-  const handed = handedRaw && Date.now() - handedRaw.at < HANDOFF_QUIET_MS ? handedRaw : null;
+  const waiting = await loadHandoff(db, CHANNEL, String(m.chatId));
+  const handed = Boolean(waiting && Date.now() - waiting.at < HANDOFF_QUIET_MS);
 
   const user = await db.user.findUnique({ where: { tgId: String(m.fromId) }, select: { id: true, name: true } });
   const customer = await loadSupportCustomer(db, { userId: user?.id, name: user?.name ?? m.fromName, history: true });
@@ -325,7 +309,7 @@ export async function handleWithAi(bot: Telegraf, burst: PaIncoming[]): Promise<
     notes: [await botTalkBlock(m.chatId, orders.map((o) => o.wbCode)).catch(() => "")],
     writableCodes: mode === "on" && !handed && !creds ? customer.ownedCodes : [],
     image: photo ? await loadPhoto(bot, photo) : undefined,
-    humanLeads: Boolean(handed) || creds,
+    humanLeads: handed || creds,
   });
   const log = (entry: { action: PaAiDecision["action"]; category: string; answer?: string | null; summary?: string | null; tone?: PaAiDecision["tone"] | null }) => void aiLogRecord(db, {
     channel: "tg_pa", mode: mode as "on" | "dry", peerKey: `tg:${m.chatId}`, orderCode: orders[0]?.wbCode ?? null, question: text, ...entry,
@@ -335,34 +319,32 @@ export async function handleWithAi(bot: Telegraf, burst: PaIncoming[]): Promise<
     return true;
   }
 
-  const addedHead = `➕ <b>${escapeHtml(m.fromName)}</b> дописал${m.username ? ` (@${escapeHtml(m.username)})` : ""}:\n💬 «${escapeHtml(text.slice(0, 600))}»`;
+  const order = orders[0];
+  const orderLine = order ? `📦 ${order.wbCode} · ${order.amount} R$ · ${order.status}${order.heldAt ? ` · ${heldLabel(order.heldReason ?? null, 60)}` : ""}` : codeOrders.length ? "🎟 покупка кода Robux на сайте (заказов WB нет)" : "📦 заказов в базе нет";
+  const who = `<a href="tg://user?id=${m.chatId}">${escapeHtml(m.fromName)}</a>${m.username ? ` @${escapeHtml(m.username)}` : ""}`;
+  const quote = `💬 «${escapeHtml(text.slice(0, 600))}»`;
+  const about = { who, code: order?.wbCode, amount: order?.amount, photo: photo ?? undefined, connId: m.connId };
+  const toHuman = (head: string, why: HandoffWhy, more: string[] = []) =>
+    waitForHuman(m.chatId, head, { ...why, ...about }, [`👤 ${who}`, orderLine, "", quote, ...more]);
+  const added = "➕ <b>Клиент дописал</b>";
+
   if (handed && (answer === "out_of_money" || !answer)) {
-    if (handed.draftId) staleDrafts.add(handed.draftId);
-    handed.draftId = null;
-    await card(bot, addedHead, undefined, "support", false, m.chatId);
+    await toHuman(added, { question: text });
     return true;
   }
-  // Сообщение о пустом балансе — одно на случай и «снова отвечает» после
-  // пополнения: `ai-budget.ts` (13.12.2026), не карточка на каждый вопрос.
-  if (answer === "out_of_money") return false;
-  if (!answer) {
-    // 29.11.2026 (N2FGRLC): модель не ответила (ошибка, лимит, пустой запрос) —
-    // раньше выход был молчаливым: ни журнала, ни карточки, а шаблон на ник
-    // ничего не отвечает → покупатель в тишине. Теперь — человеку.
-    const k = m.chatId;
-    if (Date.now() - (aiSilentNotified.get(k) ?? 0) > 30 * 60_000) {
-      aiSilentNotified.set(k, Date.now());
-      if (aiSilentNotified.size > 2000) aiSilentNotified.delete(aiSilentNotified.keys().next().value as number);
-      const o = orders[0];
-      log({ action: "escalate", category: "other", summary: "ИИ не дал ответа (ошибка модели/лимит) — передано человеку" });
-      await card(bot, [
-        `🆘 <b>ИИ не ответил — ответьте сами</b>`,
-        `👤 <b>${escapeHtml(m.fromName)}</b>${m.username ? ` @${escapeHtml(m.username)}` : ""}`,
-        o ? `📦 ${o.wbCode} · ${o.amount} R$ · ${o.status}` : "📦 заказов в базе нет",
-        "",
-        `💬 «${escapeHtml(text.slice(0, 600))}»`,
-      ].join("\n"));
+  if (answer === "out_of_money" || !answer) {
+    // В тестовом режиме клиентам и так отвечают люди.
+    if (mode === "dry") return false;
+    if (answer === "out_of_money") {
+      // О пустом балансе админы узнают один раз (`ai-budget.ts`), не карточкой на каждый
+      // вопрос. Но клиент ждёт — через 20 минут ИИ попробует снова, потом напомним.
+      await openHandoff(db, CHANNEL, String(m.chatId), { question: text, ...about });
+      return false;
     }
+    // 29.11.2026 (N2FGRLC): модель не ответила (ошибка, лимит, пустой запрос) —
+    // раньше выход был молчаливым, и покупатель оставался в тишине. Теперь — человеку.
+    log({ action: "escalate", category: "other", summary: "ИИ не дал ответа (ошибка модели/лимит) — передано человеку" });
+    await toHuman("🆘 <b>ИИ не ответил — ответьте сами</b>", { question: text });
     console.warn(`[pa-ai] модель не дала решения для чата ${m.chatId} — карточка человеку`);
     return false;
   }
@@ -382,31 +364,12 @@ export async function handleWithAi(bot: Telegraf, burst: PaIncoming[]): Promise<
   // говорил «ответил сам», а клиентка видела в чате только закреп.
   const liveReply = !handed && d.action === "reply" && mode === "on";
   if (!liveReply) logDecision();
-  const order = orders[0];
-  const orderLine = order ? `📦 ${order.wbCode} · ${order.amount} R$ · ${order.status}${order.heldAt ? ` · ${heldLabel(order.heldReason ?? null, 60)}` : ""}` : codeOrders.length ? "🎟 покупка кода Robux на сайте (заказов WB нет)" : "📦 заказов в базе нет";
-  const who = `👤 <b>${escapeHtml(m.fromName)}</b>${m.username ? ` @${escapeHtml(m.username)}` : ""}`;
-  const quote = `💬 «${escapeHtml(text.slice(0, 600))}»`;
+  const topic = CATEGORY_RU[d.category];
 
   if (handed) {
     // Ответ, который модель дала бы сама, здесь — тоже лишь черновик: чат у человека.
-    const draft = d.action === "ignore" ? "" : d.reply || d.draft;
-    if (!draft) {
-      if (handed.draftId) staleDrafts.add(handed.draftId);
-      handed.draftId = null;
-      await card(bot, `${addedHead}\n${orderLine}\n${escapeHtml(d.summary || "—")}`, undefined, "support", false, m.chatId);
-      return true;
-    }
-    const id = newDraftId();
-    putDraft(id, { connId: m.connId, chatId: m.chatId, text: draft });
-    if (handed.draftId) staleDrafts.add(handed.draftId);
-    handed.draftId = id;
-    await card(bot, [
-      addedHead,
-      orderLine,
-      "",
-      `🧾 ${escapeHtml(d.summary || "—")}`,
-      `\n🤖 <b>Ответ</b> (с учётом нового сообщения):\n${escapeHtml(draft)}`,
-    ].join("\n"), draftButtons(id, true), "support", false, m.chatId);
+    const draft = d.action === "ignore" ? undefined : d.reply || d.draft || undefined;
+    await toHuman(added, { question: text, topic, draft }, [`🧾 ${escapeHtml(d.summary || "—")}`]);
     return true;
   }
 
@@ -414,89 +377,42 @@ export async function handleWithAi(bot: Telegraf, burst: PaIncoming[]): Promise<
 
   if (d.action === "reply") {
     if (mode === "dry") {
-      await card(bot, `🧪 <b>Тест: бот ответил бы сам</b> · ${CATEGORY_RU[d.category]}\n${who}\n${orderLine}\n\n${quote}\n\n🤖 ${escapeHtml(d.reply)}`, undefined, "test");
+      await card(bot, `🧪 <b>Тест: бот ответил бы сам</b> · ${topic}\n👤 ${who}\n${orderLine}\n\n${quote}\n\n🤖 ${escapeHtml(d.reply)}`, undefined, "test");
       return true;
     }
     const sent = await deliverReply(bot, m, d.reply);
     if (!sent.ok) {
       // Ни бот, ни аккаунт не смогли — человеку, с готовым ответом в карточке.
       logDecision({ action: "escalate", summary: `Ответ ИИ не ушёл (${sent.error.slice(0, 120)}). ${d.summary || ""}`.trim() });
-      const id = newDraftId();
-      putDraft(id, { connId: m.connId, chatId: m.chatId, text: d.reply });
-      handedOff.set(m.chatId, { at: Date.now(), draftId: id });
-      await card(bot, [
-        `🆘 <b>Ответ ИИ не ушёл клиенту — ответьте сами</b> · ${CATEGORY_RU[d.category]}`,
-        who,
-        orderLine,
-        "",
-        quote,
-        "",
-        `⚠️ ${escapeHtml(sent.error.slice(0, 300))}`,
-        `\n🤖 <b>Ответ:</b>\n${escapeHtml(d.reply)}`,
-      ].join("\n"), draftButtons(id, true));
+      await toHuman(`🆘 <b>Ответ ИИ не ушёл клиенту — ответьте сами</b> · ${topic}`, { question: text, topic, draft: d.reply }, [`⚠️ ${escapeHtml(sent.error.slice(0, 300))}`]);
       return true;
     }
     logDecision(sent.via === "account" ? { summary: `${d.summary || ""} (ушло от аккаунта: бот не смог)`.trim() } : {});
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     await (bot.telegram as any).callApi("readBusinessMessage", { business_connection_id: m.connId, chat_id: m.chatId, message_id: m.messageId }).catch(() => undefined);
     rememberTurn(m.chatId, "assistant", d.reply);
+    if (waiting) await aiAnsweredHandoff(db, CHANNEL, String(m.chatId), d.reply);
     // Журнал «ответил сам» (26.11.2026) с 30.11.2026 в беседу не пишется: ответ
     // лежит в AiSupportLog, итог дня — строкой в утренней сводке. Вернуть — AI_JOURNAL=on.
-    if (aiJournalInChat()) await card(bot, `🤖 <b>@RobloxBank_PA: ответил сам</b> · ${CATEGORY_RU[d.category]}\n${who}\n${orderLine}\n\n${quote}\n\n🤖 ${escapeHtml(d.reply)}`, undefined, "test", true);
+    if (aiJournalInChat()) await card(bot, `🤖 <b>@RobloxBank_PA: ответил сам</b> · ${topic}\n👤 ${who}\n${orderLine}\n\n${quote}\n\n🤖 ${escapeHtml(d.reply)}`, undefined, "test", true);
     return true;
   }
 
   // escalate
-  const id = newDraftId();
-  if (d.draft) putDraft(id, { connId: m.connId, chatId: m.chatId, text: d.draft });
-  const head = mode === "dry" ? "🧪 <b>Тест: бот передал бы вам</b>" : "🆘 <b>Нужен человек</b>";
-  const body = [
-    `${head} · ${CATEGORY_RU[d.category]}`,
-    who,
-    orderLine,
-    "",
-    quote,
-    "",
-    `🧾 ${escapeHtml(d.summary || "—")}`,
-    d.draft ? `<blockquote expandable>Черновик · ${escapeHtml(d.draft)}</blockquote>` : "",
-  ].join("\n");
-  const buttons = mode === "on" ? draftButtons(id, Boolean(d.draft)) : undefined;
-  await card(bot, body, buttons, mode === "dry" ? "test" : "support", false, m.chatId);
-  if (mode === "on") {
-    handedOff.set(m.chatId, { at: Date.now(), draftId: d.draft ? id : null });
-    // ✨ З7: 👀 на сообщение клиента — «взяли в работу». Ставит сам аккаунт:
-    // Bot API через бизнес-подключение отвечал «message to react not found».
-    await reactPaMessage(String(m.chatId), m.messageId, "👀")
-      .catch((e: unknown) => console.warn("[pa-ai] 👀 не встала:", e instanceof Error ? e.message : e));
-    // Не ушло ни так, ни так — карточка у админов уже есть, клиенту ответит человек.
-    const told = await deliverReply(bot, m, HANDOFF_TEXT);
-    if (told.ok) rememberTurn(m.chatId, "assistant", HANDOFF_TEXT);
-    // ⏱ Человек молчит 20 минут — воркер отправляет свой ответ сам (владелец 29.11: «да»).
-    if (d.draft && !d.guarded && !creds && !["refund", "direct_purchase", "wrong_account"].includes(d.category)) scheduleSilentFallback(bot, id, m.chatId);
+  const summary = `🧾 ${escapeHtml(d.summary || "—")}`;
+  if (mode === "dry") {
+    await card(bot, [`🧪 <b>Тест: бот передал бы вам</b> · ${topic}`, `👤 ${who}`, orderLine, "", quote, "", summary, d.draft ? `<blockquote expandable>🤖 ${escapeHtml(d.draft)}</blockquote>` : ""].join("\n"), undefined, "test");
+    return true;
   }
+  await toHuman(`🆘 <b>Нужен человек</b> · ${topic}`, { question: text, topic, humanOnly: creds || HUMAN_ONLY_CATEGORIES.has(d.category), draft: d.draft || undefined }, [summary]);
+  // ✨ З7: 👀 на сообщение клиента — «взяли в работу». Ставит сам аккаунт:
+  // Bot API через бизнес-подключение отвечал «message to react not found».
+  await reactPaMessage(String(m.chatId), m.messageId, "👀")
+    .catch((e: unknown) => console.warn("[pa-ai] 👀 не встала:", e instanceof Error ? e.message : e));
+  // Не ушло ни так, ни так — карточка у админов уже есть, клиенту ответит человек.
+  const told = await deliverReply(bot, m, HANDOFF_TEXT);
+  if (told.ok) rememberTurn(m.chatId, "assistant", HANDOFF_TEXT);
   return true;
-}
-
-export const HUMAN_SILENT_MS = 20 * 60_000;
-/** Черновики, по которым админ нажал «✋ Сам отвечу» — фолбэк их не шлёт. */
-const ownedDrafts = new Set<string>();
-
-function scheduleSilentFallback(bot: Telegraf, id: string, chatId: number): void {
-  const t = setTimeout(() => {
-    void (async () => {
-      const h = handedOff.get(chatId);
-      const draft = drafts.get(id);
-      // Оператор ответил (передача снята), карточку перебил «➕ дописал», «✋ Сам отвечу» или отправили кнопкой.
-      if (!h || h.draftId !== id || !draft || staleDrafts.has(id) || ownedDrafts.has(id)) return;
-      const sent = await deliverReply(bot, draft, draft.text);
-      if (!sent.ok) throw new Error(sent.error); // карточка у админов остаётся открытой
-      rememberTurn(chatId, "assistant", draft.text);
-      drafts.delete(id);
-      handedOff.delete(chatId);
-      closeSupportCard(chatId, "Воркер отправил ответ");
-    })().catch((e) => console.warn("[pa-ai] фолбэк 20 мин:", e instanceof Error ? e.message : e));
-  }, HUMAN_SILENT_MS);
-  (t as { unref?: () => void }).unref?.();
 }
 
 /**
@@ -514,49 +430,26 @@ export const aiJournalInChat = (): boolean => process.env.AI_JOURNAL === "on";
 
 /**
  * Карточка в беседу админов — в нужную тему, если беседа с темами (или, если
- * беседу не назначили, — каждому админу в личку). Поддержка (30.11.2026) —
- * в тему «Сделать» беседы уведов: все «ИИ передал вам» из всех каналов в
- * одном месте. Только в беседу — копию в личку @RobloxBank_PA не шлём: эти
- * чаты аккаунт и так видит у себя.
+ * беседу не назначили, — каждому админу в личку). Обращения клиентов сюда не
+ * идут — они в теме «Сделать» (`supportCard`).
  */
 export async function card(
   bot: Telegraf,
   html: string,
-  inline?: Array<Array<{ text: string; callback_data: string }>>,
-  topic: PaTopic = "support",
+  inline: Array<Array<{ text: string; callback_data: string }>> | undefined,
+  topic: Exclude<PaTopic, "support">,
   silent = false,
-  peer?: number,
 ) {
   const s = await loadSettings();
   // Заказ в карточке — сразу кнопка «открыть в TWA» (сводкам не нужна: там списки).
   const twa = topic === "digest" || topic === "updates" ? [] : await twaOrderRows(bot.botInfo?.username, html);
   const keyboard = [...(inline ?? []), ...twa];
-  const base = {
-    parse_mode: "HTML" as const,
-    link_preview_options: { is_disabled: true },
-    ...(keyboard.length ? { reply_markup: { inline_keyboard: keyboard } } : {}),
-  };
-  if (topic === "support") {
-    const todo = (await adminTargets("action", { loud: !silent }).catch(() => [])).find((t) => t.group);
-    if (todo) {
-      const previous = peer ? openCards.get(peer) : null;
-      if (previous && previous.chat === String(todo.chatId) && Date.now() - previous.at < HANDOFF_QUIET_MS &&
-        await tgEdit(todo.chatId, previous.id, html.slice(0, 4000), { reply_markup: { inline_keyboard: keyboard } })) return;
-      const sent = await bot.telegram.sendMessage(todo.chatId, html.slice(0, 4000), { ...base, ...todo.extra }).catch(() => null);
-      if (sent) {
-        countNoticeSent(todo.chatId, todo.extra.message_thread_id, html);
-        if (peer) {
-          for (const [id, item] of openCards) if (Date.now() - item.at >= HANDOFF_QUIET_MS) openCards.delete(id);
-          openCards.set(peer, { chat: String(todo.chatId), id: sent.message_id, at: Date.now() });
-        }
-        return;
-      }
-    }
-  }
   const targets = s.chatId ? [s.chatId] : ADMIN_IDS.map(Number);
   const thread = s.chatId ? paThread(s, topic) : undefined;
   const extra = {
-    ...base,
+    parse_mode: "HTML" as const,
+    link_preview_options: { is_disabled: true },
+    ...(keyboard.length ? { reply_markup: { inline_keyboard: keyboard } } : {}),
     ...(thread ? { message_thread_id: thread } : {}),
     ...(silent ? { disable_notification: true } : {}),
   };
@@ -661,41 +554,5 @@ export function registerPaAiAdmin(bot: Telegraf): void {
     const rules = s.rules.filter((_, i) => i !== n - 1);
     await saveSettings({ rules });
     await ctx.reply(`🗑 Правило №${n} удалено. Осталось: ${rules.length}.`);
-  });
-
-  bot.action(/^paai:(send|own):(\w+)$/, async (ctx) => {
-    if (!isAdmin(ctx.from?.id)) return ctx.answerCbQuery("Только для админов").catch(() => undefined);
-    const [, act, id] = ctx.match;
-    const who = ctx.from?.username ? `@${ctx.from.username}` : ctx.from?.first_name ?? "админ";
-    const draft = drafts.get(id);
-    if (act === "send" && staleDrafts.has(id)) {
-      await ctx.answerCbQuery("Покупатель дописал после этой карточки — ниже карточка «➕ дописал» со свежим ответом", { show_alert: true }).catch(() => undefined);
-      return;
-    }
-    if (act === "own") {
-      ownedDrafts.add(id);
-      if (ownedDrafts.size > 1000) ownedDrafts.delete(ownedDrafts.values().next().value as string);
-      await ctx.answerCbQuery("Ок, бот в этом чате молчит").catch(() => undefined);
-      await appendToNotice(ctx, `✋ Отвечает ${who}`);
-      return;
-    }
-    if (!draft) {
-      await ctx.answerCbQuery("Ответ устарел (бот перезапускался) — ответьте в чате вручную", { show_alert: true }).catch(() => undefined);
-      return;
-    }
-    try {
-      const sent = await deliverReply(bot, draft, draft.text);
-      if (!sent.ok) throw new Error(sent.error);
-      rememberTurn(draft.chatId, "assistant", draft.text);
-      drafts.delete(id);
-      // Черновик ушёл — передача закрыта, на следующее сообщение бот отвечает
-      // сам (раньше молчал ещё до 6 часов, и покупатель с кодом ждал впустую).
-      handedOff.delete(draft.chatId);
-      openCards.delete(draft.chatId);
-      await ctx.answerCbQuery("Отправлено").catch(() => undefined);
-      await ctx.editMessageText(`✅ Ответ отправил ${escapeHtml(who)} · дальше отвечает воркер`, { parse_mode: "HTML" }).catch(() => undefined);
-    } catch (error) {
-      await ctx.answerCbQuery(`Не ушло: ${error instanceof Error ? error.message.slice(0, 120) : "ошибка"}`, { show_alert: true }).catch(() => undefined);
-    }
   });
 }

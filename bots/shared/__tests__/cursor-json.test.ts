@@ -46,4 +46,13 @@ describe("JSON потока без потерянных записей (13.12.20
     await updateCursorJson<{ list?: number[] }>(db, "s", (m) => { (m.list ??= []).push(7); });
     expect(get()).toEqual({ list: [7] });
   });
+
+  it("вернули null — не пишем ничего, и строка не появляется", async () => {
+    const empty = lockedDb(null);
+    await updateCursorJson(empty.db, "s", () => null);
+    expect(empty.get()).toBeNull();
+    const full = lockedDb({ keep: 1 });
+    await updateCursorJson(full.db, "s", () => null);
+    expect(full.get()).toEqual({ keep: 1 });
+  });
 });

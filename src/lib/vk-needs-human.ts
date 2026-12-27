@@ -5,7 +5,7 @@ import { HUMAN_WINDOW_MS, needsHuman } from "../../bots/shared/vk-dialog-labels"
 import { contactQuote } from "../../bots/shared/buyer-contact";
 import { VK_COMMUNITY_ID, vkCommunityDialogUrl } from "../../bots/shared/vk-links";
 import type { VkNeedsHuman } from "@/types/vk-needs-human";
-import { vkCall } from "../../bots/shared/vk-api";
+import { managerWroteAfter, vkCall, type VkDialogMessage } from "../../bots/shared/vk-api";
 
 /* ─────────────────────────────────────────────────────────────────────────────
    «Ждут ответа в ВК» на главной ТВА — то же, что метка «Нужен человек» в
@@ -50,11 +50,10 @@ async function managerReplied(vkId: string, since: Date): Promise<boolean | null
   if (hit && known !== null && (known || Date.now() - hit.checkedAt < RECHECK_MS)) return known;
   if (!process.env.VK_TOKEN) return null;
   try {
-    const { response, error } = await vkCall<{ items?: Array<{ out?: number; date?: number; admin_author_id?: number }> }>("messages.getHistory",
+    const { response, error } = await vkCall<{ items?: VkDialogMessage[] }>("messages.getHistory",
       { group_id: process.env.VK_GROUP_ID ?? VK_COMMUNITY_ID, peer_id: vkId, count: 50, v: "5.199" }, { timeoutMs: 3_000, retry: true });
     if (!response) throw new Error(error?.error_msg ?? "нет ответа");
-    const replied = (response.items ?? []).some((m) =>
-      m.out === 1 && Number(m.admin_author_id) > 0 && (m.date ?? 0) * 1000 > sinceMs);
+    const replied = managerWroteAfter(response.items, sinceMs);
     replyCache.set(vkId, { since: sinceMs, replied, checkedAt: Date.now() });
     return replied;
   } catch {
