@@ -37,11 +37,13 @@ export async function notifyCodeAdmins(input: {
   next: string;
   /** Кнопка «🎟 Выдать код» (ручная выдача). */
   issueButton?: boolean;
+  /** Повторный сигнал о том же заказе — ответом на первый алерт. */
+  again?: boolean;
 }): Promise<void> {
   // «🟢 выдан» уходит ответом на алерт «выдать код» (16.11.2026): Web не умеет
   // править сообщения (мост пропускает только отправку), а ветка «алерт → выдан»
   // в беседе читается так же — заказ закрыт.
-  const roots = input.marker === "done" ? await alertRoots(input.orderPublicId) : {};
+  const roots = input.marker === "done" || input.again ? await alertRoots(input.orderPublicId) : {};
   const token = process.env.TG_TOKEN;
   if (!token) return;
   const order = await prisma.codeOrder.findUnique({

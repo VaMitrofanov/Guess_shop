@@ -95,8 +95,8 @@ const orderJobs = (bot: Telegraf): JobSpec[] => [
     run: async () => (await rbxrubyTickDue(db)) ? rbxrubyNote(await rbxrubyTick()) : null,
   },
   {
-    name: "codes-tick", title: "Коды: отложенные подарки и сообщения", everyMs: MINUTE, firstMs: 30 * SECOND,
-    run: async () => { const r = await codesTick(); return r && tally({ "подарков": r.gifts, "сообщений": r.chats }); },
+    name: "codes-tick", title: "Коды: подарки, сообщения, напоминания", everyMs: MINUTE, firstMs: 30 * SECOND,
+    run: async () => { const r = await codesTick(); return r && tally({ "подарков": r.gifts, "сообщений": r.chats, "об оплате": r.reminders ?? 0, "ждут кода": r.waiting ?? 0 }); },
   },
   { name: "code-stock", title: "Остаток кодов WB", everyMs: 30 * MINUTE, firstMs: MINUTE, run: () => checkCodeStock(db as never) },
   {

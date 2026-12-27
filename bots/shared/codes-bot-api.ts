@@ -83,8 +83,10 @@ export async function botAttachReferral(platform: "TG" | "VK", subject: string, 
   return data.ok ? data.result ?? null : null;
 }
 
-export async function codesTick(): Promise<{ gifts: number; chats: number } | null> {
-  const { status, data } = await signedPost<{ ok?: boolean; gifts: number; chats: number }>("/api/internal/codes/tick", {}, 60_000);
+type CodesTick = { gifts: number; chats: number; reminders?: number; waiting?: number };
+
+export async function codesTick(): Promise<CodesTick | null> {
+  const { status, data } = await signedPost<CodesTick & { ok?: boolean }>("/api/internal/codes/tick", {}, 60_000);
   return status === 200 && data.ok ? data : null;
 }
 

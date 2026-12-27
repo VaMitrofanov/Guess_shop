@@ -8,6 +8,7 @@ import { payUrlFor } from "@/lib/codes/orders";
 import { codeComponents, formatRubKopecks } from "@/lib/codes-pricing";
 import { sendMail } from "@/lib/mailer";
 import { askAboutSilentCodePayments } from "@/lib/payment-ask-bank";
+import { remindWaitingCodes } from "@/lib/codes/waiting";
 
 /**
  * Ручная выдача кода по оплаченному заказу (15.11.2026, `CODES_BACKORDER`).
@@ -120,10 +121,6 @@ export async function issueCodeManually(input: { publicId: string; code: string;
 class ConcurrentIssue extends Error {}
 
 /**
- * Тик раз в минуту (зовёт TG-бот): отложенные подарки, у которых подошло
- * время, и сообщения в чат, которые не ушли с первого раза.
- */
-/**
  * Напоминание о неоплаченном заказе (15.11.2026): через час после создания,
  * один раз, пока предложение живо. Бот — сообщением с кнопкой, сайт — письмом
  * (гостю на его почту, клиенту — на подтверждённую почту аккаунта).
@@ -168,7 +165,12 @@ export async function remindUnpaidCodeOrders(now = new Date()): Promise<number> 
   return sent;
 }
 
-export async function runCodesTick(now = new Date()): Promise<{ gifts: number; chats: number; reminders: number }> {
+/**
+ * Тик раз в минуту (зовёт TG-бот): отложенные подарки, у которых подошло
+ * время, сообщения в чат, которые не ушли с первого раза, напоминания
+ * покупателю об оплате и нам — о коде, который ещё не выдан.
+ */
+export async function runCodesTick(now = new Date()): Promise<{ gifts: number; chats: number; reminders: number; waiting: number }> {
   const dueGifts = await prisma.codeOrder.findMany({
     where: {
       status: "ISSUED",
@@ -202,5 +204,9 @@ export async function runCodesTick(now = new Date()): Promise<{ gifts: number; c
     console.warn("[codes] напоминания:", (error as Error)?.message);
     return 0;
   });
-  return { gifts, chats, reminders };
+  const waiting = await remindWaitingCodes(now).catch((error) => {
+    console.warn("[codes] ждут кода:", (error as Error)?.message);
+    return 0;
+  });
+  return { gifts, chats, reminders, waiting };
 }
