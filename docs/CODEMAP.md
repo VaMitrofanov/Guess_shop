@@ -88,6 +88,7 @@
 | | Понятие | Где живёт сейчас | Проверь ещё | Цель — один дом |
 |---|---|---|---|---|
 | **A** | Путь клиента: шаги, тексты, кнопки | инструкция, TG, ВК, чат WB, ИИ. Сценарии ботов — `bots/shared/flows/*` (с 14.12): чужой код, ключ вне шага и без заказа, «игры нет», разбор аккаунта → план, пасс с сайта, приём пасса, код доставки WB, ввод ника, шаг ключа (присланный и сохранённый ключ, смена владельца), сверка шага с базой (15.12); экран — `FlowScreen`, пузырь «Ищу…» — `FlowBubble` (`flows/screen.ts`), TG рисует HTML и кнопки, ВК — тот же текст без тегов | все пять каналов; лимиты: кнопка ВК ≤ 40, сообщение WB ≤ 1000, HTML Telegram без голых `< >` | новые шаги — сразу в `flows/*`; путь ник → ключ → пасс в ботах сведён, остались меню, прямой заказ, поддержка (25 пар, `scripts/bot-copy-pairs.py`) |
+| **A** | Вид сообщений клиенту | экран — текст, раскрывающиеся подробности, картинка, кнопки: `bots/shared/screen-look.ts`, `flows/screen.ts`; картинки — `screen-pictures.ts` (рисует `scripts/render-brand-cards.mjs`); слова — `flows/*`: `welcome`, `order-start`, `gamepass-answers`, `pending`, `faq`, `direct-order`, `direct-pay`, `review`, `reminders`, `replies`, статус — `order-status-screen.ts`, уведомления — `client-notices.ts`; отправка вне разговора — `client-screen.ts` (Telegram, не дошло — ВК) | TG рисует `bots/tg/screen.ts`, ВК — `bots/vk/handlers.ts`, с сайта — `src/lib/twa-notify.ts`; новый экран — сразу в каталог `bots/shared/testing/client-screens.ts` ([решение](decisions/2026-12-27-client-messages.md)) | ✓ слова одни |
 | **A** | Права ключа, шаги «как сделать» и «как поправить» | права — `key-scopes.ts` (`GAMEPASS_WRITE`, `UNIVERSE_WRITE`), слова и ссылка на форму (`KEY_FORM_URL`) — `key-steps.ts`; копии ловит тест `key-scopes-source` | сайт, ЛК, оба бота, чат WB, @RobloxBank_PA, база ИИ; схема прав — `scripts/render-key-rights.mjs` (сайт и альбом ботов) | ✓ источник один |
 | **B** | Карточка заказа в TWA и на сайте | 9 пар: BuyerJourney ↔ buyer-journey-panel, GamepassTools ↔ gamepass-tools, OrderSheet ↔ order-editor, NickGamepasses ↔ order-detail-tools, FirstInLineBlock ↔ first-in-line-panel, HomeV3Twa ↔ home-v3, RbxrubyTwa ↔ rbxruby-panel, Dashboard ↔ overview-screen, WbDeliveryScreen ↔ wb-delivery-client | парный компонент | логика в `src/lib/*-view.ts` |
 | **B** | Карточка «ждёт выкупа» в беседе | `bots/shared/admin-order-card.ts` (текст), `bots/shared/order-card-live.ts` (отправка и правка вслед за статусом); `src/lib/admin-card.ts` — вход для сайта | новый статус или причина заказа — `cardNow()` | ✓ |
@@ -166,7 +167,7 @@
 ## Точки проверки клиентских правил
 
 - Оформление и два разрешения — bots/shared/key-scopes.ts, buyer-step.ts и flows/gamepass-submit.ts.
-- Ожидание после выкупа и коды — bots/shared/robux-wait.ts, robux-eta.ts и completed-messages.ts.
+- Ожидание после выкупа и коды — слова: bots/shared/flows/pending.ts и robux-wait.ts; что ответить: robux-eta.ts; сообщение о выкупе: completed-messages.ts.
 - Инструкция и полномочия — bots/shared/pa-ai-support.ts, support-workflow.ts, support-ai-lessons.ts, support-ai.ts и bots/tg/support-ai-direct.ts; решение на все каналы — support-ai-decide.ts.
 - Повтор результата поставщика — src/lib/rbxruby-buyout.ts и src/__tests__/rbxruby-result.test.ts.
 
