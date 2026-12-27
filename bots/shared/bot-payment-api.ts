@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { http } from "./http";
 
 export type BotPaymentMethod = "SITE" | "BOT_ACQUIRING" | "MANUAL_TRANSFER";
 type BotPaymentPlatform = "TG" | "VK";
@@ -55,7 +56,7 @@ export async function createBotPayment(input: {
   const body = JSON.stringify(input);
   const timestamp = String(Date.now());
   const base = (process.env.WEB_BASE_URL ?? process.env.NEXT_PUBLIC_APP_URL ?? "https://robloxbank.ru").replace(/\/$/, "");
-  const response = await fetch(`${base}/api/internal/bot-payments`, {
+  const response = await http(`${base}/api/internal/bot-payments`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -63,7 +64,7 @@ export async function createBotPayment(input: {
       "x-bot-payment-signature": botPaymentSignature(timestamp, body),
     },
     body,
-    signal: AbortSignal.timeout(15_000),
+    timeoutMs: 15_000,
   });
   const data = await response.json().catch(() => ({})) as Partial<BotPaymentResult> & { error?: string; code?: string };
   if (!response.ok || data.ok !== true) {

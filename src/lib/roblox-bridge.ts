@@ -21,6 +21,7 @@
  */
 
 import type { GamesVisibility } from "../../bots/shared/roblox-owned-games";
+import { http } from "../../bots/shared/http";
 
 const BRIDGE_TIMEOUT_MS = 20_000;
 
@@ -64,7 +65,7 @@ async function bridgeFetch(path: string, init: RequestInit = {}): Promise<Record
   if (!base) return null;
   const key = process.env.VALIDATOR_KEY?.trim();
   try {
-    const res = await fetch(`${base.replace(/\/+$/, "")}${path}`, {
+    const res = await http(`${base.replace(/\/+$/, "")}${path}`, {
       ...init,
       cache: "no-store",
       headers: {
@@ -72,7 +73,7 @@ async function bridgeFetch(path: string, init: RequestInit = {}): Promise<Record
         ...(key ? { "x-validator-key": key } : {}),
         ...(init.headers ?? {}),
       },
-      signal: AbortSignal.timeout(BRIDGE_TIMEOUT_MS),
+      timeoutMs: BRIDGE_TIMEOUT_MS,
     });
     if (res.status === 401) {
       console.error("[RobloxBridge] 401 — VALIDATOR_KEY расходится с мостом");

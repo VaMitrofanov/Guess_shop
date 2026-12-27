@@ -16,6 +16,8 @@
  * where the SDK returned only an id_token.
  */
 
+import { http } from "../../bots/shared/http";
+
 const VK_APP_ID = process.env.NEXT_PUBLIC_VK_APP_ID ?? "54539012";
 
 interface VerifiedVkUser {
@@ -30,11 +32,11 @@ async function callVkIdEndpoint(
   params: Record<string, string>
 ): Promise<VerifiedVkUser | null> {
   try {
-    const res = await fetch(`https://id.vk.com/oauth2/${endpoint}`, {
+    const res = await http(`https://id.vk.com/oauth2/${endpoint}`, {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ ...params, client_id: VK_APP_ID }),
-      signal: AbortSignal.timeout(8000),
+      timeoutMs: 8000,
       cache: "no-store",
     });
     const data = await res.json().catch(() => null);

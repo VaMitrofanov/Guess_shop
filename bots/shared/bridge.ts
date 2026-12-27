@@ -23,7 +23,7 @@
  * to prevent infinite recursion if this server also has that var set.
  */
 
-import * as http from "http";
+import * as nodeHttp from "node:http";
 import {
   createGamePassForUserDirect,
   verifyGamePassKeyDirect,
@@ -34,6 +34,7 @@ import {
 } from "./roblox";
 import { telegramRequestInit } from "./telegram-photo";
 import { hasDirectSupportAi, parseSupportAiRequest } from "./support-ai";
+import { http } from "./http";
 
 /** What the bridge hands back to the caller after a Telegram call.
  *
@@ -74,10 +75,10 @@ function isBenignTelegramRefusal(status: number, description: string): boolean {
 // Allow overriding port via env for cases where 3000 is already in use
 const BRIDGE_PORT = parseInt(process.env.VALIDATOR_PORT ?? "3000", 10);
 
-export function startBridgeServer(): http.Server {
+export function startBridgeServer(): nodeHttp.Server {
   const expectedKey = process.env.VALIDATOR_KEY?.trim();
 
-  const server = http.createServer(async (req, res) => {
+  const server = nodeHttp.createServer(async (req, res) => {
     const respond = (status: number, body: object): void => {
       const payload = JSON.stringify(body);
       res.writeHead(status, {
@@ -221,11 +222,12 @@ export function startBridgeServer(): http.Server {
       console.log(`[Bridge] Routing ${resolvedMethod} to chat ${chat_id}`);
 
       try {
-        const tgRes = await fetch(
+        const tgRes = await http(
           `https://api.telegram.org/bot${token}/${resolvedMethod}`,
           // parse_mode по умолчанию; вызывающий может переопределить. Фото
           // байтами (`photo_base64`) уходит multipart — см. telegram-photo.ts.
-          telegramRequestInit({ ...rest, chat_id }),
+          // Предел короче, чем у вызывающего (15 с): ответить должен мост, а не обрыв.
+          { ...telegramRequestInit({ ...rest, chat_id }), timeoutMs: 14_000 },
         );
         const tgBody = await tgRes.json() as { description?: string; result?: unknown };
         if (!tgRes.ok) {
@@ -254,7 +256,8 @@ export function startBridgeServer(): http.Server {
           );
           // Причина отказа нужна вызывающему целиком: «bot was blocked by the
           // user» и «chat not found» требуют разных действий с заказом.
-          respond(502, { ok: false, delivered: false, error: "tg_error", detail: tgBody, description: desc });
+          // Код — телеграмовский: «заблокировал бота» — отказ, а не поломка моста.
+          respond(tgRes.status, { ok: false, delivered: false, error: "tg_error", detail: tgBody, description: desc });
           return;
         }
         console.log(`[Bridge/tg-proxy] → chat_id=${chat_id} method=${resolvedMethod} delivered`);

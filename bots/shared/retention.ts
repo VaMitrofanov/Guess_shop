@@ -11,6 +11,7 @@
  * денежных операций; сейчас только считаем и показываем в логе.
  */
 
+import { CONVERSATION_STREAM } from "./buyer-conversation-notice";
 import { db } from "./db";
 
 export const RETENTION = {
@@ -20,12 +21,19 @@ export const RETENTION = {
   emailTokenDays: 30,
   /** Порог, после которого стоит принимать решение об архиве OrderEvent. */
   orderEventMonths: 18,
+  /** Журнал запусков фоновых задач (`jobs.ts`). */
+  jobRunDays: 14,
+  /** Замер внешних сервисов по часам (`service-stats.ts`). */
+  serviceStatDays: 30,
+  /** Уведы-разговоры, общие для процессов: живут минуты, строку держим сутки. */
+  conversationDays: 1,
 } as const;
 
 type RetentionReport = {
   priceQuotesDeleted: number;
   emailTokensDeleted: number;
   orderEventsOverdue: number;
+  jobRunsDeleted: number;
 };
 
 export async function runRetention(now = Date.now()): Promise<RetentionReport> {
@@ -51,9 +59,20 @@ export async function runRetention(now = Date.now()): Promise<RetentionReport> {
     where: { createdAt: { lt: eventCutoff } },
   });
 
+  const runs = await db.backgroundJobRun.deleteMany({
+    where: { startedAt: { lt: new Date(now - RETENTION.jobRunDays * 86_400_000) } },
+  });
+  await db.serviceCallStat.deleteMany({
+    where: { hour: { lt: new Date(now - RETENTION.serviceStatDays * 86_400_000) } },
+  });
+  await db.wbSyncCursor.deleteMany({
+    where: { stream: { startsWith: CONVERSATION_STREAM }, updatedAt: { lt: new Date(now - RETENTION.conversationDays * 86_400_000) } },
+  });
+
   return {
     priceQuotesDeleted: quotes.count ?? 0,
     emailTokensDeleted: tokens.count ?? 0,
     orderEventsOverdue,
+    jobRunsDeleted: runs.count ?? 0,
   };
 }

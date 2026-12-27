@@ -119,12 +119,12 @@ const OWN_DELIVERY: Record<string, string> = {
   "bots/shared/payment-outbox.ts": "только проверка, что получатели есть",
   "bots/shared/wb-ai-cards.ts": "карточка ИИ с ответом клиенту",
   "bots/shared/wb-delivery-admin-notify.ts": "живая карточка DBS и переписка из чата WB",
-  "bots/tg/codes-shop.ts": "суточная сводка",
   "bots/tg/handlers.ts": "скриншот к обращению",
   "bots/tg/notice-stats-report.ts": "недельный отчёт об уведах",
   "bots/tg/pa-ai.ts": "карточка «передал вам» с правкой на месте",
   "bots/tg/watch-list.ts": "закреплённый список",
   "bots/tg/wb-morning-digest.ts": "утренняя сводка",
+  "bots/tg/worker-jobs.ts": "суточная сводка «Ленты»",
   "src/lib/codes/admin-notify.ts": "коды: повтор простым текстом, если Telegram не принял",
   "src/lib/partner-buyout-notify.ts": "сводка партнёра",
 };

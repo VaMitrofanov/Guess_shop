@@ -7,6 +7,7 @@ import { getOrderMatchReason } from "@/lib/twa-search-match";
 import { dbsOrdersForDeliveryCode, gateCodesForWbOrderNumber } from "@/lib/wb-order-number-search";
 import { WB_FUNNEL_LABEL } from "@/lib/wb-delivery-labels";
 import { wbFunnelStep } from "../../../../../bots/shared/wb-delivery-policy";
+import { http } from "../../../../../bots/shared/http";
 
 interface RobloxProductInfo {
   Name?: string;
@@ -23,8 +24,8 @@ function gamepassId(value: string): string | null {
 async function lookupGamepass(id: string) {
   for (const host of ["apis.roblox.com", "apis.roproxy.com"]) {
     try {
-      const response = await fetch(`https://${host}/game-passes/v1/game-passes/${id}/product-info`, {
-        signal: AbortSignal.timeout(6_000),
+      const response = await http(`https://${host}/game-passes/v1/game-passes/${id}/product-info`, {
+        timeoutMs: 6_000,
       });
       if (!response.ok) continue;
       const item = await response.json() as RobloxProductInfo;

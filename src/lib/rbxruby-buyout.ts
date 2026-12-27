@@ -35,6 +35,7 @@ import {
   rbxrubyOrderInfo,
   rbxrubyReserveUsd,
 } from "@/lib/rbxruby";
+import { http } from "../../bots/shared/http";
 
 /**
  * Автовыкуп через RBXRUBY (28.11.2026).
@@ -419,7 +420,7 @@ export async function rootPlaceOf(universeId: string): Promise<number | null> {
   //    `orders/gamepass/passes` видит пассы приватного плейса. До этого здесь был отказ
   //    «правда закрыта — RBXRUBY не купит» — догадка 29.11, не проверенная на данных.
   try {
-    const res = await fetch(`https://develop.roblox.com/v1/universes/${encodeURIComponent(universeId)}`, { signal: AbortSignal.timeout(8000), cache: "no-store" });
+    const res = await http(`https://develop.roblox.com/v1/universes/${encodeURIComponent(universeId)}`, { timeoutMs: 8000, cache: "no-store" });
     if (res.ok) {
       const u = (await res.json()) as { rootPlaceId?: number };
       if (u.rootPlaceId) return Number(u.rootPlaceId);
@@ -429,7 +430,7 @@ export async function rootPlaceOf(universeId: string): Promise<number | null> {
   }
   // 2. Запасной: публичная карточка игры (по скрытым — rootPlaceId 0).
   try {
-    const res = await fetch(`https://games.roblox.com/v1/games?universeIds=${encodeURIComponent(universeId)}`, { signal: AbortSignal.timeout(8000), cache: "no-store" });
+    const res = await http(`https://games.roblox.com/v1/games?universeIds=${encodeURIComponent(universeId)}`, { timeoutMs: 8000, cache: "no-store" });
     if (!res.ok) return null;
     const d = (await res.json()) as { data?: Array<{ rootPlaceId?: number }> };
     return d.data?.[0]?.rootPlaceId || null;

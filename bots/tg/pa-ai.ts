@@ -42,6 +42,7 @@ import { supportAiCallsToday } from "./support-ai-direct";
 import { managerWroteAt } from "./manager-on-line";
 import { paChatTranscript, paSendAsAccount, reactPaMessage } from "./pa-desk-worker";
 import { CREDENTIALS_MASK, OPERATOR_MARK, looksLikeCredentials } from "../shared/pa-desk";
+import { http } from "../shared/http";
 
 export type PaAiMode = "on" | "dry" | "off";
 const STREAM = "pa-support";
@@ -214,7 +215,7 @@ export interface PaIncoming {
 async function loadPhoto(bot: Telegraf, fileId: string) {
   try {
     const link = await bot.telegram.getFileLink(fileId);
-    const res = await fetch(link.toString(), { signal: AbortSignal.timeout(15_000) });
+    const res = await http(link.toString(), { timeoutMs: 15_000 });
     if (!res.ok) return undefined;
     const buf = Buffer.from(await res.arrayBuffer());
     if (buf.length > 4_500_000) return undefined;

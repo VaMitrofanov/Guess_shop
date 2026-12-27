@@ -13,6 +13,8 @@
  * инструкции V2 и боевого прогона. См. docs/roblox-gamepass-autocreate.md.
  */
 
+import { http } from "../../bots/shared/http";
+
 const CREATE_TIMEOUT_MS = 45_000;
 
 interface CreateGamePassViaBridgeParams {
@@ -72,7 +74,7 @@ export async function createGamePassViaBridge(
   }
   const key = process.env.VALIDATOR_KEY?.trim();
   try {
-    const res = await fetch(`${base.replace(/\/+$/, "")}/create-gamepass`, {
+    const res = await http(`${base.replace(/\/+$/, "")}/create-gamepass`, {
       method: "POST",
       cache: "no-store",
       headers: {
@@ -81,7 +83,7 @@ export async function createGamePassViaBridge(
         ...(key ? { "x-validator-key": key } : {}),
       },
       body: JSON.stringify(params),
-      signal: AbortSignal.timeout(CREATE_TIMEOUT_MS),
+      timeoutMs: CREATE_TIMEOUT_MS,
     });
     if (res.status === 401) {
       return { ok: false, error: "bridge_unauthorized", detail: "VALIDATOR_KEY расходится с мостом" };
@@ -138,7 +140,7 @@ export async function verifyGamePassKeyViaBridge(params: {
   }
   const key = process.env.VALIDATOR_KEY?.trim();
   try {
-    const res = await fetch(`${base.replace(/\/+$/, "")}/verify-gamepass-key`, {
+    const res = await http(`${base.replace(/\/+$/, "")}/verify-gamepass-key`, {
       method: "POST",
       cache: "no-store",
       headers: {
@@ -147,7 +149,7 @@ export async function verifyGamePassKeyViaBridge(params: {
         ...(key ? { "x-validator-key": key } : {}),
       },
       body: JSON.stringify(params),
-      signal: AbortSignal.timeout(CREATE_TIMEOUT_MS),
+      timeoutMs: CREATE_TIMEOUT_MS,
     });
     if (res.status === 401) {
       return { ok: false, error: "bridge_unauthorized", detail: "VALIDATOR_KEY расходится с мостом" };

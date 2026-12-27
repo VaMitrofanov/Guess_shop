@@ -1,35 +1,27 @@
-import { queueAdminDigest } from "../shared/admin-digest";
 /**
- * Periodic background jobs for the Telegram bot.
- * Called from bot.ts after bot.launch().
+ * Напоминания покупателям и сторожа очереди: бонус за отзыв, «создайте пасс»,
+ * цена принятого пасса, брошенные пачки выкупа. Здесь только сами проходы —
+ * расписание и замки в `worker-jobs.ts`.
  */
 
+import { queueAdminDigest } from "../shared/admin-digest";
 import { reminderHelp } from "../shared/support-autonomy";
 import { Markup, type Telegraf } from "telegraf";
 import { db } from "../shared/db";
-import { CB, notifyUserHurdle } from "../shared/admin";
+import { CB } from "../shared/admin";
 import { sendAdminNotice } from "../shared/admin-notice";
-import { checkCodeStock } from "../shared/code-stock-alert";
-import { sweepSilentIntakes, type IntakeSweepDb } from "../shared/support-intake";
 import { escapeHtml, tgDeliveryOutcome, tgSend, vkSend, stripHtml } from "../shared/notify";
 import { REVIEW_BONUS_AMOUNT, REVIEW_BONUS_EXPIRY_DAYS } from "../shared/review-eligibility";
-import { startAutoWorkers } from "./auto-workers";
-import { startPaymentOutboxWorker } from "../shared/payment-outbox";
-import { expireReviewBonus, sweepStaleWebOrders } from "../shared/order-benefits";
-import { sweepOrderCards } from "../shared/order-card-live";
-import { NOT_HELD, sweepPendingHolds } from "../shared/order-hold";
-import { runRetention } from "../shared/retention";
-import { startWbDeliveryWorker } from "../shared/wb-delivery-sync";
+import { expireReviewBonus } from "../shared/order-benefits";
+import { NOT_HELD } from "../shared/order-hold";
 import { getGamepassDetails } from "../shared/roblox";
 import { expectedGamepassPrice } from "../shared/gamepass-plan";
 import { orderRef, passRef } from "../shared/notify-format";
 import { priceWatchFlagged, priceWatchTargets, type PriceWatchPart } from "../shared/queued-price-watch";
 import { healPassByKey, passBrokenText, type HealOutcome } from "../shared/pass-self-heal";
 import { notifyBuyerViaWbChat, wbChatGamepassNudgeMessage } from "../shared/wb-chat-notify";
-import { vkDialogLink } from "../shared/vk-links";
-import { sweepRefusedMoves, type RefusedAlertDb } from "../shared/order-status-refused";
 import { isBuyerQuietHourMsk } from "../shared/quiet-hours";
-import { AWAITING_CRON_EVERY_H, AWAITING_MAX_AGE_DAYS, AWAITING_SCHEDULE, dueReminderFilters } from "../shared/buyer-reminders";
+import { AWAITING_MAX_AGE_DAYS, AWAITING_SCHEDULE, dueReminderFilters } from "../shared/buyer-reminders";
 
 // Одно место правды о бонусе — review-eligibility.ts (Ф3, 2026-07-12).
 const BONUS_AMOUNT = REVIEW_BONUS_AMOUNT;
@@ -42,8 +34,10 @@ const REMINDER_SCHEDULE: Array<{ level: number; dayThreshold: number }> = [
   { level: 4, dayThreshold: 27 },
 ];
 
-async function processReviewReminders(bot: Telegraf): Promise<void> {
+export async function processReviewReminders(bot: Telegraf): Promise<string | null> {
   const now = Date.now();
+  let expired = 0;
+  let reminded = 0;
 
   const users = await db.user.findMany({
     where: { reviewBonusGrantedAt: { not: null } },
@@ -65,6 +59,7 @@ async function processReviewReminders(bot: Telegraf): Promise<void> {
     if (daysSince >= EXPIRY_DAYS) {
       // Уже потратил — сгорать нечему, и писать «бонус сгорел» незачем.
       if (await expireReviewBonus(user.id, user.reviewBonusGrantedAt!, BONUS_AMOUNT) === 0) continue;
+      expired += 1;
 
       const expiredMsg =
         `⏰ <b>Срок бонуса истёк.</b>\n\n` +
@@ -111,6 +106,7 @@ async function processReviewReminders(bot: Telegraf): Promise<void> {
       where: { id: user.id },
       data:  { reviewReminderLevel: newLevel },
     });
+    reminded += 1;
 
     if (user.tgId) {
       try {
@@ -123,6 +119,7 @@ async function processReviewReminders(bot: Telegraf): Promise<void> {
       await vkSend(user.vkId, stripHtml(msg) + "\nНапишите «Начать» — покажу меню с кнопкой «💎 Купить напрямую».");
     }
   }
+  return expired || reminded ? `напомнили о бонусе ${reminded}, сгорело ${expired}` : null;
 }
 
 function daysWord(n: number): string {
@@ -228,30 +225,34 @@ const REMINDER_MSG_EVENT = "REMINDER_MSG";
  * висят «создай геймпасс». Заказ ушёл из AWAITING_GAMEPASS — удаляем их.
  * Telegram даёт удалять только 48 ч, старше — просто помечаем, что разобрали.
  */
-async function cleanupStaleReminders(bot: Telegraf): Promise<void> {
+export async function cleanupStaleReminders(bot: Telegraf): Promise<string | null> {
   const since = new Date(Date.now() - 48 * 3600_000);
   const orders = await db.wbOrder.findMany({
     where: { remindersSent: { gt: 0 }, status: { not: "AWAITING_GAMEPASS" }, updatedAt: { gte: since } },
     select: { id: true },
     take: 100,
   });
-  if (!orders.length) return;
+  if (!orders.length) return null;
   const events = await db.orderEvent.findMany({
     where: { orderId: { in: orders.map((o) => o.id) }, type: REMINDER_MSG_EVENT, createdAt: { gte: since } },
     select: { id: true, payload: true },
   });
+  let cleaned = 0;
   for (const e of events) {
     const p = (e.payload ?? {}) as { chatId?: string; messageId?: number; cleaned?: boolean };
     if (p.cleaned || !p.chatId || !p.messageId) continue;
     await bot.telegram.deleteMessage(p.chatId, p.messageId).catch(() => undefined);
     await db.orderEvent.update({ where: { id: e.id }, data: { payload: { ...p, cleaned: true } } }).catch(() => undefined);
+    cleaned += 1;
   }
+  return cleaned ? `убрано напоминаний ${cleaned}` : null;
 }
 
 // 🌙 Тихие часы — `bots/shared/quiet-hours.ts`.
-async function processAwaitingReminders(bot: Telegraf): Promise<void> {
+export async function processAwaitingReminders(bot: Telegraf): Promise<string | null> {
   const now = Date.now();
-  if (isBuyerQuietHourMsk(now)) return;
+  if (isBuyerQuietHourMsk(now)) return null;
+  let sent = 0;
 
   const orders = await db.wbOrder.findMany({
     where: {
@@ -369,8 +370,9 @@ async function processAwaitingReminders(bot: Telegraf): Promise<void> {
         where: { id: order.id, remindersSent: newLevel },
         data: { remindersSent: order.remindersSent },
       }).catch(() => {});
-    }
+    } else sent += 1;
   }
+  return sent ? `напомнили про пасс ${sent}` : null;
 }
 
 /* ── Robux unlock pushes — СНЯТЫ 23.10.2026 ─────────────────────────────────
@@ -393,7 +395,7 @@ const STALE_BATCH_MIN = 15;
 
 interface SweptBatchItem { orderId: string; nick: string; wbCode: string; gross: number; ok: boolean; reason?: string }
 
-async function sweepStalePurchaseBatches(): Promise<void> {
+export async function sweepStalePurchaseBatches(): Promise<string | null> {
   const cutoff = new Date(Date.now() - STALE_BATCH_MIN * 60_000);
   const stale = await db.purchaseBatch.findMany({
     where: { finishedAt: null, startedAt: { lt: cutoff } },
@@ -423,8 +425,8 @@ async function sweepStalePurchaseBatches(): Promise<void> {
         lines.length > 0 ? `<blockquote expandable>${lines.join("\n")}</blockquote>` : "Покупки записаться не успели: TWA закрыли раньше",
       ],
     }, { topic: "buyout" });
-    console.log(`[BatchSweeper] финализирован осиротевший батч ${batch.id}: ok=${okCount} fail=${failCount}`);
   }
+  return stale.length ? `закрыто брошенных пачек ${stale.length}` : null;
 }
 
 /**
@@ -443,20 +445,9 @@ async function sweepStalePurchaseBatches(): Promise<void> {
  * С чем сверять цену — решает `queued-price-watch.ts`: у разбитого заказа
  * эталон это номинал ЧАСТИ, а не заказа.
  */
-/** Прогон сторожа идёт до минуты на заказ, если чиним пасс (паузы проверки) — без наложений. */
-let priceWatchRunning = false;
-
-async function watchQueuedGamepassPrices(): Promise<void> {
-  if (priceWatchRunning) return;
-  priceWatchRunning = true;
-  try {
-    await watchQueuedGamepassPricesOnce();
-  } finally {
-    priceWatchRunning = false;
-  }
-}
-
-async function watchQueuedGamepassPricesOnce(): Promise<void> {
+export async function watchQueuedGamepassPrices(signal?: AbortSignal): Promise<string | null> {
+  let healed = 0;
+  let broken = 0;
   const orders = await db.wbOrder.findMany({
     where: {
       isTest: false,
@@ -484,6 +475,8 @@ async function watchQueuedGamepassPricesOnce(): Promise<void> {
     splitGamepasses: PriceWatchPart[];
   };
   for (const order of orders as Watched[]) {
+    // Починка пасса занимает до минуты на заказ: останавливают — остаток возьмёт следующий проход.
+    if (signal?.aborted) break;
     let note = order.adminNote ?? "";
     // Всё проверили и всё в порядке — повод для «12 часов, всё в порядке».
     // Проверять нечего (все части уже выкуплены) — тоже не повод: пасса «на месте» нет.
@@ -512,6 +505,7 @@ async function watchQueuedGamepassPricesOnce(): Promise<void> {
         orderId: order.id, userId: order.userId, nick: order.robloxUsername, gamepassId: target.gamepassId, price: expected,
       }).catch(() => "failed" as const);
       if (heal === "healed") {
+        healed += 1;
         const healedLine = `[ПАСС-ПОЧИНЕН ${stamp}] пасс ${target.gamepassId}${scope}: ${kind === "off_sale" ? "снова в продаже" : `цена ${pass.price} → ${expected} R$`} — ключом клиента, сами`;
         note = (note ? `${note}\n${healedLine}` : healedLine).slice(-2000);
         await db.wbOrder.update({ where: { id: order.id }, data: { adminNote: note } }).catch(() => {});
@@ -521,6 +515,7 @@ async function watchQueuedGamepassPricesOnce(): Promise<void> {
         continue;
       }
 
+      broken += 1;
       const line = !pass.isActive
         ? `[ПАСС-СНЯТ ${stamp}] пасс ${target.gamepassId}${scope} снят с продажи после приёма заказа`
         : `[ЦЕНА-ИЗМЕНИЛАСЬ ${stamp}] пасс ${target.gamepassId}${scope}: ${pass.price} R$ вместо ${expected} R$ — выкупать нельзя`;
@@ -561,6 +556,7 @@ async function watchQueuedGamepassPricesOnce(): Promise<void> {
       await reassureOnce(order);
     }
   }
+  return healed || broken ? `починено пассов ${healed}, сломанных ${broken}` : null;
 }
 
 /** «Заказ в работе, всё в порядке» — ровно один раз на заказ. */
@@ -587,192 +583,4 @@ async function notifyOrderBuyer(user: { tgId: string | null; vkId: string | null
   }
   if (user?.vkId) return Boolean(await vkSend(user.vkId, stripHtml(html)).catch(() => false));
   return false;
-}
-
-export function startReviewReminderCron(bot: Telegraf): void {
-  // Run once shortly after startup, then every hour
-  setTimeout(() => {
-    processReviewReminders(bot).catch(err =>
-      console.error("[ReviewReminder] error:", err)
-    );
-  }, 30_000); // 30 s after boot
-
-  setInterval(() => {
-    processReviewReminders(bot).catch(err =>
-      console.error("[ReviewReminder] error:", err)
-    );
-  }, 60 * 60 * 1000); // every 1 hour
-
-  // WB stock alert — check every 30 minutes
-  setTimeout(() => {
-    checkCodeStock(db as never).catch(err =>
-      console.error("[StockAlert] error:", err)
-    );
-  }, 60_000); // 1 min after boot
-
-  setInterval(() => {
-    checkCodeStock(db as never).catch(err =>
-      console.error("[StockAlert] error:", err)
-    );
-  }, 30 * 60 * 1000); // every 30 min
-
-  // AWAITING_GAMEPASS reminders — check every 2 hours
-  setTimeout(() => {
-    processAwaitingReminders(bot).catch(err =>
-      console.error("[AwaitingReminder] error:", err)
-    );
-  }, 45_000); // 45 s after boot
-
-  setInterval(() => {
-    processAwaitingReminders(bot).catch(err =>
-      console.error("[AwaitingReminder] error:", err)
-    );
-  }, AWAITING_CRON_EVERY_H * 60 * 60 * 1000); // every 2 hours — расписание и карточка считают от этого
-
-  // 🧹 Убрать напоминания «создай пасс» у заказов, которые ушли дальше — раз в 15 минут.
-  setInterval(() => {
-    cleanupStaleReminders(bot).catch(err => console.error("[ReminderCleanup] error:", err));
-  }, 15 * 60 * 1000);
-
-  // Сторож цены принятого пасса — каждые 15 минут
-  setTimeout(() => {
-    watchQueuedGamepassPrices().catch(err =>
-      console.error("[GpPriceWatch] error:", err)
-    );
-  }, 120_000); // 2 мин после старта
-
-  setInterval(() => {
-    watchQueuedGamepassPrices().catch(err =>
-      console.error("[GpPriceWatch] error:", err)
-    );
-  }, 15 * 60 * 1000);
-
-  // Stale purchase-batch sweeper — every 10 min
-  setTimeout(() => {
-    sweepStalePurchaseBatches().catch(err =>
-      console.error("[BatchSweeper] error:", err)
-    );
-  }, 90_000); // 1.5 min after boot
-
-  setInterval(() => {
-    sweepStalePurchaseBatches().catch(err =>
-      console.error("[BatchSweeper] error:", err)
-    );
-  }, 10 * 60 * 1000); // every 10 min
-
-  // Брошенные web-заказы: GetState → при необходимости Cancel → только затем
-  // авто-отмена и возврат bonus/discount. Каждые 15 минут.
-  const runStaleSweep = () =>
-    sweepStaleWebOrders()
-      .then(({ scanned, swept, reverted, reconciled, manual, deferred }) => {
-        if (scanned > 0) {
-          console.log(
-            `[StaleWebOrders] проверено ${scanned}, закрыто ${swept}, ` +
-            `компенсировано ${reverted}, оплачено ${reconciled}, ` +
-            `ручная сверка ${manual}, отложено ${deferred}`,
-          );
-        }
-      })
-      .catch((err) => console.error("[StaleWebOrders] error:", err));
-
-  setTimeout(runStaleSweep, 100_000); // ~1.7 мин после старта
-  setInterval(runStaleSweep, 15 * 60 * 1000);
-
-  // U12: ретенция служебных данных — раз в сутки.
-  const runRetentionJob = () =>
-    runRetention()
-      .then((r) => {
-        console.log(
-          `[Retention] котировок удалено ${r.priceQuotesDeleted}, ` +
-          `email-токенов ${r.emailTokensDeleted}, ` +
-          `OrderEvent старше 18 мес: ${r.orderEventsOverdue} (решение владельца)`,
-        );
-      })
-      .catch((err) => console.error("[Retention] error:", err));
-
-  setTimeout(runRetentionJob, 120_000); // 2 мин после старта
-  setInterval(runRetentionJob, 24 * 60 * 60 * 1000);
-
-  // ❄️ Заморозка, поставленная на КОД до создания заказа (случай 84CR7UZ),
-  // садится на заказ, как только бот его создаст. Свип покрывает все 11 мест,
-  // где рождается WbOrder, не трогая ни одно из них. Безопасность траты он не
-  // обеспечивает — её держит assertOrderNotHeld прямо в путях выкупа; свип
-  // отвечает за то, чтобы заказ ВЫГЛЯДЕЛ замороженным в ленте.
-  const runHoldSweep = () =>
-    sweepPendingHolds(db)
-      .then((applied) => {
-        if (applied > 0) console.log(`[OrderHold] заморозка применена к ${applied} новым заказам`);
-      })
-      .catch((err) => console.error("[OrderHold] error:", err));
-
-  setTimeout(runHoldSweep, 20_000); // 20 с после старта
-  setInterval(runHoldSweep, 60 * 1000); // каждую минуту
-
-  // 🔄 Карточки «ждёт выкупа» идут за заказом: выкуплен, заморожен, куплено 1 из 2.
-  let cardSweepRunning = false;
-  const runCardSweep = () => {
-    if (cardSweepRunning) return;
-    cardSweepRunning = true;
-    sweepOrderCards(db)
-      .then((edited) => { if (edited > 0) console.log(`[OrderCards] поправлено карточек: ${edited}`); })
-      .catch((err) => console.error("[OrderCards] error:", err))
-      .finally(() => { cardSweepRunning = false; });
-  };
-  setTimeout(runCardSweep, 40_000);
-  setInterval(runCardSweep, 60 * 1000); // каждую минуту
-
-  /* 💬 Нажал «Поддержка» и ничего не написал (решение владельца О2).
-     Полного алерта нет — мисклик не поднимает тревогу. Через 10 минут админам
-     уходит тихий одностроч «клиент застрял», один раз за ожидание; ожидание
-     старше двух часов свип снимает, чтобы описание не прилетело «из ниоткуда».
-     Свип один на оба бота: база общая, а уведомления и так идут в Telegram. */
-  const runIntakeSweep = () =>
-    sweepSilentIntakes(db as unknown as IntakeSweepDb)
-      .then(async (silent) => {
-        for (const { who, ctx } of silent) {
-          await notifyUserHurdle({
-            platform: ctx.platform,
-            userDisplay: who.tgId ? `tg:${who.tgId}` : who.vkId ? vkDialogLink(who.vkId, `VK ${who.vkId}`) : "—",
-            tgId: who.tgId ?? undefined,
-            vkId: who.vkId ?? undefined,
-            contextKey: ctx.contextKey,
-            wbCode: ctx.wbCode,
-            denomination: ctx.denomination,
-          }).catch(() => {});
-        }
-        if (silent.length > 0) console.log(`[SupportIntake] нажали и молчат: ${silent.length}`);
-      })
-      .catch((err) => console.error("[SupportIntake] error:", err));
-
-  setTimeout(runIntakeSweep, 45_000);
-  setInterval(runIntakeSweep, 2 * 60 * 1000); // каждые 2 минуты
-
-  /* 🚫 Строгий режим статусов (с 21.12.2026, `order-status-strict.ts`): отказ
-     пишет любой процесс в журнал заказа, админам шлёт этот крон — в «Сделать». */
-  const runRefusedSweep = () =>
-    sweepRefusedMoves(db as unknown as RefusedAlertDb, sendAdminNotice)
-      .then((sent) => {
-        if (sent > 0) console.log(`[OrderStrict] отказов отправлено: ${sent}`);
-      })
-      .catch((err) => console.error("[OrderStrict] error:", err));
-
-  setTimeout(runRefusedSweep, 75_000);
-  setInterval(runRefusedSweep, 2 * 60 * 1000); // каждые 2 минуты
-
-  // Auto-buyout (+1) + GP-watcher (+3) — both kill-switched OFF by default.
-  startAutoWorkers(bot);
-  startPaymentOutboxWorker(bot);
-  const wbDbsStarted = startWbDeliveryWorker(db);
-
-  console.log("[ReviewReminder] Cron started ✅");
-  console.log("[StockAlert] Cron started ✅");
-  console.log("[AwaitingReminder] Cron started ✅");
-  console.log("[UnlockPush] Cron started ✅");
-  console.log("[StaleWebOrders] Cron started ✅");
-  console.log("[Retention] Cron started ✅");
-  console.log("[OrderHold] Cron started ✅");
-  console.log("[OrderCards] Cron started ✅");
-  console.log("[SupportIntake] Cron started ✅");
-  console.log("[OrderStrict] Cron started ✅");
-  console.log(`[WbDbsSync] Worker ${wbDbsStarted ? "started ✅" : "disabled"}`);
 }

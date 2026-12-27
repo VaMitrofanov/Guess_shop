@@ -15,12 +15,15 @@
    устарел». Ждёт дольше 30 дней — тоже алерт.
 
    Проходов два (25.12.2026):
-   • `runParkedKeySweep`, раз в час — все отложенные ключи, пробуем создать;
+   • `runParkedKeySweep`, раз в час — все отложенные ключи, пробуем создать.
+     Чем дольше ключ лежит негодным, тем реже (`parkedPause`, 27.12.2026):
+     сутки — раз в час, до трёх дней — раз в 6 часов, дальше — раз в сутки;
    • `runFreshKeyWatch`, раз в минуту — ключи, которым не хватило прав за
      последние сутки. Права правят тому же ключу, поэтому спрашиваем у Roblox
      только список прав: на месте оба — создаём сразу, поправили не то — один
      раз говорим, чего ещё не хватает. Бот обещает это в отказе: «или просто
-     подождите пару минут: увидим сами и напишем».
+     подождите пару минут: увидим сами и напишем». Через час после отказа —
+     раз в 5 минут: человек уже ушёл.
 
    Ключ не логируется и не попадает ни в одно сообщение.
    ───────────────────────────────────────────────────────────────────────── */
@@ -51,7 +54,16 @@ function appendNote(note: string | null | undefined, line: string): string {
 export const PARKED_PREFIX = "parked:";
 export const STALE_PREFIX = "stale:";
 export const PARKED_GAVE_UP = "parked_expired";
-export const PARKED_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+export const PARKED_MAX_AGE_MS = 30 * 24 * HOUR_MS;
+
+/** Через сколько пробовать отложенный ключ снова. Прислали ключ заново — счёт с начала. */
+export function parkedPause(ageMs: number): number {
+  if (ageMs < 24 * HOUR_MS) return HOUR_MS;
+  return ageMs < 72 * HOUR_MS ? 6 * HOUR_MS : 24 * HOUR_MS;
+}
+/** Проход идёт раз в час и на минуты плавает: ключ, которому «пора через 5 минут», берём сейчас. */
+const PAUSE_SLACK_MS = 5 * 60_000;
 
 /**
  * Отказы, после которых ключ ждать бессмысленно: Roblox его не знает, он
@@ -289,11 +301,12 @@ interface ParkedRow {
   lastUsedAt: Date | string | null;
   lastResult: string | null;
   scopes?: string[];
+  retriedAt?: Date | string | null;
   user: { tgId: string | null; vkId: string | null } | null;
 }
 
 const ROW_SELECT = {
-  id: true, robloxUsername: true, encryptedValue: true, userId: true, lastUsedAt: true, lastResult: true, scopes: true,
+  id: true, robloxUsername: true, encryptedValue: true, userId: true, lastUsedAt: true, lastResult: true, scopes: true, retriedAt: true,
   user: { select: { tgId: true, vkId: true } },
 } as const;
 
@@ -357,7 +370,7 @@ async function applyRow(
 }
 
 /** Один проход по всем отложенным ключам, свежие — первыми. */
-export async function runParkedKeySweep(db: Db, deps: ParkedSweepDeps): Promise<ParkedSweepResult> {
+export async function runParkedKeySweep(db: Db, deps: ParkedSweepDeps, signal?: AbortSignal): Promise<ParkedSweepResult> {
   const now = deps.now?.() ?? new Date();
   const result: ParkedSweepResult = { checked: 0, applied: 0, stale: 0, expired: 0 };
   const rows: ParkedRow[] = await db.robloxApiKey.findMany({
@@ -367,17 +380,22 @@ export async function runParkedKeySweep(db: Db, deps: ParkedSweepDeps): Promise<
   });
 
   for (const row of rows) {
+    if (signal?.aborted) break;
     result.checked += 1;
     const parkedAt = row.lastUsedAt ? new Date(row.lastUsedAt) : now;
-    if (now.getTime() - parkedAt.getTime() > PARKED_MAX_AGE_MS) {
+    const age = now.getTime() - parkedAt.getTime();
+    if (age > PARKED_MAX_AGE_MS) {
       await db.robloxApiKey.update({ where: { id: row.id }, data: keyResultData(PARKED_GAVE_UP) });
       await deps.alertAdmins(...keyExpiredNotice({ nick: row.robloxUsername, error: String(row.lastResult).slice(PARKED_PREFIX.length) })).catch(() => {});
       result.expired += 1;
       continue;
     }
+    const tried = row.retriedAt ? new Date(row.retriedAt) : null;
+    if (tried && tried > parkedAt && now.getTime() - tried.getTime() < parkedPause(age) - PAUSE_SLACK_MS) continue;
     const order = await orderForRow(db, row);
     const key = order && keyOfRow(row);
     if (!key) continue;
+    await db.robloxApiKey.update({ where: { id: row.id }, data: { retriedAt: now } });
     const head = /no_universe|games_hidden/.test(String(row.lastResult)) ? "Игра появилась" : "Ключ сработал";
     const applied = await applyRow(db, deps, { row, order, key, now, head });
     if (applied.kind === "applied") result.applied += 1;
@@ -395,7 +413,11 @@ const gameFault = (lastResult: string | null): string | null =>
 /** Отказы, которые лечатся правкой прав у того же ключа. */
 const SCOPE_WAITS = ["no_universe", "games_hidden", "scope_wrong_universe", "bad_scope", "bad_scope_write"].map((code) => `${PARKED_PREFIX}${code}`);
 /** Дольше человек ключ обычно не правит; остальное подберёт часовой проход. */
-export const FRESH_KEY_MS = 24 * 60 * 60 * 1000;
+export const FRESH_KEY_MS = 24 * HOUR_MS;
+/** Первый час после отказа — раз в минуту, дальше — раз в 5 минут. */
+const FRESH_SLOW_MS = 5 * 60_000;
+/** Когда ключ спрашивали в последний раз: только этот процесс, после рестарта — сразу. */
+const freshAskedAt = new Map<string, number>();
 
 export interface FreshKeyDeps extends ParkedSweepDeps {
   /** Клиента сейчас ведёт менеджер — о ключе с ним не спорим (`key-quiet.ts`). */
@@ -427,7 +449,13 @@ export async function runFreshKeyWatch(db: Db, deps: FreshKeyDeps): Promise<Fres
     orderBy: { lastUsedAt: "desc" },
   });
 
+  const live = new Set(rows.map((row) => row.id));
+  for (const id of freshAskedAt.keys()) if (!live.has(id)) freshAskedAt.delete(id);
   for (const row of rows) {
+    const at = now.getTime();
+    const quiet = at - (row.lastUsedAt ? new Date(row.lastUsedAt).getTime() : at) > HOUR_MS;
+    if (quiet && at - (freshAskedAt.get(row.id) ?? 0) < FRESH_SLOW_MS) continue;
+    freshAskedAt.set(row.id, at);
     const known = row.scopes ?? [];
     const order = await orderForRow(db, row);
     const key = order && keyOfRow(row);

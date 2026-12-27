@@ -114,7 +114,7 @@ function eventLine(type: string, payload: Record<string, unknown>): string {
 }
 
 /** Раз в 5 минут: новые события по каждому заказу под наблюдением + живой список. */
-async function sweep(bot: Telegraf): Promise<void> {
+export async function sweepWatchList(bot: Telegraf): Promise<void> {
   const targets = await adminTargets("watch", { loud: true });
   const group = targets.find((t) => t.key.includes("#"));
   if (!group) return;
@@ -168,7 +168,7 @@ export function registerWatchList(bot: Telegraf): void {
     const actor = ctx.from.username ? `@${ctx.from.username}` : String(ctx.from.id);
     const result = await setWatch(code, true, rest.join(" ").trim() || null, actor);
     await ctx.reply(result === "no_order" ? `Заказа ${code} нет.` : `👁 ${code} под наблюдением — всё по нему пойдёт в тему «${await adminTopicName("watch")}».`);
-    void sweep(bot).catch(() => undefined);
+    void sweepWatchList(bot).catch(() => undefined);
   });
   bot.command("unwatch", async (ctx) => {
     if (!isAdmin(ctx.from?.id)) return;
@@ -176,14 +176,10 @@ export function registerWatchList(bot: Telegraf): void {
     const actor = ctx.from.username ? `@${ctx.from.username}` : String(ctx.from.id);
     const result = await setWatch(code, false, null, actor);
     await ctx.reply(result === "ok" ? `Снято: ${code} больше не под наблюдением.` : result === "no_order" ? `Заказа ${code} нет.` : `${code} и так не под наблюдением.`);
-    void sweep(bot).catch(() => undefined);
+    void sweepWatchList(bot).catch(() => undefined);
   });
   bot.command("watchlist", async (ctx) => {
     if (!isAdmin(ctx.from?.id)) return;
     await ctx.reply(rosterText(await watchedOrders(), await adminTopicName("watch")), { parse_mode: "HTML" });
   });
-  if (process.env.NODE_ENV !== "test") {
-    setTimeout(() => { void sweep(bot).catch((e) => console.warn("[watch-list]", (e as Error)?.message)); }, 90_000);
-    setInterval(() => { void sweep(bot).catch((e) => console.warn("[watch-list]", (e as Error)?.message)); }, 5 * 60_000);
-  }
 }

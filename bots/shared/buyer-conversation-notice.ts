@@ -22,11 +22,15 @@
    - ответ админа кнопкой или текстом дописывается строкой «↩️ …» в тот же
      увед (`noteAdminReply`) — вместо отдельного сообщения «✅ В чат WB».
 
-   Состояние в памяти процесса: после рестарта разговор начнётся новым уведом.
+   Состояние — в памяти процесса. Разговор DBS (`shared`) лежит ещё и в базе:
+   сообщения покупателя приносит синк WB в процессе фоновых задач, а ответ
+   админа приходит в бот — это разные процессы (27.12.2026). Заодно такой
+   разговор переживает выкатку.
    ───────────────────────────────────────────────────────────────────────── */
 
 import { formatAdminNotice, mskTime, type NoticeMarker } from "./notify-format";
 import { escapeHtml } from "./notify";
+import { adminRouteDb } from "./admin-route";
 import { countConversation } from "./notice-stats";
 
 /** Сколько тишины считается «тем же заходом» — дописываем без звука. */
@@ -89,7 +93,58 @@ interface Conversation {
   messages: Map<string, { target: ConversationTarget; messageId: number }>;
 }
 
+/** Разговор в базе: всё, кроме функций. */
+export interface ConversationSnapshot extends Omit<ConversationView, "status" | "marker" | "order"> {
+  status: string[] | null;
+  marker: NoticeMarker | null;
+  order: string | null;
+  lastAt: number;
+  targets: ConversationTarget[];
+  messages: Array<{ target: ConversationTarget; messageId: number }>;
+}
+
+type ConversationDb = {
+  wbSyncCursor: {
+    findUnique(args: { where: { stream: string }; select: { metadata: true } }): Promise<{ metadata: unknown } | null>;
+    upsert(args: { where: { stream: string }; create: { stream: string; metadata: never }; update: { metadata: never } }): Promise<unknown>;
+    deleteMany(args: { where: { stream: string } }): Promise<unknown>;
+  };
+};
+
+/** Строки `WbSyncCursor` с общими разговорами; старше суток убирает `retention.ts`. */
+export const CONVERSATION_STREAM = "conversation:";
+
 const open = new Map<string, Conversation>();
+/** База процесса; в тестах её нет — разговоры живут в памяти. */
+const sharedDb = (shared: boolean) => (shared ? (adminRouteDb() as ConversationDb | null) : null);
+
+async function find(key: string, shared: boolean, io: ConversationIo | null, now: number): Promise<Conversation | undefined> {
+  const db = sharedDb(shared);
+  if (!db || !io) return open.get(key);
+  // Разговор мог дописать другой процесс — читаем каждый раз.
+  const row = await db.wbSyncCursor.findUnique({ where: { stream: CONVERSATION_STREAM + key }, select: { metadata: true } }).catch(() => null);
+  const saved = row?.metadata as ConversationSnapshot | null | undefined;
+  if (!saved || !Array.isArray(saved.messages) || now - saved.lastAt > CONVERSATION_KEEP_MS) return undefined;
+  return { ...saved, render: renderConversation, io, messages: new Map(saved.messages.map((m) => [m.target.key, m])) };
+}
+
+const snapshot = (c: Conversation): ConversationSnapshot => ({
+  status: c.status, marker: c.marker, order: c.order, head: c.head, who: c.who, lines: c.lines, total: c.total,
+  lastAt: c.lastAt, answered: c.answered, targets: c.targets, messages: [...c.messages.values()],
+});
+
+async function keep(key: string, shared: boolean, c: Conversation | null): Promise<void> {
+  const db = sharedDb(shared);
+  if (!db) {
+    if (c) open.set(key, c);
+    else open.delete(key);
+    return;
+  }
+  const stream = CONVERSATION_STREAM + key;
+  const save = (metadata: never) => db.wbSyncCursor.upsert({ where: { stream }, create: { stream, metadata }, update: { metadata } });
+  await (c ? save(snapshot(c) as never) : db.wbSyncCursor.deleteMany({ where: { stream } })).catch((err: unknown) => console.warn("[conversation] не записан:", err instanceof Error ? err.message : err));
+}
+
 /** Очередь по заказу: параллельные сообщения не должны открыть два уведа. */
 const queues = new Map<string, Promise<unknown>>();
 
@@ -187,6 +242,8 @@ export function noteBuyerMessage(input: {
   marker?: NoticeMarker | null;
   /** 📦 Строка заказа — заменяет `head` в уведе. */
   order?: string | null;
+  /** Разговор ведут несколько процессов — держать в базе (только со стандартным видом уведа). */
+  shared?: boolean;
 }): Promise<"opened" | "appended" | "resurfaced" | "skipped"> {
   return serial(input.conversationKey, () => noteBuyerMessageNow(input)).then((result) => {
     countConversation(result);
@@ -201,7 +258,8 @@ async function noteBuyerMessageNow(input: Parameters<typeof noteBuyerMessage>[0]
   const clipped = input.text.length > PREVIEW ? `${input.text.slice(0, PREVIEW - 1)}…` : input.text;
   const line = `<i>${mskTime(new Date(now))}</i> ${escapeHtml(clipped)}`;
   const trivial = isTrivialBuyerText(input.text);
-  const current = open.get(input.conversationKey);
+  const shared = Boolean(input.shared);
+  const current = await find(input.conversationKey, shared, input.io, now);
 
   if (current) {
     const sameTargets = current.targets.length === input.targets.length &&
@@ -215,16 +273,24 @@ async function noteBuyerMessageNow(input: Parameters<typeof noteBuyerMessage>[0]
     if (input.marker !== undefined) current.marker = input.marker;
     if (input.order !== undefined) current.order = input.order;
     current.targets = input.targets;
+    // Кнопки в уведе — по этапу заказа: правка несёт свежие, а не те, с которыми увед ушёл.
+    for (const target of input.targets) {
+      const sent = current.messages.get(target.key);
+      if (sent) sent.target = target;
+    }
     current.io = input.io;
     if (input.render) current.render = input.render;
     if (quiet || (trivial && sameTargets)) {
-      if (await editAll(current) > 0) return "appended";
+      if (await editAll(current) > 0) {
+        await keep(input.conversationKey, shared, current);
+        return "appended";
+      }
       // Правку не приняли (увед удалили) — пусть уйдёт новым.
     }
     current.answered = false;
-    if (await sendFresh(current)) return "resurfaced";
-    open.delete(input.conversationKey);
-    return "skipped";
+    const sent = await sendFresh(current);
+    await keep(input.conversationKey, shared, sent ? current : null);
+    return sent ? "resurfaced" : "skipped";
   }
 
   if (trivial && !input.openOnTrivial) return "skipped";
@@ -244,23 +310,25 @@ async function noteBuyerMessageNow(input: Parameters<typeof noteBuyerMessage>[0]
     io: input.io,
     messages: new Map(),
   };
-  if (await sendFresh(conversation)) open.set(input.conversationKey, conversation);
+  if (await sendFresh(conversation)) await keep(input.conversationKey, shared, conversation);
   return "opened";
 }
 
 /**
  * Админ ответил покупателю из Telegram — дописать «↩️ кто: что» в тот же увед.
- * `false` — разговора в памяти нет (рестарт, старый увед): пусть вызывающий
- * подтвердит отправку по-старому, отдельным сообщением.
+ * `false` — такого разговора нет (старый увед): пусть вызывающий подтвердит
+ * отправку по-старому, отдельным сообщением. `io` — у разговора из базы.
  */
-export function noteAdminReply(conversationKey: string, actor: string, what: string, now = Date.now()): Promise<boolean> {
+export function noteAdminReply(conversationKey: string, actor: string, what: string, now = Date.now(), io: ConversationIo | null = null): Promise<boolean> {
   return serial(conversationKey, async () => {
-    const c = open.get(conversationKey);
+    const c = await find(conversationKey, Boolean(io), io, now);
     if (!c) return false;
     const clipped = what.length > PREVIEW ? `${what.slice(0, PREVIEW - 1)}…` : what;
     c.lines = [...c.lines, `↩️ <i>${mskTime(new Date(now))}</i> ${escapeHtml(actor)}: ${escapeHtml(clipped)}`].slice(-MAX_LINES);
     c.answered = true;
-    return (await editAll(c)) > 0;
+    const edited = await editAll(c);
+    await keep(conversationKey, Boolean(io), c);
+    return edited > 0;
   });
 }
 

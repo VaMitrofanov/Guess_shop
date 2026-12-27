@@ -3,6 +3,7 @@ import { CircleCheck, CircleAlert } from "lucide-react";
 import { C } from "../theme";
 import { useEffect, useState, useCallback } from "react";
 import { haptic } from "../haptics";
+import { firstJobs, fmtMs, jobNote, serviceNote, type SystemLists } from "@/lib/system-view";
 
 interface ServiceCheck { name: string; icon: string; ok: boolean; ms: number }
 
@@ -23,7 +24,7 @@ interface DbStats {
   sizeMB: number; orderCount: number; unusedCodes: number; activeConnections: number;
 }
 
-interface SystemData {
+interface SystemData extends SystemLists {
   services: ServiceCheck[];
   providers: ServerProvider[];
   db: DbStats | null;
@@ -62,6 +63,56 @@ function ServiceRow({ svc, last }: { svc: ServiceCheck; last: boolean }) {
       <span style={{ fontSize: 14, color: svc.ok ? C.green : C.red, fontVariantNumeric: "tabular-nums" }}>
         {svc.ok ? `${svc.ms}ms` : "offline"}
       </span>
+    </div>
+  );
+}
+
+/** Строка списка: слева название и подпись, справа — сколько длится. */
+function StatRow({ title, note, value, color, last }: { title: string; note: string; value: string; color?: string; last: boolean }) {
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", borderBottom: last ? "none" : `1px solid ${C.border}` }}>
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ fontSize: 15, color: C.textPrimary }}>{title}</div>
+        <div style={{ fontSize: 14, color: color ?? C.textSecondary, marginTop: 2, overflowWrap: "anywhere" }}>{note}</div>
+      </div>
+      <span style={{ fontSize: 14, color: C.textSecondary, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>{value}</span>
+    </div>
+  );
+}
+
+function JobsCard({ jobs }: { jobs: SystemLists["jobs"] }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? jobs : firstJobs(jobs);
+  return (
+    <div style={{ background: C.card, borderRadius: 14, overflow: "hidden" }}>
+      {shown.map((job, i) => (
+        <StatRow
+          key={job.name} title={job.title} note={jobNote(job)}
+          color={job.state === "stuck" ? C.red : job.state === "failed" ? C.orange : undefined}
+          value={fmtMs(job.avgMs)}
+          last={i === jobs.length - 1}
+        />
+      ))}
+      {shown.length < jobs.length && (
+        <button
+          className="twa-press-sm" onClick={() => { haptic.impact("light"); setAll(true); }}
+          style={{ width: "100%", minHeight: 46, background: "none", border: "none", color: C.accent, fontSize: 15, fontWeight: 600, cursor: "pointer" }}
+        >Все задачи · {jobs.length}</button>
+      )}
+    </div>
+  );
+}
+
+function ExternalCard({ rows }: { rows: SystemLists["external"] }) {
+  return (
+    <div style={{ background: C.card, borderRadius: 14, overflow: "hidden" }}>
+      {rows.map((row, i) => (
+        <StatRow
+          key={row.service} title={row.service} note={serviceNote(row)}
+          color={row.shaky ? C.orange : undefined}
+          value={fmtMs(row.avgMs)} last={i === rows.length - 1}
+        />
+      ))}
     </div>
   );
 }
@@ -149,7 +200,7 @@ export default function SystemScreen({ token }: { token: string }) {
   if (error) return <ErrorState msg={error} onRetry={() => load()} />;
   if (!data) return null;
 
-  const allOk = data.services.every(s => s.ok);
+  const allOk = data.services.every(s => s.ok) && data.jobs.every((job) => job.state !== "stuck");
 
   return (
     <div className="rb-system" style={{ padding: "16px 16px 32px", display: "flex", flexDirection: "column", gap: 20, overflowY: "auto", height: "100%" }}>
@@ -199,6 +250,20 @@ export default function SystemScreen({ token }: { token: string }) {
           ))}
         </div>
       </section>
+
+      {data.jobs.length > 0 && (
+        <section>
+          <SectionHeader title="Фоновые задачи" />
+          <JobsCard jobs={data.jobs} />
+        </section>
+      )}
+
+      {data.external.length > 0 && (
+        <section>
+          <SectionHeader title="Внешние сервисы за сутки" />
+          <ExternalCard rows={data.external} />
+        </section>
+      )}
 
       {/* Servers */}
       {data.providers.length > 0 && (

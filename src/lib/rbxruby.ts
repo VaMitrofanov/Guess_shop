@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { http } from "../../bots/shared/http";
 
 /**
  * Клиент merchant API RBXRUBY (https://rbxruby.io/docs, 28.11.2026).
@@ -51,11 +52,11 @@ export function rbxrubyKey(): string | null {
 async function call<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
   const key = rbxrubyKey();
   if (!key) throw new RbxrubyError("RBXRUBY_API_KEY не задан", 0);
-  const res = await fetch(`${BASE}${path}`, {
+  const res = await http(`${BASE}${path}`, {
     method,
     headers: { "api-key": key, ...(body ? { "Content-Type": "application/json" } : {}) },
     body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(20_000),
+    timeoutMs: 20_000,
     cache: "no-store",
   });
   const text = await res.text();

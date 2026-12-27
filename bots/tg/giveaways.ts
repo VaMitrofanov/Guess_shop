@@ -143,14 +143,10 @@ export function registerGiveaways(bot: Telegraf): void {
       }, 20_000));
     }
   });
-
-  // Итоги — проверка раз в минуту.
-  if (process.env.NODE_ENV !== "test") {
-    setInterval(() => { void finishIfDue(bot).catch((error) => console.warn("[giveaway]", (error as Error)?.message)); }, 60_000);
-  }
 }
 
-async function finishIfDue(bot: Telegraf): Promise<void> {
+/** Время вышло — выбрать победителя и объявить. Раз в минуту (`bot-jobs.ts`). */
+export async function finishGiveawayIfDue(bot: Telegraf): Promise<void> {
   const channel = process.env.TG_CHANNEL_ID;
   const state = await load();
   const g = state.active;

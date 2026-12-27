@@ -1,39 +1,14 @@
 /**
- * Admin dashboard — background monitors + Menu Button setup.
- *
- * As of sprint 2 the admin UI lives entirely in the TWA, opened via the single
- * "🚀 Launch Dashboard" reply button / Menu Button; the bot chat is a
- * notifications channel. The old reply-keyboard hubs, their text-input
- * interceptors and the inline callback router (`routeAdminCallback`) have been
- * removed — they were dead since Phase A turned the keyboard into one Launch
- * button (nothing renders a hub-entry button, so no hub message, input mode or
- * hub callback was ever reachable). The hub view functions still live in
- * `hub-*.ts` but are now orphaned; only the background monitors below are wired.
+ * Кнопка меню админа: открывает TWA. Сами разделы — в TWA и на сайте, бот — канал
+ * уведомлений. Проверки WB и хостинга — фоновые задачи (`worker-jobs.ts`).
  */
 
 import { ADMIN_IDS } from "../../shared/admin";
 import { twaLaunchUrl, twaLinkAuthEnabled } from "../../shared/twa-link";
 import { buildAdminKeyboard } from "./menu";
-import { startWbMonitor } from "./hub-wildberries";
-import { initLogCapture, startServerMonitor } from "./hub-system";
 
 // Re-export for external use
 export { buildAdminKeyboard };
-
-/**
- * Start admin background monitors.
- * Call this from bot.ts BEFORE registerCallbacks (order matters).
- */
-export function registerAdminHubs(): void {
-  // Capture logs for the System screen (TWA reads them via /api/twa/system).
-  initLogCapture();
-
-  // WB background monitor — pushes stock/price alerts every 15 min.
-  startWbMonitor();
-
-  // Server monitor — checks Hetzner/VDSina every 30 min.
-  startServerMonitor();
-}
 
 /**
  * Set the Menu Button (left of the input field) to open the TWA dashboard.

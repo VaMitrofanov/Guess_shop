@@ -10,33 +10,13 @@
    ответы доедут со следующими enrich-батчами (кэш прогревается).
    ───────────────────────────────────────────────────────────────────────── */
 
+import { vkCanReceive } from "../../bots/shared/notify";
+
 const TTL_MS = 60 * 60 * 1000;
 const MAX_FRESH_PER_CALL = 12;
 const CONCURRENCY = 3;
 
 const cache = new Map<string, { allowed: boolean; ts: number }>();
-
-async function checkOne(vkId: string): Promise<boolean | null> {
-  const token = process.env.VK_TOKEN;
-  const groupId = process.env.VK_GROUP_ID;
-  if (!token || !groupId) return null;
-  try {
-    const qs = new URLSearchParams({
-      group_id: groupId,
-      user_id: vkId,
-      access_token: token,
-      v: "5.131",
-    });
-    const r = await fetch(`https://api.vk.com/method/messages.isMessagesFromGroupAllowed?${qs}`, {
-      signal: AbortSignal.timeout(4_000),
-    });
-    const j: any = await r.json().catch(() => null);
-    if (j?.error) return null; // rate-limit/приватность — не кэшируем, попробуем позже
-    return !!j?.response?.is_allowed;
-  } catch {
-    return null;
-  }
-}
 
 /**
  * Батч-проверка. Возвращает vkId → allowed только для известных ответов
@@ -55,7 +35,7 @@ export async function checkVkReachable(vkIds: string[]): Promise<Map<string, boo
 
   for (let i = 0; i < fresh.length; i += CONCURRENCY) {
     const chunk = fresh.slice(i, i + CONCURRENCY);
-    const answers = await Promise.all(chunk.map(checkOne));
+    const answers = await Promise.all(chunk.map((id) => vkCanReceive(id)));
     chunk.forEach((id, idx) => {
       const allowed = answers[idx];
       if (allowed === null) return;
@@ -79,7 +59,7 @@ export async function checkVkReachable(vkIds: string[]): Promise<Map<string, boo
 export async function checkVkReachableFresh(vkId: string): Promise<boolean | null> {
   const hit = cache.get(vkId);
   if (hit?.allowed && Date.now() - hit.ts < TTL_MS) return true;
-  const allowed = await checkOne(vkId);
+  const allowed = await vkCanReceive(vkId);
   if (allowed !== null) cache.set(vkId, { allowed, ts: Date.now() });
   return allowed;
 }

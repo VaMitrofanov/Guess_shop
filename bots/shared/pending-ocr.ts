@@ -15,6 +15,7 @@
  */
 
 import { spawn } from "node:child_process";
+import { http } from "./http";
 
 /* ── Разбор текста (чистые функции, покрыты тестами) ─────────────────────── */
 
@@ -168,7 +169,7 @@ function runTesseract(image: Buffer, psm: number, lang: string): Promise<string 
  */
 async function fetchImage(url: string, attempt = 1): Promise<Buffer | null> {
   try {
-    const r = await fetch(url, { signal: AbortSignal.timeout(20_000) });
+    const r = await http(url, { timeoutMs: 20_000 });
     const type = r.headers.get("content-type") ?? "";
     if ((r.status === 429 || r.status >= 500) && attempt < 2) {
       await new Promise((res) => setTimeout(res, 2_000));

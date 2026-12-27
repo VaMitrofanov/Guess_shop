@@ -1,4 +1,5 @@
 import { db } from "./db";
+import { tally } from "./jobs";
 import { vkSend, stripHtml } from "./notify";
 import { touchPaymentOutboxHeartbeat } from "./worker-heartbeat";
 import { sendAdminOrderCard } from "./admin";
@@ -31,7 +32,6 @@ function payloadFlag(payload: unknown, key: string) {
 
 const MAX_ATTEMPTS = 8;
 const LEASE_MS = 5 * 60_000;
-const POLL_MS = 15_000;
 
 /**
  * Единственный источник правды о том, какие топики воркер умеет доставлять.
@@ -239,7 +239,8 @@ async function claimOne() {
   return db.outboxMessage.findUnique({ where: { id: candidate.id } });
 }
 
-async function processBatch(bot: TelegramSender) {
+async function processBatch(bot: TelegramSender): Promise<{ delivered: number; failed: number }> {
+  const done = { delivered: 0, failed: 0 };
   await db.outboxMessage.updateMany({
     where: {
       status: "PROCESSING",
@@ -257,6 +258,7 @@ async function processBatch(bot: TelegramSender) {
         where: { id: message.id, status: "PROCESSING" },
         data: { status: "DELIVERED", deliveredAt: new Date(), lockedAt: null, lastError: null },
       });
+      done.delivered += 1;
     } catch (error) {
       // Неизвестный топик повторять незачем — это рассинхрон кода, а не сбой.
       const dead = error instanceof UnsupportedTopicError || message.attempts >= MAX_ATTEMPTS;
@@ -270,25 +272,17 @@ async function processBatch(bot: TelegramSender) {
           lastError,
         },
       });
+      done.failed += 1;
       if (dead) await notifyDead(message, lastError);
     }
   }
+  return done;
 }
 
-export function startPaymentOutboxWorker(bot: TelegramSender) {
-  let running = false;
-  const tick = async () => {
-    if (running) return;
-    running = true;
-    try {
-      await touchPaymentOutboxHeartbeat();
-      await processBatch(bot);
-      await touchPaymentOutboxHeartbeat();
-    }
-    catch (error) { console.error("[PaymentOutbox] worker error", error); }
-    finally { running = false; }
-  };
-  setTimeout(tick, 5_000);
-  setInterval(tick, POLL_MS);
-  console.log("[PaymentOutbox] Worker started ✅");
+/** Один проход очереди: отметка «воркер жив» и до десяти сообщений. */
+export async function runPaymentOutbox(bot: TelegramSender): Promise<string | null> {
+  await touchPaymentOutboxHeartbeat();
+  const { delivered, failed } = await processBatch(bot);
+  await touchPaymentOutboxHeartbeat();
+  return tally({ "доставлено": delivered, "не вышло": failed });
 }

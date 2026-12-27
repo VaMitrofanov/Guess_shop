@@ -23,6 +23,7 @@
 
 import { createHash } from "node:crypto";
 import { keyComplete, keyScopeFacts, type KeyScope, type KeyScopeFacts } from "./key-scopes";
+import { http } from "./http";
 
 export type KeyIntrospection =
   | { status: "ok"; userId: string | null; scopes: KeyScope[] }
@@ -69,7 +70,7 @@ export function parseIntrospection(httpStatus: number, body: unknown): KeyIntros
  */
 export async function introspectApiKey(
   apiKey: string,
-  fetchImpl: typeof fetch = fetch,
+  fetchImpl: typeof http = http,
 ): Promise<KeyIntrospection> {
   const key = apiKey.trim();
   if (!key) return { status: "unknown" };
@@ -82,7 +83,7 @@ export async function introspectApiKey(
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ apiKey: key }),
-      signal: AbortSignal.timeout(15_000),
+      timeoutMs: 15_000,
     });
     const body = await res.json().catch(() => null);
     value = parseIntrospection(res.status, body);

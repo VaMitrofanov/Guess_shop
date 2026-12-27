@@ -1,6 +1,6 @@
 const rows: Record<string, { metadata: unknown }> = {};
-jest.mock("../../shared/db", () => ({
-  db: {
+jest.mock("../../shared/db", () => {
+  const db = {
     wbSyncCursor: {
       findUnique: jest.fn(async ({ where }: { where: { stream: string } }) => rows[where.stream] ?? null),
       upsert: jest.fn(async ({ where, create }: { where: { stream: string }; create: { metadata: unknown } }) => {
@@ -8,8 +8,11 @@ jest.mock("../../shared/db", () => ({
         return rows[where.stream];
       }),
     },
-  },
-}));
+    $executeRaw: async () => 0,
+    $transaction: (run: (tx: unknown) => unknown) => run(db),
+  };
+  return { db };
+});
 const sent: string[] = [];
 jest.mock("../../shared/admin-notice", () => ({ sendAdminNotice: jest.fn(async (...args: Parameters<typeof noticeText>) => {
   sent.push(noticeText(args as never));
@@ -49,6 +52,18 @@ describe("дневной лимит ИИ", () => {
     expect(sent[0]).toContain("из $2.00");
     expect(sent[0]).toMatch(/^🟠/);
     expect(sent[1]).toMatch(/^🔴 <b>ПОДДЕРЖКА · лимит ИИ на сегодня исчерпан: \$2\.10 из \$2\.00/);
+  });
+
+  it("об одном и том же говорит один процесс: второй видит, что уже сказано", async () => {
+    sent.length = 0;
+    // Второй процесс упёрся в пустой баланс первым и записал это в базу.
+    rows["ai-budget"] = { metadata: { budgetUsd: 2, outAt: new Date().toISOString(), keyBadAt: null, alerted: [`${mskDay()}:out`] } };
+    await noteCreditError();
+    expect(sent).toEqual([]);
+    // Он же объявил, что баланс пополнен, а у нас в памяти ещё «пусто».
+    rows["ai-budget"] = { metadata: { budgetUsd: 2, outAt: null, keyBadAt: null, alerted: [] } };
+    await noteAiOk();
+    expect(sent).toEqual([]);
   });
 
   it("пустой баланс — одно сообщение, пополнили — «снова отвечает»", async () => {

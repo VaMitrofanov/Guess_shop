@@ -192,6 +192,7 @@ import {
   resolveWorkingOrder as resolveWorkingOrderIn,
 } from "../shared/active-order";
 import { exactCode } from "../shared/search-keys";
+import { http } from "../shared/http";
 
 // VK API instance injected from bot.ts to avoid circular import.
 let _vkApi: any = null;
@@ -2988,7 +2989,7 @@ async function handleSendGpLink(ctx: MessageContext, vkUserId: number): Promise<
   });
   // VK не берёт фото по ссылке — качаем свой кадр и загружаем; не вышло — только текст.
   try {
-    const img = await fetch(PASS_ID_IMAGE, { signal: AbortSignal.timeout(10_000) });
+    const img = await http(PASS_ID_IMAGE, { timeoutMs: 10_000 });
     if (!img.ok) throw new Error(`HTTP ${img.status}`);
     await vkSendPhoto(vkUserId, Buffer.from(await img.arrayBuffer()), PASS_ID_IMAGE_CAPTION);
   } catch (err: unknown) {

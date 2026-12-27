@@ -23,6 +23,11 @@ export function inChatOrder(chatId: number, work: () => Promise<unknown>): Promi
   return run;
 }
 
+/** Дождаться всех очередей: перед остановкой бота. */
+export async function chatsIdle(): Promise<void> {
+  await Promise.all([...tails.values()]);
+}
+
 async function withinLimit(work: () => Promise<unknown>): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const stuck = new Promise<never>((_, reject) => {

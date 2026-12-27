@@ -32,6 +32,7 @@ import {
   readUserByName,
   type RobloxHttp,
 } from "../../bots/shared/roblox-reads";
+import { http } from "../../bots/shared/http";
 
 const UA = "Mozilla/5.0 (compatible; RobloxBank/1.0; +https://robloxbank.ru)";
 const TIMEOUT_MS = 8_000;
@@ -40,7 +41,7 @@ async function rFetch(url: string, init: RequestInit = {}) {
   let lastError: unknown;
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     try {
-      const response = await fetch(url, {
+      const response = await http(url, {
         ...init,
         cache: init.cache ?? "no-store",
         headers: {
@@ -48,7 +49,8 @@ async function rFetch(url: string, init: RequestInit = {}) {
           "Accept": "application/json",
           ...(init.headers ?? {}),
         },
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        timeoutMs: TIMEOUT_MS,
+        retry: false,
       });
       if (response.status !== 429 && response.status < 500) return response;
       lastError = new Error(`Roblox HTTP ${response.status}`);
@@ -71,7 +73,7 @@ const getJson: JsonGet = async (url) => {
 };
 
 /** Транспорт сайта для общих чтений (`bots/shared/roblox-reads.ts`): короткий бюджет. */
-const http: RobloxHttp = {
+const robloxHttp: RobloxHttp = {
   getJson,
   postJson: async (url, body) => {
     try {
@@ -113,7 +115,7 @@ export async function getRobloxUser(username: string) {
 }
 
 async function getRobloxUserDirect(username: string) {
-  return readUserByName(http, username);
+  return readUserByName(robloxHttp, username);
 }
 
 export async function getRobloxUserById(userId: string) {
@@ -121,7 +123,7 @@ export async function getRobloxUserById(userId: string) {
     const viaBridge = await bridgeRobloxUser({ userId });
     if (viaBridge) return toRobloxUserShape(viaBridge);
   }
-  return readUserById(http, userId);
+  return readUserById(robloxHttp, userId);
 }
 
 export async function getRobloxAvatar(userId: string | number) {
@@ -133,7 +135,7 @@ export async function getRobloxAvatar(userId: string | number) {
 }
 
 async function getRobloxAvatarDirect(userId: string | number): Promise<string | null> {
-  return readAvatarHeadshot(http, userId);
+  return readAvatarHeadshot(robloxHttp, userId);
 }
 
 export type RobloxPublicProfile = {
@@ -196,7 +198,7 @@ export async function getGamepassDetails(gamepassId: string) {
       };
     }
   }
-  const card = await readGamepassCard(http, gamepassId);
+  const card = await readGamepassCard(robloxHttp, gamepassId);
   if (!card) console.warn(`[Roblox] getGamepassDetails: product-info не ответил для id=${gamepassId}`);
   return card;
 }

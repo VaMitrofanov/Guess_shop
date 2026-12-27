@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Activity, ArrowUpRight, RefreshCw, Zap } from "lucide-react";
 import type { AdminOverview } from "@/types/admin-overview";
 import type { RbxrubyOverviewView } from "@/lib/rbxruby-view";
+import { firstJobs, fmtMs, jobNote, serviceNote, type SystemLists } from "@/lib/system-view";
 import css from "./desk.module.css";
 
 function useOverview() {
@@ -25,11 +26,25 @@ function useOverview() {
     const timer = window.setInterval(()=>{ if(!document.hidden) void load(); },60000);
     return ()=>{abort.abort(); window.clearInterval(timer);};
   },[refresh]);
-  return {snapshot,error,retry:()=>setRefresh(n=>n+1)};
+  return {snapshot,error,refresh,retry:()=>setRefresh(n=>n+1)};
+}
+
+/** Фоновые задачи и внешние сервисы — те же, что в TWA («Система»). */
+function useSystemLists(refresh: number) {
+  const [lists,setLists] = useState<SystemLists | null>(null);
+  useEffect(()=>{
+    const abort = new AbortController();
+    fetch("/api/admin/system",{cache:"no-store",signal:abort.signal}).then(r=>r.ok?r.json():null).then(setLists).catch(()=>undefined);
+    return ()=>abort.abort();
+  },[refresh]);
+  return lists;
 }
 
 export function SystemPanel() {
-  const {snapshot,error,retry}=useOverview();
+  const {snapshot,error,refresh,retry}=useOverview();
+  const lists=useSystemLists(refresh);
+  const [allJobs,setAllJobs]=useState(false);
+  const jobs=lists ? (allJobs ? lists.jobs : firstJobs(lists.jobs)) : [];
   const h=snapshot?.health;
   return <div className={css.system}>
     <header><h1>Система</h1><button type="button" onClick={retry}><RefreshCw size={16}/> Обновить</button></header>
@@ -44,6 +59,13 @@ export function SystemPanel() {
         {h.codes.map(x=><div key={x.denom}>{x.denom} R$<b data-ok={!h.codesLow.some(y=>y.denom===x.denom)}>{x.count} шт.</b></div>)}
       </div>
     </> : !error && <p>Обновляем статусы…</p>}
+    {lists && jobs.length>0 && <div className={css.group}><h2>Фоновые задачи</h2>
+      {jobs.map(x=><div key={x.name}><span>{x.title}<small data-tone={x.state}>{jobNote(x)}</small></span><b>{fmtMs(x.avgMs)}</b></div>)}
+      {jobs.length<lists.jobs.length && <button type="button" onClick={()=>setAllJobs(true)}>Все задачи · {lists.jobs.length}</button>}
+    </div>}
+    {lists && lists.external.length>0 && <div className={css.group}><h2>Внешние сервисы за сутки</h2>
+      {lists.external.map(x=><div key={x.service}><span>{x.service}<small data-tone={x.shaky ? "failed" : "ok"}>{serviceNote(x)}</small></span><b>{fmtMs(x.avgMs)}</b></div>)}
+    </div>}
   </div>;
 }
 

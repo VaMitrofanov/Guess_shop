@@ -5,6 +5,8 @@ import { adminCache } from "@/lib/admin-cache";
 import { adminGrantFor } from "@/lib/admin-grant";
 import { prisma } from "@/lib/prisma";
 import { logAdminTiming } from "@/lib/admin-performance";
+import { telegramCall } from "../../bots/shared/telegram-api";
+import { vkCall } from "../../bots/shared/vk-api";
 
 export type AdminAudienceChannel = "TG" | "VK" | "EMAIL";
 export type AdminAudienceFilter = "all" | "tg" | "vk" | "email" | "multi" | "unlinked";
@@ -152,56 +154,30 @@ export function filterAdminAudienceUsers(users: AdminAudienceUser[], filter: Adm
 }
 
 async function readTelegramAudience(): Promise<CommunityAudienceMetric> {
-  const token = process.env.TG_TOKEN;
   const chatId = process.env.TG_CHANNEL_ID || "@Roblox_Bank_Tg";
-  const bridgeUrl = process.env.VALIDATOR_SOURCE_URL?.trim();
-  const validatorKey = process.env.VALIDATOR_KEY?.trim();
+  const configured = Boolean(process.env.VALIDATOR_SOURCE_URL?.trim() || process.env.TG_TOKEN);
   const fallback: CommunityAudienceMetric = {
     platform: "TG",
     label: "Telegram-канал",
     handle: "@Roblox_Bank_Tg",
     href: "https://t.me/Roblox_Bank_Tg",
     members: null,
-    status: token ? "error" : "unavailable",
+    status: configured ? "error" : "unavailable",
   };
-  const canUseBridge = Boolean(bridgeUrl && validatorKey);
-  if (!canUseBridge && !token) return fallback;
+  if (!configured) return fallback;
 
   try {
-    const telegramRequest = (method: "getChat" | "getChatMemberCount") => {
-      if (bridgeUrl && validatorKey) {
-        return fetch(`${bridgeUrl}/tg-proxy`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "x-validator-key": validatorKey },
-          body: JSON.stringify({ method, chat_id: chatId }),
-          cache: "no-store",
-          signal: AbortSignal.timeout(5_000),
-        });
-      }
-      return fetch(`https://api.telegram.org/bot${token!}/${method}?chat_id=${encodeURIComponent(chatId)}`, {
-        cache: "no-store",
-        signal: AbortSignal.timeout(4_000),
-      });
-    };
-    const [countResponse, chatResponse] = await Promise.all([
-      telegramRequest("getChatMemberCount"),
-      telegramRequest("getChat"),
-    ]);
-    const countPayload = await countResponse.json() as { ok?: boolean; result?: number };
-    const chatPayload = await chatResponse.json() as {
-      ok?: boolean;
-      result?: { title?: string; username?: string };
-    };
-    if (!countResponse.ok || !countPayload.ok || typeof countPayload.result !== "number") return fallback;
-    const username = chatPayload.ok && chatPayload.result?.username
-      ? `@${chatPayload.result.username}`
-      : fallback.handle;
+    const [count, chat] = await Promise.all((["getChatMemberCount", "getChat"] as const)
+      .map((method) => telegramCall(method, { chat_id: chatId }, { timeoutMs: 5_000 })));
+    if (!count.ok || typeof count.result !== "number") return fallback;
+    const channel = chat.ok ? chat.result as { title?: string; username?: string } | undefined : undefined;
+    const username = channel?.username ? `@${channel.username}` : fallback.handle;
     return {
       ...fallback,
-      label: chatPayload.ok && chatPayload.result?.title ? chatPayload.result.title : fallback.label,
+      label: channel?.title || fallback.label,
       handle: username,
       href: username.startsWith("@") ? `https://t.me/${username.slice(1)}` : fallback.href,
-      members: countPayload.result,
+      members: count.result,
       status: "ok",
     };
   } catch {
@@ -223,26 +199,11 @@ async function readVkAudience(): Promise<CommunityAudienceMetric> {
   if (!token || !groupId) return fallback;
 
   try {
-    const body = new URLSearchParams({
-      access_token: token,
-      group_id: groupId,
-      fields: "members_count",
-      v: "5.199",
-    });
-    const response = await fetch("https://api.vk.com/method/groups.getById", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body,
-      cache: "no-store",
-      signal: AbortSignal.timeout(4_000),
-    });
-    const payload = await response.json() as {
-      response?: Array<{ name?: string; screen_name?: string; members_count?: number }> | {
-        groups?: Array<{ name?: string; screen_name?: string; members_count?: number }>;
-      };
-    };
-    const group = Array.isArray(payload.response) ? payload.response[0] : payload.response?.groups?.[0];
-    if (!response.ok || !group || typeof group.members_count !== "number") return fallback;
+    type Group = { name?: string; screen_name?: string; members_count?: number };
+    const { response } = await vkCall<Group[] | { groups?: Group[] }>("groups.getById",
+      { group_id: groupId, fields: "members_count", v: "5.199" }, { timeoutMs: 4_000, retry: true });
+    const group = Array.isArray(response) ? response[0] : response?.groups?.[0];
+    if (!group || typeof group.members_count !== "number") return fallback;
     const handle = group.screen_name || fallback.handle;
     return {
       ...fallback,

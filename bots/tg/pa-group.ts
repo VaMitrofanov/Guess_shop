@@ -542,30 +542,26 @@ export async function buildDigest(): Promise<string> {
 }
 
 /** Раз в 10 минут: после 09:00 МСК, если сегодня ещё не слали, — сводка. */
-export function startPaDigest(bot: Telegraf) {
-  if (!process.env.ANTHROPIC_API_KEY?.trim()) return;
-  const tick = async () => {
-    const s = await loadSettings(true);
-    if (!s.chatId || s.mode === "off") return;
-    const msk = new Date(Date.now() + MSK);
-    const today = msk.toISOString().slice(0, 10);
-    if (msk.getUTCHours() < 9 || s.digestDay === today) return;
-    await saveSettings({ digestDay: today });
-    const text = await buildDigest();
-    // Время ответа поддержки — готовой строкой, не через модель (13.11.2026).
-    const yKey = new Date(mskDayStart(-1).getTime() + MSK).toISOString().slice(0, 10);
-    const resp = await loadPaResponseStats().catch(() => null);
-    const respBlock = resp?.day === yKey ? `\n\n${escape(formatResponseStats(resp, "@RobloxBank_PA"))}` : "";
-    // ИИ-поддержка по площадкам за вчера — готовым блоком, не через модель (26.11.2026).
-    const aiStats = await aiStatsBlock(mskDayStart(-1), mskDayStart(0), "ИИ-поддержка вчера").catch(() => "");
-    // 💵 Сколько ИИ стоил вчера (28.11.2026).
-    const { usageLine } = await import("./ai-usage");
-    const cost = await usageLine(yKey).catch(() => "");
-    const aiBlock = [aiStats, cost ? escape(cost) : ""].filter(Boolean).join("\n");
-    await card(bot, `☀️ <b>Сводка за ${new Date(mskDayStart(-1).getTime() + MSK).toISOString().slice(5, 10).split("-").reverse().join(".")}</b>\n\n${escape(text)}${respBlock}${aiBlock ? `\n\n${aiBlock}` : ""}`, undefined, "digest");
-  };
-  setTimeout(() => void tick().catch((e) => console.error("[pa-group] сводка:", e)), 180_000);
-  setInterval(() => void tick().catch((e) => console.error("[pa-group] сводка:", e)), 10 * 60_000);
+export async function sendPaDigest(bot: Telegraf): Promise<string | null> {
+  const s = await loadSettings(true);
+  if (!s.chatId || s.mode === "off") return null;
+  const msk = new Date(Date.now() + MSK);
+  const today = msk.toISOString().slice(0, 10);
+  if (msk.getUTCHours() < 9 || s.digestDay === today) return null;
+  await saveSettings({ digestDay: today });
+  const text = await buildDigest();
+  // Время ответа поддержки — готовой строкой, не через модель (13.11.2026).
+  const yKey = new Date(mskDayStart(-1).getTime() + MSK).toISOString().slice(0, 10);
+  const resp = await loadPaResponseStats().catch(() => null);
+  const respBlock = resp?.day === yKey ? `\n\n${escape(formatResponseStats(resp, "@RobloxBank_PA"))}` : "";
+  // ИИ-поддержка по площадкам за вчера — готовым блоком, не через модель (26.11.2026).
+  const aiStats = await aiStatsBlock(mskDayStart(-1), mskDayStart(0), "ИИ-поддержка вчера").catch(() => "");
+  // 💵 Сколько ИИ стоил вчера (28.11.2026).
+  const { usageLine } = await import("./ai-usage");
+  const cost = await usageLine(yKey).catch(() => "");
+  const aiBlock = [aiStats, cost ? escape(cost) : ""].filter(Boolean).join("\n");
+  await card(bot, `☀️ <b>Сводка за ${new Date(mskDayStart(-1).getTime() + MSK).toISOString().slice(5, 10).split("-").reverse().join(".")}</b>\n\n${escape(text)}${respBlock}${aiBlock ? `\n\n${aiBlock}` : ""}`, undefined, "digest");
+  return `сводка за ${yKey} отправлена`;
 }
 
 const escape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -579,20 +575,17 @@ async function aiStatsBlock(since: Date, until: Date, title: string): Promise<st
 const SILENT_STREAM = "silent-weekly";
 
 /** «Молчат» раз в неделю (пн после 10:00 МСК). Без ИИ — работает и без ключа Anthropic. */
-export function startSilentWeekly(bot: Telegraf) {
-  const tick = async () => {
-    const row = await db.wbSyncCursor.findUnique({ where: { stream: SILENT_STREAM } }).catch(() => null);
-    if (!silentWeeklyDue(row?.cursor)) return;
-    const week = mskWeekKey();
-    await db.wbSyncCursor.upsert({
-      where: { stream: SILENT_STREAM },
-      create: { stream: SILENT_STREAM, cursor: week },
-      update: { cursor: week },
-    });
-    await card(bot, formatSilentSummary(await loadSilentSummary(db)), undefined, "digest");
-  };
-  setTimeout(() => void tick().catch((e) => console.error("[silent] сводка:", e)), 200_000);
-  setInterval(() => void tick().catch((e) => console.error("[silent] сводка:", e)), 15 * 60_000);
+export async function sendSilentWeekly(bot: Telegraf): Promise<string | null> {
+  const row = await db.wbSyncCursor.findUnique({ where: { stream: SILENT_STREAM } });
+  if (!silentWeeklyDue(row?.cursor)) return null;
+  const week = mskWeekKey();
+  await db.wbSyncCursor.upsert({
+    where: { stream: SILENT_STREAM },
+    create: { stream: SILENT_STREAM, cursor: week },
+    update: { cursor: week },
+  });
+  await card(bot, formatSilentSummary(await loadSilentSummary(db)), undefined, "digest");
+  return `«Молчат» за неделю ${week} отправлено`;
 }
 
 // ── Регистрация ──────────────────────────────────────────────────────────────

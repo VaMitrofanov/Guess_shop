@@ -3,6 +3,7 @@ import { extractTwaUser } from "@/lib/twa-auth";
 import { getAdvertDataForPeriod, getRealizData } from "@/lib/wb-api";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
+import { http } from "../../../../../bots/shared/http";
 
 const PriceSchema = z.object({
   data: z.object({
@@ -44,18 +45,18 @@ export async function GET(req: NextRequest) {
     getAdvertDataForPeriod(fromDate),
     getRealizData(4),
     token
-      ? fetch("https://discounts-prices-api.wildberries.ru/api/v2/list/goods/filter?limit=100&offset=0", {
+      ? http("https://discounts-prices-api.wildberries.ru/api/v2/list/goods/filter?limit=100&offset=0", {
           cache: "no-store",
           headers: { Authorization: token },
         }).then(r => r.ok ? r.json() : null).catch(() => null)
       : Promise.resolve(null),
     token
-      ? fetch("https://common-api.wildberries.ru/api/v1/tariffs/commission?locale=ru", {
+      ? http("https://common-api.wildberries.ru/api/v1/tariffs/commission?locale=ru", {
           cache: "no-store", headers: { Authorization: token },
         }).then(r => r.ok ? r.json() : null).catch(() => null)
       : Promise.resolve(null),
     token
-      ? fetch(`https://common-api.wildberries.ru/api/v1/tariffs/box?date=${today}`, {
+      ? http(`https://common-api.wildberries.ru/api/v1/tariffs/box?date=${today}`, {
           cache: "no-store", headers: { Authorization: token },
         }).then(r => r.ok ? r.json() : null).catch(() => null)
       : Promise.resolve(null),

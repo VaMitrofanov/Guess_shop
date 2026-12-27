@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/admin-access";
 import { prisma } from "@/lib/prisma";
+import { telegramDelivers } from "../../../../../bots/shared/telegram-api";
 
 /**
  * Durable record + optional Telegram report for a "Выкупить всё" batch.
@@ -17,23 +18,6 @@ interface BatchItem {
   gross: number;
   ok: boolean;
   reason?: string;
-}
-
-async function tgPost(chatId: string, text: string) {
-  const bridgeUrl = process.env.VALIDATOR_SOURCE_URL?.trim();
-  const payload = { token: process.env.TG_TOKEN, chat_id: chatId, text, parse_mode: "HTML", disable_web_page_preview: true };
-  if (bridgeUrl) {
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (process.env.VALIDATOR_KEY) headers["x-validator-key"] = process.env.VALIDATOR_KEY;
-    await fetch(`${bridgeUrl}/tg-proxy`, { method: "POST", headers, body: JSON.stringify(payload) })
-      .catch(e => console.warn("[purchase-batch] bridge error:", e?.message));
-    return;
-  }
-  await fetch(`https://api.telegram.org/bot${process.env.TG_TOKEN}/sendMessage`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  }).catch(e => console.warn("[purchase-batch] tg direct error:", e?.message));
 }
 
 function buildReport(accountName: string | null, items: BatchItem[], totalGross: number, okCount: number, failCount: number): string {
@@ -124,7 +108,7 @@ export async function POST(req: NextRequest) {
     // `ADMIN_IDS` (`actor.telegramId`), а НЕ внутренний `User.id`: у запасного
     // входа Telegram может отсутствовать — тогда отчёт просто не шлём.
     if (body.notify && actor.via === "telegram") {
-      await tgPost(actor.telegramId, buildReport(batch.accountName, items, totalGross, okCount, failCount));
+      await telegramDelivers("sendMessage", { chat_id: actor.telegramId, text: buildReport(batch.accountName, items, totalGross, okCount, failCount), disable_web_page_preview: true });
     }
     return NextResponse.json({ ok: true, batchId, okCount, failCount, totalGross });
   }
@@ -152,7 +136,7 @@ export async function POST(req: NextRequest) {
   });
 
   if (body.notify && actor.via === "telegram") {
-    await tgPost(actor.telegramId, buildReport(accountName, items, totalGross, okCount, failCount));
+    await telegramDelivers("sendMessage", { chat_id: actor.telegramId, text: buildReport(accountName, items, totalGross, okCount, failCount), disable_web_page_preview: true });
   }
 
   return NextResponse.json({ ok: true, batchId: batch.id, okCount, failCount, totalGross });

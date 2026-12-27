@@ -381,7 +381,7 @@ async function closeOrderWithoutProviderAttempt(orderId: string) {
  * возвращаются только после терминального ответа банка. Также чинит старые
  * пары `REJECTED + INITIATED`, оставленные прежней реализацией.
  */
-export async function sweepStaleWebOrders(now = Date.now()): Promise<{
+export async function sweepStaleWebOrders(now = Date.now(), signal?: AbortSignal): Promise<{
   scanned: number;
   swept: number;
   reverted: number;
@@ -435,6 +435,7 @@ export async function sweepStaleWebOrders(now = Date.now()): Promise<{
 
   const stats = { scanned: stale.length, swept: 0, reverted: 0, reconciled: 0, manual: 0, deferred: 0 };
   for (const order of stale) {
+    if (signal?.aborted) break;
     const attempts = order.paymentAttempts ?? [];
     if (attempts.length === 0) {
       const result = await closeOrderWithoutProviderAttempt(order.id);

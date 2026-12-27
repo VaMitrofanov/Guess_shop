@@ -20,18 +20,16 @@ jest.mock("../db", () => ({
 }));
 
 import type { NoticeArgs } from "../admin-notice";
-import { startPaymentOutboxWorker } from "../payment-outbox";
+import { runPaymentOutbox } from "../payment-outbox";
 import { noticeText, telegramHtmlErrors } from "../testing/notice";
 
 const run = async (message: Record<string, unknown>) => {
   mockQueue.push({ id: "msg1", payload: { orderId: "o1" }, attempts: 1, ...message });
-  startPaymentOutboxWorker({ telegram: { sendMessage: jest.fn() } } as never);
-  await jest.advanceTimersByTimeAsync(5_000);
+  await runPaymentOutbox({ telegram: { sendMessage: jest.fn() } } as never);
 };
 const notice = () => noticeText(mockNotice.mock.calls[0] as unknown as NoticeArgs);
 
 beforeEach(() => {
-  jest.useFakeTimers();
   jest.clearAllMocks();
   mockQueue.length = 0;
   mockUpdates.length = 0;
@@ -39,7 +37,7 @@ beforeEach(() => {
   jest.spyOn(console, "log").mockImplementation(() => undefined);
   jest.spyOn(console, "error").mockImplementation(() => undefined);
 });
-afterEach(() => { jest.clearAllTimers(); jest.useRealTimers(); jest.restoreAllMocks(); });
+afterEach(() => { jest.restoreAllMocks(); });
 
 it("неизвестное сообщение хоронит сразу и зовёт человека — с заказом и кнопкой TWA", async () => {
   await run({ topic: "payment.<b>odd" });

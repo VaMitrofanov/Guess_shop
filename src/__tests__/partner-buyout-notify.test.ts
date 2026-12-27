@@ -131,7 +131,7 @@ describe("notifyPartnerBuyout (broadcast fan-out)", () => {
     const calls: Array<{ url: string; body: string }> = [];
     global.fetch = jest.fn(async (url: any, init: any) => {
       calls.push({ url: String(url), body: String(init?.body ?? "") });
-      return { ok: true, status: 200, text: async () => "" } as any;
+      return { ok: true, status: 200, json: async () => ({ ok: true, result: { message_id: 1 } }) } as any;
     }) as any;
 
     process.env = { ...realEnv, TG_TOKEN: "test-token", ADMIN_IDS: "111,222,111", VALIDATOR_SOURCE_URL: "" };

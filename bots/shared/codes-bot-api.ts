@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { http } from "./http";
 
 /**
  * Клиент `/api/internal/bot-codes` и `/api/internal/codes/tick` для ботов
@@ -25,11 +26,11 @@ async function signedPost<T>(path: string, payload: unknown, timeoutMs = 15_000)
   const body = JSON.stringify(payload);
   const timestamp = String(Date.now());
   const signature = crypto.createHmac("sha256", secret()).update(`${timestamp}.${body}`, "utf8").digest("hex");
-  const response = await fetch(`${webBase()}${path}`, {
+  const response = await http(`${webBase()}${path}`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-bot-payment-timestamp": timestamp, "x-bot-payment-signature": signature },
     body,
-    signal: AbortSignal.timeout(timeoutMs),
+    timeoutMs,
   });
   const data = await response.json().catch(() => ({})) as T;
   return { status: response.status, data };

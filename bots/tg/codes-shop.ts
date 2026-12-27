@@ -17,15 +17,9 @@ import {
   type CodesButton,
   type CodesScreen,
 } from "../shared/codes-shop";
-import { botAttachReferral, botCodeOrder, botCodesView, botOrderKey, botRevealCode, codesTick, revealFailText, siteUrl } from "../shared/codes-bot-api";
-import { storeReviews } from "../shared/wb-reviews-feed";
-import { flushAdminDigest } from "../shared/admin-digest";
-import { adminTargets } from "../shared/admin-route";
-import { tgDeliveryOutcome, tgSend } from "../shared/notify";
-import { fetchGateFeedbacks } from "../shared/wb-delivery-api";
-import { loadKeyOutcomes, recordKeyOutcome, setKeyOutcomeSink, summarizeKeyOutcomes } from "../shared/key-outcomes";
+import { botAttachReferral, botCodeOrder, botCodesView, botOrderKey, botRevealCode, revealFailText, siteUrl } from "../shared/codes-bot-api";
+import { loadKeyOutcomes, summarizeKeyOutcomes } from "../shared/key-outcomes";
 import { keyOriginStats } from "../shared/key-origin";
-import { watchKeyRefusals } from "../shared/key-refusal-notice";
 import { KEY_RESULT_LABEL } from "../shared/order-key-view";
 
 /** Человеческие названия исходов ключа — общие с блоком «Ключ» в TWA. */
@@ -34,11 +28,8 @@ import { KEY_RESULT_LABEL } from "../shared/order-key-view";
 
    Регистрируется в `bot.ts` ДО `registerStart`/`registerText`: перехватывает
    только своё (кнопки нижнего меню, /codes, /invite, callback `codes*`,
-   `/start r_<код>`), всё остальное отдаёт дальше через `next()`.
-
-   Плюс два фоновых дела, которым нужен TG-хост:
-   - тик кодов раз в минуту (отложенные подарки, недоставленные сообщения);
-   - лента отзывов WB для сайта раз в час (`WB_API_TOKEN` живёт здесь).
+   `/start r_<код>`), всё остальное отдаёт дальше через `next()`. Отложенные
+   подарки и лента отзывов — фоновые задачи (`worker-jobs.ts`).
    ───────────────────────────────────────────────────────────────────────── */
 
 const BOT_USERNAME = "RobloxBankBot";
@@ -207,11 +198,6 @@ export function registerCodesShop(bot: Telegraf): void {
   });
 
   // 🔑 Почему ключ не сработал — сводка за 7 дней (только админы).
-  setKeyOutcomeSink((entry) => {
-    // Третий одинаковый отказ подряд — увед «ключ не выходит» (13.12.2026).
-    void recordKeyOutcome(db as never, { via: "tg-bot", ...entry })
-      .then(() => watchKeyRefusals(db as never, { via: "tg-bot", ...entry }));
-  });
   bot.command("key_stats", async (ctx) => {
     if (!ADMIN_IDS.includes(String(ctx.from.id))) return;
     const [outcomes, keys] = await Promise.all([
@@ -234,55 +220,4 @@ export function registerCodesShop(bot: Telegraf): void {
       ...(lines.length ? ["", "Отказы:", ...lines] : []),
     ].join("\n"));
   });
-
-  startCodesWorkers();
-}
-
-let workersStarted = false;
-
-function startCodesWorkers(): void {
-  if (workersStarted || process.env.NODE_ENV === "test") return;
-  workersStarted = true;
-
-  // Тик кодов: отложенные подарки и сообщения в чат, не ушедшие с первого раза.
-  const tick = async () => {
-    try {
-      await codesTick();
-    } catch (error) {
-      console.warn("[codes-tick]", (error as Error)?.message);
-    }
-  };
-  setTimeout(tick, 30_000);
-  setInterval(tick, 60_000);
-
-  // Лента отзывов WB для витрины — раз в час, первый прогон через 2 минуты после старта.
-  const reviews = async () => {
-    if (!process.env.WB_API_TOKEN) return;
-    try {
-      const { feedbacks } = await fetchGateFeedbacks();
-      const result = await storeReviews(db as never, feedbacks);
-      console.log(`[wb-reviews-feed] сохранено ${result.stored}, на витрину ${result.eligible}`);
-    } catch (error) {
-      console.warn("[wb-reviews-feed]", (error as Error)?.message);
-    }
-  };
-  setTimeout(reviews, 2 * 60_000);
-  setInterval(reviews, 60 * 60_000);
-
-  // 📰 Сводка «Ленты заказов» — раз в сутки в 09:00 МСК (15.11.2026: было каждый
-  // час, 24 сообщения в день о том, где делать нечего). Проверка раз в минуту;
-  // строки помечаются отправленными, так что перезапуск в 09:xx дубля не даст.
-  const mskDay = () => new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 10);
-  const mskHour = () => new Date(Date.now() + 3 * 3600_000).getUTCHours();
-  let lastDay = mskHour() >= 9 ? mskDay() : "";
-  setInterval(() => {
-    if (mskHour() < 9 || lastDay === mskDay()) return;
-    lastDay = mskDay();
-    void flushAdminDigest(db as never, async (text) => {
-      const targets = await adminTargets("feed", { loud: false });
-      const results = await Promise.allSettled(targets.map((t) => tgSend(t.chatId, text, { parse_mode: "HTML", ...t.extra })));
-      return results.some((r) => r.status === "fulfilled" && tgDeliveryOutcome(r.value) === "delivered");
-    }).then((n) => { if (n) console.log(`[admin-digest] отправлено строк: ${n}`); })
-      .catch((error) => console.warn("[admin-digest]", (error as Error)?.message));
-  }, 60_000);
 }

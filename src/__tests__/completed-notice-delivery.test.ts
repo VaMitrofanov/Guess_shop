@@ -20,13 +20,15 @@ describe("Мост не выдаёт отказ Telegram за успех", () =>
   });
 
   it("причина отказа доезжает до вызывающего целиком", () => {
-    expect(bridge).toContain('respond(502, { ok: false, delivered: false, error: "tg_error", detail: tgBody, description: desc });');
+    expect(bridge).toContain('respond(tgRes.status, { ok: false, delivered: false, error: "tg_error", detail: tgBody, description: desc });');
   });
 });
 
 describe("Отправитель читает исход, а не выбрасывает его", () => {
-  it("`delivered: false` от моста — это провал доставки", () => {
-    expect(twaNotify).toContain("if (j?.delivered === false)");
+  // `delivered: false` от моста — провал: `bots/shared/__tests__/telegram-api.test.ts`.
+  it("сайт шлёт через общий вызов, своего разбора ответа нет", () => {
+    expect(twaNotify).toContain('import { telegramDelivers } from "../../bots/shared/telegram-api";');
+    expect(twaNotify).not.toContain("/tg-proxy");
   });
 
   it("уведомление о выкупе возвращает исход", () => {

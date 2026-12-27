@@ -9,6 +9,8 @@
  * через мост — полем `photo_base64` в JSON, дальше мост шлёт multipart.
  */
 
+import { http } from "./http";
+
 /** Предел на скачивание: Telegram принимает фото до 10 МБ. */
 const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
 
@@ -19,7 +21,7 @@ const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
 export async function downloadPhoto(url: string, timeoutMs = 10_000): Promise<Buffer | null> {
   if (!/^https?:\/\//i.test(url)) return null;
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+    const res = await http(url, { timeoutMs });
     if (!res.ok) return null;
     const type = res.headers.get("content-type") ?? "";
     if (type && !type.startsWith("image/")) return null;

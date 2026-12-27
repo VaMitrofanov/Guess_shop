@@ -17,6 +17,7 @@
 
 import { asksSomething } from "./pa-rating";
 import { asPaAiDecision, type PaAiDecision, type SupportChannel } from "./pa-ai-support";
+import { http } from "./http";
 
 export type SupportAiMode = "on" | "dry" | "off";
 export type SupportTurn = { role: "user" | "assistant"; text: string };
@@ -54,11 +55,11 @@ export async function decideSupport(req: SupportAiRequest): Promise<SupportAiRes
   if (!bridgeUrl) return null;
   const key = process.env.VALIDATOR_KEY?.trim();
   try {
-    const res = await fetch(`${bridgeUrl}/support-ai`, {
+    const res = await http(`${bridgeUrl}/support-ai`, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...(key ? { "x-validator-key": key } : {}) },
       body: JSON.stringify(req),
-      signal: AbortSignal.timeout(60_000),
+      timeoutMs: 60_000,
     });
     const body = await res.json().catch(() => null) as { ok?: boolean; result?: unknown } | null;
     if (!res.ok || !body?.ok) return null;
@@ -145,6 +146,8 @@ export function isConversationalText(text: string): boolean {
 export const AI_DEBOUNCE_MS = 15_000;
 export class Bursts<T> {
   private readonly open = new Map<string, { items: T[]; timer: ReturnType<typeof setTimeout>; answer: (items: T[]) => Promise<void> }>();
+  /** Ответы, которые уже пишутся. */
+  private readonly running = new Set<Promise<void>>();
   constructor(private readonly ms = AI_DEBOUNCE_MS) {}
 
   add(key: string, item: T, answer: (items: T[]) => Promise<void>): void {
@@ -163,13 +166,18 @@ export class Bursts<T> {
 
   /** Процесс останавливают: ответить на всё, что ждёт, сейчас — после рестарта этих сообщений уже не будет. */
   async flush(): Promise<void> {
-    await Promise.all([...this.open.keys()].map((key) => this.fire(key)));
+    for (const key of [...this.open.keys()]) void this.fire(key);
+    await Promise.all([...this.running]);
   }
 
   private async fire(key: string): Promise<void> {
     const answer = this.open.get(key)?.answer;
     const items = this.cancel(key);
-    await answer?.(items).catch((e) => console.warn("[support-ai] ответ на серию упал:", e instanceof Error ? e.message : e));
+    if (!answer) return;
+    const run = answer(items).catch((e) => console.warn("[support-ai] ответ на серию упал:", e instanceof Error ? e.message : e));
+    this.running.add(run);
+    await run;
+    this.running.delete(run);
   }
 }
 
@@ -256,7 +264,7 @@ export class TurnMemory {
 /** 📷 Картинка по ссылке → для модели (ВК/TG-файл). Больше 3,5 МБ или не картинка — `undefined`. */
 export async function fetchSupportImage(url: string): Promise<SupportImage | undefined> {
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(15_000) });
+    const res = await http(url, { timeoutMs: 15_000 });
     if (!res.ok) return undefined;
     const type = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
     const mediaType = (["image/jpeg", "image/png", "image/webp"].includes(type) ? type : /\.png(\?|$)/i.test(url) ? "image/png" : "image/jpeg") as SupportImage["mediaType"];

@@ -24,6 +24,7 @@ import {
 } from "./roblox-owned-games";
 import { parseGamepassCard, readAvatarHeadshot, readUserById, readUserByName, type RobloxHttp } from "./roblox-reads";
 import { GAMEPASS_READ, GAMEPASS_WRITE } from "./key-scopes";
+import { http } from "./http";
 
 // Mobile UA + Roblox-origin headers — mirrors what the Roblox Android app sends.
 // Origin/Referer trick the API into treating the request as same-site frontend.
@@ -52,7 +53,7 @@ function sleep(ms: number): Promise<void> {
 
 /**
  * fetch wrapper with:
- *  • AbortController-based 30 s timeout
+ *  • 30 s на попытку
  *  • Chrome User-Agent + Accept headers
  *  • 3-attempt retry on: AbortError, TimeoutError, or TypeError "fetch failed"
  *  • Retry also on 5xx responses
@@ -63,18 +64,15 @@ async function rFetch(
   attempt = 1,
   _csrfRetried = false
 ): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-
   try {
-    const res = await fetch(url, {
+    const res = await http(url, {
       ...init,
       headers: {
         ...ROBLOX_HEADERS,
         ...(lastCsrfToken ? { "x-csrf-token": lastCsrfToken } : {}),
         ...(init.headers ?? {}),
       },
-      signal: controller.signal,
+      timeoutMs: TIMEOUT_MS, retry: false,
     });
 
     // CSRF bypass: Roblox sends the valid token back on a 403 — update + retry once.
@@ -83,7 +81,6 @@ async function rFetch(
       if (csrfToken) {
         lastCsrfToken = csrfToken;
         console.log(`[Roblox/bots] CSRF 403 — token updated, retrying: ${url}`);
-        clearTimeout(timer);
         return rFetch(url, init, attempt, true);
       }
     }
@@ -127,8 +124,6 @@ async function rFetch(
       return rFetch(url, init, attempt + 1, _csrfRetried);
     }
     throw err;
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -619,16 +614,13 @@ async function fetchViaBridge(
   const url =
     `${bridgeUrl.replace(/\/+$/, "")}/check-pass?id=${encodeURIComponent(gamepassId)}`;
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 15_000); // 15 s bridge timeout
-
   try {
-    const res = await fetch(url, {
+    const res = await http(url, {
       headers: {
         "Accept": "application/json",
         ...(bridgeKey ? { "x-validator-key": bridgeKey } : {}),
       },
-      signal: controller.signal,
+      timeoutMs: 15_000,
     });
 
     if (res.status === 401) {
@@ -653,8 +645,6 @@ async function fetchViaBridge(
       `[Roblox/bots] Bridge unreachable for id=${gamepassId}: ${err?.message ?? err}`
     );
     return BRIDGE_UNAVAILABLE; // network error → caller will fall back to direct
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -947,10 +937,8 @@ async function searchViaBridge(
   bridgeUrl: string,
   bridgeKey: string | undefined,
 ): Promise<NickSearchPayload | typeof BRIDGE_UNAVAILABLE> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 20_000);
   try {
-    const res = await fetch(`${bridgeUrl.replace(/\/+$/, "")}/search-gamepasses`, {
+    const res = await http(`${bridgeUrl.replace(/\/+$/, "")}/search-gamepasses`, {
       method:  "POST",
       headers: {
         "Content-Type": "application/json",
@@ -958,7 +946,7 @@ async function searchViaBridge(
         ...(bridgeKey ? { "x-validator-key": bridgeKey } : {}),
       },
       body:   JSON.stringify({ username }),
-      signal: controller.signal,
+      timeoutMs: 20_000,
     });
     if (res.status === 401) {
       console.error("[Roblox/bots] Bridge returned 401 on search — check VALIDATOR_KEY on both sides");
@@ -984,8 +972,6 @@ async function searchViaBridge(
   } catch (err: any) {
     console.warn(`[Roblox/bots] Bridge unreachable for nick search "${username}": ${err?.message ?? err}`);
     return BRIDGE_UNAVAILABLE;
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -1506,9 +1492,9 @@ export async function robloxProfileById(userId: number | string): Promise<{ crea
   if (bridgeUrl) {
     try {
       const key = process.env.VALIDATOR_KEY?.trim();
-      const res = await fetch(`${bridgeUrl.replace(/\/+$/, "")}/roblox-user?userId=${encodeURIComponent(id)}`, {
+      const res = await http(`${bridgeUrl.replace(/\/+$/, "")}/roblox-user?userId=${encodeURIComponent(id)}`, {
         headers: { Accept: "application/json", ...(key ? { "x-validator-key": key } : {}) },
-        signal: AbortSignal.timeout(4_000),
+        timeoutMs: 4_000,
       });
       const body = (await res.json().catch(() => null)) as { ok?: unknown; user?: { created?: unknown; avatarUrl?: unknown } } | null;
       if (body?.ok === true && body.user) {
@@ -1538,9 +1524,9 @@ export async function keyOwnerName(apiKey: string): Promise<string | null> {
   if (bridgeUrl) {
     try {
       const key = process.env.VALIDATOR_KEY?.trim();
-      const res = await fetch(`${bridgeUrl.replace(/\/+$/, "")}/roblox-user?userId=${encodeURIComponent(id)}`, {
+      const res = await http(`${bridgeUrl.replace(/\/+$/, "")}/roblox-user?userId=${encodeURIComponent(id)}`, {
         headers: { Accept: "application/json", ...(key ? { "x-validator-key": key } : {}) },
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        timeoutMs: TIMEOUT_MS,
       });
       const body: any = await res.json().catch(() => null);
       const name = body?.ok === true ? body?.user?.name : null;
@@ -1573,7 +1559,7 @@ async function listUniversesByKey(
       + (token ? `&pageToken=${encodeURIComponent(token)}` : "");
     let res: Response;
     try {
-      res = await fetch(url, { headers: { "x-api-key": apiKey }, signal: AbortSignal.timeout(TIMEOUT_MS) });
+      res = await http(url, { headers: { "x-api-key": apiKey }, timeoutMs: TIMEOUT_MS });
     } catch {
       return { universes: [], status: "error" };
     }
@@ -1750,11 +1736,11 @@ async function createUniverseByKeyDirect(apiKey: string, ownerId: string | null)
   }
   let res: Response;
   try {
-    res = await fetch("https://apis.roblox.com/universes/v1/universes/create", {
+    res = await http("https://apis.roblox.com/universes/v1/universes/create", {
       method: "POST",
       headers: { "x-api-key": apiKey, "Content-Type": "application/json" },
       body: JSON.stringify({ templatePlaceId: BASEPLATE_TEMPLATE_PLACE_ID }),
-      signal: AbortSignal.timeout(TIMEOUT_MS * 2),
+      timeoutMs: TIMEOUT_MS * 2,
     });
   } catch {
     return { ok: false, error: "network" };
@@ -1839,9 +1825,9 @@ export async function patchGamePassOnSaleDirect(
   form.append("request.IsForSale", "true");
   form.append("request.Price", String(priceInRobux));
   try {
-    const res = await fetch(
+    const res = await http(
       `${OPEN_CLOUD_GAMEPASS_BASE}/${universeId}/game-passes/${gamePassId}`,
-      { method: "PATCH", headers: { "x-api-key": apiKey }, body: form },
+      { method: "PATCH", headers: { "x-api-key": apiKey }, body: form, timeoutMs: TIMEOUT_MS },
     );
     return res.ok; // 204
   } catch {
@@ -1905,14 +1891,12 @@ async function createGamePassOnce(
   form.append("request.Price", String(priceInRobux));
   form.append("request.IsForSale", "true");
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
-    const res = await fetch(`${OPEN_CLOUD_GAMEPASS_BASE}/${universeId}/game-passes`, {
+    const res = await http(`${OPEN_CLOUD_GAMEPASS_BASE}/${universeId}/game-passes`, {
       method: "POST",
       headers: { "x-api-key": apiKey },
       body: form,
-      signal: controller.signal,
+      timeoutMs: TIMEOUT_MS,
     });
     const text = await res.text().catch(() => "");
     // 401 = ключа нет/перевыпущен (через час ключ НЕ протухает, 13.09). Покупатель легко
@@ -1962,8 +1946,6 @@ async function createGamePassOnce(
     };
   } catch (err: any) {
     return { ok: false, error: "network", universeId, detail: err?.message ?? String(err) };
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -2019,12 +2001,12 @@ export async function verifyGamePassKeyBridgeFirst(
   if (bridgeUrl) {
     try {
       const key = process.env.VALIDATOR_KEY?.trim();
-      const res = await fetch(`${bridgeUrl.replace(/\/+$/, "")}/verify-gamepass-key`, {
+      const res = await http(`${bridgeUrl.replace(/\/+$/, "")}/verify-gamepass-key`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json", ...(key ? { "x-validator-key": key } : {}) },
         body: JSON.stringify(params),
         // Клиент ждёт ответа в чате: обычно 1–3 с, дольше — идём напрямую.
-        signal: AbortSignal.timeout(40_000),
+        timeoutMs: 40_000,
       });
       const body = (await res.json().catch(() => null)) as VerifyGamePassKeyResult | null;
       if (body && typeof body.ok === "boolean" && body.error !== "server_error") return body;
@@ -2119,21 +2101,19 @@ async function probeGamePassScope(
   universeId: string,
   op: "read" | "write",
 ): Promise<ScopeProbe> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
     let res: Response;
     if (op === "read") {
-      res = await fetch(GAMEPASS_READ_PROBE(universeId),
-        { method: "GET", headers: { "x-api-key": apiKey }, signal: controller.signal },
+      res = await http(GAMEPASS_READ_PROBE(universeId),
+        { method: "GET", headers: { "x-api-key": apiKey }, timeoutMs: TIMEOUT_MS },
       );
     } else {
       const form = new FormData();
       form.append("request.IsForSale", "true");
       form.append("request.Price", "100");
-      res = await fetch(
+      res = await http(
         `${OPEN_CLOUD_GAMEPASS_BASE}/${universeId}/game-passes/${ABSENT_GAMEPASS_ID}`,
-        { method: "PATCH", headers: { "x-api-key": apiKey }, body: form, signal: controller.signal },
+        { method: "PATCH", headers: { "x-api-key": apiKey }, body: form, timeoutMs: TIMEOUT_MS },
       );
     }
     if (res.status === 401) return "bad_key";
@@ -2145,8 +2125,6 @@ async function probeGamePassScope(
     return "ok";
   } catch {
     return "network";
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -2164,7 +2142,7 @@ async function probeGamePassScope(
  */
 async function canReadGamePassesDirect(apiKey: string, universeId: string): Promise<boolean> {
   try {
-    const res = await fetch(
+    const res = await http(
       GAMEPASS_READ_PROBE(universeId),
       { method: "GET", headers: { "x-api-key": apiKey } },
     );
@@ -2279,10 +2257,8 @@ async function createGamePassViaBridge(
   bridgeUrl: string,
   bridgeKey: string | undefined,
 ): Promise<CreateGamePassResult | typeof BRIDGE_UNAVAILABLE> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 45_000);
   try {
-    const res = await fetch(`${bridgeUrl.replace(/\/+$/, "")}/create-gamepass`, {
+    const res = await http(`${bridgeUrl.replace(/\/+$/, "")}/create-gamepass`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -2298,7 +2274,7 @@ async function createGamePassViaBridge(
         placeId: params.placeId,
         username: params.username,
       }),
-      signal: controller.signal,
+      timeoutMs: 45_000,
     });
     if (res.status === 401) {
       console.error("[Roblox/bots] Мост ответил 401 на create-gamepass — сверить VALIDATOR_KEY с обеих сторон");
@@ -2317,7 +2293,5 @@ async function createGamePassViaBridge(
   } catch (err: any) {
     console.warn(`[Roblox/bots] Мост недоступен для create-gamepass: ${err?.message ?? err}`);
     return BRIDGE_UNAVAILABLE;
-  } finally {
-    clearTimeout(timer);
   }
 }

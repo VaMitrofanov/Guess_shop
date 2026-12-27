@@ -2573,9 +2573,6 @@ async function buildBuyerMenu(tgId: string, name?: string): Promise<StatusMessag
 // ─────────────────────────────────────────────────────────────────────────────
 
 export function registerText(bot: Telegraf): void {
-  // Admin menu buttons are now handled by admin/index.ts (registerAdminHubs).
-  // The old hears handlers have been removed.
-
   // --- Main Text Handler ---
   bot.on("text", async (ctx) => {
     if (ctx.message.text.startsWith("/")) return;
@@ -6598,6 +6595,7 @@ export function registerCallbacks(bot: Telegraf): void {
       }
 
       const sqiRublePrice = intent.rublePrice;
+      let delivered = false;
       if (intent.user.tgId) {
         try {
           await bot.telegram.sendPhoto(
@@ -6614,16 +6612,17 @@ export function registerCallbacks(bot: Telegraf): void {
             }
           );
           pendingPaymentScreenshot.set(parseInt(intent.user.tgId), newOrder.id);
+          delivered = true;
         } catch (err) { console.error("[TG] sqi sendPhoto failed:", err); }
       } else if (intent.user.vkId) {
-        const delivered = await vkSendPhoto(
+        delivered = await vkSendPhoto(
           intent.user.vkId, qr,
           `💳 Оплата заказа на ${intent.totalAmount} R$\n\nСумма к оплате: ${sqiRublePrice} ₽\nОтсканируй QR в приложении банка (по СБП) и переведи точную сумму.\n\nПосле перевода пришлите скриншот (фотографией, не файлом) 👇`
         );
-        if (!delivered) console.error("[TG] sqi vkSendPhoto failed");
       }
-      try { await ctx.editMessageText(`✅ QR отправлен — ${adminTag}\nЗаявка ${escapeHtml(intent.robloxUsername)} · ${intent.totalAmount} R$ → Заказ <code>${dirCode}</code>`, { parse_mode: "HTML" }); } catch { }
-      await ctx.answerCbQuery("✅ QR отправлен").catch(() => {});
+      const outcome = delivered ? "✅ QR отправлен" : "⚠️ QR не дошёл, напишите клиенту";
+      try { await ctx.editMessageText(`${outcome} — ${adminTag}\nЗаявка ${escapeHtml(intent.robloxUsername)} · ${intent.totalAmount} R$ → Заказ <code>${dirCode}</code>`, { parse_mode: "HTML" }); } catch { }
+      await ctx.answerCbQuery(outcome).catch(() => {});
       return;
     }
 

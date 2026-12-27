@@ -1,5 +1,5 @@
 /**
- * 🛠 Системный монитор TG-бота: журнал в памяти и фоновые проверки.
+ * 🛠 Системный монитор: оплата хостинга и размер базы, раз в 30 минут.
  *
  * 13.12.2026: Hetzner убран (токен отозван, 401 каждые 30 минут), старый вход в
  * панель VDSina (403 с AMS) заменён публичным API с постоянным токеном —
@@ -18,40 +18,6 @@ import {
   VDSINA_ALERT_DAYS_DEFAULT,
   type HostingBillingState,
 } from "../../shared/hosting-billing";
-
-// ── Service config from env ──────────────────────────────────────────────────
-
-
-// ── Health check ─────────────────────────────────────────────────────────────
-
-// ── Ring buffer for logs (max 50 lines) ──────────────────────────────────────
-
-const LOG_BUFFER_SIZE = 50;
-const logBuffer: string[] = [];
-const originalLog = console.log;
-const originalError = console.error;
-const originalWarn = console.warn;
-
-function addToBuffer(level: string, args: unknown[]): void {
-  const time = new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-  const msg = args.map(a => typeof a === "string" ? a : JSON.stringify(a)).join(" ");
-  const line = `[${time}] ${level} ${msg}`;
-  logBuffer.push(line);
-  if (logBuffer.length > LOG_BUFFER_SIZE) logBuffer.shift();
-}
-
-/** Call once at bot startup to intercept console output. */
-export function initLogCapture(): void {
-  console.log = (...args: unknown[]) => { addToBuffer("INFO", args); originalLog.apply(console, args); };
-  console.error = (...args: unknown[]) => { addToBuffer("ERR ", args); originalError.apply(console, args); };
-  console.warn = (...args: unknown[]) => { addToBuffer("WARN", args); originalWarn.apply(console, args); };
-}
-
-// ── Main widget ──────────────────────────────────────────────────────────────
-
-// ── Logs view ────────────────────────────────────────────────────────────────
-
-// ── Restart stub ─────────────────────────────────────────────────────────────
 
 // ── Хостинг РФ: прогноз отключения VDSina ───────────────────────────────────
 // Env: VDSINA_API_TOKEN (постоянный токен из кабинета), VDSINA_ALERT_DAYS (5).
@@ -101,19 +67,8 @@ async function runDbSizeCheck(): Promise<void> {
   });
 }
 
-// ── Фоновый монитор ──────────────────────────────────────────────────────────
-
-async function runServerCheck(): Promise<void> {
-  await runHostingBillingCheck().catch((e) => console.error("[hosting-billing]", e instanceof Error ? e.message : e));
-
-  await runDbSizeCheck().catch((e) => console.error("[db-size]", e instanceof Error ? e.message : e));
-}
-
-/** Запустить фоновый монитор. Один раз при старте бота. */
-export function startServerMonitor(): void {
-  // Первая проверка через минуту после старта, дальше — каждые 30 минут.
-  setTimeout(() => {
-    runServerCheck().catch((e) => console.error("[server-monitor]", e));
-    setInterval(() => runServerCheck().catch((e) => console.error("[server-monitor]", e)), 30 * 60_000);
-  }, 60_000);
+/** Обе проверки независимы: упала одна — вторая всё равно идёт. */
+export async function runServerCheck(): Promise<void> {
+  const failed = (await Promise.allSettled([runHostingBillingCheck(), runDbSizeCheck()])).find((r) => r.status === "rejected");
+  if (failed) throw failed.reason;
 }

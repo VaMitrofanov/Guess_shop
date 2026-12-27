@@ -27,35 +27,25 @@
 import "dotenv/config";
 import { VK } from "vk-io";
 import { handleMessage, handleOutboxMessage, handleVkGroupJoin, initVkHandlers } from "./handlers";
+import { vkJobs } from "./jobs";
+import { InFlight, PollingLease, lastEventOf, listen, stopListening } from "./polling-lease";
 import { flushVkAi } from "./vk-ai";
 import { backfillVkExamples } from "./vk-ai-learn";
 import { notifyBotError } from "../shared/admin";
 import { startBridgeServer } from "../shared/bridge";
-import { startIndependentPaymentWorkerWatchdog } from "../shared/payment-worker-watchdog";
 import { syncVkActor } from "../shared/user-profile-sync";
 import { db } from "../shared/db";
-import { VkDialogLabelSync, loadVkLabelSnapshots } from "../shared/vk-dialog-labels";
-import { syncOrderPins } from "../shared/order-pin";
-import { recordKeyOutcome, setKeyOutcomeSink } from "../shared/key-outcomes";
-import { watchKeyRefusals } from "../shared/key-refusal-notice";
+import { JobRunner, prismaJobStore } from "../shared/jobs";
+import { recordKeyOutcomesIn } from "../shared/key-outcome-sink";
+import { flushNoticeStats } from "../shared/notice-stats";
 import { prismaCreatedUniverseStore, setCreatedUniverseStore } from "../shared/roblox";
+import { flushServiceStats } from "../shared/service-stats";
+import { onShutdown, settle } from "../shared/shutdown";
 import { restoreSteps, saveSteps } from "./session";
 
-// 🔑 Учёт исходов ключа Roblox (15.11.2026): движок общий с сайтом, запись — здесь.
-setKeyOutcomeSink((entry) => {
-  // Третий одинаковый отказ подряд — увед «ключ не выходит» (13.12.2026).
-  void recordKeyOutcome(db as never, { via: "vk-bot", ...entry })
-    .then(() => watchKeyRefusals(db as never, { via: "vk-bot", ...entry }));
-});
+recordKeyOutcomesIn(db, "vk-bot");
 // Игра, созданная ключом, — в базе: если мост недоступен, ВК создаёт игру сам.
 setCreatedUniverseStore(prismaCreatedUniverseStore(db as never));
-
-// Шаги переживают выкат (Волна 2, 14.12.2026): ключ и просьба по ключу,
-// ник и показанный план, шаг меню (прямой заказ, «Сменить ник»).
-void restoreSteps(db as never).then(
-  (r) => console.log(`[VK] шаги из базы: ключ ${r.steps}, просьб ${r.asks}, ник ${r.nicks}, план ${r.plans}, меню ${r.menu}`),
-  (err: Error) => console.warn("[VK] шаги из базы не подняты — работаем на памяти:", err?.message ?? err),
-);
 
 console.log("🚀 DEPLOY_VERSION: 4.0 - LOYALTY_HARD_SYNC");
 
@@ -67,7 +57,10 @@ if (!groupId) throw new Error("[VK] VK_GROUP_ID is not set");
 
 export const vk = new VK({ token, apiVersion: "5.131" });
 initVkHandlers(vk);
-startIndependentPaymentWorkerWatchdog();
+
+// Что сейчас в работе: vk-io запускает обработчики и не ждёт их, а при остановке начатое нужно закончить.
+const inFlight = new InFlight();
+vk.updates.use(inFlight.track as never);
 
 // Register message_new handler
 vk.updates.on("message_new", async (ctx) => {
@@ -119,60 +112,10 @@ vk.updates.on("group_join" as any, async (ctx: any) => {
 });
 
 // ── Bridge server ────────────────────────────────────────────────────────────
-// Start when VALIDATOR_KEY is set.
-/* Метки диалогов в «Сообщениях» сообщества: кто ждёт робуксы, кто пропал без
-   пасса, кто в поддержке (bots/shared/vk-dialog-labels.ts). Выключатель —
-   VK_DIALOG_LABELS=off. */
-if (process.env.VK_DIALOG_LABELS !== "off") {
-  const labels = new VkDialogLabelSync(
-    { call: (method, params) => vk.api.call(method, params) },
-    groupId,
-  );
-  const tick = async () => {
-    try {
-      const { dialogs, bound, unbound, notes } = await labels.run((vkIds) => loadVkLabelSnapshots(db, vkIds));
-      if (bound || unbound || notes) console.log(`[vk-labels] диалогов ${dialogs}: +${bound} / −${unbound}, комментариев ${notes}`);
-    } catch (err) {
-      console.error("[vk-labels] tick:", err);
-    }
-  };
-  setTimeout(() => { void tick(); setInterval(() => void tick(), 2 * 60 * 1000); }, 30_000);
-}
-
-/* Живой закреп заказа (bots/shared/order-pin.ts): правим карточку на месте;
-   если ВК не даёт править (старое сообщение) — новая карточка и закреп её.
-   Писать человеку нельзя (901 и т. п.) — стадию двигаем, не бьёмся вечно. */
-{
-  const pinTick = () => syncOrderPins(db, "VK", async (pin, text) => {
-    const peer_id = Number(pin.chatId);
-    if (pin.cmid) {
-      try {
-        await vk.api.call("messages.edit", { peer_id, conversation_message_id: pin.cmid, message: text, group_id: groupId, keep_forward_messages: 1 });
-        return {};
-      } catch { /* ниже — новая карточка */ }
-    }
-    try {
-      const sent = (await vk.api.call("messages.send", { peer_ids: String(peer_id), random_id: Math.floor(Math.random() * 2 ** 31), message: text })) as Array<{ conversation_message_id?: number }>;
-      const cmid = sent?.[0]?.conversation_message_id;
-      if (cmid) await vk.api.call("messages.pin", { peer_id, conversation_message_id: cmid }).catch(() => undefined);
-      return { cmid };
-    } catch (err) {
-      const code = (err as { code?: number })?.code;
-      if (code === 901 || code === 900 || code === 902 || code === 7) {
-        console.warn(`[order-pin] VK ${pin.code}: писать нельзя (${code})`);
-        return {};
-      }
-      throw err;
-    }
-  })
-    .then((n) => { if (n) console.log(`[order-pin] VK обновлено закрепов: ${n}`); })
-    .catch((e) => console.error("[order-pin] VK tick:", e));
-  setTimeout(() => { void pinTick(); setInterval(() => void pinTick(), 2 * 60 * 1000); }, 60_000);
-}
-
-if (process.env.VALIDATOR_KEY) {
-  startBridgeServer();
-} else {
+// Start when VALIDATOR_KEY is set. Поднимается сразу: по нему Coolify видит, что
+// новая копия жива, и только тогда останавливает старую.
+const bridge = process.env.VALIDATOR_KEY ? startBridgeServer() : null;
+if (!bridge) {
   console.log(
     "[VK] VALIDATOR_KEY not set — bridge server not started. " +
     "Add VALIDATOR_KEY in Coolify to enable the validation bridge."
@@ -199,24 +142,47 @@ vk.api.groups
     console.warn("[VK] setLongPollSettings failed (нужны manage-права токена):", err?.message ?? err)
   );
 
-vk.updates
-  .startPolling()
-  .then(() => {
-    console.log(`[VK] Bot started ✅ (group ${groupId})`);
-    // 🧠 История ответов менеджеров → примеры для ИИ (однократно, в фоне; 28.11.2026).
-    setTimeout(() => { void backfillVkExamples(vk.api); }, 120_000);
-  })
-  .catch((err: Error) => {
-    console.error("[VK] Failed to start:", err);
-    process.exit(1);
-  });
+// Слушает ВК одна копия бота: новая ждёт, пока старая закончит (`polling-lease.ts`).
+const lease = new PollingLease(db as never);
+const jobs = new JobRunner(prismaJobStore(db), { host: "vk" });
+const leaving = new AbortController();
+let listening = false;
 
-// Перед остановкой — шаги клиентов в базу (не дольше 3 с), потом стоп. Вопросы,
-// на которые ИИ ещё не ответил, после рестарта пропадут — отвечаем сейчас.
-function stop(): void {
-  console.log("[VK] Stopping…");
-  void flushVkAi();
-  void saveSteps().finally(() => vk.updates.stop());
+async function start(): Promise<void> {
+  jobs.add(vkJobs(vk, groupId!)).start();
+  const ts = await lease.take(leaving.signal);
+  if (leaving.signal.aborted) return;
+  // Шаги клиентов — после права слушать: старая копия только что дописала последние.
+  await settle("шаги из базы", restoreSteps(db as never).then((r) => {
+    console.log(`[VK] шаги из базы: ключ ${r.steps}, просьб ${r.asks}, ник ${r.nicks}, план ${r.plans}, меню ${r.menu}`);
+  }), 10_000);
+  await listen(vk, ts);
+  listening = true;
+  lease.hold(() => lastEventOf(vk), () => stop("сообщения слушает другая копия бота"));
+  console.log(`[VK] Bot started ✅ (group ${groupId}${ts ? `, с события ${ts}` : ""})`);
+  // 🧠 История ответов менеджеров → примеры для ИИ (однократно, в фоне; 28.11.2026).
+  setTimeout(() => { void backfillVkExamples(vk.api); }, 120_000);
 }
-process.once("SIGINT", stop);
-process.once("SIGTERM", stop);
+
+const stop = onShutdown("VK", async () => {
+  leaving.abort();
+  const ts = listening ? stopListening(vk) : 0;
+  // Вопросы, на которые ИИ ждал продолжения, после рестарта пропадут — отвечаем сейчас.
+  const answers = settle("ответы ИИ", flushVkAi(), 18_000);
+  const background = settle("фоновые задачи", jobs.stop(15_000), 16_000);
+  await settle("сообщения в работе", inFlight.done(), 12_000);
+  await saveSteps();
+  // Дальше сообщения берёт следующая копия — клиенты нас не ждут.
+  if (listening) await settle("право слушать ВК", lease.release(ts), 3_000);
+  await answers;
+  await saveSteps();
+  await background;
+  await settle("счётчики", Promise.all([flushNoticeStats(db as never), flushServiceStats()]), 2_000);
+  bridge?.close();
+  await settle("база", db.$disconnect(), 1_000);
+});
+
+start().catch((err: Error) => {
+  console.error("[VK] Failed to start:", err);
+  process.exit(1);
+});

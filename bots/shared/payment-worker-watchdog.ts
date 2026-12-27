@@ -3,12 +3,12 @@ import { db } from "./db";
 import { formatAdminNotice, type AdminNotice } from "./notify-format";
 import { paymentWorkerNotice } from "./payment-worker-notices";
 import { PAYMENT_OUTBOX_SERVICE_KEY } from "./worker-heartbeat";
+import { http } from "./http";
 
 const BACKLOG_SERVICE_KEY = "payment-outbox-backlog";
 const STALE_MS = 5 * 60_000;
 const BACKLOG_MS = 10 * 60_000;
 const REPEAT_MS = 60 * 60_000;
-const CHECK_MS = 60_000;
 
 type WorkerAlertKind = "worker_stale" | "worker_recovered" | "backlog_stale" | "backlog_recovered";
 
@@ -17,11 +17,11 @@ async function webEmailFallback(kind: WorkerAlertKind, text: string) {
   if (!key) return false;
   const baseUrl = (process.env.WEB_BASE_URL ?? process.env.NEXT_PUBLIC_APP_URL ?? "https://robloxbank.ru").trim();
   try {
-    const response = await fetch(`${baseUrl.replace(/\/$/, "")}/api/internal/worker-alert`, {
+    const response = await http(`${baseUrl.replace(/\/$/, "")}/api/internal/worker-alert`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-worker-alert-key": key },
       body: JSON.stringify({ kind, text }),
-      signal: AbortSignal.timeout(15_000),
+      timeoutMs: 15_000,
     });
     const body = await response.json().catch(() => null) as { delivered?: boolean } | null;
     return response.ok && body?.delivered === true;
@@ -139,23 +139,4 @@ async function inspectBacklog(now: Date) {
 export async function inspectPaymentWorkerFromIndependentProcess(now = new Date()) {
   await inspectHeartbeat(now);
   await inspectBacklog(now);
-}
-
-export function startIndependentPaymentWorkerWatchdog() {
-  if (process.env.VK_WORKER_WATCHDOG_ENABLED === "false") return;
-  let running = false;
-  const tick = async () => {
-    if (running) return;
-    running = true;
-    try {
-      await inspectPaymentWorkerFromIndependentProcess();
-    } catch (error) {
-      console.error("[IndependentPaymentWatchdog] inspection failed", error);
-    } finally {
-      running = false;
-    }
-  };
-  setTimeout(tick, 10_000);
-  setInterval(tick, CHECK_MS);
-  console.log("[IndependentPaymentWatchdog] VK-side monitor started ✅");
 }

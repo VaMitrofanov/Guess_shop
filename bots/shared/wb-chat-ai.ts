@@ -370,7 +370,7 @@ async function whereToAnswer(db: Db, orderId: string, code: string): Promise<{ b
   };
 }
 
-export async function runWbChatAiSweep(db: Db, now = Date.now()): Promise<{ seen: number; replied: number; escalated: number; dry: number }> {
+export async function runWbChatAiSweep(db: Db, now = Date.now(), signal?: AbortSignal): Promise<{ seen: number; replied: number; escalated: number; dry: number }> {
   const out = { seen: 0, replied: 0, escalated: 0, dry: 0 };
   const mode = await supportChannelMode(db, "wb_chat");
   if (mode === "off") return out;
@@ -387,6 +387,8 @@ export async function runWbChatAiSweep(db: Db, now = Date.now()): Promise<{ seen
   const wbEvents = events.filter((e) => !e.wbEventId.startsWith("local:"));
 
   for (const last of chatsAwaitingReply(wbEvents, now).slice(0, PER_PASS)) {
+    // Процесс останавливают: начатый чат ответили, остальные — следующему.
+    if (signal?.aborted) break;
     const key = `ai-chat:${last.wbEventId}`;
     const done = await db.wbMarketplaceEvent.findUnique({ where: { idempotencyKey: key }, select: { id: true, type: true, payload: true, marketplaceOrderId: true } });
     if (done) {

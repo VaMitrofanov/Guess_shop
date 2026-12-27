@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { extractTwaUser } from "@/lib/twa-auth";
 import { prisma } from "@/lib/prisma";
+import { loadSystemLists } from "@/lib/system-lists";
 import { hostingBillingView, HOSTING_BILLING_STREAM, type HostingBillingState } from "../../../../../bots/shared/hosting-billing";
+import { http } from "../../../../../bots/shared/http";
 
 interface ServiceCheck {
   name: string;
@@ -21,7 +23,7 @@ async function checkService(name: string, url: string, icon: string): Promise<Se
   if (!url) return { name, icon, ok: false, ms: 0 };
   const start = Date.now();
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+    const res = await http(url, { timeoutMs: 5000 });
     const isOk = res.ok || (res.status === 404 && url.includes(":3000"));
     return { name, icon, ok: isOk, ms: Date.now() - start };
   } catch {
@@ -74,11 +76,12 @@ export async function GET(req: NextRequest) {
     checkService("TG Bot", process.env.TG_BOT_HEALTH_URL ?? "", "bot"),
   ];
 
-  const [serviceResults, hosting, dbStats, lastOrder] = await Promise.all([
+  const [serviceResults, hosting, dbStats, lastOrder, lists] = await Promise.all([
     Promise.all(services),
     fetchHosting(),
     fetchDbStats(),
     prisma.wbOrder.findFirst({ orderBy: { createdAt: "desc" }, select: { createdAt: true } }),
+    loadSystemLists().catch(() => ({ jobs: [], external: [] })),
   ]);
 
   const lastOrderAgo = lastOrder
@@ -90,5 +93,6 @@ export async function GET(req: NextRequest) {
     providers: hosting ? [hosting] : [],
     db: dbStats,
     lastOrderMinAgo: lastOrderAgo,
+    ...lists,
   });
 }

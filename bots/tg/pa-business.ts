@@ -29,7 +29,7 @@ import { Bursts } from "../shared/support-ai";
 import { managerWroteAt, noteManagerWrote } from "./manager-on-line";
 import { handleWithAi, handledDuringHandoff, operatorReplied, paAiMode, registerPaAiAdmin, rememberOperatorTurn, rememberTurn, takeAccountEcho, type PaIncoming } from "./pa-ai";
 import { acceptKeyFromSupport } from "./pa-key";
-import { inChatOrder } from "./pa-queue";
+import { chatsIdle, inChatOrder } from "./pa-queue";
 import { registerPaGroup } from "./pa-group";
 import { registerReleaseNotes } from "./release-notes";
 import { registerWatchList } from "./watch-list";
@@ -37,7 +37,6 @@ import { registerWbReply } from "./wb-reply";
 import { registerWbReviewCards } from "./wb-review-cards";
 import { registerAiJudge } from "./ai-judge";
 import { registerCodesIssueReply } from "./codes-issue-reply";
-import { registerWbMorningDigest } from "./wb-morning-digest";
 import { registerNoticeStatsReport } from "./notice-stats-report";
 import { OPERATOR_LINK_RE, offerFromSupport, operatorLinkCommand, registerOrderContactActions } from "./order-contacts-tg";
 import { attachPassFromSupport } from "./pa-gamepass";
@@ -59,7 +58,10 @@ const ownerOf = new Map<string, Promise<number | null>>();
 /** Сообщения, на которые ответит ИИ: ждём, пока человек допишет. */
 const questions = new Bursts<PaIncoming>();
 /** Бот останавливают — ответить на то, что ждёт. */
-export const flushPaQuestions = () => questions.flush();
+export async function flushPaQuestions(): Promise<void> {
+  await questions.flush();
+  await chatsIdle();
+}
 
 /** Вступление к тому, что человек прислал следом («вот ссылка», «мой ник») — отдельного ответа не ждёт. */
 const INTRO_RE = /^(?!.*(?<!\p{L})(?:не|нет)(?!\p{L}))(?:вот|держите|ловите|мо[йяё]|ссылка|ключ|код|ник|пасс|готово|сделал[аи]?|создал[аи]?|отправля\p{L}+|присыла\p{L}+)(?!\p{L})[^?]{0,40}$/iu;
@@ -137,7 +139,6 @@ export function registerPaBusiness(bot: Telegraf): void {
   registerCodesIssueReply(bot);
   registerWbReply(bot);
   registerWbReviewCards(bot);
-  registerWbMorningDigest(bot);
   registerNoticeStatsReport(bot);
   // Беседа админов: защита от ответов в группе, ассистент, темы, сводка.
   registerPaGroup(bot);

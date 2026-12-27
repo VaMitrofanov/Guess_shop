@@ -7,6 +7,7 @@ import { notifyRetailBuyoutAdmins } from "@/lib/buyout-admin-notify";
 import { assertOrderBuyable } from "@/lib/order-hold";
 import { lockManualBuy } from "@/lib/rbxruby-buyout";
 import { moveOrder, type OrderMoveDb } from "../../../../../../bots/shared/order-status";
+import { http } from "../../../../../../bots/shared/http";
 
 const ROBLOX_UA = { "User-Agent": "Roblox/WinInet", Accept: "application/json" };
 
@@ -82,18 +83,18 @@ export async function POST(req: NextRequest) {
     let resolvedName: string;
     if (profileMatch) {
       userId = Number(profileMatch[1]);
-      const pRes = await fetch(`https://users.roblox.com/v1/users/${userId}`, {
-        headers: ROBLOX_UA, signal: AbortSignal.timeout(10_000),
+      const pRes = await http(`https://users.roblox.com/v1/users/${userId}`, {
+        headers: ROBLOX_UA, timeoutMs: 10_000,
       }).catch(() => null);
       const pData = pRes?.ok ? await pRes.json().catch(() => null) : null;
       if (!pData?.name) return NextResponse.json({ error: "Профиль по ссылке не найден" }, { status: 404 });
       resolvedName = pData.name;
     } else {
-      const uRes = await fetch("https://users.roblox.com/v1/usernames/users", {
+      const uRes = await http("https://users.roblox.com/v1/usernames/users", {
         method: "POST",
         headers: { ...ROBLOX_UA, "Content-Type": "application/json" },
         body: JSON.stringify({ usernames: [username], excludeBannedUsers: true }),
-        signal: AbortSignal.timeout(10_000),
+        timeoutMs: 10_000,
       }).catch(() => null);
       if (!uRes?.ok) return NextResponse.json({ error: "Не удалось найти пользователя" }, { status: 502 });
       const uData = await uRes.json().catch(() => null);
@@ -102,9 +103,9 @@ export async function POST(req: NextRequest) {
       resolvedName = uData.data[0].name ?? username;
     }
 
-    const gRes = await fetch(
+    const gRes = await http(
       `https://games.roblox.com/v2/users/${userId}/games?accessFilter=Public&limit=10`,
-      { headers: ROBLOX_UA, signal: AbortSignal.timeout(10_000) },
+      { headers: ROBLOX_UA, timeoutMs: 10_000 },
     ).catch(() => null);
     if (!gRes?.ok) return NextResponse.json({ error: "Не удалось загрузить игры" }, { status: 502 });
     const gData = await gRes.json().catch(() => null);
@@ -114,9 +115,9 @@ export async function POST(req: NextRequest) {
 
     const passBatches = await Promise.all(universes.map(async (game: any) => {
       const placeId: number = game.rootPlaceId ?? game.rootPlace?.id ?? 0;
-      const pRes = await fetch(
+      const pRes = await http(
         `https://apis.roblox.com/game-passes/v1/universes/${game.id}/game-passes?passView=Full&pageSize=30`,
-        { headers: ROBLOX_UA, signal: AbortSignal.timeout(10_000) },
+        { headers: ROBLOX_UA, timeoutMs: 10_000 },
       ).catch(() => null);
       if (!pRes?.ok) return [];
       const pData = await pRes.json().catch(() => null);
@@ -129,9 +130,9 @@ export async function POST(req: NextRequest) {
     let thumbMap: Record<number, string> = {};
     if (forSale.length > 0) {
       const ids = forSale.map((gp: any) => gp.id).join(",");
-      const tRes = await fetch(
+      const tRes = await http(
         `https://thumbnails.roblox.com/v1/game-passes?gamePassIds=${ids}&size=150x150&format=Png&isCircular=false`,
-        { headers: ROBLOX_UA, signal: AbortSignal.timeout(8_000) },
+        { headers: ROBLOX_UA, timeoutMs: 8_000 },
       ).catch(() => null);
       const tData = tRes?.ok ? await tRes.json().catch(() => null) : null;
       thumbMap = Object.fromEntries((tData?.data ?? []).map((t: any) => [t.targetId, t.imageUrl]));
@@ -181,7 +182,7 @@ export async function POST(req: NextRequest) {
     }
     for (const url of info ? [] : infoUrls) {
       try {
-        const r = await fetch(url, { headers: ROBLOX_UA, signal: AbortSignal.timeout(8_000) });
+        const r = await http(url, { headers: ROBLOX_UA, timeoutMs: 8_000 });
         if (r.ok) { info = await r.json(); break; }
       } catch { /* try next */ }
     }
@@ -193,9 +194,9 @@ export async function POST(req: NextRequest) {
 
     let image: string | null = null;
     try {
-      const tRes = await fetch(
+      const tRes = await http(
         `https://thumbnails.roblox.com/v1/game-passes?gamePassIds=${gpId}&size=150x150&format=Png&isCircular=false`,
-        { headers: ROBLOX_UA, signal: AbortSignal.timeout(5_000) },
+        { headers: ROBLOX_UA, timeoutMs: 5_000 },
       );
       if (tRes.ok) {
         const tData = await tRes.json().catch(() => null);

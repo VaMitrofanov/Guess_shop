@@ -1,6 +1,7 @@
 import "server-only";
 
 import { sendAdminNotice } from "../../bots/shared/admin-notice";
+import { http } from "../../bots/shared/http";
 
 /* 🧊 3D-персонаж в кабинете (19.11.2026, подготовка под служебную cookie).
 
@@ -54,10 +55,10 @@ export async function loadAvatar3d(robloxUserId: string | null | undefined): Pro
   const hit = cache.get(robloxUserId);
   if (hit && Date.now() - hit.at < TTL_MS) return { status: "ready", manifestUrl: hit.url };
   try {
-    const res = await fetch(`https://thumbnails.roblox.com/v1/users/avatar-3d?userId=${robloxUserId}`, {
+    const res = await http(`https://thumbnails.roblox.com/v1/users/avatar-3d?userId=${robloxUserId}`, {
       headers: { accept: "application/json", cookie: `.ROBLOSECURITY=${cookie}` },
       cache: "no-store",
-      signal: AbortSignal.timeout(4000),
+      timeoutMs: 4000,
     });
     if (res.status === 401 || res.status === 403) {
       markDead(res.status);

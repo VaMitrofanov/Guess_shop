@@ -116,6 +116,28 @@
         "src/app/twa/_components/BuyerSnapshotPanel",
         "bots/shared/support-ai-context"
       ]
+    },
+    "F": {
+      "name": "платформа: задачи, остановка, запросы наружу",
+      "check": "Новая задача — строка JobSpec в worker-jobs.ts, bot-jobs.ts или bots/vk/jobs.ts, свой setInterval ловит jobs-registry.test.ts. Запрос наружу — только http() (Telegram — telegram-api.ts, ВК — vk-api.ts), голый fetch не пускает линтер. Менял остановку или приём сообщений — проверь оба бота: шаги клиентов, ответы ИИ в работе, право слушать ВК. Экран «Система» — TWA и /admin, подписи в src/lib/system-view.ts.",
+      "patterns": [
+        "bots/shared/jobs",
+        "bots/shared/shutdown",
+        "bots/shared/once-a-day",
+        "bots/shared/http.ts",
+        "bots/shared/service-stats",
+        "bots/shared/telegram-api",
+        "bots/shared/vk-api",
+        "bots/tg/worker",
+        "bots/tg/bot-jobs",
+        "bots/tg/bot.ts",
+        "bots/vk/bot.ts",
+        "bots/vk/jobs",
+        "bots/vk/polling-lease",
+        "src/lib/system-",
+        "src/app/api/twa/system/",
+        "src/app/api/admin/system/"
+      ]
     }
   }
 }

@@ -52,7 +52,7 @@ export function autopickupBuyerText(wbCode: string, nick: string, prices: number
   );
 }
 
-export async function runGpAutopickup(db: Db, deps: AutopickupDeps, now = new Date()): Promise<AutopickupResult> {
+export async function runGpAutopickup(db: Db, deps: AutopickupDeps, now = new Date(), signal?: AbortSignal): Promise<AutopickupResult> {
   const res: AutopickupResult = { checked: 0, attached: 0, sets: 0 };
   if (process.env.GP_AUTOPICKUP === "off") return res;
   const settings = await db.globalSettings.findUnique({ where: { id: "global" }, select: { gpWatchEnabled: true } }).catch(() => null);
@@ -77,7 +77,7 @@ export async function runGpAutopickup(db: Db, deps: AutopickupDeps, now = new Da
   }).catch(() => []);
 
   for (const order of rows) {
-    if (res.checked >= MAX_CHECKS_PER_TICK) break;
+    if (res.checked >= MAX_CHECKS_PER_TICK || signal?.aborted) break;
     const age = now.getTime() - new Date(order.createdAt).getTime();
     const last = order.gpWatchLastCheckAt ? new Date(order.gpWatchLastCheckAt).getTime() : 0;
     if (age >= FRESH_MS && now.getTime() - last < STALE_GAP_MS) continue;

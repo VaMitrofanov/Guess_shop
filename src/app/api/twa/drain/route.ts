@@ -3,6 +3,7 @@ import { extractTwaUser } from "@/lib/twa-auth";
 import { prisma } from "@/lib/prisma";
 import { purchaseGamepassWithCookie } from "@/lib/roblox-buyout";
 import { browserFailureMessage, getBrowserGamepassPreflight, getBrowserSession } from "@/lib/browser-purchase";
+import { http } from "../../../../../bots/shared/http";
 
 /**
  * "Слив" — drain a donor account's leftover balance into the operator's own
@@ -21,9 +22,9 @@ const ROBLOX_UA = { "User-Agent": "Roblox/WinInet", Accept: "application/json" }
 
 async function authed(cookie: string): Promise<any | null> {
   try {
-    const r = await fetch("https://users.roblox.com/v1/users/authenticated", {
+    const r = await http("https://users.roblox.com/v1/users/authenticated", {
       headers: { ...ROBLOX_UA, Cookie: `.ROBLOSECURITY=${cookie}` },
-      signal: AbortSignal.timeout(10_000),
+      timeoutMs: 10_000,
     });
     if (!r.ok) return null;
     return r.json().catch(() => null);
@@ -32,9 +33,9 @@ async function authed(cookie: string): Promise<any | null> {
 
 async function currency(cookie: string): Promise<number | null> {
   try {
-    const r = await fetch("https://economy.roblox.com/v1/user/currency", {
+    const r = await http("https://economy.roblox.com/v1/user/currency", {
       headers: { ...ROBLOX_UA, Cookie: `.ROBLOSECURITY=${cookie}` },
-      signal: AbortSignal.timeout(8_000),
+      timeoutMs: 8_000,
     });
     if (!r.ok) return null;
     const d = await r.json().catch(() => null);
@@ -49,7 +50,7 @@ async function productInfo(gpId: string): Promise<any | null> {
   ];
   for (const url of urls) {
     try {
-      const r = await fetch(url, { headers: ROBLOX_UA, signal: AbortSignal.timeout(8_000) });
+      const r = await http(url, { headers: ROBLOX_UA, timeoutMs: 8_000 });
       if (r.ok) return await r.json();
     } catch { /* try next */ }
   }
@@ -60,9 +61,9 @@ async function productInfo(gpId: string): Promise<any | null> {
  *  pasting IDs and picking a gamepass the account doesn't own). */
 async function userGamepasses(userId: number, cookie: string): Promise<any[]> {
   try {
-    const r = await fetch(`https://apis.roblox.com/game-passes/v1/users/${userId}/game-passes?count=50`, {
+    const r = await http(`https://apis.roblox.com/game-passes/v1/users/${userId}/game-passes?count=50`, {
       headers: { ...ROBLOX_UA, Cookie: `.ROBLOSECURITY=${cookie}` },
-      signal: AbortSignal.timeout(10_000),
+      timeoutMs: 10_000,
     });
     if (!r.ok) return [];
     const d = await r.json().catch(() => null);
@@ -71,10 +72,10 @@ async function userGamepasses(userId: number, cookie: string): Promise<any[]> {
 }
 
 async function getCsrf(cookie: string): Promise<string | null> {
-  const r = await fetch("https://auth.roblox.com/v2/logout", {
+  const r = await http("https://auth.roblox.com/v2/logout", {
     method: "POST",
     headers: { Cookie: `.ROBLOSECURITY=${cookie}` },
-    signal: AbortSignal.timeout(10_000),
+    timeoutMs: 10_000,
   }).catch(() => null);
   return r?.headers.get("x-csrf-token") ?? null;
 }
@@ -84,17 +85,17 @@ async function getCsrf(cookie: string): Promise<string | null> {
 async function resolveUniverse(cookie: string, gpId: string): Promise<number | null> {
   let placeId: number | undefined;
   try {
-    const r = await fetch(`https://apis.roblox.com/game-passes/v1/game-passes/${gpId}/details`, {
+    const r = await http(`https://apis.roblox.com/game-passes/v1/game-passes/${gpId}/details`, {
       headers: { ...ROBLOX_UA, Cookie: `.ROBLOSECURITY=${cookie}` },
-      signal: AbortSignal.timeout(10_000),
+      timeoutMs: 10_000,
     });
     if (r.ok) placeId = (await r.json())?.placeId;
   } catch { /* fall through */ }
   if (!placeId) return null;
 
   try {
-    const r = await fetch(`https://apis.roblox.com/universes/v1/places/${placeId}/universe`, {
-      headers: ROBLOX_UA, signal: AbortSignal.timeout(10_000),
+    const r = await http(`https://apis.roblox.com/universes/v1/places/${placeId}/universe`, {
+      headers: ROBLOX_UA, timeoutMs: 10_000,
     });
     if (r.ok) return (await r.json())?.universeId ?? null;
   } catch { /* fall through */ }
@@ -123,11 +124,11 @@ async function setGamepassPrice(
 
   let status = 0, body = "";
   try {
-    const r = await fetch(`https://apis.roblox.com/game-passes/v1/universes/${universeId}/game-passes/${gpId}`, {
+    const r = await http(`https://apis.roblox.com/game-passes/v1/universes/${universeId}/game-passes/${gpId}`, {
       method: "PATCH",
       headers: { Cookie: `.ROBLOSECURITY=${cookie}`, "X-CSRF-TOKEN": csrf },
       body: fd,
-      signal: AbortSignal.timeout(12_000),
+      timeoutMs: 12_000,
     });
     status = r.status;
     body = (await r.text().catch(() => "")).slice(0, 200);

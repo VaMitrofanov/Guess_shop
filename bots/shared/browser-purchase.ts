@@ -1,4 +1,5 @@
 import { buildGamepassPurchaseScript } from "./roblox-purchase-script";
+import { http } from "./http";
 
 export interface BrowserPurchaseInput {
   cookie: string;
@@ -55,11 +56,11 @@ async function browserServiceRequest<T extends { code?: string; reason?: string 
     return { code: "BROWSER_SERVICE_UNAVAILABLE", reason: "BrowserUnavailable: purchase-service не настроен" };
   }
   try {
-    const response = await fetch(`${url}${path}`, {
+    const response = await http(`${url}${path}`, {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       body: JSON.stringify({ requestId: nextRequestId(), source: "tg", ...body }),
-      signal: AbortSignal.timeout(timeoutMs),
+      timeoutMs,
     });
     const result = (await response.json().catch(() => null)) as T | null;
     if (!result || typeof result !== "object") {

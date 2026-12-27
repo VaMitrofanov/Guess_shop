@@ -17,7 +17,8 @@ import { TG_INVITE_LABEL, TG_INVITE_TEXT, prepareTgInvite } from "../../bots/sha
 import { vkUploadMessagePhoto } from "../../bots/shared/vk-photo";
 import { effectExtra } from "../../bots/shared/tg-flair";
 import { COMPLETED_IMAGE, buildCompletedMessages, completedMsg1Keyboard, fmtDateRu } from "../../bots/shared/completed-messages";
-import { telegramRequestInit } from "../../bots/shared/telegram-photo";
+import { vkSend } from "../../bots/shared/notify";
+import { telegramDelivers } from "../../bots/shared/telegram-api";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -35,54 +36,16 @@ interface UserRef {
  */
 async function tgThenVk(user: UserRef, tgText: string, vkText: string, tgExtra: Record<string, unknown> = {}, vkExtra: Record<string, string> = {}): Promise<"tg" | "vk" | null> {
   if (user.tgId && await tgPostWithEffect(user.tgId, tgText, tgExtra)) return "tg";
-  if (user.vkId && await vkPost(user.vkId, vkText, vkExtra)) {
+  if (user.vkId && await vkSend(user.vkId, vkText, vkExtra)) {
     if (user.tgId) console.warn(`[notify] Telegram не доставил ${user.tgId} — ушло во ВК`);
     return "vk";
   }
   return null;
 }
 
-/** true = отправка прошла (или бридж принял), false = точно не доставлено. */
-async function tgPost(chatId: string, text: string, extra: Record<string, unknown> = {}): Promise<boolean> {
-  const bridgeUrl = process.env.VALIDATOR_SOURCE_URL?.trim();
-  const payload   = { token: process.env.TG_TOKEN, chat_id: chatId, text, parse_mode: "HTML", disable_web_page_preview: true, ...extra };
+const tgPost = (chatId: string, text: string, extra: Record<string, unknown> = {}): Promise<boolean> =>
+  telegramDelivers("sendMessage", { chat_id: chatId, text, disable_web_page_preview: true, ...extra });
 
-  if (bridgeUrl) {
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (process.env.VALIDATOR_KEY) headers["x-validator-key"] = process.env.VALIDATOR_KEY;
-    try {
-      const r = await fetch(`${bridgeUrl}/tg-proxy`, { method: "POST", headers, body: JSON.stringify(payload) });
-      const j: any = await r.json().catch(() => null);
-      /* `delivered: false` мост ставит там, где Telegram отказал, а `ok` он
-         оставляет true ради вызывающих, которым отказ не важен. Письму
-         покупателю он важен: «чат не найден» — это не доставка. */
-      if (j?.delivered === false) {
-        console.warn("[twa-notify] telegram отказал:", j?.warning ?? j?.description ?? "unknown");
-        return false;
-      }
-      return r.ok && j?.ok !== false;
-    } catch (e: any) {
-      console.warn("[twa-notify] bridge error:", e?.message);
-      return false;
-    }
-  }
-
-  try {
-    const r = await fetch(`https://api.telegram.org/bot${process.env.TG_TOKEN}/sendMessage`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    const j: any = await r.json().catch(() => null);
-    if (j?.ok !== true) console.warn("[twa-notify] tg send failed:", j?.description ?? r.status);
-    return j?.ok === true;
-  } catch (e: any) {
-    console.warn("[twa-notify] tg direct error:", e?.message);
-    return false;
-  }
-}
-
-/** true = VK принял сообщение, false = ошибка (напр. 901 — юзер не писал сообществу). */
 /**
  * 🎨 Фото с подписью (З3, 18.11.2026): картинка из `public/brand`, подпись HTML,
  * кнопки и эффект. Не вышло с эффектом — ещё раз без него; не вышло с фото —
@@ -90,26 +53,9 @@ async function tgPost(chatId: string, text: string, extra: Record<string, unknow
  */
 async function tgPhotoPost(chatId: string, photoName: string, caption: string, extra: Record<string, unknown> = {}): Promise<boolean> {
   const bytes = await readFile(path.join(process.cwd(), "public", "brand", photoName)).catch(() => null);
-  const attempt = async (fields: Record<string, unknown>): Promise<boolean> => {
-    const bridgeUrl = process.env.VALIDATOR_SOURCE_URL?.trim();
-    try {
-      if (bridgeUrl) {
-        const headers: Record<string, string> = { "Content-Type": "application/json" };
-        if (process.env.VALIDATOR_KEY) headers["x-validator-key"] = process.env.VALIDATOR_KEY;
-        const r = await fetch(`${bridgeUrl}/tg-proxy`, { method: "POST", headers, body: JSON.stringify(fields) });
-        const j = await r.json().catch(() => null) as { ok?: boolean; delivered?: boolean } | null;
-        return r.ok && j?.ok !== false && j?.delivered !== false;
-      }
-      const { chat_id, ...rest } = fields;
-      const r = await fetch(`https://api.telegram.org/bot${process.env.TG_TOKEN}/sendPhoto`, telegramRequestInit({ ...rest, chat_id }));
-      const j = await r.json().catch(() => null) as { ok?: boolean } | null;
-      return j?.ok === true;
-    } catch {
-      return false;
-    }
-  };
+  const attempt = (fields: Record<string, unknown>) => telegramDelivers("sendPhoto", fields, { timeoutMs: 20_000 });
   if (bytes) {
-    const base = { chat_id: chatId, photo_base64: bytes.toString("base64"), caption, parse_mode: "HTML", ...extra };
+    const base = { chat_id: chatId, photo_base64: bytes.toString("base64"), caption, ...extra };
     if (await attempt(base)) return true;
     if ("message_effect_id" in base) {
       const { message_effect_id: _e, ...noEffect } = base;
@@ -129,30 +75,6 @@ async function tgPostWithEffect(chatId: string, text: string, extra: Record<stri
   return tgPost(chatId, text, rest);
 }
 
-async function vkPost(vkUserId: string, message: string, extra: Record<string, string> = {}): Promise<boolean> {
-  const params = new URLSearchParams({
-    user_id:      vkUserId,
-    message,
-    random_id:    String(Date.now() + Math.floor(Math.random() * 1000)),
-    access_token: process.env.VK_TOKEN ?? "",
-    v:            "5.131",
-    ...extra,
-  });
-  try {
-    const r = await fetch("https://api.vk.com/method/messages.send", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: params.toString(),
-    });
-    const j: any = await r.json().catch(() => null);
-    if (j?.error) { console.warn("[twa-notify] vk error:", j.error.error_msg); return false; }
-    return j?.response !== undefined;
-  } catch (e: any) {
-    console.warn("[twa-notify] vk error:", e?.message);
-    return false;
-  }
-}
-
 /**
  * 🔗 Копия события аккаунтам, подключённым к заказу с другого TG/VK
  * (`OrderContact`, 17.11.2026). Короткая, без кнопок и без кода ВБ; владелец
@@ -161,7 +83,7 @@ async function vkPost(vkUserId: string, message: string, extra: Record<string, s
 function copyToWatchers(ref: { orderId?: string | null; wbCode?: string | null }, ev: WatcherEvent): Promise<number> {
   return notifyOrderWatchers(prisma, ref, ev, {
     tg: (chatId, html) => tgPost(chatId, html),
-    vk: (vkId, text) => vkPost(vkId, text),
+    vk: (vkId, text) => vkSend(vkId, text),
   });
 }
 
@@ -257,7 +179,7 @@ export async function notifyOrderCompleted(
     channel = "vk";
     const doneJpg = await readFile(path.join(process.cwd(), "public", "brand", COMPLETED_IMAGE)).catch(() => null);
     const doneAttachment = doneJpg ? await vkUploadMessagePhoto(user.vkId, doneJpg) : null;
-    delivered = await vkPost(user.vkId, m.vkMsg1, {
+    delivered = await vkSend(user.vkId, m.vkMsg1, {
       ...(doneAttachment ? { attachment: doneAttachment } : {}),
       keyboard: JSON.stringify({ inline: true, buttons: [[{
         action: { type: "text", label: ROBUX_CONFIRM.label, payload: JSON.stringify({ command: ROBUX_CONFIRM.command }) },
@@ -271,7 +193,7 @@ export async function notifyOrderCompleted(
         color: b.command === "start_direct" ? "positive" : "primary",
       }]),
     });
-    bonusDelivered = await vkPost(user.vkId, m.vkMsg2, { keyboard: vkKb });
+    bonusDelivered = await vkSend(user.vkId, m.vkMsg2, { keyboard: vkKb });
     // 📲 Э6: только-ВК клиента мягко зовём в Telegram (раз в 14 дней, `prepareTgInvite`).
     if (delivered && !user.tgId) await inviteToTelegramVk(user).catch(() => undefined);
   }
@@ -339,7 +261,7 @@ export async function notifyRebind(
       reply_markup: { inline_keyboard: [[{ text: "📖 ОТКРЫТЬ ИНСТРУКЦИЮ", url: instructionUrl }]] },
     })) ? "tg" : null;
   }
-  if (user.vkId) return (await vkPost(user.vkId, vkMsg)) ? "vk" : null;
+  if (user.vkId) return (await vkSend(user.vkId, vkMsg)) ? "vk" : null;
   return null;
 }
 
@@ -356,7 +278,7 @@ export async function notifyGpWatchPing(
 ): Promise<"tg" | "vk" | null> {
   const ping = gpWatchPing(orderId, nick, passes);
   if (user.tgId) return (await tgPost(user.tgId, ping.html, { reply_markup: ping.tgMarkup })) ? "tg" : null;
-  if (user.vkId) return (await vkPost(user.vkId, ping.plain, { keyboard: ping.vkKeyboard })) ? "vk" : null;
+  if (user.vkId) return (await vkSend(user.vkId, ping.plain, { keyboard: ping.vkKeyboard })) ? "vk" : null;
   return null;
 }
 
@@ -389,7 +311,7 @@ export async function notifyBuyerStep(
         : { action: { type: "text", label: b.label.slice(0, 40), payload: JSON.stringify({ command: BUYER_STEP_COMMANDS.vk[b.action] }) }, color: "primary" },
     ));
     const keyboard = JSON.stringify({ inline: true, buttons });
-    return (await vkPost(user.vkId, stripHtml(msg.html), { keyboard })) ? "vk" : null;
+    return (await vkSend(user.vkId, stripHtml(msg.html), { keyboard })) ? "vk" : null;
   }
   return null;
 }
@@ -453,7 +375,7 @@ export async function notifyHeldOrderPassForBuyer(
   const text = heldOrderBuyerText(heldReason, wbCode);
   const tgMsg = text.replace(/[<>&]/g, (c) => (c === "<" ? "&lt;" : c === ">" ? "&gt;" : "&amp;"));
   if (user.tgId) return (await tgPost(user.tgId, tgMsg)) ? "tg" : null;
-  if (user.vkId) return (await vkPost(user.vkId, text)) ? "vk" : null;
+  if (user.vkId) return (await vkSend(user.vkId, text)) ? "vk" : null;
   return null;
 }
 
@@ -498,7 +420,7 @@ export async function inviteToTelegramVk(user: UserRef): Promise<boolean> {
   // scripts/render-brand-cards.mjs). Не загрузилась — то же приглашение текстом.
   const png = await readFile(path.join(process.cwd(), "public", "brand", "tg-invite.png")).catch(() => null);
   const attachment = png ? await vkUploadMessagePhoto(user.vkId, png) : null;
-  return vkPost(user.vkId, TG_INVITE_TEXT, {
+  return vkSend(user.vkId, TG_INVITE_TEXT, {
     ...(attachment ? { attachment } : {}),
     keyboard: JSON.stringify({ inline: true, buttons: [[{ action: { type: "open_link", link: url, label: TG_INVITE_LABEL } }]] }),
   });

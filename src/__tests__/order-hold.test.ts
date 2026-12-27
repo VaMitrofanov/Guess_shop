@@ -146,10 +146,8 @@ describe("заморозка живёт до создания заказа", () 
     expect(core).toContain("awaitingOrder");
   });
 
-  it("крон-свип поднят в TG-боте", () => {
-    const crons = read("bots/tg/crons.ts");
-    expect(crons).toContain("sweepPendingHolds");
-    expect(crons).toContain("[OrderHold] Cron started");
+  it("проход раз в минуту стоит среди фоновых задач", () => {
+    expect(read("bots/tg/worker-jobs.ts")).toMatch(/name: "pending-holds"[^}]*everyMs: MINUTE[^}]*sweepPendingHolds\(db\)/);
   });
 });
 

@@ -11,7 +11,7 @@ import {
 import type { AutoReceiveSkip } from "./wb-sync/codes";
 import { sendAdminNotice } from "./admin-notice";
 import { adminRouteDb, adminTargets, adminTargetsForNotice, chronicleInChat, replyToRootFor } from "./admin-route";
-import { noteAdminReply, noteBuyerMessage } from "./buyer-conversation-notice";
+import { noteAdminReply, noteBuyerMessage, type ConversationIo } from "./buyer-conversation-notice";
 import { goButton, noticeMarkup, type NoticeButton } from "./notice-buttons";
 import { rememberWbReplyMessage, wbReplyMarkup } from "./wb-reply-buttons";
 import { dbsChatMarkup, loadDbsChatStatus, type DbsChatStatus, type DbsChatTone } from "./dbs-chat-status";
@@ -65,6 +65,22 @@ function dbsOrderLine(ref: DbsRef, status: Pick<DbsChatStatus, "state">): string
   return `📦 ${orderRef({ wbOrderId: ref.code ? null : ref.wbOrderId, code: ref.code, denomination: ref.denomination }, [status.state])}`;
 }
 
+/** Как увед разговора DBS отправить, поправить и убрать. Кнопки — в самой цели. */
+const dbsConversationIo = (wbOrderId: string): ConversationIo => ({
+  send: async (target, text) => {
+    const messageId = tgMessageId(await tgSend(target.chatId, text, target.extra));
+    if (messageId !== null) {
+      void rememberWbReplyMessage(adminRouteDb() as never, target.chatId, messageId, wbOrderId).catch(() => undefined);
+    }
+    return messageId;
+  },
+  edit: (target, messageId, text) => tgEdit(target.chatId, messageId, text, {
+    parse_mode: "HTML",
+    ...(target.extra.reply_markup ? { reply_markup: target.extra.reply_markup } : {}),
+  }),
+  remove: (target, messageId) => tgDelete(target.chatId, messageId),
+});
+
 /**
  * Сообщение покупателя — один увед на разговор (15.11.2026,
  * `buyer-conversation-notice.ts`): следующие сообщения в течение 10 минут
@@ -90,26 +106,16 @@ export function notifyDbsBuyerMessage(ref: DbsRef, textPreview: string, who: str
     who: who[0] ?? null,
     text: textPreview,
     targets: targets.map((t) => ({ key: t.key, chatId: t.chatId, extra: { parse_mode: "HTML", ...markup, ...replyToRootFor(ref.cardMessages, t), ...t.extra } })),
-    io: {
-      send: async (target, text) => {
-        const messageId = tgMessageId(await tgSend(target.chatId, text, target.extra));
-        if (messageId !== null) {
-          void rememberWbReplyMessage(adminRouteDb() as never, target.chatId, messageId, ref.wbOrderId)
-            .catch(() => undefined);
-        }
-        return messageId;
-      },
-      edit: (target, messageId, text) => tgEdit(target.chatId, messageId, text, { parse_mode: "HTML", ...markup }),
-      remove: (target, messageId) => tgDelete(target.chatId, messageId),
-    },
+    io: dbsConversationIo(ref.wbOrderId),
+    shared: true,
   });
   }).catch((err) => console.warn(`[dbs-notify] сообщение покупателя: ${err instanceof Error ? err.message : err}`));
 }
 
 /** Админ ответил в чат WB из Telegram — строкой «↩️» в увед разговора.
- *  `false` — разговора нет в памяти, подтверждать отдельным сообщением. */
+ *  `false` — такого разговора нет, подтверждать отдельным сообщением. */
 export function noteDbsAdminReply(wbOrderId: string, actor: string, what: string): Promise<boolean> {
-  return noteAdminReply(`dbs:${wbOrderId}`, actor, what).catch(() => false);
+  return noteAdminReply(`dbs:${wbOrderId}`, actor, what, Date.now(), dbsConversationIo(wbOrderId)).catch(() => false);
 }
 
 /** Префикс кнопки «📤 Отправить» ответа ИИ в чат WB (27.11.2026); дальше — `wbEventId`. */

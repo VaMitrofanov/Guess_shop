@@ -20,13 +20,19 @@
  *                         Singapore is already polling the same bot token.
  *   VALIDATOR_SOURCE_URL — URL of the Singapore bridge; when set, Roblox calls
  *                          are routed through it instead of hitting Roblox directly.
+ *   JOBS_IN_BOT         — "true": фоновые задачи в самом боте, без процесса `worker.ts`
  */
 
 import "dotenv/config";
 import { Telegraf } from "telegraf";
 import { startBridgeServer } from "../shared/bridge";
 import { db } from "../shared/db";
+import { JobRunner, prismaJobStore } from "../shared/jobs";
+import { recordKeyOutcomesIn } from "../shared/key-outcome-sink";
+import { flushNoticeStats } from "../shared/notice-stats";
 import { prismaCreatedUniverseStore, setCreatedUniverseStore } from "../shared/roblox";
+import { flushServiceStats } from "../shared/service-stats";
+import { onShutdown, settle } from "../shared/shutdown";
 import { restoreSteps, saveSteps, syncSteps } from "./session";
 
 console.log("🚀 DEPLOY_VERSION: 4.0 - LOYALTY_HARD_SYNC");
@@ -41,13 +47,17 @@ import {
   registerChatMember,
   setupBotProfile,
 } from "./handlers";
-import { registerAdminHubs, setupMenuButton } from "./admin";
+import { setupMenuButton } from "./admin";
 import { flushPaQuestions, registerPaBusiness } from "./pa-business";
 import { flushTgAi } from "./tg-ai";
 import { registerCodesShop } from "./codes-shop";
 import { registerGiveaways } from "./giveaways";
-import { startReviewReminderCron } from "./crons";
+import { flushUsage } from "./ai-usage";
+import { botJobs } from "./bot-jobs";
+import { workerJobs } from "./worker-jobs";
+import { WorkerProcess } from "./worker-process";
 import { notifyBotError } from "../shared/admin";
+import { sendAdminNotice } from "../shared/admin-notice";
 import { syncTelegramActor } from "../shared/user-profile-sync";
 
 const token = process.env.TG_TOKEN;
@@ -75,12 +85,9 @@ bot.catch((err: any, ctx: any) => {
   } catch {}
 });
 
-// Register all handlers (order matters: admin hubs → commands → callbacks → text → photo)
-// Admin hubs must be registered FIRST so their text interceptors (search, codes, rate)
-// fire before the generic text handler in handlers.ts.
+// Порядок важен: команды → кнопки → текст → фото.
 // Сообщения аккаунта поддержки (Telegram Business) — до всех веток бота и мимо них.
 registerPaBusiness(bot);
-registerAdminHubs();
 // 🎟 Коды и приглашения (15.11.2026) — до /start и текста: свои кнопки, /codes,
 // /invite и `/start r_<код>`; остальное уходит дальше через next().
 registerCodesShop(bot);
@@ -97,40 +104,61 @@ registerChatMember(bot); // must be after other handlers; fires when user joins 
 // Игра, созданная ключом, — в базе (12.12.2026): мост создаёт игры здесь, и
 // перезапуск между «создали игру» и «создали пасс» не должен давать вторую.
 setCreatedUniverseStore(prismaCreatedUniverseStore(db as never));
-
-// Шаги квеста переживают выкат (Волна 2, 14.12.2026): ключ и просьба по ключу,
-// ник и показанный план.
-void restoreSteps(db as never).then(
-  (r) => console.log(`[TG] шаги из базы: ключ ${r.steps}, просьб ${r.asks}, ник ${r.nicks}, план ${r.plans}, меню ${r.menu}`),
-  (err: Error) => console.warn("[TG] шаги из базы не подняты — работаем на памяти:", err?.message ?? err),
-);
-// Мастер прямого заказа правит шаг «на месте» — дописываем такие правки в базу.
-setInterval(() => { syncSteps(); }, 5_000).unref();
+recordKeyOutcomesIn(db, "tg-bot");
 
 // ── Bridge server ────────────────────────────────────────────────────────────
 // Always start when VALIDATOR_KEY is set — works as provider (Singapore) or as
 // a passthrough-free backup (Russia with DISABLE_POLLING).
-if (process.env.VALIDATOR_KEY) {
-  startBridgeServer();
-} else {
+const bridge = process.env.VALIDATOR_KEY ? startBridgeServer() : null;
+if (!bridge) {
   console.log(
     "[TG] VALIDATOR_KEY not set — bridge server not started. " +
     "Add VALIDATOR_KEY in Coolify to enable the validation bridge."
   );
 }
 
-// ── Polling ──────────────────────────────────────────────────────────────────
-const disablePolling = process.env.DISABLE_POLLING === "true";
+// ── Фоновые задачи ───────────────────────────────────────────────────────────
+// Нужна память бота — здесь (`bot-jobs.ts`), остальные — в своём процессе (`worker.ts`).
+const jobs = new JobRunner(prismaJobStore(db), { host: "tg" });
+let worker: WorkerProcess | null = null;
 
-if (disablePolling) {
-  // Bridge-only mode: the Singapore instance is already handling Telegram updates.
-  // Running bot.launch() here would cause a 409 Conflict (two instances polling).
-  console.log(
-    "[TG] DISABLE_POLLING=true — bot.launch() skipped. " +
-    "This instance serves as a validation bridge only."
-  );
-} else {
-  bot.launch({
+function startJobs(): void {
+  jobs.add(botJobs(bot));
+  if (process.env.JOBS_IN_BOT === "true") {
+    jobs.add(workerJobs(bot));
+  } else {
+    worker = new WorkerProcess((exits, last) => {
+      void sendAdminNotice({
+        marker: "urgent", zone: "СИСТЕМА", title: "процесс фоновых задач падает",
+        lines: [`Закрылся ${exits} раза за 10 минут (${last}). Бот отвечает, а оплаты, чаты WB и напоминания ждут`],
+        next: "посмотреть лог TG-бота в Coolify",
+      }).catch(() => undefined);
+    });
+    worker.start();
+  }
+  jobs.start();
+}
+
+// ── Запуск ───────────────────────────────────────────────────────────────────
+/** Опрос Telegram: закончится, когда бота остановят и он ответит на уже взятое. */
+let polling: Promise<unknown> = Promise.resolve();
+
+async function start(): Promise<void> {
+  if (process.env.DISABLE_POLLING === "true") {
+    // Bridge-only mode: another instance is already handling Telegram updates.
+    // Running bot.launch() here would cause a 409 Conflict (two instances polling).
+    console.log("[TG] DISABLE_POLLING=true — bot.launch() skipped. This instance serves as a validation bridge only.");
+    return;
+  }
+  // Шаги квеста переживают выкат (Волна 2, 14.12.2026): ключ и просьба по ключу,
+  // ник и показанный план. Сначала они, потом сообщения: ответ «на шаге» иначе уйдёт мимо.
+  await settle("шаги из базы", restoreSteps(db as never).then((r) => {
+    console.log(`[TG] шаги из базы: ключ ${r.steps}, просьб ${r.asks}, ник ${r.nicks}, план ${r.plans}, меню ${r.menu}`);
+  }), 10_000);
+  // Мастер прямого заказа правит шаг «на месте» — дописываем такие правки в базу.
+  setInterval(() => { syncSteps(); }, 5_000).unref();
+
+  polling = bot.launch({
     allowedUpdates: [
       "message", "callback_query", "my_chat_member", "chat_member",
       // Аккаунт поддержки @RobloxBank_PA через Telegram Business (12.11.2026).
@@ -144,7 +172,7 @@ if (disablePolling) {
   setupMenuButton(bot).catch((err: Error) => console.error("[TG] setChatMenuButton failed:", err));
   // Public profile (description + command menu) — once, on the polling instance.
   setupBotProfile(bot).catch((err: Error) => console.error("[TG] setupBotProfile failed:", err));
-  startReviewReminderCron(bot);
+  startJobs();
   console.log("[TG] Bot started ✅ (polling)");
   const adminIds = process.env.ADMIN_IDS ?? process.env.TG_CHAT_ID ?? "";
   if (!adminIds.trim()) {
@@ -157,14 +185,21 @@ if (disablePolling) {
     console.log(`[TG] Admin IDs: ${adminIds}`);
   }
 }
+void start();
 
-// Перед остановкой — шаги клиентов в базу (не дольше 3 с), потом стоп. Вопросы,
-// на которые ИИ ещё не ответил (ждал, пока человек допишет), после рестарта
-// пропадут — отвечаем сейчас, остановку опроса не задерживая.
-function stop(signal: "SIGINT" | "SIGTERM"): void {
-  console.log("[TG] Stopping…");
-  void Promise.all([flushPaQuestions(), flushTgAi()]);
-  void saveSteps().finally(() => bot.stop(signal));
-}
-process.once("SIGINT",  () => stop("SIGINT"));
-process.once("SIGTERM", () => stop("SIGTERM"));
+// ── Остановка ────────────────────────────────────────────────────────────────
+onShutdown("TG", async () => {
+  // Новых сообщений не берём: Telegram отдаст их следующему контейнеру.
+  try { bot.stop(); } catch { /* опрос ещё не начался */ }
+  // Вопросы, на которые ИИ ждал продолжения, после рестарта пропадут — отвечаем сейчас.
+  const answers = settle("ответы ИИ", Promise.all([flushPaQuestions(), flushTgAi()]), 15_000);
+  const background = settle("фоновые задачи", Promise.all([jobs.stop(15_000), worker?.stop(20_000)]), 21_000);
+  await settle("сообщения в работе", polling, 15_000);
+  await saveSteps();
+  await answers;
+  await saveSteps();
+  await settle("счётчики", Promise.all([flushUsage(), flushNoticeStats(db as never), flushServiceStats()]), 2_000);
+  await background;
+  bridge?.close();
+  await settle("база", db.$disconnect(), 1_000);
+});

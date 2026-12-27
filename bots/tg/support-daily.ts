@@ -65,17 +65,3 @@ export async function rollbackSupport(day: string) {
   });
   return count;
 }
-
-export function startDailySupport() {
-  let done = "", busy = false;
-  async function tick() {
-    const now = new Date();
-    if (busy || done === mskDay(now) || new Date(+now + 3 * 3600000).getUTCHours() < 7) return;
-    busy = true;
-    try { await dailySupport(now); done = mskDay(now); }
-    catch (e) { console.warn("[support-daily]", e instanceof Error ? e.message : "failed"); }
-    finally { busy = false; }
-  }
-  setInterval(() => void tick(), 30 * 60000);
-  void tick();
-}

@@ -12,6 +12,7 @@ import {
   type WbBulkMutationResponse,
 } from "./wb-delivery-contract";
 import { WB_CHAT_MESSAGE_MAX, wbChatSafeText } from "./wb-gate-link";
+import { http, type HttpInit } from "./http";
 
 const MARKETPLACE_BASE = "https://marketplace-api.wildberries.ru";
 const CHAT_BASE = "https://buyer-chat-api.wildberries.ru";
@@ -57,12 +58,12 @@ async function requestJson<T>(
   scope: WbScope,
   url: string,
   schema: z.ZodType<T>,
-  init: RequestInit = {},
+  init: HttpInit = {},
 ): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(url, {
-      signal: AbortSignal.timeout(15_000),
+    response = await http(url, {
+      timeoutMs: 15_000,
       ...init,
       headers: {
         Authorization: tokenFor(scope),
@@ -125,7 +126,7 @@ export async function fetchWbSales(dateFrom: Date): Promise<WbSaleRow[]> {
     "statistics",
     `https://statistics-api.wildberries.ru/api/v1/supplier/sales?dateFrom=${encodeURIComponent(from)}`,
     z.array(WbSaleRowSchema),
-    { signal: AbortSignal.timeout(90_000) },
+    { timeoutMs: 90_000 },
   );
 }
 
@@ -144,7 +145,7 @@ export async function fetchWbOrderTimes(dateFrom: Date): Promise<Map<string, num
     "statistics",
     `https://statistics-api.wildberries.ru/api/v1/supplier/orders?dateFrom=${encodeURIComponent(from)}`,
     z.array(WbOrderReportRowSchema),
-    { signal: AbortSignal.timeout(90_000) },
+    { timeoutMs: 90_000 },
   );
   const out = new Map<string, number>();
   for (const row of rows) {
@@ -350,8 +351,8 @@ const CHAT_IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
 export async function downloadBuyerChatImage(downloadId: string): Promise<{ data: string; mediaType: "image/jpeg" | "image/png" | "image/webp" } | null> {
   if (!/^[\w-]{8,80}$/.test(downloadId)) return null;
   try {
-    const response = await fetch(`${CHAT_BASE}/api/v1/seller/download/${downloadId}`, {
-      signal: AbortSignal.timeout(15_000),
+    const response = await http(`${CHAT_BASE}/api/v1/seller/download/${downloadId}`, {
+      timeoutMs: 15_000,
       headers: { Authorization: tokenFor("chat") },
     });
     if (!response.ok) return null;

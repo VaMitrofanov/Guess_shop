@@ -23,6 +23,7 @@ import { formatAdminNotice, mskTime, orderRef } from "./notify-format";
 import { adminTargetsForNotice, replyToRootFor } from "./admin-route";
 import { goButton, twaButton, type NoticeButton } from "./notice-buttons";
 import type { DbsRef } from "./wb-delivery-admin-notify";
+import { telegramDelivers } from "./telegram-api";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = any;
@@ -107,25 +108,7 @@ export async function sendAiEscalationCard(
 }
 
 async function tgEditMarkup(chatId: string, messageId: number, keyboard: NoticeButton[][]): Promise<void> {
-  const bridgeUrl = process.env.VALIDATOR_SOURCE_URL?.trim();
-  const key = process.env.VALIDATOR_KEY?.trim();
-  const payload = { chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: keyboard } };
-  try {
-    if (bridgeUrl) {
-      await fetch(`${bridgeUrl}/tg-proxy`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", ...(key ? { "x-validator-key": key } : {}) },
-        body: JSON.stringify({ token: process.env.TG_TOKEN, method: "editMessageReplyMarkup", ...payload }),
-        signal: AbortSignal.timeout(15_000),
-      });
-      return;
-    }
-    await fetch(`https://api.telegram.org/bot${process.env.TG_TOKEN}/editMessageReplyMarkup`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), signal: AbortSignal.timeout(15_000),
-    });
-  } catch (err) {
-    console.warn("[wb-ai-cards] кнопки не переписались:", err instanceof Error ? err.message : err);
-  }
+  await telegramDelivers("editMessageReplyMarkup", { chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: keyboard } });
 }
 
 /** Клавиатура закрытой карточки: факт вместо «Отправить» + режим. */

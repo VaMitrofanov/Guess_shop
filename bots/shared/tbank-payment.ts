@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import { PaymentAttemptStatus } from "@prisma/client";
+import { http } from "./http";
 
 const TBANK_API_BASE = "https://securepay.tinkoff.ru/v2";
 
@@ -28,11 +29,11 @@ async function callTbank(method: "GetState" | "Cancel", paymentId: string) {
   const terminalKey = requiredEnv("TINKOFF_TERMINAL_KEY");
   const password = requiredEnv("TINKOFF_SECRET_KEY");
   const params: Record<string, unknown> = { TerminalKey: terminalKey, PaymentId: paymentId };
-  const response = await fetch(`${TBANK_API_BASE}/${method}`, {
+  const response = await http(`${TBANK_API_BASE}/${method}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ...params, Token: buildToken(params, password) }),
-    signal: AbortSignal.timeout(10_000),
+    timeoutMs: 10_000,
   });
   const body = record(await response.json().catch(() => null));
   if (!response.ok) throw new Error(`[TBank reconciliation] ${method} HTTP ${response.status}`);

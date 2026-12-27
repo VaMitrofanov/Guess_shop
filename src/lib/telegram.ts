@@ -1,12 +1,7 @@
 import { countNoticeSent } from "../../bots/shared/notice-stats";
-import { plainNotice } from "../../bots/shared/notify";
+import { isMarkupRefusal, plainNotice } from "../../bots/shared/notify";
+import { isDelivered, telegramCall, telegramDescription } from "../../bots/shared/telegram-api";
 
-/**
- * Sends a Telegram message, routing through the Singapore bridge when
- * VALIDATOR_SOURCE_URL is set (Russia cannot reach api.telegram.org directly).
- *
- * parse_mode is always "HTML" to match existing message formatting.
- */
 interface TelegramSendExtra {
   reply_markup?: unknown;
   /** Ответ на живую карточку заказа — Telegram рисует цитату и собирает ветку. */
@@ -46,74 +41,33 @@ export async function sendTelegramMessage(
   return (await sendTelegramRaw(token, chatId, text, extra)) !== null;
 }
 
-/** Общее тело отправки: возвращает разобранный ответ Telegram или null. */
-async function sendTelegramRaw(
-  token: string,
-  chatId: string,
-  text: string,
-  extra?: TelegramSendExtra,
-  /** Второй заход тем же текстом без разметки — третьего не бывает. */
-  retried = false,
-): Promise<unknown | null> {
-  // Поля пересылаются как есть: мост в Сингапуре отдаёт тело Telegram без
-  // изменений, поэтому одна и та же форма работает на обоих путях.
-  const threading = {
-    ...(extra?.reply_to_message_id ? { reply_to_message_id: extra.reply_to_message_id } : {}),
-    ...(extra?.allow_sending_without_reply ? { allow_sending_without_reply: true } : {}),
-    ...(extra?.message_thread_id ? { message_thread_id: extra.message_thread_id } : {}),
-    ...(extra?.disable_notification ? { disable_notification: true } : {}),
+/** Общее тело отправки: ответ Telegram или null, если сообщение не дошло. */
+async function sendTelegramRaw(token: string, chatId: string, text: string, extra: TelegramSendExtra = {}): Promise<unknown | null> {
+  const fields = {
+    chat_id: chatId,
     // Без превью ссылок (15.11.2026): ссылка на профиль ВК в карточке выкупа
     // разворачивалась в «VK | Welcome! …» на пол-экрана. Боты так делают давно.
     disable_web_page_preview: true,
     link_preview_options: { is_disabled: true },
+    ...extra,
   };
-  const bridgeUrl = process.env.VALIDATOR_SOURCE_URL?.trim();
-  const validatorKey = process.env.VALIDATOR_KEY?.trim();
-
   try {
-    let res: Response;
-
-    if (bridgeUrl) {
-      res = await fetch(`${bridgeUrl}/tg-proxy`, {
-        method:  "POST",
-        headers: {
-          "Content-Type":    "application/json",
-          ...(validatorKey ? { "x-validator-key": validatorKey } : {}),
-        },
-        body: JSON.stringify({ token, chat_id: chatId, text, ...threading, ...(extra?.reply_markup ? { reply_markup: extra.reply_markup } : {}) }),
-      });
-    } else {
-      res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-        method:  "POST",
-        headers: { "Content-Type": "application/json" },
-        body:    JSON.stringify({ chat_id: chatId, text, parse_mode: "HTML", ...threading, ...(extra?.reply_markup ? { reply_markup: extra.reply_markup } : {}) }),
-      });
+    let reply = await telegramCall("sendMessage", { ...fields, text }, { token });
+    // Кривая разметка — Telegram отвергает сообщение целиком. Уходит текстом.
+    if (isMarkupRefusal(reply)) {
+      console.error(`[telegram] разметка не принята, шлю текстом chat_id=${chatId}: ${telegramDescription(reply)}`);
+      reply = await telegramCall("sendMessage", { ...fields, text: plainNotice(text) }, { token });
     }
-
-    if (!res.ok) {
-      const body = await res.text();
-      // Suppress "chat not found" noise — stale admin IDs that no longer exist
-      if (res.status === 400 && body.includes("chat not found")) {
-        return null;
-      }
-      console.error(`[telegram] error for chat_id=${chatId}: HTTP ${res.status} — ${body}`);
-      // Кривая разметка — Telegram отвергает сообщение целиком. Уходит текстом (`plainNotice`).
-      if (!retried && body.includes("can't parse entities")) return sendTelegramRaw(token, chatId, plainNotice(text), extra, true);
+    if (!isDelivered(reply)) {
+      const reason = telegramDescription(reply);
+      // Старые id админов, которых больше нет, — не новость.
+      if (!/chat.not.found/i.test(reason)) console.error(`[telegram] не доставлено chat_id=${chatId}: ${reason || "ответ без причины"}`);
       return null;
     }
-    countNoticeSent(chatId, extra?.message_thread_id, text);
-    // Тело читается всегда: `message_id` нужен корню ветки заказа, а мост в
-    // Сингапуре отдаёт ответ Telegram без изменений. Разбор обёрнут в try
-    // отдельно от отправки: HTTP 200 с нечитаемым телом — это всё ещё
-    // доставленное сообщение, и оформление ветки не имеет права превратить
-    // успешную отправку в неуспешную.
-    try {
-      return await res.json();
-    } catch {
-      return {};
-    }
+    countNoticeSent(chatId, extra.message_thread_id, text);
+    return reply;
   } catch (err) {
-    console.error(`[telegram] fetch exception for chat_id=${chatId}:`, err);
+    console.error(`[telegram] не отправлено chat_id=${chatId}:`, err);
     return null;
   }
 }

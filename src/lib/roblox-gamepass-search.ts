@@ -17,6 +17,7 @@ import {
   listUniversePasses,
   type JsonGet,
 } from "../../bots/shared/roblox-owned-games";
+import { http } from "../../bots/shared/http";
 
 const ROBLOX_UA = { "User-Agent": "Roblox/WinInet", Accept: "application/json" };
 
@@ -55,11 +56,11 @@ export async function searchForSalePassesByNick(nick: string): Promise<NickSearc
 }
 
 async function searchForSalePassesByNickDirect(nick: string): Promise<NickSearchResult> {
-  const uRes = await fetch("https://users.roblox.com/v1/usernames/users", {
+  const uRes = await http("https://users.roblox.com/v1/usernames/users", {
     method: "POST",
     headers: { ...ROBLOX_UA, "Content-Type": "application/json" },
     body: JSON.stringify({ usernames: [nick], excludeBannedUsers: true }),
-    signal: AbortSignal.timeout(10_000),
+    timeoutMs: 10_000,
   }).catch(() => null);
   if (!uRes?.ok) return { status: "error" };
   const uData: any = await uRes.json().catch(() => null);
@@ -70,7 +71,7 @@ async function searchForSalePassesByNickDirect(nick: string): Promise<NickSearch
   // Все игры аккаунта — публичные И закрытые (`roblox-owned-games.ts`): пасс
   // в закрытой игре продаётся так же, а автозамена его раньше не видела.
   const getJson: JsonGet = async (url) => {
-    const res = await fetch(url, { headers: ROBLOX_UA, signal: AbortSignal.timeout(10_000) }).catch(() => null);
+    const res = await http(url, { headers: ROBLOX_UA, timeoutMs: 10_000 }).catch(() => null);
     if (!res) return null;
     return { ok: res.ok, status: res.status, body: await res.json().catch(() => null) };
   };

@@ -1,4 +1,6 @@
 import { prisma } from "@/lib/prisma";
+import { telegramCall, telegramDescription } from "../../../bots/shared/telegram-api";
+import { vkCall } from "../../../bots/shared/vk-api";
 
 /**
  * Подписка на наш канал — условие скидки 1 % на коды (владелец, 15.11.2026:
@@ -33,37 +35,23 @@ export type SubscriptionCheck = {
 };
 
 async function tgIsMember(tgId: string): Promise<boolean | null> {
-  const bridge = process.env.VALIDATOR_SOURCE_URL?.trim();
-  const token = process.env.TG_TOKEN;
-  if (!token) return null;
+  if (!process.env.TG_TOKEN) return null;
   try {
-    const response = bridge
-      ? await fetch(`${bridge}/tg-proxy`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", ...(process.env.VALIDATOR_KEY ? { "x-validator-key": process.env.VALIDATOR_KEY } : {}) },
-          body: JSON.stringify({ token, method: "getChatMember", chat_id: TG_CHANNEL, user_id: Number(tgId) }),
-          signal: AbortSignal.timeout(8000),
-        })
-      : await fetch(`https://api.telegram.org/bot${token}/getChatMember?chat_id=${encodeURIComponent(TG_CHANNEL)}&user_id=${encodeURIComponent(tgId)}`, { signal: AbortSignal.timeout(8000) });
-    const body = await response.json().catch(() => null) as { ok?: boolean; result?: { status?: string | null }; description?: string } | null;
-    if (body?.ok && body.result?.status) return ["member", "administrator", "creator", "restricted"].includes(body.result.status);
+    const reply = await telegramCall("getChatMember", { chat_id: TG_CHANNEL, user_id: Number(tgId) }, { timeoutMs: 8_000 });
+    const status = (reply.result as { status?: string | null } | null | undefined)?.status;
+    if (reply.ok && status) return ["member", "administrator", "creator", "restricted"].includes(status);
     // «user not found» / «PARTICIPANT_ID_INVALID» — человек не в канале.
-    if (body && /not found|participant/i.test(String(body.description ?? JSON.stringify(body)))) return false;
-    return null;
+    return /not found|participant/i.test(telegramDescription(reply)) ? false : null;
   } catch {
     return null;
   }
 }
 
 async function vkIsMember(vkId: string): Promise<boolean | null> {
-  const token = process.env.VK_TOKEN;
-  if (!token) return null;
+  if (!process.env.VK_TOKEN) return null;
   try {
-    const params = new URLSearchParams({ group_id: VK_GROUP_ID, user_id: vkId, access_token: token, v: "5.131" });
-    const response = await fetch("https://api.vk.com/method/groups.isMember", { method: "POST", body: params, signal: AbortSignal.timeout(8000) });
-    const body = await response.json().catch(() => null) as { response?: number; error?: unknown } | null;
-    if (body && typeof body.response === "number") return body.response === 1;
-    return null;
+    const { response } = await vkCall<number>("groups.isMember", { group_id: VK_GROUP_ID, user_id: vkId }, { timeoutMs: 8_000, retry: true });
+    return typeof response === "number" ? response === 1 : null;
   } catch {
     return null;
   }

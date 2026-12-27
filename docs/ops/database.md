@@ -692,6 +692,33 @@ payload и тексты ошибок не сохраняются. Client endpoin
 потребить её всё равно нельзя (`validateCheckoutQuote` требует совпадения владельца), а
 без ретенции и с обходимым rate-limit это был вектор неограниченного роста БД.
 
+### Фоновые задачи и внешние сервисы
+
+Миграция `20261227b_background_jobs`, [как устроено](../blocks/platform.md):
+
+| Таблица | Что | Сколько хранится |
+|---|---|---|
+| `BackgroundJob` | задача: расписание, замок, итог последнего прохода | пока задача есть в списке |
+| `BackgroundJobRun` | проходы, о которых есть что сказать | 14 дней |
+| `ServiceCallStat` | час × внешний сервис: запросы, сбои, сколько ждали | 30 дней |
+
+`RobloxApiKey.retriedAt` — когда отложенный ключ пробовали последний раз: негодный проверяем всё реже
+(`parkedPause`).
+
+### Какие запросы тяжёлые
+
+Расширение `pg_stat_statements` считает время каждого вида запросов, запрос дольше 500 мс пишется в журнал
+контейнера базы — без значений, чтобы туда не попали данные клиентов (`log_parameter_max_length = 0`).
+
+```sql
+SELECT round(total_exec_time / 1000) AS "всего, с", calls AS "раз", round(mean_exec_time::numeric, 1) AS "среднее, мс",
+       round(100 * total_exec_time / sum(total_exec_time) OVER ()) AS "доля, %", left(regexp_replace(query, '\s+', ' ', 'g'), 120) AS "запрос"
+FROM pg_stat_statements WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
+ORDER BY total_exec_time DESC LIMIT 15;
+```
+
+Обнулить счётчики перед замером — `SELECT pg_stat_statements_reset();`.
+
 ### Журнал бонусов
 
 `BonusLedger` стал единственным способом менять `User.balance`: `src/lib/bonus-ledger.ts`
@@ -699,7 +726,7 @@ payload и тексты ошибок не сохраняются. Client endpoin
 строку журнала и требуют ключ идемпотентности. Сверка `SUM(deltaRobux) == balance` —
 `node scripts/bonus-ledger-audit.mjs` (dry-run по умолчанию). Прямую запись баланса ловит тест
 `src/__tests__/balance-writers.test.ts`: до 27.12.2026 мимо журнала шло сгорание бонуса за отзыв
-(`expireReviewBonus`), и у 104 клиентов баланс с журналом не сходился.
+(`expireReviewBonus`). Пропущенные строки дописаны, сверка сходится у всех.
 
 
 ## Ключ Roblox: состояние, права, созданная игра, исходы; номера карточек WB

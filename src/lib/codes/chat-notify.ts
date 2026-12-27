@@ -2,7 +2,8 @@ import { prisma } from "@/lib/prisma";
 import { issuedCodesForOrder } from "@/lib/codes/order-codes";
 import { codeChatPaidText, codeChatSealedText, codeChatTgKeyboard, CODES_CB, ROBLOX_REDEEM_LINK } from "../../../bots/shared/codes-shop";
 import { FLAIR_IMAGE, copyButton, effectExtra, hasCodeImage, isEffectRefusal } from "../../../bots/shared/tg-flair";
-import { telegramRequestInit } from "../../../bots/shared/telegram-photo";
+import { tgMessageId, vkSend } from "../../../bots/shared/notify";
+import { isDelivered, telegramCall, telegramDescription } from "../../../bots/shared/telegram-api";
 import { vkUploadMessagePhoto } from "../../../bots/shared/vk-photo";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -19,31 +20,11 @@ import path from "node:path";
 
 type TgResult = { ok: boolean; messageId?: number; description?: string };
 
-/**
- * Любой вызов Bot API — через мост (RF-хост не видит Telegram) или напрямую.
- * `photo_base64` уходит multipart (`telegramRequestInit`), мост сам выберет sendPhoto.
- */
-async function tgCall(fields: Record<string, unknown>): Promise<TgResult> {
-  const bridgeUrl = process.env.VALIDATOR_SOURCE_URL?.trim();
-  try {
-    if (bridgeUrl) {
-      const headers: Record<string, string> = { "Content-Type": "application/json" };
-      if (process.env.VALIDATOR_KEY) headers["x-validator-key"] = process.env.VALIDATOR_KEY;
-      const response = await fetch(`${bridgeUrl}/tg-proxy`, { method: "POST", headers, body: JSON.stringify(fields), signal: AbortSignal.timeout(20_000) });
-      const json = await response.json().catch(() => null) as { ok?: boolean; delivered?: boolean; result?: { message_id?: number }; description?: string } | null;
-      return { ok: response.ok && json?.ok !== false && json?.delivered !== false, messageId: json?.result?.message_id, description: json?.description };
-    }
-    const { method, chat_id, ...rest } = fields;
-    const resolved = typeof method === "string" ? method : rest.photo_base64 ? "sendPhoto" : "sendMessage";
-    const response = await fetch(`https://api.telegram.org/bot${process.env.TG_TOKEN}/${resolved}`, {
-      ...telegramRequestInit({ ...rest, chat_id }),
-      signal: AbortSignal.timeout(20_000),
-    });
-    const json = await response.json().catch(() => null) as { ok?: boolean; result?: { message_id?: number }; description?: string } | null;
-    return { ok: json?.ok === true, messageId: json?.result?.message_id, description: json?.description };
-  } catch {
-    return { ok: false };
-  }
+/** Не бросает: сбой связи — просто «не дошло». */
+async function tgCall({ method, ...fields }: Record<string, unknown>): Promise<TgResult> {
+  const resolved = typeof method === "string" ? method : fields.photo_base64 ? "sendPhoto" : "sendMessage";
+  const reply = await telegramCall(resolved, fields, { timeoutMs: 20_000 }).catch(() => ({}));
+  return { ok: isDelivered(reply), messageId: tgMessageId(reply) ?? undefined, description: telegramDescription(reply) };
 }
 
 /** Картинка из public/brand base64 (null — нет файла: шлём без картинки). */
@@ -69,29 +50,8 @@ async function tgPost(chatId: string, html: string, replyMarkup: unknown, opts: 
   return tgCall(base);
 }
 
-async function vkPost(userId: string, message: string, keyboard: unknown, attachment?: string | null): Promise<boolean> {
-  const params = new URLSearchParams({
-    ...(attachment ? { attachment } : {}),
-    user_id: userId,
-    message,
-    random_id: String(Date.now() + Math.floor(Math.random() * 1000)),
-    access_token: process.env.VK_TOKEN ?? "",
-    v: "5.131",
-    keyboard: JSON.stringify(keyboard),
-    dont_parse_links: "1",
-  });
-  try {
-    const response = await fetch("https://api.vk.com/method/messages.send", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: params.toString(),
-      signal: AbortSignal.timeout(15_000),
-    });
-    const json = await response.json().catch(() => null) as { response?: unknown; error?: unknown } | null;
-    return Boolean(json && !json.error && json.response !== undefined);
-  } catch {
-    return false;
-  }
+function vkPost(userId: string, message: string, keyboard: unknown, attachment?: string | null): Promise<boolean> {
+  return vkSend(userId, message, { ...(attachment ? { attachment } : {}), keyboard: JSON.stringify(keyboard), dont_parse_links: "1" });
 }
 
 function tgKeyboard(issued: boolean, codes: readonly string[] = []) {

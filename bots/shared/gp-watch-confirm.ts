@@ -2,9 +2,8 @@
  * Shared GP-watcher confirmation logic (+3), used by both TG and VK handlers so
  * the "✅ this is mine / ❌ not my nick" buttons behave identically.
  *
- * Lives in shared/ (imports only shared modules) to avoid a tg↔vk↔auto-workers
- * import cycle. The auto-worker detects the gamepass and pings the user; these
- * functions run when the user answers.
+ * The watcher (`bots/tg/gp-watch.ts`, background job `gp-watch`) detects the
+ * gamepass and pings the user; these functions run when the user answers.
  */
 import { db } from "./db";
 import { sendAdminOrderCard } from "./admin";

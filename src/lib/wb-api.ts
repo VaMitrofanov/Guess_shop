@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { http } from "../../bots/shared/http";
 
 function getWbToken(): string {
   // Strip surrounding quotes/whitespace that Coolify's UI can silently inject
@@ -9,8 +10,10 @@ async function fetchWb<T>(url: string, schema: z.ZodType<T>, options: RequestIni
   const token = getWbToken();
   if (!token) return null;
   try {
-    const res = await fetch(url, {
+    const res = await http(url, {
       cache: "no-store",
+      // Отчёты WB готовит долго, обычных 10 с им мало.
+      timeoutMs: 30_000,
       ...options,
       headers: { Authorization: token, "Content-Type": "application/json", ...options.headers },
     });
@@ -603,7 +606,7 @@ export async function getGoods(): Promise<TwaGoodItem[] | null> {
   const token = getWbToken();
   if (!token) return null;
   try {
-    const res = await fetch(
+    const res = await http(
       "https://discounts-prices-api.wildberries.ru/api/v2/list/goods/filter?limit=100&offset=0",
       { cache: "no-store", headers: { Authorization: token } },
     );
@@ -713,10 +716,10 @@ async function loadFeedbackSummary(): Promise<FeedbackSummary | null> {
   try {
     const hdrs = { cache: "no-store" as const, headers: { Authorization: token } };
     const [fbUnanswered, fbAnswered, qUnanswered, qAnswered] = await Promise.all([
-      fetch("https://feedbacks-api.wildberries.ru/api/v1/feedbacks?isAnswered=false&take=30&skip=0", hdrs).catch(() => null),
-      fetch("https://feedbacks-api.wildberries.ru/api/v1/feedbacks?isAnswered=true&take=30&skip=0",  hdrs).catch(() => null),
-      fetch("https://feedbacks-api.wildberries.ru/api/v1/questions?isAnswered=false&take=30&skip=0", hdrs).catch(() => null),
-      fetch("https://feedbacks-api.wildberries.ru/api/v1/questions?isAnswered=true&take=30&skip=0",  hdrs).catch(() => null),
+      http("https://feedbacks-api.wildberries.ru/api/v1/feedbacks?isAnswered=false&take=30&skip=0", hdrs).catch(() => null),
+      http("https://feedbacks-api.wildberries.ru/api/v1/feedbacks?isAnswered=true&take=30&skip=0",  hdrs).catch(() => null),
+      http("https://feedbacks-api.wildberries.ru/api/v1/questions?isAnswered=false&take=30&skip=0", hdrs).catch(() => null),
+      http("https://feedbacks-api.wildberries.ru/api/v1/questions?isAnswered=true&take=30&skip=0",  hdrs).catch(() => null),
     ]);
     const fbUJson = fbUnanswered?.ok ? FeedbacksResponseSchema.safeParse(await fbUnanswered.json()) : null;
     const fbAJson = fbAnswered?.ok   ? FeedbacksResponseSchema.safeParse(await fbAnswered.json())   : null;
@@ -763,7 +766,7 @@ export async function getSupplies(): Promise<TwaSupply[] | null> {
   const token = getWbToken();
   if (!token) return null;
   try {
-    const res = await fetch(
+    const res = await http(
       "https://marketplace-api.wildberries.ru/api/v3/supplies?limit=10&next=0",
       { cache: "no-store", headers: { Authorization: token } },
     );
@@ -845,12 +848,12 @@ export async function answerWbClaim(id: string, action: string, comment?: string
   const token = getWbToken();
   if (!token) return { ok: false, error: "токен WB не задан" };
   try {
-    const res = await fetch("https://returns-api.wildberries.ru/api/v1/claim", {
+    const res = await http("https://returns-api.wildberries.ru/api/v1/claim", {
       method: "PATCH",
       cache: "no-store",
       headers: { Authorization: token, "Content-Type": "application/json" },
       body: JSON.stringify(comment ? { id, action, comment } : { id, action }),
-      signal: AbortSignal.timeout(15_000),
+      timeoutMs: 15_000,
     });
     if (res.ok) return { ok: true };
     const body = await res.json().catch(() => null) as { detail?: string; title?: string } | null;

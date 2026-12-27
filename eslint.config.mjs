@@ -40,6 +40,16 @@ const eslintConfig = defineConfig([
       "@typescript-eslint/ban-ts-comment": "warn",
     },
   },
+  {
+    // Внешние сервисы зовём через `http()`: предел по времени, безопасный повтор
+    // и замер. Голый `fetch` ждёт ответа сколько угодно.
+    files: ["bots/**/*.ts", "src/lib/**/*.ts", "src/app/api/**/*.ts"],
+    // `use-*` и `site-track` работают в браузере.
+    ignores: ["**/__tests__/**", "bots/shared/http.ts", "src/lib/use-*.ts", "src/lib/site-track.ts"],
+    rules: {
+      "no-restricted-globals": ["error", { name: "fetch", message: "Зовите http() из bots/shared/http.ts: там предел, повтор и замер." }],
+    },
+  },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:

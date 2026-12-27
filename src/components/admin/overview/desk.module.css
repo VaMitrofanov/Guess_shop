@@ -9,6 +9,11 @@
 .group b{margin-left:auto;text-align:right}
 .group b[data-ok=true]{color:#57dcad}
 .group b[data-ok=false]{color:#ffba67}
+.group span{flex:1;min-width:0}
+.group small{display:block;margin-top:3px;font-size:13px;color:#aaaac2}
+.group small[data-tone=failed]{color:#ffba67}
+.group small[data-tone=stuck]{color:#ff8a8a}
+.group button{margin:12px 0 0}
 .aside small,.aside time{color:#aaaac2;font-size:13px}
 .auto{background:linear-gradient(115deg,#7049ea,#3c218f);color:white;flex-wrap:wrap}
 .auto span{margin-left:auto;font-size:13px;font-weight:500}

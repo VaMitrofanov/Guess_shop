@@ -30,8 +30,9 @@ function createBotClient(): PrismaClient {
   const pool = new Pool({
     // TLS: Neon — verify-full по системным корням; свой Postgres — по DATABASE_CA (db-ssl.ts).
     ...dbConnectionConfig(process.env.DATABASE_URL),
-    // Keep the pool small — bots are long-lived and Neon free tier has low connection limits.
-    max: 3,
+    // У бота соединений мало: он в основном ждёт сеть. Процессу задач нужно больше —
+    // проходы идут одновременно (`worker-process.ts` передаёт DB_POOL_MAX).
+    max: Number(process.env.DB_POOL_MAX) || 3,
     // Held for 5 min, not 30 s: on the RF host the TLS+SCRAM handshake to Neon costs
     // 5-20 s whenever the Singapore transit degrades (17.10 incident), and a short idle
     // timeout made the bots pay it on nearly every event. keepAlive proves the socket.

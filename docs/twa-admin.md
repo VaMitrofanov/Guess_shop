@@ -1214,7 +1214,7 @@ DIR, статус `AWAITING_GAMEPASS/PENDING/ERROR/REJECTED` и пасса ещ�
 
 | Путь | Как блокируется |
 |------|-----------------|
-| Автовыкуп (`bots/tg/auto-workers.ts`) | `heldAt` в `where` + пакетная перепроверка `OrderHold` по кодам выбранной пачки |
+| Автовыкуп RBXRUBY (`src/lib/rbxruby-buyout.ts`) | `heldAt` в `where` + пакетная перепроверка `OrderHold` по кодам выбранной пачки |
 | «Выкупить» в TWA (`action: purchase`) | `assertOrderNotHeld` до похода в Roblox |
 | Выкуп из TG-бота (`pb:` callback) | `assertOrderNotHeld` до `getGamepassProductInfo` |
 | Все рабочие вкладки и SQL-счётчики | `heldAt IS NULL` / `NOT_HELD_SQL` |
@@ -1283,7 +1283,7 @@ DIR, статус `AWAITING_GAMEPASS/PENDING/ERROR/REJECTED` и пасса ещ�
 Нашёл проблему без заморозки — ставит её сам. Стоит в: TWA `purchase`, `complete`,
 `mark-split-part`, `purchase-script`, `attach-gamepass`, `create-gamepass-by-key`;
 `/api/twa/roblox-account/purchase` (пасс привязан к проблемному заказу); автовыкуп
-(`auto-workers.ts`); TG `pb:` и `admin_ok:`; массовое «выполнено» в хабе (плюс `NOT_HELD`).
+(`src/lib/rbxruby-buyout.ts`); TG `pb:` и `admin_ok:`; массовое «выполнено» в хабе (плюс `NOT_HELD`).
 Сторож — `src/__tests__/buyable-guard.test.ts`.
 
 **🛡 Разморозка админом сильнее автоматики (11.11.2026).** Кнопка «Разморозить» (TWA и сайт,
@@ -1762,7 +1762,7 @@ X»), `set-gamepass-split`, `clear-gamepass-split`, `mark-split-part`.
   `src/__tests__/buyout-queue.test.ts`.
 - **Неоплаченный прямой** (`isDirectOrder && paidAt == null`) в очередь не попадает —
   как и раньше, он вне всех путей выкупа (вкладка, выгрузка ID, кнопки покупки,
-  авто-воркер `bots/tg/auto-workers.ts`) и ждёт «✅ Оплата пришла» в TG-карточке.
+  автовыкуп `src/lib/rbxruby-buyout.ts`) и ждёт «✅ Оплата пришла» в TG-карточке.
 - Одно и то же множество теперь у вкладки `BUYOUT`, счётчика/суммы `SUM_BUYOUT`,
   `OLDEST_BUYOUT`, вкладки `В работе`, просроченной части `Требуют внимания`, выгрузки ID
   геймпассов и виджета дашборда «К выкупу» (`api/twa/dashboard`, включая «нужно робуксов»).
@@ -2211,7 +2211,7 @@ BackButton и блокировка скролла собираются один 
 - **`/api/twa/roblox-account/purchase`** (экран «Поиск и выкуп»): action `purchase` теперь
   принимает `gamepassId` и отвергает покупку (409), если геймпасс привязан к неоплаченному
   DIR-заказу — раньше роут не проверял статус заказа вообще.
-- **Автовыкуп** (`bots/tg/auto-workers.ts`): `NOT (isDirectOrder AND paidAt=null)` в выборке.
+- **Автовыкуп** (`src/lib/rbxruby-buyout.ts`): `NOT (isDirectOrder AND paidAt=null)` в выборке.
 - **Вкладка «К выкупу»** и её счётчики (с 25.07 прямые заказы лежат в общей очереди):
   тот же предикат из `src/lib/buyout-queue.ts` — см. «Общая очередь выкупа» выше.
 - **Экран «Аккаунт»**: неоплаченные DIR не попадают в очередь, счётчики пачки и «⚡ Выкупить

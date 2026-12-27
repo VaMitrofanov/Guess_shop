@@ -11,7 +11,7 @@
 
 - Память и повторная проверка — `bots/shared/support-autonomy.ts`, `bots/tg/support-ai-direct.ts`.
 - Показатели и обезличенные сценарии — `bots/shared/support-quality.ts`. Ежедневная обработка —
-  `bots/tg/support-daily.ts`, запуск и утренняя сводка — `bots/tg/notice-stats-report.ts`.
+  `bots/tg/support-daily.ts`, утренняя сводка — `bots/tg/notice-stats-report.ts`, запуск — `bots/tg/worker-jobs.ts`.
 - Экран — `src/app/admin/(protected)/support-ai/page.tsx`. Проверяй вместе с журналом `AiSupportLog`,
   `support-ai-context.ts`, `support-ai-learn.ts`, карточками WB и PA и правилами `admin-route.ts`.
 
@@ -67,10 +67,12 @@
 
 | Система | Где |
 |---|---|
-| База | `prisma/schema.prisma` (55 моделей); `WbOrder.readyAt` ставит триггер БД; `WbSyncCursor` — 43 потока JSON (курсоры вперемешку со счётчиками). Счётчик или список, который пишут несколько процессов, правим только `updateCursorJson()` (`bots/shared/cursor-json.ts`, замок на поток) — так уже уведы, примеры ИИ, карта «ответ на увед», оценки PA, очередь идей |
+| База | `prisma/schema.prisma` (60 моделей); `WbOrder.readyAt` ставит триггер БД; `WbSyncCursor` — 43 потока JSON (курсоры вперемешку со счётчиками). Счётчик или список, который пишут несколько процессов, правим только `updateCursorJson()` (`bots/shared/cursor-json.ts`, замок на поток) — так уже уведы, примеры ИИ, карта «ответ на увед», оценки PA, очередь идей |
 | Roblox | чтения — `bots/shared/roblox-reads.ts` (адреса и разбор, общие); транспорт ботов — `bots/shared/roblox.ts`, сайта — `src/lib/roblox.ts` (мост `roblox-bridge.ts` первым) |
 | WB API | `src/lib/wb-api.ts`, `bots/shared/wb-delivery-*.ts` |
-| Транспорт TG и ВК | Telegraf, VK API, GramJS (аккаунт поддержки) |
+| Транспорт TG и ВК | Telegraf, vk-io, GramJS (аккаунт поддержки); вызовы мимо них — `bots/shared/telegram-api.ts`, `bots/shared/vk-api.ts` |
+| Запросы наружу | только `bots/shared/http.ts` (предел, повтор, замер в `service-stats.ts`) — на сайте и в ботах ([блок](blocks/platform.md)) |
+| Фоновые задачи | исполнитель `bots/shared/jobs.ts`, списки `bots/tg/worker-jobs.ts`, `bots/tg/bot-jobs.ts`, `bots/vk/jobs.ts`; процесс задач `bots/tg/worker.ts`, остановка `bots/shared/shutdown.ts` ([блок](blocks/platform.md)) |
 | Платежи и таблицы | Т-Банк, ККТ, Google Sheets |
 | Anthropic | ИИ поддержки, судья, учитель ([блок](blocks/support-ai.md)) |
 | Хостинг РФ (VDSina) | прогноз отключения и увед «пора пополнить» — `bots/shared/hosting-billing.ts`, монитор `bots/tg/admin/hub-system.ts` (токен только у TG-бота), экран «Система» в TWA читает поток `hosting-billing` |
@@ -93,6 +95,7 @@
 | **D** | Статус заказа | `bots/shared/order-status.ts`: группы, таблица переходов, `moveOrder()` (статус + событие). С 13.12 через неё пишут TWA, `/admin`, TG и ВК, RBXRUBY, чат WB, свипы WB и оплата сайта (Т-Банк, повтор оплаты, выбор пасса, цена-стоп); прямая запись осталась в 3 местах внутри транзакций с журналом рядом — две в `order-benefits.ts`, одна в приёме пасса `flows/gamepass-submit.ts` (сторож `order-status-writers.test.ts`); пассы на заказ (ключ, набор из чата, разбиение) — `flows/order-passes.ts`, списки — база `scripts/status-lists-baseline.json`; `readyAt` — триггер. Строгий режим — `order-status-strict.ts`: с 21.12.2026 сам, если неделя без неожиданных переходов; отказ — `ORDER_STATUS_REFUSED` и карточка в «Сделать» (`order-status-refused.ts`, крон TG) | кнопки TWA и сайта, живой заказ, свипы и гейт, RBXRUBY, оплата, счётчики вкладок | `planOrderMove` в пачках строгость не проверяет — по мере правки на `moveOrder` |
 | **D** | Живой заказ | `bots/shared/active-order.ts` (боты и сайт) | строка заказа в ЛК (`ActiveOrderBar`) | ✓ (сведено 12.12) |
 | **E** | Ник и аккаунт клиента | `WbOrder.robloxUsername`, `probableNick`, `WbCode.robloxNick`, `UserRobloxAccount`, `RobloxApiKey.robloxUsername`, события `AUDIT_NICK_ENTERED`; одно чтение всего этого — `bots/shared/buyer-snapshot.ts` («У клиента сейчас», `/api/twa/order-snapshot`, `BuyerSnapshotPanel`; строка «у клиента» в лентах — `loadSnapshotFocusMany`, три запроса на страницу) | все чтения ника: карточки, уведы (строка 🧾), ИИ, выкуп, ЛК | ✓ чтение одно с 13.12; хранение — в пяти местах, как было |
+| **F** | Платформа: фоновые задачи, остановка, запросы наружу | `bots/shared/{jobs,shutdown,http,service-stats}.ts`, списки задач в `bots/tg` и `bots/vk` ([блок](blocks/platform.md)) | оба бота: шаги клиентов, ответы ИИ в работе; экран «Система» — TWA и `/admin`, подписи `src/lib/system-view.ts` | ✓ |
 | — | Возраст заказа | `bots/shared/order-age.ts` (сайт — реэкспорт) | — | ✓ (сведено 12.12) |
 | — | Ссылки на инструкцию | `wb-gate-link.ts`, `guideUrlFor`, `bot-links` ×2 | вторая копия | один файл |
 

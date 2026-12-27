@@ -804,6 +804,64 @@ model ServiceHeartbeat {
   @@index([lastSeenAt])
 }
 
+/// Фоновая задача: расписание, замок и итог последнего прохода (`bots/shared/jobs.ts`).
+/// Строку заводит процесс, который задачу выполняет; убрали задачу из кода — он же строку удалит.
+model BackgroundJob {
+  name           String    @id
+  title          String
+  /// Какой процесс выполнял последним: `worker`, `tg`, `vk`.
+  host           String
+  everyMs        Int
+  nextRunAt      DateTime?
+  leaseId        String?
+  leaseUntil     DateTime?
+  lastStartedAt  DateTime?
+  lastFinishedAt DateTime?
+  lastOkAt       DateTime?
+  lastDurationMs Int?
+  /// Обычная длительность: скользящее среднее.
+  avgDurationMs  Int?
+  /// Что сделала в последний раз, когда было что делать.
+  lastNote       String?
+  /// Ошибка последнего прохода; прошёл хорошо — пусто.
+  lastError      String?
+  failsInRow     Int       @default(0)
+  runs           Int       @default(0)
+  /// Когда предупредили админов, что задача встала; снова пошла — пусто.
+  alertedAt      DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+}
+
+/// Журнал запусков: только проходы, о которых есть что сказать, — сделали дело, упали, шли долго.
+/// Хранится 14 дней (`retention.ts`).
+model BackgroundJobRun {
+  id         Int      @id @default(autoincrement())
+  name       String
+  startedAt  DateTime
+  durationMs Int
+  ok         Boolean
+  note       String?
+
+  @@index([name, startedAt])
+  @@index([startedAt])
+}
+
+/// Как отвечают внешние сервисы, по часам (`service-stats.ts`). Хранится 30 дней.
+model ServiceCallStat {
+  hour    DateTime
+  service String
+  calls   Int
+  /// Нет связи, вышло время, 5xx или 429.
+  failed  Int
+  /// Ждали дольше трёх секунд.
+  slow    Int
+  totalMs Int
+  maxMs   Int
+
+  @@id([hour, service])
+}
+
 /// Idempotent operator request to T-Bank Cancel. The row is created before the
 /// network call so two taps can never issue two refunds. A SUBMIT_UNKNOWN row
 /// must be reconciled with the provider instead of being blindly retried.
@@ -1416,6 +1474,8 @@ model RobloxApiKey {
   scopes         String[]  @default([])
   /// Когда Roblox последний раз ответил списком прав.
   introspectedAt DateTime?
+  /// Когда отложенный ключ пробовали в последний раз: негодный — всё реже (`parked-key.ts`).
+  retriedAt      DateTime?
   /// Как сделан: `link` — по нашей ссылке, `manual` — вручную (`key-origin.ts`). Пишется один раз.
   origin         String?
   lastUsedAt     DateTime?

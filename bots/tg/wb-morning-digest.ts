@@ -1,4 +1,3 @@
-import type { Telegraf } from "telegraf";
 import { db } from "../shared/db";
 import { adminTargets } from "../shared/admin-route";
 import { formatAdminNotice } from "../shared/notify-format";
@@ -59,13 +58,13 @@ async function counts(): Promise<MorningCounts> {
   return { waitCode, waitCodeOld, waitPassOld, toBuy, held, badReviews };
 }
 
-async function tick(): Promise<void> {
-  if ((process.env.WB_MORNING_DIGEST ?? "").trim().toLowerCase() === "off") return;
+export async function sendWbMorningDigest(): Promise<string | null> {
+  if ((process.env.WB_MORNING_DIGEST ?? "").trim().toLowerCase() === "off") return null;
   const msk = mskNow();
-  if (msk.getUTCHours() !== HOUR_MSK) return;
+  if (msk.getUTCHours() !== HOUR_MSK) return null;
   const day = msk.toISOString().slice(0, 10);
   const row = await db.wbSyncCursor.findUnique({ where: { stream: STREAM } });
-  if ((row?.metadata as { day?: string } | null)?.day === day) return;
+  if ((row?.metadata as { day?: string } | null)?.day === day) return null;
   // Сначала курсор — второй процесс/рестарт в тот же час не пришлёт дубль.
   await db.wbSyncCursor.upsert({ where: { stream: STREAM }, create: { stream: STREAM, metadata: { day } }, update: { metadata: { day } } });
   const label = msk.toLocaleDateString("ru-RU", { day: "numeric", month: "long", timeZone: "UTC" });
@@ -74,9 +73,5 @@ async function tick(): Promise<void> {
   for (const t of await adminTargets("action", { loud: true })) {
     await tgSend(t.chatId, text, { parse_mode: "HTML", ...markup, ...t.extra }).catch(() => undefined);
   }
-}
-
-export function registerWbMorningDigest(_bot: Telegraf): void {
-  if (process.env.NODE_ENV === "test") return;
-  setInterval(() => { void tick().catch((e) => console.warn("[wb-morning]", (e as Error)?.message ?? e)); }, 10 * 60_000);
+  return `сводка за ${day} отправлена`;
 }

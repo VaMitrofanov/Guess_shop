@@ -23,6 +23,7 @@
 
 import type { NoticeOptions } from "./admin-notice";
 import type { AdminNotice } from "./notify-format";
+import { http } from "./http";
 
 export const VDSINA_API = "https://userapi.vdsina.ru";
 export const HOSTING_BILLING_STREAM = "hosting-billing";
@@ -45,7 +46,7 @@ export type VdsinaCheck =
   | { ok: true; data: VdsinaForecast }
   | { ok: false; reason: VdsinaFailReason };
 
-type FetchLike = (url: string, init: { headers: Record<string, string>; signal?: AbortSignal }) => Promise<{
+type FetchLike = (url: string, init: { headers: Record<string, string>; timeoutMs?: number }) => Promise<{
   ok: boolean;
   status: number;
   json(): Promise<unknown>;
@@ -62,13 +63,13 @@ const DAY_RE = /^\d{4}-\d{2}-\d{2}/;
 /** Спросить VDSina: прогноз отключения и баланс. Токена нет — `no_token`, без запроса. */
 export async function fetchVdsinaForecast(
   token: string = process.env.VDSINA_API_TOKEN?.trim() ?? "",
-  fetchImpl: FetchLike = fetch as unknown as FetchLike,
+  fetchImpl: FetchLike = http as unknown as FetchLike,
 ): Promise<VdsinaCheck> {
   if (!token) return { ok: false, reason: "no_token" };
   try {
     const get = (path: string) => fetchImpl(`${VDSINA_API}${path}`, {
       headers: { Authorization: token, Accept: "application/json" },
-      signal: AbortSignal.timeout(15_000),
+      timeoutMs: 15_000,
     });
     const [account, balance] = await Promise.all([get("/v1/account"), get("/v1/account.balance")]);
     if (account.status === 401 || account.status === 403) return { ok: false, reason: "auth" };

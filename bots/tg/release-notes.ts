@@ -17,6 +17,8 @@ import { db } from "../shared/db";
 import { ADMIN_IDS } from "../shared/admin";
 import { TG_CAPTION_LIMIT, findNote, formatAdminUpdate, noteIsDue, unsentNotes, visibleText, vkPostText, type ReleaseNote } from "../shared/release-notes";
 import { card, loadSettings, paThread } from "./pa-ai";
+import { vkCall } from "../shared/vk-api";
+import { http } from "../shared/http";
 
 /** Обложки лежат в bots/shared/assets/updates (копируются в образ вместе с bots/shared). */
 const COVERS_DIR = path.resolve(__dirname, "../shared/assets/updates");
@@ -66,7 +68,7 @@ async function sendRichMessage(chatId: string | number, html: string, cover: str
   }));
   if (hasCover) form.set("cover", new Blob([new Uint8Array(readFileSync(cover))], { type: "image/png" }), "cover.png");
   for (const [key, value] of Object.entries(extra)) form.set(key, typeof value === "object" ? JSON.stringify(value) : String(value));
-  const response = await fetch(`https://api.telegram.org/bot${process.env.TG_TOKEN}/sendRichMessage`, { method: "POST", body: form, signal: AbortSignal.timeout(60_000) });
+  const response = await http(`https://api.telegram.org/bot${process.env.TG_TOKEN}/sendRichMessage`, { method: "POST", body: form, timeoutMs: 60_000 });
   const data = await response.json() as { ok: boolean; description?: string; result?: { message_id: number } };
   if (data.ok && data.result) return data.result.message_id;
   console.warn("[release-notes] богатое сообщение не принято:", data.description);
@@ -172,26 +174,17 @@ async function postToTelegramChannel(bot: Telegraf, note: ReleaseNote): Promise<
 }
 
 async function postToVkWall(note: ReleaseNote): Promise<string> {
-  const token = process.env.VK_TOKEN;
   const group = process.env.VK_GROUP_ID;
   const text = vkPostText(note);
-  if (!token || !group || !text) return "ВК не настроен";
+  if (!process.env.VK_TOKEN || !group || !text) return "ВК не настроен";
   /* 15.11.2026: ссылка вложением падает — «link_photo_sizing_rule. No photo
      given»: ВК больше не принимает ссылку-сниппет от сообщества без фото, а
      загрузить фото на стену токен сообщества не может (photos.getWallUploadServer
      — только пользовательский токен). Поэтому ссылка — строкой в конце текста. */
   const link = note.public?.link;
   const message = link && !text.includes(link) ? `${text}\n\n👉 ${link}` : text;
-  const response = await fetch("https://api.vk.com/method/wall.post", {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      access_token: token, v: "5.131", owner_id: `-${group}`, from_group: "1", message,
-    }),
-    signal: AbortSignal.timeout(15_000),
-  });
-  const data = await response.json().catch(() => ({})) as { error?: { error_msg?: string } };
-  if (data.error) throw new Error(`ВК: ${data.error.error_msg ?? "ошибка"}`);
+  const { error } = await vkCall("wall.post", { owner_id: `-${group}`, from_group: 1, message }, { timeoutMs: 15_000 });
+  if (error) throw new Error(`ВК: ${error.error_msg ?? "ошибка"}`);
   // Пост без картинки не оставляем (20.11.2026), а загрузить фото на стену токен
   // сообщества не может — напоминаем прикрепить обложку из превью руками.
   return note.public?.cover ? "ВК ✅ — прикрепите обложку из превью (пост → ⋯ → Редактировать → фото)" : "ВК ✅";
@@ -273,11 +266,4 @@ export function registerReleaseNotes(bot: Telegraf): void {
     }
     await card(bot, formatAdminUpdate(note), undefined, "updates");
   });
-
-  // Тема создаётся при старте (~15 с, pa-group) — шлём после неё и раз в полчаса.
-  const tick = () => void deliverReleaseNotes(bot)
-    .then((n) => { if (n) console.log(`[release-notes] в «Апдейты» отправлено: ${n}`); })
-    .catch((error) => console.error("[release-notes]", error instanceof Error ? error.message : error));
-  setTimeout(tick, 90_000);
-  setInterval(tick, 30 * 60_000);
 }

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { http } from "../../shared/http";
 
 
 const wbCodeEnv = process.env.WB_API_TOKEN || "";
@@ -121,7 +122,9 @@ async function fetchWb<T>(url: string, schema: z.ZodType<T>, options: RequestIni
   if (!wbCodeEnv) return null;
   
   try {
-    const res = await fetch(url, {
+    const res = await http(url, {
+      // Отчёты WB готовит долго, обычных 10 с им мало.
+      timeoutMs: 30_000,
       ...options,
       headers: {
         Authorization: wbCodeEnv,
@@ -319,9 +322,9 @@ export async function getUnansweredFeedbacksRaw(take = 30): Promise<WbFeedbackRa
 export async function getFeedbackById(id: string): Promise<WbFeedbackRaw | null | undefined> {
   if (!wbCodeEnv) return undefined;
   try {
-    const res = await fetch(`https://feedbacks-api.wildberries.ru/api/v1/feedback?id=${encodeURIComponent(id)}`, {
+    const res = await http(`https://feedbacks-api.wildberries.ru/api/v1/feedback?id=${encodeURIComponent(id)}`, {
       headers: { Authorization: wbCodeEnv },
-      signal: AbortSignal.timeout(15_000),
+      timeoutMs: 15_000,
     });
     if (res.status === 404) return null;
     if (!res.ok) return undefined;
@@ -346,10 +349,11 @@ export async function answerReview(id: string, text: string, isQuestion: boolean
     ? "https://feedbacks-api.wildberries.ru/api/v1/questions"
     : "https://feedbacks-api.wildberries.ru/api/v1/feedbacks/answer";
   try {
-    const res = await fetch(url, {
+    const res = await http(url, {
       method: isQuestion ? "PATCH" : "POST",
       headers: { Authorization: wbCodeEnv, "Content-Type": "application/json" },
       body: JSON.stringify(isQuestion ? { id, answer: { text }, state: "wbRu" } : { id, text }),
+      timeoutMs: 15_000,
     });
     if (!res.ok) {
       console.error(`WB Answer ${isQuestion ? "question" : "review"} error: ${res.status} ${await res.text()}`);

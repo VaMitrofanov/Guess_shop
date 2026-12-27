@@ -15,7 +15,8 @@ describe("donor cookie single-egress contract", () => {
     "src/app/api/twa/partners/[slug]/tasks/route.ts",
     "bots/shared/roblox.ts",
     "bots/tg/handlers.ts",
-    "bots/tg/auto-workers.ts",
+    "bots/tg/gp-watch.ts",
+    "bots/tg/worker-jobs.ts",
   ];
 
   test.each(protectedFiles)("%s не посылает .ROBLOSECURITY напрямую в Roblox", (file) => {

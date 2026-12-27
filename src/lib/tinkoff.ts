@@ -3,6 +3,7 @@
  * Docs: https://www.tinkoff.ru/kassa/develop/api/payments/
  */
 import crypto from "crypto";
+import { http } from "../../bots/shared/http";
 
 /**
  * База API. Переопределяется ТОЛЬКО для локальных тестов с подставным банком
@@ -186,11 +187,11 @@ export async function initCanonicalTinkoffPayment(input: CanonicalPaymentInit) {
   let res: Response;
   let responseBody: unknown;
   try {
-    res = await fetch(TINKOFF_INIT_ENDPOINT, {
+    res = await http(TINKOFF_INIT_ENDPOINT, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(10_000),
+      timeoutMs: 10_000,
     });
     responseBody = parseTinkoffJson(await res.text());
   } catch (error) {
@@ -269,11 +270,11 @@ export async function cancelCanonicalTinkoffPayment(input: {
     // возврата. Во всех остальных случаях чек нужен ровно на возвращаемую часть.
     ...(needsReceipt ? { Receipt: buildCanonicalReceipt(input.receiptEmail, input.amountKopecks) } : {}),
   };
-  const response = await fetch(`${TINKOFF_API_BASE}/v2/Cancel`, {
+  const response = await http(`${TINKOFF_API_BASE}/v2/Cancel`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ...params, Token: buildTinkoffToken(params, secretKey) }),
-    signal: AbortSignal.timeout(10_000),
+    timeoutMs: 10_000,
   });
   if (!response.ok) throw new Error(`[Tinkoff] Cancel failed with HTTP ${response.status}`);
   const data = await response.json();

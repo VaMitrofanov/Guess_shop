@@ -1,4 +1,5 @@
 import { fetchDbsDeliveryDates, fetchNewDbsOrders } from "./wb-delivery-api";
+import { tally } from "./jobs";
 import { syncClaimFlags } from "./order-flags";
 import { refreshDbsCard } from "./wb-dbs-thread";
 import {
@@ -214,20 +215,12 @@ export async function runWbDeliverySync(db: Db, options: { force?: boolean } = {
   }
 }
 
-export function startWbDeliveryWorker(db: Db) {
-  if (process.env.WB_DBS_SYNC_ENABLED !== "true") return false;
-  let running = false;
-  const tick = async () => {
-    if (running) return;
-    running = true;
-    try {
-      const sync = await runWbDeliverySync(db);
-      if (sync.errorCode) console.error(`[WbDbsSync] ${sync.errorCode}`);
-    } finally {
-      running = false;
-    }
-  };
-  setTimeout(() => void tick(), 10_000);
-  setInterval(() => void tick(), 5_000);
-  return true;
+/** Проход для фоновой задачи: что сделано — строкой, сбой шага WB — ошибкой. */
+export async function wbDeliveryPass(db: Db): Promise<string | null> {
+  const r = await runWbDeliverySync(db);
+  if (r.errorCode) throw new Error(r.errorCode);
+  return tally({
+    "кодов доставки": r.capturedCodes, "пассов из чата": r.attachedGamepasses, "передано в доставку": r.shipped,
+    "отмен": r.cancellations, "заявок на возврат": r.newClaims, "заморожено": r.gateFrozen, "напоминаний": r.gateReminders,
+  });
 }

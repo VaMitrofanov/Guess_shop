@@ -5,6 +5,7 @@ import { HUMAN_WINDOW_MS, needsHuman } from "../../bots/shared/vk-dialog-labels"
 import { contactQuote } from "../../bots/shared/buyer-contact";
 import { VK_COMMUNITY_ID, vkCommunityDialogUrl } from "../../bots/shared/vk-links";
 import type { VkNeedsHuman } from "@/types/vk-needs-human";
+import { vkCall } from "../../bots/shared/vk-api";
 
 /* ─────────────────────────────────────────────────────────────────────────────
    «Ждут ответа в ВК» на главной ТВА — то же, что метка «Нужен человек» в
@@ -47,21 +48,12 @@ async function managerReplied(vkId: string, since: Date): Promise<boolean | null
   const hit = replyCache.get(vkId);
   const known = hit && hit.since === sinceMs ? hit.replied : null;
   if (hit && known !== null && (known || Date.now() - hit.checkedAt < RECHECK_MS)) return known;
-  const token = process.env.VK_TOKEN;
-  if (!token) return null;
+  if (!process.env.VK_TOKEN) return null;
   try {
-    const body = new URLSearchParams({
-      group_id: String(process.env.VK_GROUP_ID ?? VK_COMMUNITY_ID), peer_id: vkId, count: "50",
-      access_token: token, v: "5.199",
-    });
-    const res = await fetch("https://api.vk.com/method/messages.getHistory", {
-      method: "POST", body, signal: AbortSignal.timeout(3_000),
-    }).then((r) => r.json()) as {
-      response?: { items?: Array<{ out?: number; date?: number; admin_author_id?: number }> };
-      error?: { error_msg?: string };
-    };
-    if (!res.response) throw new Error(res.error?.error_msg ?? "нет ответа");
-    const replied = (res.response?.items ?? []).some((m) =>
+    const { response, error } = await vkCall<{ items?: Array<{ out?: number; date?: number; admin_author_id?: number }> }>("messages.getHistory",
+      { group_id: process.env.VK_GROUP_ID ?? VK_COMMUNITY_ID, peer_id: vkId, count: 50, v: "5.199" }, { timeoutMs: 3_000, retry: true });
+    if (!response) throw new Error(error?.error_msg ?? "нет ответа");
+    const replied = (response.items ?? []).some((m) =>
       m.out === 1 && Number(m.admin_author_id) > 0 && (m.date ?? 0) * 1000 > sinceMs);
     replyCache.set(vkId, { since: sinceMs, replied, checkedAt: Date.now() });
     return replied;

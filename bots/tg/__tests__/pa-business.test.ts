@@ -33,7 +33,6 @@ jest.mock("../wb-reply", () => ({ registerWbReply: jest.fn() }));
 jest.mock("../wb-review-cards", () => ({ registerWbReviewCards: jest.fn() }));
 jest.mock("../ai-judge", () => ({ registerAiJudge: jest.fn() }));
 jest.mock("../codes-issue-reply", () => ({ registerCodesIssueReply: jest.fn() }));
-jest.mock("../wb-morning-digest", () => ({ registerWbMorningDigest: jest.fn() }));
 jest.mock("../notice-stats-report", () => ({ registerNoticeStatsReport: jest.fn() }));
 
 import { AI_DEBOUNCE_MS } from "../../shared/support-ai";

@@ -9,7 +9,9 @@
  * null — ВК не принял и после повторов: вызывающий шлёт сообщение без картинки.
  */
 
-type FetchLike = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: unknown; signal?: AbortSignal }) => Promise<{ status: number; text(): Promise<string> }>;
+import { http } from "./http";
+
+type FetchLike = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: unknown; timeoutMs?: number; retry?: boolean }) => Promise<{ status: number; text(): Promise<string> }>;
 
 export interface VkPhotoOptions {
   /** Всего попыток (по умолчанию 3). */
@@ -48,16 +50,17 @@ async function uploadOnce(
   file: { type: string; name: string },
   timeoutMs: number,
 ): Promise<Attempt> {
-  const signal = () => AbortSignal.timeout(timeoutMs);
+  // Повторяет `vkUploadMessagePhoto`: каждой попытке нужен свежий сервер загрузки.
+  const limits = { timeoutMs, retry: false };
   try {
-    const srv = await readJson(await fetchImpl(`${VK_API}/photos.getMessagesUploadServer?peer_id=${vkUserId}&access_token=${token}&v=${VK_V}`, { signal: signal() }));
+    const srv = await readJson(await fetchImpl(`${VK_API}/photos.getMessagesUploadServer?peer_id=${vkUserId}&access_token=${token}&v=${VK_V}`, limits));
     const srvBody = srv.body as { response?: { upload_url?: string }; error?: { error_msg?: string } } | null;
     const uploadUrl = srvBody?.response?.upload_url;
     if (!uploadUrl) return { ok: false, reason: `сервер загрузки: ${srvBody?.error?.error_msg ?? `нет адреса (${srv.status})`}` };
 
     const fd = new FormData();
     fd.append("photo", new Blob([new Uint8Array(photo)], { type: file.type }), file.name);
-    const up = await readJson(await fetchImpl(uploadUrl, { method: "POST", body: fd, signal: signal() }));
+    const up = await readJson(await fetchImpl(uploadUrl, { method: "POST", body: fd, ...limits }));
     const upBody = up.body as { server?: number; photo?: string; hash?: string } | null;
     if (!upBody) return { ok: false, reason: `загрузка: не JSON (${up.status})` };
     if (!upBody.photo) return { ok: false, reason: `загрузка: пустое photo (${up.status})` };
@@ -66,7 +69,7 @@ async function uploadOnce(
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ server: String(upBody.server), photo: upBody.photo, hash: String(upBody.hash), access_token: token, v: VK_V }).toString(),
-      signal: signal(),
+      ...limits,
     }));
     const savedBody = saved.body as { response?: Array<{ owner_id: number; id: number }>; error?: { error_msg?: string } } | null;
     const ph = savedBody?.response?.[0];
@@ -86,7 +89,7 @@ export async function vkUploadMessagePhoto(
 ): Promise<string | null> {
   const attempts = Math.max(1, opts.attempts ?? 3);
   const pauseMs = opts.pauseMs ?? 400;
-  const fetchImpl = opts.fetchImpl ?? (fetch as unknown as FetchLike);
+  const fetchImpl = opts.fetchImpl ?? (http as unknown as FetchLike);
   let reason = "";
   for (let i = 0; i < attempts; i++) {
     if (i > 0 && pauseMs > 0) await new Promise((resolve) => setTimeout(resolve, pauseMs * i));

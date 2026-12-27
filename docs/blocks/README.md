@@ -24,7 +24,7 @@
 | Выкуп (руками, RBXRUBY) | — | [rbxruby-buyout.md](../rbxruby-buyout.md), [twa-admin.md](../twa-admin.md) |
 | WB DBS и чат WB | [wb-sync.md](wb-sync.md) | история — [wb-dbs-delivery-plan.md](../wb-dbs-delivery-plan.md) |
 | Уведы админам | [admin-notices.md](admin-notices.md) | темы беседы — [bots.md](../bots.md) |
-| Платформа ботов (сессии, темы) | — | [bots.md](../bots.md) |
+| Платформа: процессы, фоновые задачи, внешние сервисы | [platform.md](platform.md) | сессии, темы — [bots.md](../bots.md) |
 | Рабочие места (TWA и /admin) | — | [twa-admin.md](../twa-admin.md) |
 | Деньги (WB-финансы, Т-Банк, ККТ) | — | [payments-and-kkt.md](../payments-and-kkt.md) |
 | Коды Roblox | — | [roblox-codes-site.md](../roblox-codes-site.md) |

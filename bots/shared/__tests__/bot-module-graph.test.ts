@@ -83,8 +83,10 @@ describe("граф модулей ботов", () => {
     }
   });
 
-  // Воркер живёт на TG — там он и должен быть виден.
-  it("TG-бот воркер WB, наоборот, тянет", () => {
-    expect(hits(runtimeGraph("bots/tg/bot.ts"), "wb-delivery-sync")).not.toEqual([]);
+  it("процесс задач TG-бота ведёт доставку WB и не держит второе подключение аккаунта поддержки", () => {
+    const graph = runtimeGraph("bots/tg/worker.ts");
+    expect(hits(graph, "wb-delivery-sync")).toEqual(["bots/shared/wb-delivery-sync.ts"]);
+    // Сессия @RobloxBank_PA (GramJS) одна на аккаунт: вторая копия дралась бы за неё с ботом.
+    expect(hits(graph, "pa-desk-worker")).toEqual([]);
   });
 });

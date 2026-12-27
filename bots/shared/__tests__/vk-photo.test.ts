@@ -56,7 +56,7 @@ describe("загрузка картинки в ВК", () => {
 describe("загрузка картинки в ВК: зависший запрос", () => {
   test("сервер загрузки молчит — обрываем по пределу и повторяем", async () => {
     let uploads = 0;
-    const fetchImpl = async (url: string, init?: { signal?: AbortSignal }) => {
+    jest.spyOn(global, "fetch").mockImplementation((async (url: string, init?: { signal?: AbortSignal }) => {
       const reply = (text: string) => ({ status: 200, text: async () => text });
       if (url.includes("getMessagesUploadServer")) return reply(JSON.stringify({ response: { upload_url: "https://pu.vk.example/upload" } }));
       if (url.includes("saveMessagesPhoto")) return reply(JSON.stringify({ response: [{ owner_id: -1, id: 7 }] }));
@@ -66,10 +66,11 @@ describe("загрузка картинки в ВК: зависший запро
         await new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(new Error("aborted"))));
       }
       return reply(JSON.stringify({ server: 1, photo: "p", hash: "h" }));
-    };
+    }) as never);
     const t0 = Date.now();
-    expect(await vkUploadMessagePhoto(1, new Uint8Array([1]), "t", undefined, { fetchImpl, pauseMs: 0, timeoutMs: 50 })).toBe("photo-1_7");
+    expect(await vkUploadMessagePhoto(1, new Uint8Array([1]), "t", undefined, { pauseMs: 0, timeoutMs: 50 })).toBe("photo-1_7");
     expect(uploads).toBe(2);
     expect(Date.now() - t0).toBeLessThan(2000);
+    jest.restoreAllMocks();
   });
 });

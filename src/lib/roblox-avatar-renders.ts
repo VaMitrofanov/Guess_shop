@@ -1,4 +1,5 @@
 import "server-only";
+import { http } from "../../bots/shared/http";
 
 /* 🪪 Картинки аватара Roblox для карточки профиля (18.11.2026): полный рост и
    по пояс. Портрет уже лежит в базе (`robloxAvatarUrl`).
@@ -26,7 +27,7 @@ export async function loadAvatarRenders(robloxUserId: string | null | undefined)
   const hit = cache.get(robloxUserId);
   if (hit && Date.now() - hit.at < TTL_MS) return hit.value;
   try {
-    const res = await fetch("https://thumbnails.roblox.com/v1/batch", {
+    const res = await http("https://thumbnails.roblox.com/v1/batch", {
       method: "POST",
       headers: { "content-type": "application/json", accept: "application/json" },
       body: JSON.stringify([
@@ -34,7 +35,7 @@ export async function loadAvatarRenders(robloxUserId: string | null | undefined)
         { requestId: "bust", targetId: Number(robloxUserId), type: "AvatarBust", size: "420x420", format: "Png" },
       ]),
       cache: "no-store",
-      signal: AbortSignal.timeout(2500),
+      timeoutMs: 2500,
     });
     if (!res.ok) return hit?.value ?? empty;
     const body = (await res.json().catch(() => null)) as { data?: ThumbRow[] } | null;

@@ -1,4 +1,5 @@
 import { createSign } from "crypto";
+import { http } from "../../bots/shared/http";
 
 const GOOGLE_SHEETS_SCOPE = "https://www.googleapis.com/auth/spreadsheets";
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
@@ -128,7 +129,7 @@ async function getAccessToken() {
   signer.end();
   const assertion = `${unsignedJwt}.${base64Url(signer.sign(account.private_key))}`;
 
-  const response = await fetch(account.token_uri || GOOGLE_TOKEN_URL, {
+  const response = await http(account.token_uri || GOOGLE_TOKEN_URL, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
@@ -150,7 +151,8 @@ async function getAccessToken() {
 
 async function googleFetch<T>(path: string, init: RequestInit = {}) {
   const token = await getAccessToken();
-  const response = await fetch(`${GOOGLE_API_BASE}${path}`, {
+  const response = await http(`${GOOGLE_API_BASE}${path}`, {
+    timeoutMs: 30_000,
     ...init,
     headers: {
       Authorization: `Bearer ${token}`,

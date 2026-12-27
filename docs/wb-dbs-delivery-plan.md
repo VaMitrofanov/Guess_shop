@@ -1823,7 +1823,7 @@ TWA — шторка по тапу на «Покупатель WB» в карт�
 как `MARKETPLACE_401_UNKNOWN` / `CHAT_401_UNKNOWN` в `WbSyncCursor.lastErrorCode` — алерта не
 было. Для владельца это выглядело как «WB плохо добавляет заказы и не двигает в доставленные».
 
-**Сторож** — `bots/shared/wb-token-watch.ts`, раз в час в TG-боте (`startAutoWorkers`): читает
+**Сторож** — `bots/shared/wb-token-watch.ts`, раз в час (задача `wb-token`): читает
 `exp` из JWT (`WB_API_TOKEN`, `WB_CHAT_TOKEN`, если задан) и пишет админам за 7 и за 1
 день до срока, после истечения — раз в 12 часов. Объявленный порог хранится в `WbSyncCursor`
 (stream `wb-token-expiry`), смена токена сбрасывает отметки. Токен не логируется.
@@ -1939,7 +1939,7 @@ TWA — шторка по тапу на «Покупатель WB» в карт�
 
 ## Сверка денег WB с выдачей (12.11.2026)
 
-`bots/shared/wb-sales-reconcile.ts`, крутится в TG-боте (`auto-workers.ts`): тик 15 мин, в WB —
+`bots/shared/wb-sales-reconcile.ts`, задача `wb-reconcile`: тик 15 мин, в WB —
 раз в 3 часа (`WbSyncCursor` `wb-sales-reconcile`). Источник —
 `statistics-api /api/v1/supplier/sales` за 40 дней: `S` продажа, `R` возврат, `A`/`B` их сторно.
 Связь с нашим заказом — `srid` = `WbMarketplaceOrder.rid`. Статусы DBS для старых заказов WB

@@ -11,7 +11,7 @@ jest.mock("../wb-delivery-crypto", () => ({
 
 import { createPassesByKey } from "../gamepass-autocreate";
 import { CODE_VIAS } from "../order-contacts";
-import { applyKeyToOrder, keyWorthParking, orderTakesParkedKey, runFreshKeyWatch, runParkedKeySweep, PARKED_GAVE_UP } from "../parked-key";
+import { applyKeyToOrder, keyWorthParking, orderTakesParkedKey, parkedPause, runFreshKeyWatch, runParkedKeySweep, PARKED_GAVE_UP } from "../parked-key";
 import type { KeyIntrospection } from "../key-introspect";
 
 const create = createPassesByKey as jest.Mock;
@@ -109,7 +109,8 @@ describe("отложенный ключ (8L3JCD5)", () => {
     const db = fakeDb(order);
     const d = deps();
     await runParkedKeySweep(db, d);
-    expect(db.updates).toHaveLength(0);
+    // Только отметка «пробовали»: ни заказ, ни исход ключа не трогаем.
+    expect(db.updates).toEqual([{ where: { id: "k1" }, data: { retriedAt: d.now() } }]);
     expect(d.alertAdmins).not.toHaveBeenCalled();
     expect(create.mock.calls[0][0].quiet).toBe(true);
   });
@@ -121,7 +122,7 @@ describe("отложенный ключ (8L3JCD5)", () => {
     const r = await runParkedKeySweep(db, d);
     expect(r.stale).toBe(1);
     expect(d.alertAdmins.mock.calls[0]).toEqual([expect.objectContaining({ marker: "action", title: "ключ покупателя устарел" }), { code: expect.any(String) }]);
-    expect(db.robloxApiKey.update.mock.calls[0][0].data.lastResult).toBe("stale:bad_key");
+    expect(db.robloxApiKey.update.mock.calls.at(-1)![0].data.lastResult).toBe("stale:bad_key");
   });
 
   it("ждёт дольше 30 дней — сдаёмся с алертом, без вызова Roblox", async () => {
@@ -131,6 +132,44 @@ describe("отложенный ключ (8L3JCD5)", () => {
     expect(r.expired).toBe(1);
     expect(create).not.toHaveBeenCalled();
     expect(db.robloxApiKey.update.mock.calls[0][0].data.lastResult).toBe(PARKED_GAVE_UP);
+  });
+});
+
+describe("негодный ключ пробуем всё реже", () => {
+  const HOUR = 3_600_000;
+  const parkedAt = new Date("2026-11-20T00:00:00Z");
+  /** Пробовать ли ключ через `age` после отказа, если прошлая попытка была `since` назад. */
+  const tried = async (age: number, since: number | null) => {
+    create.mockReset();
+    create.mockResolvedValue({ created: [], error: "no_universe" });
+    const now = new Date(parkedAt.getTime() + age);
+    const db = fakeDb(order, parkedAt);
+    const [row] = await db.robloxApiKey.findMany();
+    db.robloxApiKey.findMany.mockResolvedValue([{ ...row, retriedAt: since === null ? null : new Date(now.getTime() - since) }]);
+    await runParkedKeySweep(db, { ...deps(), now: () => now });
+    return create.mock.calls.length > 0;
+  };
+
+  it("первые сутки — раз в час, до трёх дней — раз в 6 часов, дальше — раз в сутки", async () => {
+    expect([parkedPause(2 * HOUR), parkedPause(30 * HOUR), parkedPause(100 * HOUR)]).toEqual([HOUR, 6 * HOUR, 24 * HOUR]);
+    expect(await tried(5 * HOUR, HOUR)).toBe(true);
+    expect(await tried(30 * HOUR, 5 * HOUR)).toBe(false);
+    expect(await tried(30 * HOUR, 6 * HOUR)).toBe(true);
+    expect(await tried(100 * HOUR, 23 * HOUR)).toBe(false);
+    expect(await tried(100 * HOUR, 24 * HOUR)).toBe(true);
+  });
+
+  it("ещё не пробовали или ключ прислали заново — сразу", async () => {
+    expect(await tried(100 * HOUR, null)).toBe(true);
+    expect(await tried(HOUR / 2, 2 * HOUR)).toBe(true);
+  });
+
+  it("процесс останавливают — следующий ключ не начинаем", async () => {
+    create.mockReset();
+    const abort = new AbortController();
+    abort.abort();
+    await runParkedKeySweep(fakeDb(order), deps(), abort.signal);
+    expect(create).not.toHaveBeenCalled();
   });
 });
 
@@ -175,6 +214,14 @@ describe("права поправили — видим сами (25.12.2026)", (
     expect(text).toContain("право на геймпассы уже есть");
     expect(text).toContain("Не хватает одного права: universe:write");
     expect(text).not.toContain("Игры на аккаунте");
+  });
+
+  it("прошёл час после отказа — спрашиваем Roblox раз в пять минут, а не каждую", async () => {
+    const { db, d } = watch(["game-pass:write"], answers(GP));
+    const start = Date.parse("2026-12-26T12:00:00Z");
+    db.robloxApiKey.findMany.mockResolvedValue((await db.robloxApiKey.findMany()).map((row: object) => ({ ...row, id: "k-quiet", lastUsedAt: new Date(start - 2 * 3_600_000) })));
+    for (let minute = 0; minute < 10; minute++) await runFreshKeyWatch(db, { ...d, now: () => new Date(start + minute * 60_000) } as never);
+    expect(d.introspect).toHaveBeenCalledTimes(2);
   });
 
   it("права не менялись — молчим и ничего не создаём", async () => {

@@ -5,33 +5,19 @@
  * send/edit messages — keeping the dependency graph clean.
  */
 
-import { telegramRequestInit } from "./telegram-photo";
 import { countNoticeSent } from "./notice-stats";
+import { isDelivered, telegramCall, telegramDelivers, telegramDescription, type TelegramReply } from "./telegram-api";
+import { vkCall } from "./vk-api";
+import { vkUploadMessagePhoto } from "./vk-photo";
 
 // ── Telegram ──────────────────────────────────────────────────────────────────
-
-function tgUrl(method: string): string {
-  return `https://api.telegram.org/bot${process.env.TG_TOKEN}/${method}`;
-}
-
-/** Telegram's own envelope, plus the shape the SG bridge wraps a refusal in. */
-type TelegramReply = {
-  ok?: boolean;
-  description?: string;
-  result?: { message_id?: number } | null;
-  detail?: { description?: string } | null;
-};
-
-function telegramDescription(body: TelegramReply): string {
-  return body.description ?? body.detail?.description ?? "";
-}
 
 /** The id of a message we just sent, when the transport gave us one.
  *
  * Anything that wants to edit its own message later needs this; the bridge used
  * to drop it, so callers silently lost the handle and re-sent instead. */
 export function tgMessageId(sent: unknown): number | null {
-  const id = (sent as TelegramReply | null)?.result?.message_id;
+  const id = (sent as { result?: { message_id?: unknown } | null } | null)?.result?.message_id;
   return typeof id === "number" ? id : null;
 }
 
@@ -51,8 +37,8 @@ const PERMANENT_TG_REFUSALS = [
 ];
 
 export function tgDeliveryOutcome(sent: unknown): TgDeliveryOutcome {
-  const body = (sent ?? {}) as TelegramReply & { delivered?: boolean; warning?: string };
-  if (body.ok === true && body.delivered !== false) return "delivered";
+  const body = (sent ?? {}) as TelegramReply;
+  if (isDelivered(body)) return "delivered";
   const reason = `${telegramDescription(body)} ${body.warning ?? ""}`.toLowerCase().replace(/_/g, " ");
   if (PERMANENT_TG_REFUSALS.some((p) => reason.includes(p))) return "permanent";
   return "transient";
@@ -84,55 +70,16 @@ export async function tgSend(
   return reply;
 }
 
-async function tgSendRaw(
-  chatId: string | number,
-  text: string,
-  extra: Record<string, unknown> = {}
-): Promise<Record<string, unknown>> {
-  const bridgeUrl   = process.env.VALIDATOR_SOURCE_URL?.trim();
-  const validatorKey = process.env.VALIDATOR_KEY?.trim();
-
-  if (bridgeUrl) {
-    // Route through the Singapore bridge (Russia cannot reach api.telegram.org)
-    try {
-      const res = await fetch(`${bridgeUrl}/tg-proxy`, {
-        method:  "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(validatorKey ? { "x-validator-key": validatorKey } : {}),
-        },
-        body: JSON.stringify({
-          token:                    process.env.TG_TOKEN,
-          chat_id:                  chatId,
-          text,
-          disable_web_page_preview: true,
-          ...extra,
-        }),
-        signal: AbortSignal.timeout(15_000),
-      });
-      return (res.json() as Promise<Record<string, unknown>>).catch(() => ({}));
-    } catch (err: any) {
-      console.warn("[notify] tgSend bridge error:", err?.message ?? err);
-      return {};
-    }
+/** Не бросает: нет связи — пустой ответ, для `tgDeliveryOutcome` это «повторить позже». */
+async function tgSendRaw(chatId: string | number, text: string, extra: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
+  try {
+    return await telegramCall("sendMessage", { chat_id: chatId, text, disable_web_page_preview: true, ...extra }) as Record<string, unknown>;
+  } catch (err) {
+    console.warn("[notify] tgSend:", err instanceof Error ? err.message : err);
+    return {};
   }
-
-  const res = await fetch(tgUrl("sendMessage"), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      chat_id: chatId,
-      text,
-      parse_mode: "HTML",
-      disable_web_page_preview: true,
-      ...extra,
-    }),
-    signal: AbortSignal.timeout(15_000),
-  });
-  return res.json() as Promise<Record<string, unknown>>;
 }
 
-/** Send a photo to a Telegram chat (accepts file_id or HTTPS URL). */
 /** Edit a message we sent earlier, in place.
  *
  * A DBS order used to produce four or five separate admin messages as it moved;
@@ -148,41 +95,15 @@ export async function tgEdit(
   text: string,
   extra: Record<string, unknown> = {}
 ): Promise<boolean> {
-  const bridgeUrl = process.env.VALIDATOR_SOURCE_URL?.trim();
-  const validatorKey = process.env.VALIDATOR_KEY?.trim();
-  const payload = {
-    chat_id: chatId,
-    message_id: messageId,
-    text,
-    parse_mode: "HTML",
-    disable_web_page_preview: true,
-    ...extra,
-  };
   try {
-    const res = bridgeUrl
-      ? await fetch(`${bridgeUrl}/tg-proxy`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(validatorKey ? { "x-validator-key": validatorKey } : {}),
-        },
-        body: JSON.stringify({ token: process.env.TG_TOKEN, method: "editMessageText", ...payload }),
-        signal: AbortSignal.timeout(15_000),
-      })
-      : await fetch(tgUrl("editMessageText"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(15_000),
-      });
-    const body = await res.json().catch(() => ({})) as TelegramReply;
-    if (body.ok === true) return true;
+    const reply = await telegramCall("editMessageText", { chat_id: chatId, message_id: messageId, text, disable_web_page_preview: true, ...extra });
+    if (reply.ok === true) return true;
     // Telegram answers an edit that changes nothing with HTTP 400 "message is
     // not modified". The message already says exactly this, which is the
     // outcome we wanted — reading it as failure is what made the caller send a
     // second identical card. The bridge answers this case as success already;
     // this covers the direct path.
-    return /message is not modified/i.test(telegramDescription(body));
+    return /message is not modified/i.test(telegramDescription(reply));
   } catch (err) {
     console.warn("[notify] tgEdit error:", err instanceof Error ? err.message : err);
     return false;
@@ -196,31 +117,7 @@ export async function tgEdit(
  * ones. Never throws: a card that cannot be cleaned up is not worth failing a
  * sync cycle over. */
 export async function tgDelete(chatId: string | number, messageId: number): Promise<void> {
-  const bridgeUrl = process.env.VALIDATOR_SOURCE_URL?.trim();
-  const validatorKey = process.env.VALIDATOR_KEY?.trim();
-  const payload = { chat_id: chatId, message_id: messageId };
-  try {
-    if (bridgeUrl) {
-      await fetch(`${bridgeUrl}/tg-proxy`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(validatorKey ? { "x-validator-key": validatorKey } : {}),
-        },
-        body: JSON.stringify({ token: process.env.TG_TOKEN, method: "deleteMessage", ...payload }),
-        signal: AbortSignal.timeout(15_000),
-      });
-      return;
-    }
-    await fetch(tgUrl("deleteMessage"), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(15_000),
-    });
-  } catch (err) {
-    console.warn("[notify] tgDelete error:", err instanceof Error ? err.message : err);
-  }
+  await telegramDelivers("deleteMessage", { chat_id: chatId, message_id: messageId });
 }
 
 /**
@@ -241,46 +138,11 @@ export async function tgSendPhoto(
   caption: string,
   extra: Record<string, unknown> = {}
 ): Promise<boolean> {
-  const bridgeUrl    = process.env.VALIDATOR_SOURCE_URL?.trim();
-  const validatorKey = process.env.VALIDATOR_KEY?.trim();
   const photoField = typeof photo === "string" ? { photo } : { photo_base64: photo.toString("base64") };
-  const payload = { chat_id: chatId, ...photoField, caption, parse_mode: "HTML", ...extra };
-
-  try {
-    const res = bridgeUrl
-      // Метод мост определяет сам по наличию `photo`.
-      ? await fetch(`${bridgeUrl}/tg-proxy`, {
-        method:  "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(validatorKey ? { "x-validator-key": validatorKey } : {}),
-        },
-        body: JSON.stringify({ token: process.env.TG_TOKEN, ...payload }),
-        signal: AbortSignal.timeout(20_000),
-      })
-      : await fetch(tgUrl("sendPhoto"), {
-        ...telegramRequestInit(payload),
-        signal: AbortSignal.timeout(20_000),
-      });
-
-    const body = await res.json().catch(() => ({})) as TelegramReply;
-    if (body.ok === true) return true;
-    console.warn(
-      `[notify] tgSendPhoto не доставлено chat_id=${chatId}: HTTP ${res.status} — ` +
-      (telegramDescription(body) || JSON.stringify(body).slice(0, 200)),
-    );
-    return false;
-  } catch (err) {
-    console.warn("[notify] tgSendPhoto error:", err instanceof Error ? err.message : err);
-    return false;
-  }
+  return telegramDelivers("sendPhoto", { chat_id: chatId, ...photoField, caption, ...extra }, { timeoutMs: 20_000 });
 }
 
 // ── VK ────────────────────────────────────────────────────────────────────────
-
-function vkApiUrl(method: string): string {
-  return `https://api.vk.com/method/${method}`;
-}
 
 type VkPublicProfile = {
   name: string;
@@ -290,40 +152,26 @@ type VkPublicProfile = {
   isClosed: boolean;
 };
 
-type VkUsersGetPayload = {
-  response?: Array<{
-    id?: number;
-    first_name?: string;
-    last_name?: string;
-    screen_name?: string;
-    photo_100?: string;
-    deactivated?: string;
-    is_closed?: boolean;
-  }>;
-  error?: { error_code?: number; error_msg?: string };
+type VkUser = {
+  id?: number;
+  first_name?: string;
+  last_name?: string;
+  screen_name?: string;
+  photo_100?: string;
+  deactivated?: string;
+  is_closed?: boolean;
 };
 
 /** Fetch the public fields VK actually returned for a user. A provider/API
  * failure is `null`, not a made-up profile: callers can preserve known data. */
 export async function vkGetProfile(vkUserId: number): Promise<VkPublicProfile | null> {
   try {
-    const token = process.env.VK_TOKEN;
-    if (!token) return null;
-    const params = new URLSearchParams({
-      user_ids:     String(vkUserId),
-      fields:       "screen_name,photo_100,deactivated,is_closed",
-      access_token: token,
-      v:            "5.199",
-    });
-    const res  = await fetch(vkApiUrl("users.get"), {
-      method:  "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body:    params.toString(),
-      signal:  AbortSignal.timeout(5_000),
-    });
-    const json = (await res.json().catch(() => null)) as VkUsersGetPayload | null;
-    const u    = json?.response?.[0];
-    if (!res.ok || json?.error || !u?.first_name) return null;
+    if (!process.env.VK_TOKEN) return null;
+    const { response } = await vkCall<VkUser[]>("users.get",
+      { user_ids: vkUserId, fields: "screen_name,photo_100,deactivated,is_closed", v: "5.199" },
+      { timeoutMs: 5_000, retry: true });
+    const u = response?.[0];
+    if (!u?.first_name) return null;
     const screenName = typeof u.screen_name === "string" && u.screen_name !== `id${u.id}`
       ? u.screen_name
       : null;
@@ -359,27 +207,11 @@ export async function vkGetName(vkUserId: number): Promise<string> {
  * в отказ обслуживать человека.
  */
 export async function vkCanReceive(vkUserId: string | number): Promise<boolean | null> {
-  const token = process.env.VK_TOKEN;
   const groupId = process.env.VK_GROUP_ID;
-  if (!token || !groupId) return null;
+  if (!process.env.VK_TOKEN || !groupId) return null;
   try {
-    const params = new URLSearchParams({
-      group_id: String(groupId),
-      user_id: String(vkUserId),
-      access_token: token,
-      v: "5.131",
-    });
-    const res = await fetch(vkApiUrl("messages.isMessagesFromGroupAllowed"), {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: params.toString(),
-      signal: AbortSignal.timeout(5_000),
-    });
-    const json = (await res.json().catch(() => null)) as
-      | { response?: { is_allowed?: number }; error?: unknown }
-      | null;
-    if (!json || json.error) return null;
-    return Boolean(json.response?.is_allowed);
+    const { response } = await vkCall<{ is_allowed?: number }>("messages.isMessagesFromGroupAllowed", { group_id: groupId, user_id: vkUserId }, { timeoutMs: 5_000, retry: true });
+    return response ? Boolean(response.is_allowed) : null;
   } catch {
     return null;
   }
@@ -396,94 +228,26 @@ export async function vkSend(
   message: string,
   extra: Record<string, string> = {}
 ): Promise<boolean> {
-  const params = new URLSearchParams({
-    user_id:    String(vkUserId),
-    message,
-    random_id:  String(Date.now() + Math.floor(Math.random() * 1000)),
-    access_token: process.env.VK_TOKEN ?? "",
-    v:          "5.131",
-    ...extra,
-  });
   try {
-    const res = await fetch(vkApiUrl("messages.send"), {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: params.toString(),
-    });
-    const json = (await res.json().catch(() => null)) as any;
-    if (json?.error) {
-      console.warn("[notify] vkSend VK error:", json.error.error_code, json.error.error_msg);
-      return false;
-    }
-    return json?.response !== undefined;
-  } catch (err: any) {
-    console.warn("[notify] vkSend error:", err?.message ?? err);
+    const { response, error } = await vkCall("messages.send",
+      { user_id: vkUserId, message, random_id: Date.now() + Math.floor(Math.random() * 1000), ...extra },
+      // Второй запрос с тем же `random_id` ВК узнаёт: дважды клиент сообщение не получит.
+      { retry: true });
+    if (error) console.warn("[notify] vkSend VK error:", error.error_code, error.error_msg);
+    return !error && response !== undefined;
+  } catch (err) {
+    console.warn("[notify] vkSend error:", err instanceof Error ? err.message : err);
     return false;
   }
 }
 
 /**
- * Send a photo (raw bytes) to a VK user via the messages-photo upload flow.
- *
- * VK `messages.send` cannot take a remote URL or a Telegram file_id, so we run
- * the full 4-step upload: getMessagesUploadServer → upload bytes → save → send.
- * Caption rides along in the message body. Returns `true` on success.
+ * Фото байтами с подписью. `messages.send` не берёт ни ссылку, ни file_id
+ * Telegram: сначала загрузка (`vk-photo.ts`), потом сообщение с вложением.
  */
-export async function vkSendPhoto(
-  vkUserId: string | number,
-  photo: Buffer,
-  caption: string
-): Promise<boolean> {
-  const token = process.env.VK_TOKEN ?? "";
-  const v = "5.131";
-  try {
-    // 1. upload server bound to this dialog (peer_id = user_id for DMs)
-    const srvRes = await fetch(
-      `${vkApiUrl("photos.getMessagesUploadServer")}?peer_id=${vkUserId}&access_token=${token}&v=${v}`
-    );
-    const srv = (await srvRes.json()) as any;
-    const uploadUrl = srv?.response?.upload_url;
-    if (!uploadUrl) throw new Error("no upload_url: " + JSON.stringify(srv?.error ?? srv));
-
-    // 2. multipart upload of the raw bytes
-    const fd = new FormData();
-    // A Node Buffer can sit on a SharedArrayBuffer, which BlobPart rejects; the
-    // copy into a plain Uint8Array keeps the bytes and satisfies the DOM type.
-    fd.append("photo", new Blob([new Uint8Array(photo)], { type: "image/jpeg" }), "qr.jpg");
-    const upRes = await fetch(uploadUrl, { method: "POST", body: fd });
-    const up = (await upRes.json()) as any;
-    if (!up?.photo) throw new Error("upload failed: " + JSON.stringify(up));
-
-    // 3. persist the uploaded photo
-    const saveRes = await fetch(vkApiUrl("photos.saveMessagesPhoto"), {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        server: String(up.server), photo: up.photo, hash: up.hash,
-        access_token: token, v,
-      }).toString(),
-    });
-    const saved = (await saveRes.json()) as any;
-    const ph = saved?.response?.[0];
-    if (!ph) throw new Error("save failed: " + JSON.stringify(saved));
-
-    // 4. send the message with the photo attachment
-    await fetch(vkApiUrl("messages.send"), {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        user_id: String(vkUserId),
-        message: caption,
-        attachment: `photo${ph.owner_id}_${ph.id}`,
-        random_id: String(Date.now() + Math.floor(Math.random() * 1000)),
-        access_token: token, v,
-      }).toString(),
-    });
-    return true;
-  } catch (err: any) {
-    console.warn("[notify] vkSendPhoto error:", err?.message ?? err);
-    return false;
-  }
+export async function vkSendPhoto(vkUserId: string | number, photo: Buffer, caption: string): Promise<boolean> {
+  const attachment = await vkUploadMessagePhoto(vkUserId, photo, undefined, { type: "image/jpeg", name: "photo.jpg" });
+  return attachment ? vkSend(vkUserId, caption, { attachment }) : false;
 }
 
 // ── Util ──────────────────────────────────────────────────────────────────────

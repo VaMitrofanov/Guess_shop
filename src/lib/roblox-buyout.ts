@@ -6,6 +6,7 @@ import {
   isBrowserInfrastructureFailure,
   purchaseGamepassInBrowser,
 } from "@/lib/browser-purchase";
+import { http } from "../../bots/shared/http";
 
 export const ROBLOX_UA = { "User-Agent": "Roblox/WinInet", Accept: "application/json" };
 
@@ -99,7 +100,7 @@ export async function resolveGamepass(raw: string): Promise<ResolvedGamepass> {
   ];
   let info: RobloxProductInfo | null = null;
   for (const url of infoUrls) {
-    const r = await fetch(url, { headers: ROBLOX_UA, signal: AbortSignal.timeout(8_000) }).catch(() => null);
+    const r = await http(url, { headers: ROBLOX_UA, timeoutMs: 8_000 }).catch(() => null);
     if (r?.ok) {
       info = (await r.json().catch(() => null)) as RobloxProductInfo | null;
       break;
@@ -114,9 +115,9 @@ export async function resolveGamepass(raw: string): Promise<ResolvedGamepass> {
   const buyerPrice = classifyBuyerPrice(price, base, priceDiscountDetails);
   let image: string | null = null;
 
-  const tRes = await fetch(
+  const tRes = await http(
     `https://thumbnails.roblox.com/v1/game-passes?gamePassIds=${gpId}&size=150x150&format=Png&isCircular=false`,
-    { headers: ROBLOX_UA, signal: AbortSignal.timeout(5_000) },
+    { headers: ROBLOX_UA, timeoutMs: 5_000 },
   ).catch(() => null);
   if (tRes?.ok) {
     const tData = (await tRes.json().catch(() => null)) as RobloxThumbnailResponse | null;

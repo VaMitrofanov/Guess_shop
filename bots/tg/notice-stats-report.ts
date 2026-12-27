@@ -1,7 +1,7 @@
 import { ADMIN_IDS } from "../shared/admin";
 import { BUYOUT_QUEUE_STATUSES } from "../shared/order-status";
 import { quality, qualitySelect } from "../shared/support-quality";
-import { rollbackSupport, startDailySupport } from "./support-daily";
+import { rollbackSupport } from "./support-daily";
 import type { Telegraf } from "telegraf";
 import { db } from "../shared/db";
 import { HOME_TOPIC_KEYS, adminTargets, adminTopicName, loadAdminRoute } from "../shared/admin-route";
@@ -51,15 +51,15 @@ export function noticeStatsText(
   });
 }
 
-async function tick(): Promise<void> {
-  if ((process.env.NOTICE_STATS_REPORT ?? "").trim().toLowerCase() === "off") return;
+export async function sendNoticeStats(): Promise<string | null> {
+  if ((process.env.NOTICE_STATS_REPORT ?? "").trim().toLowerCase() === "off") return null;
   const now = new Date();
-  if (new Date(now.getTime() + 3 * 3600_000).getUTCHours() !== HOUR_MSK) return;
+  if (new Date(now.getTime() + 3 * 3600_000).getUTCHours() !== HOUR_MSK) return null;
   await flushNoticeStats(db as never).catch(() => undefined);
   const yesterday = mskDay(new Date(now.getTime() - 86_400_000));
   const row = await db.wbSyncCursor.findUnique({ where: { stream: NOTICE_STATS_STREAM } });
   const meta = (row?.metadata ?? {}) as { days?: Record<string, NoticeDay>; reportedDay?: string };
-  if (meta.reportedDay === yesterday) return;
+  if (meta.reportedDay === yesterday) return null;
   // Сначала курсор — второй процесс/рестарт в тот же час не пришлёт дубль.
   await db.wbSyncCursor.upsert({
     where: { stream: NOTICE_STATS_STREAM },
@@ -67,7 +67,7 @@ async function tick(): Promise<void> {
     update: { metadata: { ...meta, reportedDay: yesterday } as never },
   });
   const d = meta.days?.[yesterday];
-  if (!d) return;
+  if (!d) return null;
 
   const cfg = await loadAdminRoute();
   // Старые темы переехали в темы-дома (30.11.2026) — считаем по дому.
@@ -92,11 +92,10 @@ async function tick(): Promise<void> {
   for (const t of await adminTargets("system", { loud: false })) {
     await tgSend(t.chatId, text, { parse_mode: "HTML", ...t.extra }).catch(() => undefined);
   }
+  return `отчёт за ${yesterday} отправлен`;
 }
 
 export function registerNoticeStatsReport(bot: Telegraf): void {
-  if (process.env.NODE_ENV === "test") return;
-  startDailySupport();
   bot.command("ai_rollback", async ctx => {
     if (!ADMIN_IDS.includes(String(ctx.from?.id))) return;
     const day = ctx.message.text.trim().split(/\s+/)[1];
@@ -104,5 +103,4 @@ export function registerNoticeStatsReport(bot: Telegraf): void {
     const count = await rollbackSupport(day);
     return ctx.reply(`Исключено автоматических примеров за ${day} — ${count}`);
   });
-  setInterval(() => { void tick().catch((e) => console.warn("[notice-stats]", (e as Error)?.message ?? e)); }, 10 * 60_000);
 }

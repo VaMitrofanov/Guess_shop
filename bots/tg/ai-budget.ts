@@ -19,11 +19,14 @@
      первый удачный вызов после этого скажет «снова отвечает».
 
    Счётчики трат — `ai-usage.ts` (все вызовы модели пишут туда токены).
-   Состояние — строка `WbSyncCursor(ai-budget)`: это настройка, не счётчик.
+   Состояние — строка `WbSyncCursor(ai-budget)`. Модель зовут два процесса, бот и
+   фоновые задачи, поэтому правится строка под замком: событие объявляет тот, кто
+   записал его первым.
    ───────────────────────────────────────────────────────────────────────── */
 
 import { db } from "../shared/db";
 import { sendAdminNotice } from "../shared/admin-notice";
+import { updateCursorJson } from "../shared/cursor-json";
 import type { AdminNotice } from "../shared/notify-format";
 import { mskDay, spentTodayUsd } from "./ai-usage";
 
@@ -61,14 +64,17 @@ export async function loadAiBudget(force = false): Promise<AiBudgetState> {
   return cache.state;
 }
 
-async function saveAiBudget(patch: Partial<AiBudgetState>): Promise<AiBudgetState> {
-  const cur = await loadAiBudget(true);
-  const next: AiBudgetState = { ...cur, ...patch };
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const metadata = next as any;
-  await db.wbSyncCursor.upsert({ where: { stream: STREAM }, create: { stream: STREAM, metadata }, update: { metadata } });
-  cache = { at: Date.now(), state: next };
-  return next;
+/** Правка под замком. `change` вернул `null` — менять нечего, и ответ тоже `null`: событие уже объявил другой. */
+async function changeAiBudget(change: (state: AiBudgetState) => Partial<AiBudgetState> | null): Promise<{ was: AiBudgetState; now: AiBudgetState } | null> {
+  let result: { was: AiBudgetState; now: AiBudgetState } | null = null;
+  const saved = await updateCursorJson(db, STREAM, (current) => {
+    const was = parseState(current);
+    const patch = change(was);
+    result = patch && { was, now: { ...was, ...patch } };
+    return result ? { ...result.now } : current;
+  });
+  cache = { at: Date.now(), state: parseState(saved) };
+  return result;
 }
 
 /** Об ИИ-поддержке — в «Сделать»: пока он молчит, вопросы клиентов ложатся на менеджеров. */
@@ -98,8 +104,8 @@ export async function aiCanSpend(): Promise<boolean> {
   const level = budgetLevel(spent, state.budgetUsd);
   if (level === 0) return true;
   const mark = `${mskDay()}:${level}`;
-  if (!state.alerted.includes(mark)) {
-    await saveAiBudget({ alerted: [...state.alerted, mark] }).catch(() => undefined);
+  if (!state.alerted.includes(mark) &&
+    await changeAiBudget((s) => (s.alerted.includes(mark) ? null : { alerted: [...s.alerted, mark] })).catch(() => null)) {
     void (level === 100
       ? alert("urgent", `лимит ИИ на сегодня исчерпан: ${usd(spent)} из ${usd(state.budgetUsd)}`, [
           `До полуночи МСК вопросы своими словами бот передаёт менеджерам. Поднять лимит: <code>/ai_budget ${Math.ceil(state.budgetUsd * 2)}</code>`,
@@ -123,13 +129,19 @@ export function isKeyError(error: unknown): boolean {
   return /invalid x-api-key|authentication_error|permission_error|^40[13]\b/i.test(msg);
 }
 
+/** Отметить поломку. `true` — говорим мы: она новая или о ней молчим больше суток. */
+async function claimTrouble(field: "outAt" | "keyBadAt", tag: string): Promise<boolean> {
+  const mark = `${mskDay()}:${tag}`;
+  return Boolean(await changeAiBudget((s) => {
+    const since = s[field];
+    const remind = since && Date.now() - Date.parse(since) > 24 * 3600_000 && !s.alerted.includes(mark);
+    return since && !remind ? null : { [field]: since ?? new Date().toISOString(), alerted: [...s.alerted, mark] };
+  }).catch(() => null));
+}
+
 /** Ключ отключён: запомнить и сказать один раз (повтор — не чаще раза в сутки). */
 export async function noteKeyError(): Promise<void> {
-  const state = await loadAiBudget(true).catch(() => null);
-  if (!state) return;
-  const reminder = state.keyBadAt && Date.now() - Date.parse(state.keyBadAt) > 24 * 3600_000 && !state.alerted.includes(`${mskDay()}:key`);
-  if (state.keyBadAt && !reminder) return;
-  await saveAiBudget({ keyBadAt: state.keyBadAt ?? new Date().toISOString(), alerted: [...state.alerted, `${mskDay()}:key`] }).catch(() => undefined);
+  if (!await claimTrouble("keyBadAt", "key")) return;
   await alert("urgent", "ИИ-поддержка встала: Anthropic не принимает ключ API (401)", [
     "Ключ отключили или удалили в консоли. Пока так, вопросы своими словами бот передаёт менеджерам",
     "Что сделать: console.anthropic.com → API Keys → новый ключ → Coolify, TG_bot_AMS, переменная <code>ANTHROPIC_API_KEY</code> → передеплой бота",
@@ -144,11 +156,7 @@ export function noteAiError(error: unknown): void {
 
 /** Пустой баланс: запомнить и сказать один раз (повтор — не чаще раза в сутки). */
 export async function noteCreditError(): Promise<void> {
-  const state = await loadAiBudget(true).catch(() => null);
-  if (!state) return;
-  const reminder = state.outAt && Date.now() - Date.parse(state.outAt) > 24 * 3600_000 && !state.alerted.includes(`${mskDay()}:out`);
-  if (state.outAt && !reminder) return;
-  await saveAiBudget({ outAt: state.outAt ?? new Date().toISOString(), alerted: [...state.alerted, `${mskDay()}:out`] }).catch(() => undefined);
+  if (!await claimTrouble("outAt", "out")) return;
   await alert("urgent", "ИИ-поддержка встала: на счёте Anthropic нет денег", [
     "Пока так, вопросы своими словами бот сразу передаёт менеджерам. Пополнить: console.anthropic.com → Billing",
     "Баланс проверяю раз в 20 минут — как только пополните, напишу сюда сам",
@@ -157,12 +165,14 @@ export async function noteCreditError(): Promise<void> {
 
 /** Удачный вызов модели: если баланс был пуст или ключ не работал — объявить, что ИИ снова отвечает. */
 export async function noteAiOk(): Promise<void> {
-  const state = await loadAiBudget().catch(() => null);
-  if (!state?.outAt && !state?.keyBadAt) return;
+  const known = await loadAiBudget().catch(() => null);
+  if (!known?.outAt && !known?.keyBadAt) return;
+  const change = await changeAiBudget((s) => (s.outAt || s.keyBadAt ? { outAt: null, keyBadAt: null } : null)).catch(() => null);
+  if (!change) return;
+  const state = change.was;
   const what = state.outAt
     ? `баланс Anthropic пополнен (стоял пустым с ${state.outAt.slice(0, 10)})`
     : `ключ API снова принят (не работал с ${(state.keyBadAt ?? "").slice(0, 10)})`;
-  await saveAiBudget({ outAt: null, keyBadAt: null }).catch(() => undefined);
   const spent = await spentTodayUsd().catch(() => 0);
   await alert("done", "ИИ-поддержка снова отвечает", [
     `Причина: ${what}`,
@@ -174,26 +184,23 @@ export async function setAiBudget(usdPerDay: number): Promise<AiBudgetState> {
   const v = Math.min(Math.max(usdPerDay, 0.1), MAX_AI_BUDGET_USD);
   // Новый лимит — пороги дня объявим заново, если до них ещё дойдёт.
   const day = mskDay();
-  const state = await loadAiBudget(true);
-  return saveAiBudget({ budgetUsd: Math.round(v * 100) / 100, alerted: state.alerted.filter((a) => !a.startsWith(`${day}:7`) && !a.startsWith(`${day}:1`)) });
+  await changeAiBudget((s) => ({ budgetUsd: Math.round(v * 100) / 100, alerted: s.alerted.filter((a) => !a.startsWith(`${day}:7`) && !a.startsWith(`${day}:1`)) }));
+  return loadAiBudget();
 }
 
 /**
  * Проба баланса, пока он пуст: раз в 20 минут копеечный вызов (≈ $0.00001).
  * `probe` — сам вызов модели; бросает исключение, если Anthropic отказал.
  */
-export function startAiMoneyProbe(probe: () => Promise<void>): void {
-  if (!process.env.ANTHROPIC_API_KEY?.trim()) return;
-  const tick = async () => {
-    const state = await loadAiBudget(true).catch(() => null);
-    if (!state?.outAt) return;
-    try {
-      await probe();
-      await noteAiOk();
-    } catch (error) {
-      if (!isCreditError(error)) console.warn("[ai-budget] проба:", error instanceof Error ? error.message.slice(0, 160) : error);
-    }
-  };
-  setTimeout(() => void tick(), 90_000);
-  setInterval(() => void tick(), 20 * 60_000);
+export async function probeAiMoney(probe: () => Promise<void>): Promise<string | null> {
+  const state = await loadAiBudget(true);
+  if (!state.outAt) return null;
+  try {
+    await probe();
+  } catch (error) {
+    if (isCreditError(error)) return "баланс Anthropic всё ещё пуст";
+    throw error;
+  }
+  await noteAiOk();
+  return "баланс Anthropic пополнен";
 }

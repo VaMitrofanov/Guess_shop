@@ -103,6 +103,8 @@ import { keyCreateVerdict } from "../../../../../bots/shared/gamepass-create-mes
 import { parkRobloxKey } from "../../../../../bots/shared/parked-key";
 import { MAX_KEY_LEN, looksLikeApiKey } from "../../../../../bots/shared/gamepass-autocreate";
 import { exactName } from "../../../../../bots/shared/search-keys";
+import { vkCall } from "../../../../../bots/shared/vk-api";
+import { http } from "../../../../../bots/shared/http";
 
 const VALID_STATUSES = ["AWAITING_PAYMENT", "PAYMENT_PENDING", "AWAITING_GAMEPASS", "PENDING", "IN_PROGRESS", "COMPLETED", "REJECTED", "ERROR"] as const;
 type OrderStatus = typeof VALID_STATUSES[number];
@@ -152,8 +154,8 @@ async function getGpInfoCached(gpId: string, opts: { fresh?: boolean } = {}): Pr
   if (card) return remember({ price: card.isActive ? card.price : null, isForSale: card.isActive, source: "live" });
 
   try {
-    const r = await fetch(`https://apis.roproxy.com/game-passes/v1/game-passes/${gpId}/product-info`, {
-      signal: AbortSignal.timeout(6000),
+    const r = await http(`https://apis.roproxy.com/game-passes/v1/game-passes/${gpId}/product-info`, {
+      timeoutMs: 6000,
       cache: "no-store",
     });
     if (r.ok) {
@@ -866,20 +868,10 @@ async function fetchAwaitingLinkHybrid(where: any, skip: number, take: number, i
 async function enrichVkUsers(orders: any[]) {
   try {
     const vkIds = [...new Set<string>(orders.map((o: any) => String(o.user.vkId)))];
-    const params = new URLSearchParams({
-      user_ids:     vkIds.join(","),
-      fields:       "first_name,last_name,screen_name",
-      access_token: process.env.VK_TOKEN!,
-      v:            "5.131",
-    });
-    const vkRes = await fetch("https://api.vk.com/method/users.get", {
-      method:  "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body:    params.toString(),
-    });
-    const vkJson = (await vkRes.json()) as any;
+    const { response } = await vkCall<Array<{ id?: number; first_name?: string; last_name?: string; screen_name?: string }>>(
+      "users.get", { user_ids: vkIds.join(","), fields: "first_name,last_name,screen_name" }, { retry: true });
     const map = new Map<string, { name: string; username?: string }>();
-    for (const u of (vkJson?.response ?? [])) {
+    for (const u of response ?? []) {
       if (!u?.id || !u?.first_name) continue;
       const fullName = [u.first_name, u.last_name].filter(Boolean).join(" ");
       const username = u.screen_name && u.screen_name !== `id${u.id}` ? String(u.screen_name) : undefined;

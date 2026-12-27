@@ -27,12 +27,12 @@ import { recordUsage } from "./ai-usage";
 import { aiCanSpend } from "./ai-budget";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
-import type { Telegraf } from "telegraf";
 import { db } from "../shared/db";
 import { escapeHtml } from "../shared/notify";
 import { PA_AI_STRONG_MODEL } from "../shared/pa-ai-support";
 import { loadSettings } from "./pa-ai";
 import { updateCursorJson, type CursorJsonDb } from "../shared/cursor-json";
+import { http } from "../shared/http";
 
 export const IDEAS_STREAM = "admin-ideas";
 const IDEAS_MAX = 500;
@@ -147,7 +147,7 @@ async function photoBlock(telegram: Tg, fileId: string | null | undefined) {
   if (!fileId) return null;
   try {
     const link = await telegram.getFileLink(fileId);
-    const res = await fetch(String(link), { signal: AbortSignal.timeout(20_000) });
+    const res = await http(String(link), { timeoutMs: 20_000 });
     if (!res.ok) return null;
     const data = Buffer.from(await res.arrayBuffer()).toString("base64");
     return { type: "image" as const, source: { type: "base64" as const, media_type: "image/jpeg" as const, data } };
@@ -284,15 +284,4 @@ async function syncBoard(telegram: Tg, chatId: number, thread: number, items: Id
   }
   // Тот же поток, что и записи, — под тем же замком, иначе новая запись теряется.
   await updateCursorJson(db as unknown as CursorJsonDb, IDEAS_STREAM, (m) => ({ ...m, boardMessageId: id, boardText: text })).catch(() => undefined);
-}
-
-export function startIdeasWorker(bot: Telegraf): void {
-  let busy = false;
-  const tick = async () => {
-    if (busy) return;
-    busy = true;
-    try { await runIdeasTick(bot.telegram); } catch (e) { console.warn("[ideas] проход:", e instanceof Error ? e.message : e); } finally { busy = false; }
-  };
-  setTimeout(() => void tick(), 60_000);
-  setInterval(() => void tick(), 60_000);
 }

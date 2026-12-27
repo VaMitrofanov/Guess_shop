@@ -15,10 +15,10 @@ const row = (vkId: string, text: string | null, o: Record<string, unknown> = {})
 
 function vkHistory(byPeer: Record<string, Array<{ out: number; date: number; admin_author_id?: number }>>) {
   const calls: string[] = [];
-  global.fetch = jest.fn(async (_url: unknown, init?: { body?: URLSearchParams }) => {
-    const peer = String(init?.body?.get("peer_id"));
+  global.fetch = jest.fn(async (_url: unknown, init?: { body?: string }) => {
+    const peer = String(new URLSearchParams(init?.body).get("peer_id"));
     calls.push(peer);
-    return { json: async () => ({ response: { items: byPeer[peer] ?? [] } }) } as Response;
+    return { status: 200, json: async () => ({ response: { items: byPeer[peer] ?? [] } }) } as Response;
   }) as unknown as typeof fetch;
   return calls;
 }
@@ -48,7 +48,7 @@ describe("loadVkNeedsHuman", () => {
 
   it("ВК вернул ошибку или не ответил — строку не показываем и «не ответили» не кэшируем", async () => {
     queryRaw.mockResolvedValue([row("31", "Отменить заказ")]);
-    global.fetch = jest.fn(async () => ({ json: async () => ({ error: { error_msg: "Too many requests" } }) }) as Response) as unknown as typeof fetch;
+    global.fetch = jest.fn(async () => ({ status: 200, json: async () => ({ error: { error_msg: "Too many requests" } }) }) as Response) as unknown as typeof fetch;
     expect((await loadVkNeedsHuman()).total).toBe(0);
     global.fetch = jest.fn(async () => { throw new Error("timeout"); }) as unknown as typeof fetch;
     expect((await loadVkNeedsHuman()).total).toBe(0);
