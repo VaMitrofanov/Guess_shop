@@ -17,10 +17,10 @@
  * историю, чтобы `SUM(deltaRobux) == balance`. Реальная компенсация клиенту —
  * решение владельца по итогам отчёта.
  *
- * Причина строки (27.12.2026): баланс меньше журнала — бонус за отзыв сгорел или
- * потрачен мимо журнала, `REVIEW_BONUS_EXPIRED`; больше — начисление, которое не
- * записали, `LEGACY_BALANCE_BACKFILL`. Клиентов с действующим бонусом не трогаем:
- * их закроет сам крон.
+ * Причина строки (27.12.2026): у бонуса был срок и он вышел, а баланс меньше журнала —
+ * `REVIEW_BONUS_EXPIRED`. Всё остальное (не записанное начисление, старое списание без
+ * срока) — `LEGACY_BALANCE_BACKFILL`: утверждать «сгорел» там нечем. Клиентов с
+ * действующим бонусом не трогаем: их закроет сам крон.
  *
  * Прод: запускать в контейнере TG-бота — там есть DATABASE_URL и `pg`.
  */
@@ -43,6 +43,7 @@ const { rows } = await client.query(`
          u."tgId",
          u."vkId",
          u.balance,
+         COALESCE(u."bonusExpiresAt" < now() AT TIME ZONE 'UTC', false) AS expired,
          COALESCE(SUM(l."deltaRobux"), 0)::int AS ledger_sum,
          COUNT(l.id)::int                      AS ledger_rows
   FROM "User" u
@@ -86,7 +87,7 @@ if (APPLY && rows.length > 0) {
        VALUES (gen_random_uuid()::text, $1, $2, $3, $6, $4, $5, now() AT TIME ZONE 'UTC')
        ON CONFLICT ("idempotencyKey") DO NOTHING`,
       [r.id, drift, r.balance, key, JSON.stringify({ source: "bonus-ledger-audit", ledgerSumBefore: r.ledger_sum }),
-        drift < 0 ? "REVIEW_BONUS_EXPIRED" : "LEGACY_BALANCE_BACKFILL"],
+        drift < 0 && r.expired ? "REVIEW_BONUS_EXPIRED" : "LEGACY_BALANCE_BACKFILL"],
     );
     written += res.rowCount ?? 0;
   }

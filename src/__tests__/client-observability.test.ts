@@ -8,6 +8,8 @@ describe("client observability contract", () => {
     ["/wb/private_token/item", "/wb/[code]"],
     ["/admin/orders/private_token", "/admin/orders/[id]"],
     ["/admin/orders", "/admin/orders"],
+    ["/wd/ABC1234", "/wd/[code]"],
+    ["/reviews", "/reviews"],
   ])("masks %s before sending and again at ingestion", (route, masked) => {
     expect(telemetryRoute(route + "?code=private_token#fragment")).toBe(masked);
     expect(telemetryRoute(masked)).toBe(masked);
