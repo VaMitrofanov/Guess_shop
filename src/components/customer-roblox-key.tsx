@@ -32,7 +32,7 @@ import {
 
 import { keyCreateVerdict } from "@/lib/gamepass-create-messages";
 import { GAMEPASS_WRITE, UNIVERSE_WRITE } from "../../bots/shared/key-scopes";
-import { KEY_FORM_BUTTON, KEY_FORM_URL, KEY_SAFE_TITLE, keyAgreementsNote, keyCreateSteps, keyLinkSteps, keySafeLines, scopeHelp } from "../../bots/shared/key-steps";
+import { KEY_FORM_BUTTON, KEY_FORM_URL, KEY_SAFE_TITLE, KEY_AGREEMENTS_NOTE, keyCreateSteps, keyLinkSteps, KEY_SAFE_LINES, scopeHelp } from "../../bots/shared/key-steps";
 import { showsPlaceHelp, showsScopeFix } from "../../bots/shared/no-place";
 import KeyLine from "./KeyLine";
 import {
@@ -218,7 +218,7 @@ export default function CustomerRobloxKeyCard({
   const verdict = error ? keyCreateVerdict(error) : null;
   /** Не хватает прав: шаги правки ТОГО ЖЕ ключа вместо общего текста. */
   const fixOf = (code: string | null | undefined, list?: string[] | null) =>
-    showsPlaceHelp(code) || showsScopeFix(code) ? scopeHelp(code, "ты", list, platform) : null;
+    showsPlaceHelp(code) || showsScopeFix(code) ? scopeHelp(code, list, platform) : null;
   const fix = fixOf(error, scopes);
   const appliedFix = applied && applied.created.length === 0 ? fixOf(applied.error, applied.scopes) : null;
   const linked = keys[0] ?? null;
@@ -242,7 +242,7 @@ export default function CustomerRobloxKeyCard({
                 {" "}({applied.created.map((price) => `${price} R$`).join(" + ")})
               </strong>
               <small>
-                Осталось подтвердить заказ на {applied.amount.toLocaleString("ru-RU")} R$ — проверишь ник и геймпасс и нажмёшь «Подтвердить».
+                Осталось подтвердить заказ на {applied.amount.toLocaleString("ru-RU")} R$ — проверите ник и геймпасс и нажмёте «Подтвердить».
               </small>
               <a href={applied.href}>Подтвердить заказ <ChevronRight size={15} /></a>
             </>
@@ -294,7 +294,7 @@ export default function CustomerRobloxKeyCard({
         </div>
       ) : (
         <p className={styles.keyLead}>
-          Привяжи ключ один раз — и в следующий заказ тебе останется <b>только оплатить</b>:
+          Привяжите ключ один раз — и в следующий заказ вам останется <b>только оплатить</b>:
           геймпасс нужной цены мы создадим сами. <b>Пароль от Roblox не нужен</b> и никогда не
           понадобится.
         </p>
@@ -304,7 +304,7 @@ export default function CustomerRobloxKeyCard({
         <div className={styles.keyForm}>
           {!value.trim() && (
             <div className={styles.keyHowBody} style={{ padding: 0 }}>
-              <ol>{keyLinkSteps("ты").map((step) => <li key={step}><KeyLine line={step} /></li>)}</ol>
+              <ol>{keyLinkSteps("site").map((step) => <li key={step}><KeyLine line={step} /></li>)}</ol>
               <a className={styles.keySubmit} href={KEY_FORM_URL} target="_blank" rel="noopener noreferrer">{KEY_FORM_BUTTON}</a>
               <CopyKeyForm className={styles.keyCopy} />
             </div>
@@ -329,8 +329,8 @@ export default function CustomerRobloxKeyCard({
                 spellCheck={false}
               />
               <small className={styles.keyNote}>
-                Ник нужен, чтобы найти твою игру: геймпасс создаётся внутри неё. Проверим и покажем
-                аккаунт с аватаром — убедишься, что не ошибся.
+                Ник нужен, чтобы найти вашу игру: геймпасс создаётся внутри неё. Проверим и покажем
+                аккаунт с аватаром — убедитесь, что не ошиблись.
               </small>
             </>
           )}
@@ -378,7 +378,7 @@ export default function CustomerRobloxKeyCard({
                   <ol>{fix.steps.map((step) => <li key={step}><KeyLine line={step} /></li>)}</ol>
                   <RightsPicture />
                   <span>
-                    Ключ остался в поле: сохрани права и нажми «Проверить и сохранить» ещё раз. Проще сделать{" "}
+                    Ключ остался в поле: сохраните права и нажмите «Проверить и сохранить» ещё раз. Проще сделать{" "}
                     <a href={KEY_FORM_URL} target="_blank" rel="noopener noreferrer">новый ключ с готовыми правами</a>.
                   </span>
                 </>
@@ -391,7 +391,7 @@ export default function CustomerRobloxKeyCard({
               ссылку на игру и повторяем проверку — ключ остаётся в поле. */}
           {(verdict?.needsGameLink || gameRef) && (
             <>
-              <label htmlFor="roblox-key-game">Ссылка на твою игру</label>
+              <label htmlFor="roblox-key-game">Ссылка на вашу игру</label>
               <input
                 id="roblox-key-game"
                 value={gameRef}
@@ -402,7 +402,7 @@ export default function CustomerRobloxKeyCard({
                 inputMode="url"
               />
               <small className={styles.keyNote}>
-                Creator Hub → Creations → нажми на свою игру → скопируй адрес из строки браузера и нажми «Проверить и сохранить» ещё раз.
+                Creator Hub → Creations → нажмите на свою игру → скопируйте адрес из строки браузера и нажмите «Проверить и сохранить» ещё раз.
               </small>
             </>
           )}
@@ -418,9 +418,9 @@ export default function CustomerRobloxKeyCard({
               </div>
               {/* Шаги общие с ботами и инструкцией — `key-steps.ts`. */}
               <ol>
-                {keyCreateSteps("ты", platform).map((step) => <li key={step}><KeyLine line={step} /></li>)}
+                {keyCreateSteps("site", platform).map((step) => <li key={step}><KeyLine line={step} /></li>)}
               </ol>
-              <small className={styles.keyNote}><KeyLine line={keyAgreementsNote("ты")} /></small>
+              <small className={styles.keyNote}><KeyLine line={KEY_AGREEMENTS_NOTE} /></small>
               <figure className={styles.keyShot}>
                 <RightsPicture />
               </figure>
@@ -429,14 +429,14 @@ export default function CustomerRobloxKeyCard({
                   оформлять нечего, а у покупателя с живым заказом ссылка ведёт
                   в ЕГО коридор — с его кодом и его номиналом. */}
               <a className={styles.keyGuideLink} href={activeOrderHref ?? "/guide?source=site&amount=1000"} target="_blank" rel="noopener noreferrer">
-                {activeOrderHref ? "Инструкция по твоему заказу" : "Полная инструкция со скриншотами"} <ChevronRight size={15} />
+                {activeOrderHref ? "Инструкция по вашему заказу" : "Полная инструкция со скриншотами"} <ChevronRight size={15} />
               </a>
             </div>
           </details>
 
           <div className={styles.keySafe}>
             <strong>{KEY_SAFE_TITLE}</strong>
-            <ul>{keySafeLines("ты").map((line) => <li key={line}>{line}.</li>)}</ul>
+            <ul>{KEY_SAFE_LINES.map((line) => <li key={line}>{line}.</li>)}</ul>
           </div>
         </div>
       )}

@@ -20,48 +20,9 @@ import CodeTicket, { AccountConfirm } from "./CodeTicket";
 // Visual components imported directly. None of them tug in heavy deps now
 // (three.js was dropped in favour of CSS gradients), so dynamic chunk
 // splitting just adds round-trips and deploy fragility for zero kB win.
-import { ConnectivityAssistant } from "@/components/connectivity-assistant";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { getOrInitSessionId, loadWBSession, saveWBSession, clearWBSession } from "@/lib/wb-session";
 import { tgBotHref, vkBotHref } from "@/lib/bot-links";
-
-// ─── Step definitions ──────────────────────────────────────────────────────────
-
-
-
-
-// ─── Roblox Creator Hub realistic animations ──────────────────────────────────
-
-
-
-
-// ── Anim 01: Open Creator Hub ──────────────────────────────────────────────────
-
-// ── Anim 02: Select game from My Creations ─────────────────────────────────────
-
-// ── Anim 03: Create a Game Pass ────────────────────────────────────────────────
-
-// ── AnimPublicBadge: Creations grid — highlights the "Public" badge ────────────
-
-// ── PublicGameBlock: collapsible "игра должна быть Public" ────────────────────
-
-// ── Anim 04: Set price — accurate Roblox Creator Hub dark UI ──────────────────
-
-// ── Anim 05 Standard: Find gamepass on RobloxBank site ─────────────────────────
-
-// ── Anim 06 Standard: Pay order ────────────────────────────────────────────────
-
-
-// ── Anim 05 WB: Copy Asset ID via three-dot menu ───────────────────────────────
-
-// ── Platform Switcher ──────────────────────────────────────────────────────────
-
-
-// ─── Steps Grid ───────────────────────────────────────────────────────────────
-
-
-// ─── WB Manager done block ─────────────────────────────────────────────────────
-
 
 // ─── WB-only static header ─────────────────────────────────────────────────────
 
@@ -114,8 +75,8 @@ const WBG_CSS = `
 .wbg-card-column{min-width:0;width:100%}
 .wbg-welcome{position:relative;padding:20px 0}
 .wbg-badge{width:max-content;display:flex;align-items:center;gap:9px;padding:9px 13px;border:1px solid var(--line);border-radius:999px;background:var(--rb-surface);color:var(--gold2);font-size:12px;font-weight:900;letter-spacing:.08em;text-transform:uppercase}
-.wbg-welcome h1{margin:24px 0 19px;font-family:var(--font-display),sans-serif;font-size:clamp(46px,6vw,76px);line-height:.98;letter-spacing:-.065em}
-.wbg-welcome h1 span{background:linear-gradient(90deg,#7556e8,#5e83ee);background-clip:text;color:transparent}
+.wbg-welcome h1{margin:24px 0 19px;font-family:var(--font-display),sans-serif;font-size:clamp(44px,5.1vw,64px);line-height:.98;letter-spacing:-.065em}
+.wbg-welcome h1 span{white-space:nowrap;background:linear-gradient(90deg,#7556e8,#5e83ee);background-clip:text;color:transparent}
 .wbg-welcome>p{max-width:560px;margin:0;color:var(--mut);font-size:18px;line-height:1.65}
 .wbg-flow{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin-top:28px}
 .wbg-flow div{padding:14px;border:1px solid var(--line);border-radius:15px;background:var(--rb-surface)}
@@ -178,6 +139,9 @@ const WBG_CSS = `
 .wbg-err p{color:#fca5a5;font-size:14px;font-weight:600;margin:0}
 .wbg-errhelp{font-size:12px;color:#8a91a3;margin:6px 0 0}
 .wbg-errhelp a{color:var(--grn);text-decoration:underline}
+.wbg-opened{margin-top:20px;padding:18px 16px;border:1px solid color-mix(in srgb,var(--grn) 45%,transparent);border-radius:16px;background:color-mix(in srgb,var(--grn) 8%,transparent)}
+.wbg-opened b{display:block;font-size:18px;font-weight:900}.wbg-opened p{margin:6px 0 0;font-size:16px;line-height:1.5;color:var(--mut)}
+.wbg-opened .wbg-btn{text-decoration:none}.wbg-opened small{display:block;margin-top:18px;font-size:14px;line-height:1.5;color:var(--mut)}.wbg-opened small a{color:var(--grn);text-decoration:underline}
 .wbg-foot{text-align:center;font-size:12.5px;color:#71798c;margin-top:16px}
 .wbg-vkauth{display:flex;flex-direction:column;gap:8px}
 .wbg-vkauth p{font-size:13px;color:#7fb0ff;font-weight:700;text-align:center;margin:0}
@@ -188,13 +152,17 @@ const WBG_CSS = `
 .wbg-vkwrap{border:1px solid rgba(10,102,224,.5);background:rgba(10,102,224,.1);border-radius:14px;padding:12px;display:flex;align-items:center;justify-content:center;min-height:62px}
 .wbg-trust{display:flex;flex-wrap:wrap;justify-content:center;gap:7px 18px;margin-top:18px}
 .wbg-trust span{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--mut);font-weight:600}
-.wbg-help{margin-top:14px;display:flex;align-items:center;gap:12px;border:1px solid var(--line);border-radius:14px;background:rgba(10,13,24,.55);padding:13px 15px;text-decoration:none;transition:border-color .2s,background .2s}
+.wbg-help{margin-top:14px;display:flex;align-items:center;gap:12px;border:1px solid var(--line);border-radius:14px;background:var(--rb-surface);padding:13px 15px;text-decoration:none;transition:border-color .2s,background .2s}
 .wbg-help:hover{border-color:rgba(201,168,76,.4);background:rgba(201,168,76,.05)}
 .wbg-help-t{display:flex;flex-direction:column;line-height:1.25}
 .wbg-help-t b{font-size:13.5px;color:var(--rb-text);font-weight:800}
-.wbg-help-t span{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:1px;font-weight:700}
+.wbg-help-t span{font-size:13px;color:var(--mut);font-weight:650;line-height:1.35}
 @media(max-width:900px){.wbg-stage{grid-template-columns:1fr;gap:32px;max-width:620px}.wbg-welcome{text-align:center}.wbg-badge{margin-inline:auto}.wbg-welcome>p{margin-inline:auto}.wbg-prefilled .wbg-welcome h1,.wbg-prefilled .wbg-welcome .wbg-flow{display:none}.wbg-prefilled .wbg-welcome{padding:0}.wbg-stage.wbg-prefilled{gap:20px}}
-@media(max-width:520px){.wbg-welcome h1{font-size:42px}.wbg-welcome>p{font-size:18px}.wbg-flow{grid-template-columns:1fr}.wbg-flow div{display:flex;align-items:center;gap:8px}.wbg-flow span{margin-top:0}.wbg-card{box-shadow:6px 6px 0 var(--rb-strong)}.wbg-code-callout{right:6px;font-size:11px}.wbg-input{font-size:27px;min-height:68px}}
+@media(max-width:520px){.wbg-welcome h1{font-size:42px}.wbg-welcome>p{font-size:18px}.wbg-flow{grid-template-columns:1fr}.wbg-flow div{display:flex;align-items:center;gap:8px}.wbg-flow span{margin-top:0}.wbg-card{box-shadow:6px 6px 0 var(--rb-strong)}.wbg-input{font-size:27px;min-height:68px}}
+/* Узко — плашка «Введите код сюда» закрывала бы подпись шага. */
+@media(max-width:1080px){.wbg-code-callout{display:none}}
+/* 📱 Поле кода — на первом экране телефона: выше него только спасибо и что будет дальше. */
+@media(max-width:520px){.wbg-badge,.wbg-flow,.wbg-icon{display:none}.wbg-stage{gap:18px}.wbg-welcome{padding:0}.wbg-welcome h1{margin:0 0 10px;font-size:34px}.wbg-welcome>p{font-size:16px;line-height:1.5}.wbg-card{padding:22px 18px}}
 @media(prefers-reduced-motion:reduce){.wbg-code-focus::before,.wbg-code-focus::after,.wbg-code-callout{animation:none}}
 `;
 
@@ -209,6 +177,24 @@ function persistWbCodeSession(denomination: number, code: string): void {
   document.cookie = `wb_code=${code}; path=/; max-age=${7 * 24 * 60 * 60}; SameSite=Lax; Secure`;
 }
 
+/** Код уже открыт: что с заказом и где его начали (ответ `POST /api/wb-code`). */
+interface OpenedCode { amount: number; platform: "TG" | "VK" | null; status: string | null }
+
+/** Вместо ошибки «код уже активирован» — статус и дорога назад, в тот же мессенджер. */
+function OpenedCodeCard({ code, opened }: { code: string; opened: OpenedCode }) {
+  return (
+    <div className="wbg-opened" role="status">
+      <b>✅ Этот код уже открыт</b>
+      <p>Заказ на {opened.amount.toLocaleString("ru-RU")} R$.{opened.status ? ` ${opened.status}` : ""} Продолжим там, где вы начали.</p>
+      <div className="wbg-btns">
+        {opened.platform !== "VK" && <a className="wbg-btn tg" href={tgBotHref(code, getOrInitSessionId())}>Открыть заказ в Telegram</a>}
+        {opened.platform !== "TG" && <a className="wbg-btn vk" href={vkBotHref(code)}>Открыть заказ во ВКонтакте</a>}
+      </div>
+      <small>Открывали не вы? <a href="https://t.me/RobloxBank_PA" target="_blank" rel="noopener noreferrer">Напишите нам</a> — разберёмся.</small>
+    </div>
+  );
+}
+
 /** Экран кода и мессенджера.
  *
  * Это же и есть экран контакта: единственные пути дальше — Telegram и
@@ -219,7 +205,7 @@ function persistWbCodeSession(denomination: number, code: string): void {
  * него есть польза: если покупатель застрянет, нам будет куда написать.
  *
  * `initialCode` приходит из ссылки в чате WB — покупатель его не вводил, и
- * просить «введи код сюда» было бы враньём. */
+ * просить «введите код сюда» было бы враньём. */
 function WBGate({ initialCode = "", initialDenomination = 0 }: { initialCode?: string; initialDenomination?: number } = {}) {
   const [code, setCode] = useState(initialCode);
   /**
@@ -234,6 +220,7 @@ function WBGate({ initialCode = "", initialDenomination = 0 }: { initialCode?: s
   const prefilled = Boolean(initialCode);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [opened, setOpened] = useState<OpenedCode | null>(null);
   const [quickTarget, setQuickTarget] = useState<"tg" | "vk" | null>(null);
   const [showVkAuth, setShowVkAuth] = useState(false);
   const [vkAuthCode, setVkAuthCode] = useState("");
@@ -253,22 +240,25 @@ function WBGate({ initialCode = "", initialDenomination = 0 }: { initialCode?: s
     const raw = e.target.value.replace(/[^a-zA-Z0-9]/g, "").toUpperCase().slice(0, 7);
     setCode(raw);
     setError(null);
+    setOpened(null);
   };
 
-  // Validate code on the server (shared by both modes).
-  // On success returns the denomination — and persists the WB session so the
-  // quick redirects below see a valid wb_code cookie / localStorage entry.
-  const validateAndPersist = async (): Promise<number> => {
+  // Проверка кода на сервере. Удалась — запоминаем код на этом устройстве: его
+  // читают кнопки ниже. `false` — код уже открыт, вместо шагов показываем карточку.
+  const validateAndPersist = async (): Promise<boolean> => {
     const res = await fetch("/api/wb-code", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ code, sessionId: getOrInitSessionId(), ...(gateNick.trim() ? { nick: gateNick.trim() } : {}) }),
     });
     const data = await res.json().catch(() => ({}));
+    if (data?.opened) {
+      setOpened(data.opened);
+      return false;
+    }
     if (!res.ok) throw new Error(data?.error ?? "Ошибка отправки");
-    const denomination: number = data.denomination ?? 0;
-    persistWbCodeSession(denomination, code);
-    return denomination;
+    persistWbCodeSession(data.denomination ?? 0, code);
+    return true;
   };
 
   // Quick TG/VK redirect — guide=true sends wbg_ prefix so bot sends instruction welcome.
@@ -282,7 +272,7 @@ function WBGate({ initialCode = "", initialDenomination = 0 }: { initialCode?: s
     setQuickTarget(target);
     setError(null);
     try {
-      await validateAndPersist();
+      if (!await validateAndPersist()) return;
       if (target === "tg") {
         const prefix = guide ? "wbg" : "wb";
         window.location.href = `https://t.me/RobloxBankBot?start=${prefix}_${code}_${getOrInitSessionId()}`;
@@ -313,15 +303,15 @@ function WBGate({ initialCode = "", initialDenomination = 0 }: { initialCode?: s
         <div className={`wbg-root wbg-stage animate-in fade-in zoom-in${prefilled ? " wbg-prefilled" : ""}`}>
           <style>{WBG_CSS}</style>
           <section className="wbg-welcome animate-in fade-in animate-delay-100">
-            <div className="wbg-badge"><ShoppingBag className="w-4 h-4" /> {prefilled ? "Заказ найден — код подставлен" : "Покупка на Wildberries подтверждена"}</div>
-            <h1>Спасибо<br />за покупку.<br /><span>Robux уже близко.</span></h1>
+            <div className="wbg-badge"><ShoppingBag className="w-4 h-4" /> {prefilled ? "Заказ найден — код подставлен" : "Для покупателей Wildberries"}</div>
+            <h1>Спасибо<br />за покупку.<br /><span>Дальше — мы.</span></h1>
             <p>{prefilled
-              ? "Остался один шаг — выбери мессенджер. Бот привяжет заказ, откроет инструкцию и будет присылать статус. Без этого мы не сможем связаться с тобой, если что-то пойдёт не так."
-              : "Активируй код с карточки и выбери удобный мессенджер. Бот сохранит заказ, покажет инструкцию и сообщит, когда всё готово."}</p>
+              ? "Выберите, где продолжим: в Telegram или во ВКонтакте. Там дадите один ключ из Roblox — создадим геймпасс, выкупим его и напишем вам."
+              : "Введите код с карточки и выберите мессенджер. Там дадите один ключ из Roblox — создадим геймпасс, выкупим его и напишем вам."}</p>
             <div className="wbg-flow" aria-label="Что будет дальше">
               <div><b>01 · Код</b><span>{prefilled ? "уже подставлен" : "7 символов с карточки"}</span></div>
-              <div><b>02 · Бот</b><span>Telegram или VK</span></div>
-              <div><b>03 · Robux</b><span>Статус всегда под рукой</span></div>
+              <div><b>02 · Ключ</b><span>один, из Roblox</span></div>
+              <div><b>03 · Robux</b><span>выкупим и напишем</span></div>
             </div>
           </section>
 
@@ -333,10 +323,10 @@ function WBGate({ initialCode = "", initialDenomination = 0 }: { initialCode?: s
                 <Ticket className="w-7 h-7" style={{ color: "#f0c040" }} />
               </div>
               <div className="wbg-eye">Wildberries × RobloxBank</div>
-              <h1 className="wbg-h1">{prefilled ? "Куда прислать заказ?" : "Спасибо за\u00a0покупку!"}</h1>
-              <p className="wbg-lead">{prefilled
-                ? `Выбери мессенджер — там откроется инструкция${initialDenomination ? ` и твои ${initialDenomination.toLocaleString("ru-RU")} R$` : ""}. Займёт пару минут.`
-                : "Два шага — и робуксы у тебя. Это займёт пару минут."}</p>
+              <h1 className="wbg-h1">{prefilled ? "Где продолжим?" : "Откройте свой заказ"}</h1>
+              {prefilled && initialDenomination > 0 && (
+                <p className="wbg-lead">Оформим ваши {initialDenomination.toLocaleString("ru-RU")} R$ и напишем, когда выкупим.</p>
+              )}
             </div>
 
             {prefilled && initialDenomination > 0 && codeReady && (
@@ -349,10 +339,10 @@ function WBGate({ initialCode = "", initialDenomination = 0 }: { initialCode?: s
               {/* ── Step 1 — code ─────────────────────────────────── */}
               <div className="wbg-step-h">
                 <span className={`wbg-dot${codeReady ? " done" : ""}`} aria-hidden>{codeReady ? "✓" : "1"}</span>
-                <span className="wbg-ttl">{prefilled ? "Твой код заказа" : "Код с карточки"}</span>
+                <span className="wbg-ttl">{prefilled ? "Ваш код заказа" : "Код с карточки"}</span>
               </div>
               <div className="wbg-code-focus">
-                {!codeReady && <span className="wbg-code-callout">Введи код сюда</span>}
+                {!codeReady && <span className="wbg-code-callout">Введите код сюда</span>}
                 <input
                   ref={inputRef}
                   type="text"
@@ -401,17 +391,17 @@ function WBGate({ initialCode = "", initialDenomination = 0 }: { initialCode?: s
                 )}
               </AnimatePresence>
 
+              {opened && <OpenedCodeCard code={code} opened={opened} />}
+
               {/* ── Step 2 — channel ──────────────────────────────── */}
-              <div className={`wbg-step2${codeReady ? "" : " locked"}`} style={{ marginTop: 26 }}>
+              {!opened && <div className={`wbg-step2${codeReady ? "" : " locked"}`} style={{ marginTop: 26 }}>
                 <div className="wbg-step-h">
                   <span className="wbg-dot" aria-hidden>2</span>
-                  <span className="wbg-ttl">{prefilled ? "Куда присылать статус заказа" : "Твой бот для заказов и робуксов"}</span>
+                  <span className="wbg-ttl">Где продолжим</span>
                 </div>
                 <p className="wbg-t">
-                  Выбери мессенджер — бот проведёт по шагам, примет геймпасс и будет присылать статус. В следующий раз можно заказать прямо в нём — быстрее и без карты WB.
+                  Бот проведёт по шагам и напишет, когда выкупим. В нём же можно заказать ещё — без карты Wildberries.
                 </p>
-                <ConnectivityAssistant />
-
                 <div className="wbg-nick">
                   <label htmlFor="wbg-nick">Ваш ник в Roblox</label>
                   <input
@@ -450,7 +440,7 @@ function WBGate({ initialCode = "", initialDenomination = 0 }: { initialCode?: s
                         <svg viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5 flex-shrink-0">
                           <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm4.64 6.8-1.7 8.02c-.12.55-.46.68-.94.42l-2.6-1.92-1.25 1.21c-.14.14-.26.26-.53.26l.19-2.67 4.85-4.38c.21-.19-.05-.29-.32-.1L7.12 14.4l-2.55-.8c-.55-.17-.56-.55.12-.82l9.97-3.84c.46-.17.86.11.98.86z"/>
                         </svg>
-                        Получить в Telegram
+                        Продолжить в Telegram
                       </>
                     )}
                   </button>
@@ -469,13 +459,13 @@ function WBGate({ initialCode = "", initialDenomination = 0 }: { initialCode?: s
                           <svg viewBox="0 0 24 24" fill="currentColor" className="w-5 h-5 flex-shrink-0">
                             <path d="M12.785 16.241s.288-.032.435-.194c.135-.149.13-.43.13-.43s-.019-1.306.572-1.497c.582-.188 1.331 1.252 2.124 1.806.6.42 1.056.328 1.056.328l2.122-.03s1.111-.07.585-.957c-.043-.073-.306-.658-1.578-1.853-1.331-1.252-1.153-1.049.451-3.224.977-1.323 1.367-2.13 1.245-2.474-.116-.328-.834-.241-.834-.241l-2.387.015s-.177-.024-.308.056c-.128.078-.21.262-.21.262s-.378 1.022-.882 1.892c-1.062 1.834-1.487 1.931-1.661 1.816-.405-.267-.304-1.069-.304-1.638 0-1.778.267-2.519-.51-2.711-.258-.064-.448-.106-1.108-.113-.847-.009-1.564.003-1.97.207-.27.136-.479.439-.351.456.157.022.514.099.703.363.244.341.236 1.108.236 1.108s.14 2.083-.328 2.342c-.32.178-.76-.185-1.706-1.85-.484-.853-.85-1.795-.85-1.795s-.07-.176-.196-.27c-.152-.114-.365-.15-.365-.15l-2.268.015s-.34.01-.466.16c-.111.135-.009.412-.009.412s1.776 4.221 3.787 6.349c1.844 1.95 3.938 1.822 3.938 1.822h.949z"/>
                           </svg>
-                          Получить в ВКонтакте
+                          Продолжить во ВКонтакте
                         </>
                       )}
                     </button>
                   ) : (
                     <div className="wbg-vkauth">
-                      <p>Авторизуйся через VK ID — и мы откроем твой заказ</p>
+                      <p>Авторизуйтесь через VK ID — и мы откроем ваш заказ</p>
                       <div className="wbg-vkwrap">
                         <VKAuthButton mode="order" wbCode={vkAuthCode} />
                       </div>
@@ -489,7 +479,7 @@ function WBGate({ initialCode = "", initialDenomination = 0 }: { initialCode?: s
                       {vkStalled && (
                         <div className="wbg-vkstall">
                           <b>Окно ВКонтакте не вернулось?</b>
-                          <span>Ничего не потерялось — открой диалог, заказ продолжится там.</span>
+                          <span>Ничего не потерялось — откройте диалог, заказ продолжится там.</span>
                           <a
                             // `vkAuthCode` как есть, с префиксом GD: ровно то же
                             // значение, что подставляет VKAuthButton в штатном
@@ -505,11 +495,14 @@ function WBGate({ initialCode = "", initialDenomination = 0 }: { initialCode?: s
                     </div>
                   )}
                 </div>
-              </div>
+              </div>}
             </form>
 
-            <div className="wbg-hr" style={{ margin: "22px 0 0" }} />
-            <p className="wbg-foot">Код одноразовый · хранить не нужно</p>
+            {/* Код из чата уже попросили сохранить строкой под полем. */}
+            {!prefilled && <>
+              <div className="wbg-hr" style={{ margin: "22px 0 0" }} />
+              <p className="wbg-foot" style={{ fontSize: 14 }}>Код открывается один раз, но сохраните карточку: по нему мы находим ваш заказ.</p>
+            </>}
           </div>
 
           {/* Trust badges */}
@@ -527,8 +520,8 @@ function WBGate({ initialCode = "", initialDenomination = 0 }: { initialCode?: s
           <a href="https://t.me/RobloxBank_PA" target="_blank" rel="noopener noreferrer" className="wbg-help">
             <AlertTriangle className="w-4 h-4 flex-shrink-0" style={{ color: "#aab1c0" }} />
             <span className="wbg-help-t">
-              <span>Нет ни Telegram, ни ВКонтакте? Напиши нам — оформим вручную</span>
-              <b>Живой менеджер → @RobloxBank_PA или прямо в чат Wildberries по заказу</b>
+              <span>Нет ни Telegram, ни ВКонтакте? Напишите нам — оформим вручную</span>
+              <b>Живой менеджер — в чате Wildberries по заказу или @RobloxBank_PA</b>
             </span>
             <ExternalLink className="w-4 h-4 flex-shrink-0" style={{ marginLeft: "auto", color: "#71798c" }} />
           </a>
@@ -559,7 +552,7 @@ function WBVkMessagesStep({ code, denomination }: { code: string; denomination: 
           <style>{WBG_CSS}</style>
           <section className="wbg-welcome animate-in fade-in animate-delay-100">
             <div className="wbg-badge"><CheckCircle2 className="w-4 h-4" /> Вход через ВКонтакте выполнен</div>
-            <h1>Последний<br />шаг.<br /><span>Напиши боту.</span></h1>
+            <h1>Последний<br />шаг.<br /><span>Напишите боту.</span></h1>
             <p>ВКонтакте не даёт сообществу писать тому, кто ещё ни разу не писал ему сам. Без этого шага мы не сможем прислать статус заказа и сообщить, когда робуксы придут.</p>
           </section>
           <div className="wbg-card-column">
@@ -567,8 +560,8 @@ function WBVkMessagesStep({ code, denomination }: { code: string; denomination: 
               <div style={{ textAlign: "center" }}>
                 <div className="wbg-icon"><Ticket className="w-7 h-7" style={{ color: "#f0c040" }} /></div>
                 <div className="wbg-eye">Заказ {code}{denomination ? ` · ${denomination.toLocaleString("ru-RU")} R$` : ""}</div>
-                <h1 className="wbg-h1">Нажми «Начать» в чате</h1>
-                <p className="wbg-lead">Откроется диалог с нашим сообществом — нажми «Начать» или отправь любое сообщение. Эта страница сама откроет инструкцию, как только ВКонтакте это подтвердит.</p>
+                <h1 className="wbg-h1">Нажмите «Начать» в чате</h1>
+                <p className="wbg-lead">Откроется диалог с нашим сообществом — нажмите «Начать» или отправьте любое сообщение. Эта страница сама откроет инструкцию, как только ВКонтакте это подтвердит.</p>
               </div>
               <div className="wbg-hr" style={{ margin: "22px 0" }} />
               <div className="wbg-btns">
@@ -587,7 +580,7 @@ function WBVkMessagesStep({ code, denomination }: { code: string; denomination: 
             <a href="https://t.me/RobloxBank_PA" target="_blank" rel="noopener noreferrer" className="wbg-help">
               <AlertTriangle className="w-4 h-4 flex-shrink-0" style={{ color: "#aab1c0" }} />
               <span className="wbg-help-t">
-                <span>Не получается? Напиши нам — доведём заказ вручную</span>
+                <span>Не получается? Напишите нам — доведём заказ вручную</span>
                 <b>Живой менеджер → @RobloxBank_PA или прямо в чат Wildberries по заказу</b>
               </span>
               <ExternalLink className="w-4 h-4 flex-shrink-0" style={{ marginLeft: "auto", color: "#71798c" }} />
@@ -598,12 +591,6 @@ function WBVkMessagesStep({ code, denomination }: { code: string; denomination: 
     </main>
   );
 }
-
-// ─── Interactive Formula Calculator ──────────────────────────────────────────
-
-
-// ─── Instruction page ──────────────────────────────────────────────────────────
-
 
 // ─── WB full-screen intro splash ───────────────────────────────────────────────
 
@@ -638,9 +625,9 @@ function WBIntro({ onDone }: { onDone: () => void }) {
           <div className="mx-auto mb-8 grid h-20 w-20 -rotate-6 place-items-center rounded-[24px] border-[3px] border-[var(--rb-text)] bg-[#7556e8] text-xl font-black text-white shadow-[7px_7px_0_#45d6aa]">R$</div>
           <div className="mb-5 text-xs font-black uppercase tracking-[.22em] text-[var(--rb-accent)]">Wildberries × RobloxBank</div>
           <h1 className="font-[var(--font-display)] text-[clamp(48px,9vw,104px)] font-bold leading-[.94] tracking-[-.075em] text-[var(--rb-text)]">Спасибо<br />за покупку!</h1>
-          <p className="mx-auto mt-7 max-w-[620px] text-[clamp(16px,2.2vw,20px)] font-medium leading-relaxed text-[var(--rb-muted)]">Сейчас активируем код, откроем понятную инструкцию и доведём заказ до готовых Robux.</p>
+          <p className="mx-auto mt-7 max-w-[620px] text-[clamp(16px,2.2vw,20px)] font-medium leading-relaxed text-[var(--rb-muted)]">Введёте код с карточки и дадите один ключ из Roblox. Геймпасс, выкуп и сообщения о заказе — на нас.</p>
           <button onClick={handleDone} className="mt-9 inline-flex min-h-14 items-center gap-3 rounded-2xl bg-[#7556e8] px-7 text-sm font-black text-white shadow-[5px_5px_0_#45d6aa] transition-transform hover:-translate-y-1">
-            Активировать код <ArrowRight className="h-5 w-5" />
+            Ввести код <ArrowRight className="h-5 w-5" />
           </button>
           <div className="mt-6 flex items-center justify-center gap-2 text-xs font-bold text-[var(--rb-muted)]"><Lock className="h-4 w-4" /> Пароль Roblox не понадобится</div>
         </motion.div>
@@ -894,8 +881,8 @@ export default function GuideClient({
           <div className="guideRestoreMark">R$</div>
         </div>
         <div className="guideRestoreKicker">Личный сейф RobloxBank</div>
-        <h1 className="guideRestoreTitle">Восстанавливаем твою сессию</h1>
-        <p className="guideRestoreText">Проверяем код и возвращаем тебя к нужному шагу. Обычно это занимает пару секунд.</p>
+        <h1 className="guideRestoreTitle">Открываем ваш заказ</h1>
+        <p className="guideRestoreText">Проверяем код и возвращаем вас к нужному шагу.</p>
         <div className="guideRestoreEgg">Пасхалка: ищем тот самый R$, который закатился за дверцу сейфа.</div>
         <div
           className="guideRestoreFallback"
@@ -943,7 +930,7 @@ export default function GuideClient({
         code={activeCode || undefined}
         /* Ник из ссылки бота (`guideUrlFor` кладёт `&username=`). Он сюда не
            передавался вовсе, и «персональная» кнопка из бота приводила
-           покупателя в пустое поле «как тебя зовут в Roblox» — на шаг, который
+           покупателя в пустое поле «как вас зовут в Roblox» — на шаг, который
            он в боте только что прошёл. */
         initialUsername={initialUsername}
         onReset={directInstruction ? undefined : handleWBReset}
@@ -973,10 +960,8 @@ export default function GuideClient({
 
   return (
     <WBInstructionV2
-      denomination={guideMode === "SITE" ? initialAmount : denomination || 1000}
+      denomination={initialAmount}
       initialUsername={initialUsername}
-      code={activeCode || undefined}
-      mode={guideMode}
       initialPlatform={initialPlatform}
     />
   );

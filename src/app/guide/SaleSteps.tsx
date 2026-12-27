@@ -19,29 +19,29 @@ export default function SaleSteps({ amount }: { amount: number }) {
   return (
     <section className="wbi-rescue" id="sale">
       <span className="k">💰 Продажа и цена</span>
-      <h3>Включи продажу и поставь цену</h3>
+      <h3>Включите продажу и поставьте цену</h3>
       <p>
         Пасс есть, но мы не можем его выкупить, пока он <b>не продаётся</b> или стоит <b>другую сумму</b>.
         {prices.length === 0
-          ? <> Цену каждого пасса назвал бот — поставь ровно её.</>
+          ? <> Цену каждого пасса назвал бот — поставьте ровно её.</>
           : needsSplit(amount)
-            ? <> {needText(prices)}. Roblox забирает 30 %, и вместе с них тебе придёт ровно {amount} R$.</>
-            : <> Нужная цена — <b>{prices[0]} R$</b>: Roblox забирает 30 %, и тебе придёт ровно {amount} R$.</>}
+            ? <> {needText(prices)}. Roblox забирает 30 %, и вместе с них вам придёт ровно {amount} R$.</>
+            : <> Нужная цена — <b>{prices[0]} R$</b>: Roblox забирает 30 %, и вам придёт ровно {amount} R$.</>}
       </p>
 
       <ol className="wbi-ol">
-        <li>Открой свой геймпасс в Creator Hub.</li>
-        <li>В меню пасса выбери <span className="wbi-pill">Sales</span> (на телефоне — через <span className="wbi-pill">☰</span> слева вверху).</li>
-        <li>Включи <b>Item for sale</b> — ползунок станет синим.</li>
-        <li>В поле <b>Price</b> впиши {priceChoice ? <b>{priceChoice}</b> : "цену из бота"}.</li>
-        <li>Проверь, что <b>Managed pricing</b> <b>ОТКЛЮЧЁН</b> — иначе Roblox сам поменяет цену.</li>
-        <li>Нажми синюю <b>Save Changes</b>.</li>
+        <li>Откройте свой геймпасс в Creator Hub.</li>
+        <li>В меню пасса выберите <span className="wbi-pill">Sales</span> (на телефоне — через <span className="wbi-pill">☰</span> слева вверху).</li>
+        <li>Включите <b>Item for sale</b> — ползунок станет синим.</li>
+        <li>В поле <b>Price</b> впишите {priceChoice ? <b>{priceChoice}</b> : "цену из бота"}.</li>
+        <li>Проверьте, что <b>Managed pricing</b> <b>ОТКЛЮЧЁН</b> — иначе Roblox сам поменяет цену.</li>
+        <li>Нажмите синюю <b>Save Changes</b>.</li>
       </ol>
 
       <SaleScreens />
 
       <div className="wbi-ok" style={{ marginTop: 12 }}>
-        <b>Сохранил?</b> Вернись в бота и пришли ссылку на геймпасс — проверим и выкупим.
+        <b>Сохранили?</b> Вернитесь в бота и пришлите ссылку на геймпасс — проверим и выкупим.
       </div>
     </section>
   );

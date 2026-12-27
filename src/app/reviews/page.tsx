@@ -36,7 +36,7 @@ export default async function ReviewsPage() {
         <div className={styles.sectionTop}><h2>Без рекламного шума</h2><p>Короткие реальные истории — о скорости, понятной инструкции и результате.</p></div>
         {count > 0 ? <ReviewsClient initialReviews={JSON.parse(JSON.stringify(reviews))} /> : <div className={styles.empty}><MessageCircleMore size={42} /><h2>Отзывы скоро появятся здесь</h2><p>Пока их можно посмотреть в сообществе VK — там же легко оставить свой.</p><Link href={VK_COMMUNITY} target="_blank" rel="noopener noreferrer" className={styles.button}>Открыть отзывы в VK <ArrowRight size={19} /></Link></div>}
 
-        <section className={styles.cta}><div className={styles.ctaText}><h2>Есть опыт с RobloxBank?</h2><p>Расскажи честно — отзыв пройдёт модерацию и поможет другим.</p></div><Link href={VK_COMMUNITY} target="_blank" rel="noopener noreferrer" className={styles.button}>Написать отзыв <ArrowRight size={19} /></Link></section>
+        <section className={styles.cta}><div className={styles.ctaText}><h2>Есть опыт с RobloxBank?</h2><p>Расскажите честно — отзыв пройдёт модерацию и поможет другим.</p></div><Link href={VK_COMMUNITY} target="_blank" rel="noopener noreferrer" className={styles.button}>Написать отзыв <ArrowRight size={19} /></Link></section>
       </div>
       <Footer />
     </main>

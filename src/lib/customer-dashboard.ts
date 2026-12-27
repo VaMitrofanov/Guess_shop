@@ -109,7 +109,7 @@ export function buildCustomerNotices({
     if (order.kind === "canonical" && order.status === "AWAITING_GAMEPASS") {
       notices.push({ id: `gamepass:${order.id}`, orderId: order.id, tone: "waiting", title: "Нужен геймпасс", text: `Подготовь геймпасс для заказа на ${order.amountRobux} R$.` });
     } else if (["ERROR", "REJECTED", "FAILED"].includes(order.status)) {
-      notices.push({ id: `problem:${order.id}`, orderId: order.id, tone: "danger", title: "Заказ требует внимания", text: `Проверь заказ на ${order.amountRobux} R$ или напиши менеджеру.` });
+      notices.push({ id: `problem:${order.id}`, orderId: order.id, tone: "danger", title: "Заказ требует внимания", text: `Проверьте заказ на ${order.amountRobux} R$ или напишите менеджеру.` });
     } else if (customerOrderStatus(order.kind, order.status).active) {
       notices.push({ id: `active:${order.id}`, orderId: order.id, tone: "progress", title: customerOrderStatus(order.kind, order.status).label, text: `Заказ на ${order.amountRobux} R$ движется по очереди.` });
     }

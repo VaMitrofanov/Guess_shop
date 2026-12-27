@@ -129,7 +129,7 @@ describe("тупик: вид присланного, не текст", () => {
 /** 25.12.2026, живая форма Creator Hub: поиск в рамке прав знает только read и write. */
 test("шаги ключа не советуют искать право целиком", () => {
   for (const platform of ["mobile", "pc"] as const) {
-    const steps = keyCreateSteps("вы", platform).join("\n");
+    const steps = keyCreateSteps("chat", platform).join("\n");
     expect(steps).toContain("напишите `write`");
     expect(steps).not.toMatch(/напишите `[a-z-]+:write`/);
   }
@@ -146,5 +146,5 @@ test("ссылка на форму ключа: ровно наши права, �
 });
 
 test("руками: перед сохранением человек сверяет две плашки", () => {
-  expect(keyCreateSteps("вы")[4]).toMatch(/две плашки.*\*\*Create\*\* \(или Save & Generate Key\)/);
+  expect(keyCreateSteps()[4]).toMatch(/две плашки.*\*\*Create\*\* \(или Save & Generate Key\)/);
 });

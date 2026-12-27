@@ -14,7 +14,7 @@ export default function EmailVerificationAction() {
       const response = await fetch("/api/auth/email/resend", { method: "POST" });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error ?? "Не удалось отправить письмо.");
-      setMessage("Запрос на отправку принят. Проверь входящие и спам: доставка зависит от почтового сервиса.");
+      setMessage("Запрос на отправку принят. Проверьте входящие и спам: доставка зависит от почтового сервиса.");
     } catch (caught) {
       setError(true);
       setMessage(caught instanceof Error ? caught.message : "Не удалось отправить письмо.");

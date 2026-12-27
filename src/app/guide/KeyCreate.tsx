@@ -33,7 +33,7 @@ import { keyCreateSuccessText, keyCreateVerdict, keyOtherAccountVerdict, keyPark
 import { showsPlaceHelp, showsScopeFix } from "../../../bots/shared/no-place";
 import { GAMEPASS_WRITE, UNIVERSE_WRITE } from "../../../bots/shared/key-scopes";
 import { KEY_FORM_STAGE } from "../../../bots/shared/key-origin";
-import { KEY_FORM_BUTTON, KEY_FORM_URL, KEY_SAFE_TITLE, keyAgreementsNote, keyCreateSteps, keyLinkSteps, keyManualNote, keyRights, keySafeLines, scopeHelp } from "../../../bots/shared/key-steps";
+import { KEY_FORM_BUTTON, KEY_FORM_URL, KEY_SAFE_TITLE, KEY_AGREEMENTS_NOTE, keyCreateSteps, keyLinkSteps, KEY_MANUAL_NOTE, keyRights, KEY_SAFE_LINES, scopeHelp } from "../../../bots/shared/key-steps";
 import KeyText from "@/components/KeyLine";
 import type { GamesVisibility } from "../../../bots/shared/roblox-owned-games";
 
@@ -43,11 +43,11 @@ import type { GamesVisibility } from "../../../bots/shared/roblox-owned-games";
  * первым: 28 человек из 130 так и не добавили его (25.12.2026).
  */
 const STEP_TITLES = [
-  "Открой Create",
-  "Создай ключ",
-  "Добавь game-passes",
-  "Добавь universe",
-  "Проверь и сохрани",
+  "Откройте Create",
+  "Создайте ключ",
+  "Добавьте game-passes",
+  "Добавьте universe",
+  "Проверьте и сохраните",
 ] as const;
 const KEY_STEPS = STEP_TITLES.length;
 /** Анимация проверки: ответ приходит быстрее, чем читается строка. */
@@ -89,7 +89,7 @@ function UniverseFrame() {
         <img src="/guide/wb-key-m-app-universe.jpg" alt="Список Select API System: universe и legacy-universes" loading="lazy" decoding="async" />
         <span className="wbi-box g spot" style={{ left: "11.6%", top: "66.5%", width: "71%", height: "17%" }} />
         <span className="wbi-box r" style={{ left: "11.6%", top: "49.8%", width: "71%", height: "16%" }} />
-        <span className="wbi-tip g" style={{ left: "68%", top: "75%" }}>← ВЫБЕРИ</span>
+        <span className="wbi-tip g" style={{ left: "68%", top: "75%" }}>← ВЫБЕРИТЕ</span>
         <span className="wbi-tip r" style={{ left: "68%", top: "57.8%" }}>НЕ ЭТОТ</span>
         <span className="wbi-box r" style={{ left: "11.6%", top: "86%", width: "71%", height: "13%" }} />
         <span className="wbi-tip r" style={{ left: "68%", top: "92.5%" }}>НЕ ЭТОТ</span>
@@ -119,7 +119,7 @@ function KeyFix({ error, scopes, platform, onRetry, canRetry, onForm }: {
   canRetry: boolean;
   onForm: () => void;
 }) {
-  const help = scopeHelp(error, "ты", scopes, platform);
+  const help = scopeHelp(error, scopes, platform);
   const rights = keyRights(scopes);
   return (
     <>
@@ -143,14 +143,14 @@ function KeyFix({ error, scopes, platform, onRetry, canRetry, onForm }: {
             <span className="wbi-anno">
               <img src="/guide/wb-key-m-app-keys.jpg" alt="API Extensions: список API Keys, ключи замазаны" loading="lazy" decoding="async" />
               <span className="wbi-box g spot" style={{ left: "4.2%", top: "54.8%", width: "92%", height: "15.6%" }} />
-              <span className="wbi-tip g caret" style={{ left: "50%", top: "50.5%" }}>НАЖМИ НА СВОЙ КЛЮЧ</span>
+              <span className="wbi-tip g caret" style={{ left: "50%", top: "50.5%" }}>НАЖМИТЕ НА СВОЙ КЛЮЧ</span>
             </span>
-            <figcaption>Список <b>API Keys</b> — под синей кнопкой. Нажми на ключ, который присылал.</figcaption>
+            <figcaption>Список <b>API Keys</b> — под синей кнопкой. Нажмите на ключ, который присылали.</figcaption>
           </figure>
         )}
         <RightsFrame />
         <a className="wbi-bigbtn" href={KEY_FORM_URL} target="_blank" rel="noopener noreferrer" onClick={onForm}>🔑 Новый ключ — права уже стоят</a>
-        Ключ уже в поле. Сохранил права — жми кнопку ниже. Сделал вместо этого новый ключ — вставь его в поле выше.
+        Ключ уже в поле. Сохранили права — жмите кнопку ниже. Сделали вместо этого новый ключ — вставьте его в поле выше.
       </div>
       <button className="wbi-bigcheck" style={{ marginTop: 12 }} onClick={onRetry} disabled={!canRetry}>
         {KEY_RECHECK_LABEL}
@@ -174,7 +174,7 @@ export default function KeyCreate({ targets, nick, code, initialPlatform = "mobi
   // Выбор устройства общий с пошаговой инструкцией: ключ GUIDE_PLATFORM_KEY один.
   const choose = useCallback((p: GuidePlatform) => { setPlatform(p); rememberPlatform(p); }, []);
   const isMob = platform === "mobile";
-  const steps = keyCreateSteps("ты", platform);
+  const steps = keyCreateSteps("site", platform);
 
   /** Текущий шаг выпуска ключа. `KEY_STEPS` — сколько их всего. */
   const [kstep, setKstep] = useState(0);
@@ -330,13 +330,13 @@ export default function KeyCreate({ targets, nick, code, initialPlatform = "mobi
 
   return (
     <section className="wbi-keyzone">
-      <span className="k">{finished ? "✅ ГЕЙМПАСС ГОТОВ" : "🔑 СДЕЛАЕМ ЗА ТЕБЯ"}</span>
-      <h3>{finished ? "Сделали за тебя" : "Пришли ключ — остальное на нас"}</h3>
+      <span className="k">{finished ? "✅ ГЕЙМПАСС ГОТОВ" : "🔑 СДЕЛАЕМ ЗА ВАС"}</span>
+      <h3>{finished ? "Сделали за вас" : "Пришлите ключ — остальное на нас"}</h3>
       {!settled && kstep === 0 && !atField && (
       <p>
         Мы подготовили форму, где всё нужное уже отмечено: останется вписать имя и нажать кнопку. Это
         минута, прямо с телефона.{" "}
-        {gamesVisibility === "none" ? "Игры у тебя пока нет — её мы тоже создадим сами." : "Игру мы найдём сами, а не найдём — создадим."}
+        {gamesVisibility === "none" ? "Игры у вас пока нет — её мы тоже создадим сами." : "Игру мы найдём сами, а не найдём — создадим."}
       </p>
       )}
 
@@ -344,7 +344,7 @@ export default function KeyCreate({ targets, nick, code, initialPlatform = "mobi
       <div className="wbi-keysteps">
         <div className="wbi-helper-in">
           <ol className="wbi-ol">
-            {keyLinkSteps("ты").map((step) => <li key={step}><KeyLine line={step} /></li>)}
+            {keyLinkSteps("site").map((step) => <li key={step}><KeyLine line={step} /></li>)}
           </ol>
           <div className="wbi-stepnav">
             {/* Форма откроется рядом, а здесь человека уже ждёт поле для ключа. */}
@@ -356,16 +356,16 @@ export default function KeyCreate({ targets, nick, code, initialPlatform = "mobi
           <div className="wbi-ok">
             <b>{KEY_SAFE_TITLE}</b>
             <ul style={{ margin: "8px 0 0", paddingLeft: 20, display: "grid", gap: 6, listStyle: "disc" }}>
-              {keySafeLines("ты").map((line) => <li key={line}>{line}.</li>)}
+              {KEY_SAFE_LINES.map((line) => <li key={line}>{line}.</li>)}
             </ul>
           </div>
-          <p className="wbi-keyhint" style={{ marginTop: 14 }}><KeyLine line={keyAgreementsNote("ты")} /></p>
+          <p className="wbi-keyhint" style={{ marginTop: 14 }}><KeyLine line={KEY_AGREEMENTS_NOTE} /></p>
           <div className="wbi-stepnav">
             <button type="button" className="wbi-peek" onClick={() => setAtField(true)}>
               Ключ уже есть — сразу к полю
             </button>
             <button type="button" className="wbi-peek" onClick={() => setManual(true)}>
-              {`${keyManualNote("ты")} →`}
+              {`${KEY_MANUAL_NOTE} →`}
             </button>
           </div>
         </div>
@@ -377,11 +377,11 @@ export default function KeyCreate({ targets, nick, code, initialPlatform = "mobi
         <div className="wbi-helper-in">
           {kstep === 0 && (
           <div className="wbi-devbar">
-            <div className="wbi-seg" role="group" aria-label="Устройство, с которого делаешь ключ">
+            <div className="wbi-seg" role="group" aria-label="Устройство, с которого делаете ключ">
               <button type="button" aria-pressed={isMob} onClick={() => choose("mobile")}>📱 Телефон</button>
               <button type="button" aria-pressed={!isMob} onClick={() => choose("pc")}>💻 Компьютер</button>
             </div>
-            <span className="wbi-devhint">Кадры под твоё устройство. Не то — переключи.</span>
+            <span className="wbi-devhint">Кадры под ваше устройство. Не то — переключите.</span>
           </div>
           )}
 
@@ -406,7 +406,7 @@ export default function KeyCreate({ targets, nick, code, initialPlatform = "mobi
                 <span className="wbi-anno">
                   <img src="/guide/wb-key-m-app-home.jpg" alt="Главный экран приложения Roblox: три полоски слева вверху" loading="lazy" decoding="async" />
                   <span className="wbi-box g spot" style={{ left: "2.6%", top: "11%", width: "10%", height: "34%" }} />
-                  <span className="wbi-tip g" style={{ left: "24%", top: "28%" }}>← НАЖМИ</span>
+                  <span className="wbi-tip g" style={{ left: "24%", top: "28%" }}>← НАЖМИТЕ</span>
                 </span>
                 <figcaption>Три полоски <b>☰</b> — слева вверху, перед надписью ROBLOX.</figcaption>
               </figure>
@@ -421,7 +421,7 @@ export default function KeyCreate({ targets, nick, code, initialPlatform = "mobi
                   {isMob ? (
                     <>
                       <span className="wbi-box g spot" style={{ left: "4%", top: "54.3%", width: "25.6%", height: "10.2%" }} />
-                      <span className="wbi-tip g" style={{ left: "41%", top: "59.4%" }}>← НАЖМИ</span>
+                      <span className="wbi-tip g" style={{ left: "41%", top: "59.4%" }}>← НАЖМИТЕ</span>
                     </>
                   ) : <span className="wbi-box g" style={{ left: "29.3%", top: "3.5%", width: "5.5%", height: "8.5%" }} />}
                 </span>
@@ -431,7 +431,7 @@ export default function KeyCreate({ targets, nick, code, initialPlatform = "mobi
                     : <>Дальше всё происходит в Creator Hub.</>}
                 </figcaption>
               </figure>
-              <p className="wbi-keyhint"><KeyLine line={keyAgreementsNote("ты")} /></p>
+              <p className="wbi-keyhint"><KeyLine line={KEY_AGREEMENTS_NOTE} /></p>
             </>
             )}
 
@@ -460,7 +460,7 @@ export default function KeyCreate({ targets, nick, code, initialPlatform = "mobi
                     <>
                       <span className="wbi-box g nodot" style={{ left: "2%", top: "32.5%", width: "95.5%", height: "17%" }} />
                       <span className="wbi-box g spot" style={{ left: "2.2%", top: "73%", width: "38.5%", height: "25.5%" }} />
-                      <span className="wbi-tip g" style={{ left: "62%", top: "59%" }}>↑ НАПИШИ API</span>
+                      <span className="wbi-tip g" style={{ left: "62%", top: "59%" }}>↑ НАПИШИТЕ API</span>
                       <span className="wbi-tip g" style={{ left: "62%", top: "86%" }}>← ЭТОТ ПУНКТ</span>
                     </>
                   ) : <span className="wbi-box g" style={{ left: "6.2%", top: "22.5%", width: "26%", height: "9.5%" }} />}
@@ -477,7 +477,7 @@ export default function KeyCreate({ targets, nick, code, initialPlatform = "mobi
                     ? <span className="wbi-box g" style={{ left: "27.5%", top: "87.5%", width: "41%", height: "5.5%" }} />
                     : <span className="wbi-box g" style={{ left: "50.7%", top: "63.6%", width: "10.8%", height: "4.3%" }} />}
                 </span>
-                <figcaption>Ключей у тебя пока нет — так и должно быть.</figcaption>
+                <figcaption>Ключей у вас пока нет — так и должно быть.</figcaption>
               </figure>
               {isMob && (
                 <figure className="wbi-figure">
@@ -490,8 +490,8 @@ export default function KeyCreate({ targets, nick, code, initialPlatform = "mobi
                 </figure>
               )}
               <p className="wbi-keyhint">
-                Roblox пишет <b>inappropriate content</b>? Его фильтр не пропустил имя — сотри имя и описание,
-                впиши <span className="wbi-pill">1</span> и сохрани ещё раз.
+                Roblox пишет <b>inappropriate content</b>? Его фильтр не пропустил имя — сотрите имя и описание,
+                впишите <span className="wbi-pill">1</span> и сохраните ещё раз.
               </p>
             </>
             )}
@@ -504,7 +504,7 @@ export default function KeyCreate({ targets, nick, code, initialPlatform = "mobi
                 <span className="wbi-anno">
                   <img src="/guide/wb-key-m-app-select.jpg" alt="Раздел Access Permissions: поле Select API System" loading="lazy" decoding="async" />
                   <span className="wbi-box g spot nodot" style={{ left: "10.8%", top: "22.5%", width: "72.4%", height: "21.5%" }} />
-                  <span className="wbi-tip g" style={{ left: "38%", top: "53%" }}>↑ НАПИШИ PASS</span>
+                  <span className="wbi-tip g" style={{ left: "38%", top: "53%" }}>↑ НАПИШИТЕ PASS</span>
                 </span>
                 <figcaption>Поле — во 2-м разделе, <b>Access Permissions</b>, сразу под именем ключа.</figcaption>
               </figure>
@@ -541,7 +541,7 @@ export default function KeyCreate({ targets, nick, code, initialPlatform = "mobi
                 </span>
                 <figcaption>
                   <b>Должна появиться плашка {GAMEPASS_WRITE}.</b> Рядом стоит и read — не страшно. Рамка пустая —
-                  право не добавилось, нажми на неё ещё раз. Серый ползунок не трогай.
+                  право не добавилось, нажмите на неё ещё раз. Серый ползунок не трогайте.
                 </figcaption>
               </figure>
             </>
@@ -555,7 +555,7 @@ export default function KeyCreate({ targets, nick, code, initialPlatform = "mobi
               <UniverseFrame />
               <RightsFrame />
               <p className="wbi-keyhint">
-                Это право нужно, чтобы мы сами создали игру, если у тебя её нет или её не видно.
+                Это право нужно, чтобы мы сами создали игру, если у вас её нет или её не видно.
               </p>
             </>
             )}
@@ -569,10 +569,10 @@ export default function KeyCreate({ targets, nick, code, initialPlatform = "mobi
                   <span className="wbi-anno">
                     <img src="/guide/wb-key-m-app-save.jpg" alt="Низ формы ключа: синяя кнопка Save & Generate Key" loading="lazy" decoding="async" />
                     <span className="wbi-box g spot" style={{ left: "6.9%", top: "86.2%", width: "46.8%", height: "11%" }} />
-                    <span className="wbi-tip g" style={{ left: "68%", top: "91.7%" }}>← НАЖМИ</span>
+                    <span className="wbi-tip g" style={{ left: "68%", top: "91.7%" }}>← НАЖМИТЕ</span>
                   </span>
                   <figcaption>
-                    Синяя кнопка — в самом низу формы, под разделом <b>Security</b> (его не трогай). У тебя на ней
+                    Синяя кнопка — в самом низу формы, под разделом <b>Security</b> (его не трогайте). У вас на ней
                     может быть написано просто <b>Create</b>.
                   </figcaption>
                 </figure>
@@ -609,7 +609,7 @@ export default function KeyCreate({ targets, nick, code, initialPlatform = "mobi
                     : <span className="wbi-box g" style={{ left: "79%", top: "11.8%", width: "17%", height: "11%" }} />}
                 </span>
                 <figcaption>
-                  Жми <b>Copy Key To Clipboard</b> и возвращайся сюда. Не нажимай синюю кнопку
+                  Жмите <b>Copy Key To Clipboard</b> и возвращайтесь сюда. Не нажимайте синюю кнопку
                   второй раз — она выпускает новый ключ, и уже скопированный перестаёт работать.
                 </figcaption>
               </figure>
@@ -642,20 +642,20 @@ export default function KeyCreate({ targets, nick, code, initialPlatform = "mobi
       {/* ── Поле ключа ───────────────────────────────────────────────── */}
       {!settled && atField && (
       <div className="wbi-keyfield">
-        <label htmlFor="rb-apikey">Вставь ключ сюда</label>
+        <label htmlFor="rb-apikey">Вставьте ключ сюда</label>
         <p className="wbi-keyhint">
           {/* Состав набора не расписываем (владелец 14.12.2026): по ключу 800 R$ —
               это пассы на 500 и 300, человеку важна только сумма. */}
           Создадим {prices.length > 1 ? "геймпассы" : "геймпасс"} на <b>{targets.reduce((sum, t) => sum + t.amount, 0).toLocaleString("ru-RU")} R$</b> сами и сразу
           поставим {prices.length > 1 ? "их" : "его"} в продажу. Ключ хранится у нас
-          зашифрованным — чтобы поправить геймпасс без тебя и сделать всё сразу в следующий раз.
+          зашифрованным — чтобы поправить геймпасс без вас и сделать всё сразу в следующий раз.
           Доступа к аккаунту он не даёт.
         </p>
         {!manual && !apiKey.trim() ? (
           <>
             {/* Форма открыта в соседней вкладке: что в ней нажать, видно и здесь. */}
             <ol className="wbi-ol">
-              {keyLinkSteps("ты").slice(1).map((step) => <li key={step}><KeyLine line={step} /></li>)}
+              {keyLinkSteps("site").slice(1).map((step) => <li key={step}><KeyLine line={step} /></li>)}
             </ol>
             <p className="wbi-keyhint">
               <a href={KEY_FORM_URL} target="_blank" rel="noopener noreferrer" onClick={noteForm} style={{ color: "#c9bbff", textDecoration: "underline" }}>🔑 Открыть форму ещё раз</a>
@@ -712,7 +712,7 @@ export default function KeyCreate({ targets, nick, code, initialPlatform = "mobi
         <div className="wbi-ok">
           <b>Готово — {created.length > 1 ? "пассы созданы" : "пасс создан"}.</b>{" "}
           {keyCreateSuccessText(created.map((c) => c.priceInRobux), nick)} Ничего больше делать не нужно —
-          подтверди заказ выше.
+          подтвердите заказ выше.
         </div>
       )}
       {phase === "done" && verdict && (
@@ -740,7 +740,7 @@ export default function KeyCreate({ targets, nick, code, initialPlatform = "mobi
           )}
           {verdict.needsGameLink && apiKey.trim() && (
             <div className="wbi-keyfield" style={{ marginTop: 12 }}>
-              <label htmlFor="rb-gameref">{error === "games_hidden" ? "Или проще — вставь ссылку на свою игру" : showsPlaceHelp(error) ? "Игра всё-таки есть? Вставь ссылку на неё" : "Ссылка на твою игру"}</label>
+              <label htmlFor="rb-gameref">{error === "games_hidden" ? "Или проще — вставьте ссылку на свою игру" : showsPlaceHelp(error) ? "Игра всё-таки есть? Вставьте ссылку на неё" : "Ссылка на вашу игру"}</label>
               <input
                 id="rb-gameref"
                 className="wbi-sinput"

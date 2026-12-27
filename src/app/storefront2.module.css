@@ -275,3 +275,58 @@
 .buyCode, .bottomPrimary { transition:transform .12s ease, box-shadow .12s ease; }
 .buyCode:active { transform:translate(3px,3px); box-shadow:1px 1px 0 #251b3f; }
 @media (prefers-reduced-motion: reduce) { .buyCode, .bottomPrimary { transition:none; } .buyCode:active { transform:none; } }
+
+/* 📱 Телефон (27.12.2026): номинал, цена и кнопка — на первом экране, повторы ниже убраны.
+   Было одиннадцать экранов, каталог начинался на третьем. */
+.garlandRow { position:relative; z-index:1; }
+.picks { display:none; }
+@media (max-width: 640px) {
+  .wideOnly,.heroActions,.eyebrow,.bottomCta,.giftTwice,.giftCards,.wbNotice:not([data-order]),.tiers i,.pulseFoot,.pulseList li:nth-child(n+3) { display:none; }
+  /* Блоки первого экрана — одной колонкой: сначала покупка, потом код с Wildberries, потом остальное. */
+  .hero { display:flex; flex-direction:column; align-items:stretch; gap:0; padding-top:18px; }
+  .heroNY { margin-top:12px; padding:8px 16px 20px; }
+  .heroCopy,.heroSide { display:contents; }
+  .heroCopy > *,.heroSide > * { position:relative; z-index:1; order:3; }
+  .heroCopy .title,.heroCopy .lead,.heroCopy .picks { order:1; }
+  .heroSide .wbCard { order:2; }
+  .title { margin:10px 0; font-size:clamp(28px,8.4vw,38px); line-height:1.02; }
+  .lead { font-size:16px; line-height:1.45; }
+  .picks { display:grid; gap:12px; margin-top:16px; }
+  .pickRow { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
+  .pickRow button { min-height:64px; padding:8px 4px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; border:2px solid var(--rb-border); border-radius:14px; background:var(--rb-surface); color:var(--rb-text); font:inherit; cursor:pointer; }
+  .pickRow button b { font-family:var(--font-display),var(--font-geist-sans),sans-serif; font-size:21px; line-height:1.1; letter-spacing:-.04em; }
+  .pickRow button span { color:var(--rb-muted); font-size:14px; font-weight:700; }
+  .pickRow button[aria-pressed="true"] { border-color:#45d6aa; background:#251b3f; color:#fff; }
+  .pickRow button[aria-pressed="true"] span { color:#8cf0d0; }
+  .pickRow button:focus-visible,.pickAlt:focus-visible { outline:3px solid #45d6aa; outline-offset:2px; }
+  .heroNY .pickRow button { border-color:rgba(255,255,255,.28); background:rgba(255,255,255,.08); color:#f4f0ff; }
+  .heroNY .pickRow button span { color:#cdd6f0; }
+  .heroNY .pickRow button[aria-pressed="true"] { border-color:#ffd36b; background:rgba(255,211,107,.18); }
+  .heroNY .pickRow button[aria-pressed="true"] span { color:#ffd36b; }
+  .pickPair { display:grid; grid-template-columns:1.25fr 1fr; gap:10px; }
+  .pickPair .buyCode,.pickPair .viaPass { min-height:62px; padding:8px 6px; }
+  .pickActions { display:grid; gap:4px; }
+  .pickAlt { min-height:44px; display:grid; place-items:center; color:var(--rb-accent); font-size:15px; font-weight:800; text-align:center; text-decoration:underline; text-underline-offset:3px; }
+  .wbCard { margin-top:16px; padding:12px 14px; flex-direction:row; align-items:center; }
+  .wbCard small { display:none; }
+  .proof { margin-top:14px; }
+  .community { margin-top:12px; flex-wrap:nowrap; }
+  .tgCard { flex:1; padding:5px 12px 5px 6px; }
+  .tgText small { display:none; }
+  .tgGo { margin-left:auto; }
+  .vkLink { font-size:0; padding:0 9px; }
+  .heroSide > :first-child:not(.pulseCard):not(.wbCard) { max-width:280px; margin-top:10px; }
+  .pulseCard { margin-top:14px; }
+  .trust { padding-bottom:18px; }
+  .buy { padding-bottom:36px; }
+  .compare,.reviews { padding:8px 0 36px; gap:16px; }
+  .compareGrid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+  .compareCard { padding:18px 12px 12px; gap:12px; }
+  .compareMain { box-shadow:4px 4px 0 #45d6aa; }
+  .recommend { left:10px; }
+  .compareCard dt,.compareMain dt { font-size:13px; }
+  .compareCard dd { font-size:14.5px; line-height:1.35; }
+  .compareCta,.compareAlt { min-height:46px; }
+  .giftPromo,.invite { margin-bottom:36px; }
+  .invite { gap:18px; }
+}

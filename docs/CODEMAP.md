@@ -34,7 +34,7 @@
 | ВК-бот | `bots/vk/handlers.ts` (~5,3 тыс.), своя память шагов (шаг ключа и просьба — с копией в базе, как в TG); лимиты клавиатуры 40 символов / 10 кнопок / 6 рядов | A D E |
 | Поддержка PA и ИИ | `bots/tg/pa-*.ts`, `bots/shared/pa-ai-support.ts`, `support-workflow.ts` — пересказывают путь словами; клиент GramJS аккаунта PA — только с `gramjs-entity-cache.ts` (кэш сущностей без утечки, OOM раз в ~38 ч до 13.12) | A E |
 | Витрина, касса, ЛК | `src/app/checkout`, `src/app/dashboard`, прямые заказы, коды | D E |
-| Главная витрины | `src/app/page.tsx`, `storefront*.module.css`, `src/components/{codes-store,calculator,corridor-notice}.tsx`, `codes-store.module.css`. Фон — `src/lib/new-year.ts`, `src/components/motion/vault.tsx`, `public/brand/vault-v3.{mp4,webp}` | D E |
+| Главная витрины | `src/app/page.tsx`, `storefront*.module.css`, `src/components/{hero-picks,codes-store,calculator,corridor-notice}.tsx` (первый экран телефона и форма связаны событием `PICK_CODE`), `codes-store.module.css`. Фон — `src/lib/new-year.ts`, `src/components/new-year.tsx`, `src/components/motion/vault.tsx`, `public/brand/vault-v3.{mp4,webp}` | D E |
 | Аналитика витрины | `src/lib/telemetry-route.ts` маскирует пути в `site-observability.tsx`, `site-track.ts`, `client-observability.ts` и `site-visits.ts`. Отдельно проверить `src/app/api/observability/csp-report/route.ts` | D |
 
 ### 2. Ядро — правила бизнеса
@@ -90,7 +90,7 @@
 | | Понятие | Где живёт сейчас | Проверь ещё | Цель — один дом |
 |---|---|---|---|---|
 | **A** | Путь клиента: шаги, тексты, кнопки | инструкция, TG, ВК, чат WB, ИИ. Сценарии ботов — `bots/shared/flows/*` (с 14.12): чужой код, ключ вне шага и без заказа, «игры нет», разбор аккаунта → план, пасс с сайта, приём пасса, код доставки WB, ввод ника, шаг ключа (присланный и сохранённый ключ, смена владельца), сверка шага с базой (15.12); экран — `FlowScreen`, пузырь «Ищу…» — `FlowBubble` (`flows/screen.ts`), TG рисует HTML и кнопки, ВК — тот же текст без тегов | все пять каналов; лимиты: кнопка ВК ≤ 40, сообщение WB ≤ 1000, HTML Telegram без голых `< >` | новые шаги — сразу в `flows/*`; путь ник → ключ → пасс в ботах сведён, остались меню, прямой заказ, поддержка (25 пар, `scripts/bot-copy-pairs.py`) |
-| **A** | Вид сообщений клиенту | экран — текст, раскрывающиеся подробности, картинка, кнопки: `bots/shared/screen-look.ts`, `flows/screen.ts`; картинки — `screen-pictures.ts` (рисует `scripts/render-brand-cards.mjs`); слова — `flows/*`: `welcome`, `order-start`, `gamepass-answers`, `pending`, `faq`, `direct-order`, `direct-pay`, `review`, `reminders`, `replies`, статус — `order-status-screen.ts`, уведомления — `client-notices.ts`; отправка вне разговора — `client-screen.ts` (Telegram, не дошло — ВК) | TG рисует `bots/tg/screen.ts`, ВК — `bots/vk/handlers.ts`, с сайта — `src/lib/twa-notify.ts`; новый экран — сразу в каталог `bots/shared/testing/client-screens.ts` ([решение](decisions/2026-12-27-client-messages.md)) | ✓ слова одни |
+| **A** | Вид сообщений клиенту | экран — текст, раскрывающиеся подробности, картинка, кнопки: `bots/shared/screen-look.ts`, `flows/screen.ts`; картинки — `screen-pictures.ts` (рисует `scripts/render-brand-cards.mjs`); слова — `flows/*`: `welcome`, `subscribe`, `site-login`, `second-account`, `order-start`, `key-answers`, `gamepass-answers`, `pending`, `faq`, `support`, `direct-order`, `direct-pay`, `review`, `reminders`, `replies`, статус — `order-status-screen.ts`, уведомления — `client-notices.ts`; отправка вне разговора — `client-screen.ts` (Telegram, не дошло — ВК) | TG рисует `bots/tg/screen.ts`, ВК — `bots/vk/handlers.ts`, с сайта — `src/lib/twa-notify.ts`; новый экран — сразу в каталог `bots/shared/testing/client-screens.ts` ([решение](decisions/2026-12-27-client-messages.md)) | ✓ слова одни |
 | **A** | Права ключа, шаги «как сделать» и «как поправить» | права — `key-scopes.ts` (`GAMEPASS_WRITE`, `UNIVERSE_WRITE`), слова и ссылка на форму (`KEY_FORM_URL`) — `key-steps.ts`; копии ловит тест `key-scopes-source` | сайт, ЛК, оба бота, чат WB, @RobloxBank_PA, база ИИ; схема прав — `scripts/render-key-rights.mjs` (сайт и альбом ботов) | ✓ источник один |
 | **B** | Карточка заказа в TWA и на сайте | 9 пар: BuyerJourney ↔ buyer-journey-panel, GamepassTools ↔ gamepass-tools, OrderSheet ↔ order-editor, NickGamepasses ↔ order-detail-tools, FirstInLineBlock ↔ first-in-line-panel, HomeV3Twa ↔ home-v3, RbxrubyTwa ↔ rbxruby-panel, Dashboard ↔ overview-screen, WbDeliveryScreen ↔ wb-delivery-client | парный компонент | логика в `src/lib/*-view.ts` |
 | **B** | Карточка «ждёт выкупа» в беседе | `bots/shared/admin-order-card.ts` (текст), `bots/shared/order-card-live.ts` (отправка и правка вслед за статусом); `src/lib/admin-card.ts` — вход для сайта | новый статус или причина заказа — `cardNow()` | ✓ |
@@ -140,8 +140,8 @@
 - Игру, созданную ключом, ищем в `RobloxCreatedUniverse` до создания новой (24 ч) — иначе вторая игра на аккаунте клиента.
 - Все уведы админам — через `sendAdminNotice` (`formatAdminNotice` + `orderRef`); кому можно слать мимо — список в
   тесте `admin-notice-style`. Имя и текст клиента — только через `escapeHtml` (тест `notice-html`).
-- Боты говорят с клиентом на «вы», сайт — на «ты» (сторож `formal-address.test.ts`). Одному тексту на оба места
-  обращение не нужно.
+- С клиентом все на «вы»: боты и сайт (сторож `formal-address.test.ts`). «Ты» — только там, где пишет друг: открытка
+  и приглашение.
 - `NEXT_PUBLIC_*` вшиваются при сборке; env — в Coolify до пуша (`docs/ops/deploy.md`).
 - `prisma/migrations/*` применённых миграций не править — сломается сверка миграций.
 

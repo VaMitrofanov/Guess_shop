@@ -195,7 +195,7 @@ export default function AfterPayment(props: {
       <section className={styles.invite} aria-labelledby="invite-title">
         {extras.isCreator ? (
           <>
-            <h2 id="invite-title">{next ? `Позови ${next.remaining} ${friends(next.remaining)} — скидка станет ${next.percent}%` : "У вас максимальная скидка — 5%"}</h2>
+            <h2 id="invite-title">{next ? `Позовите ${next.remaining} ${friends(next.remaining)} — скидка станет ${next.percent}%` : "У вас максимальная скидка — 5%"}</h2>
             <p>Друг регистрируется по ссылке и покупает код — он засчитан. Скидка остаётся навсегда.</p>
             <div className={styles.bar} aria-hidden="true"><i style={{ width: `${progress}%` }} /></div>
             <span className={styles.barNote}>Сейчас: {extras.discountPercent}% · засчитано {extras.invitedCount}{next ? ` из ${next.invited}` : ""}</span>
@@ -239,7 +239,7 @@ export default function AfterPayment(props: {
         </section>
       )}
 
-      <Link className={styles.giftLink} href="/#gift"><Gift size={17} /> Подари другу код открыткой →</Link>
+      <Link className={styles.giftLink} href="/#gift"><Gift size={17} /> Подарите другу код открыткой →</Link>
     </div>
   );
 }

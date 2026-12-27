@@ -19,7 +19,6 @@ const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), "
 const CORRIDOR = [
   "src/app/guide/GamepassCheck.tsx",
   "src/app/guide/GuideClient.tsx",
-  "src/app/guide/WBInstructionV2.tsx",
 ];
 
 describe("tgBotHref", () => {

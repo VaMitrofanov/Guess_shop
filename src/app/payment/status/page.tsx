@@ -139,15 +139,15 @@ function StatusContent() {
     }
   }, [recordChannelIntent]);
   const presentation = useMemo(() => {
-    if (failed) return { kicker: "Нужен твой шаг", title: "Оплата не завершена", text: "Деньги не были подтверждены банком. Можно повторить оплату или написать поддержке.", tone: "danger" as const };
+    if (failed) return { kicker: "Нужен ваш шаг", title: "Оплата не завершена", text: "Деньги не были подтверждены банком. Можно повторить оплату или написать поддержке.", tone: "danger" as const };
     if (phase === 3) return { kicker: "Заказ выполнен", title: "Robux отправлены", text: "Выкуп завершён. Зачисление через геймпасс ещё может отображаться в Roblox как Pending.", tone: "success" as const };
     if (phase === 2) return { kicker: "Заказ в работе", title: "Выкупаем геймпасс", text: "Оплата подтверждена, заказ уже у команды исполнения. Обновлять страницу вручную не нужно.", tone: "progress" as const };
     if (phase === 1) return { kicker: "Оплата подтверждена", title: "Заказ принят", text: "Мы поставили покупку в очередь на выкуп и покажем каждый следующий статус здесь и в кабинете.", tone: "success" as const };
-    return { kicker: "Проверяем банк", title: "Ожидаем подтверждение", text: "Если платёжная форма ещё открыта — заверши оплату. Обычно статус обновляется в течение минуты.", tone: "waiting" as const };
+    return { kicker: "Проверяем банк", title: "Ожидаем подтверждение", text: "Если платёжная форма ещё открыта — завершите оплату. Обычно статус обновляется в течение минуты.", tone: "waiting" as const };
   }, [failed, phase]);
 
   if (!orderId) {
-    return <main className={styles.page}><Navbar /><section className={styles.missing}><CircleAlert /><h1>Ссылка на заказ неполная</h1><p>Открой заказ из личного кабинета или проверь ссылку из банка.</p><Link href="/dashboard">В личный кабинет</Link></section></main>;
+    return <main className={styles.page}><Navbar /><section className={styles.missing}><CircleAlert /><h1>Ссылка на заказ неполная</h1><p>Откройте заказ из личного кабинета или проверьте ссылку из банка.</p><Link href="/dashboard">В личный кабинет</Link></section></main>;
   }
 
   const steps = [
@@ -170,12 +170,12 @@ function StatusContent() {
           </div>
           {snapshot && <dl className={styles.orderSummary}>
             <div><dt>Заказ</dt><dd>{snapshot.orderId}</dd></div>
-            <div><dt>Получишь</dt><dd>{snapshot.amountRobux.toLocaleString("ru-RU")} R$</dd></div>
+            <div><dt>Получите</dt><dd>{snapshot.amountRobux.toLocaleString("ru-RU")} R$</dd></div>
             <div><dt>{phase > 0 ? "Оплачено" : "К оплате"}</dt><dd>{formatMoney(snapshot.amountKopecks)}</dd></div>
           </dl>}
         </header>
 
-        {loadError && <div className={styles.networkNotice} role="alert"><CircleAlert size={19} /><span><strong>{loadError === "not-found" ? "Заказ недоступен по этой ссылке" : "Не удалось обновить статус"}</strong><small>{loadError === "not-found" ? "Войди в аккаунт владельца или открой полную секретную ссылку после оплаты." : "Проверь интернет. Последние загруженные данные остались на экране."}</small></span>{loadError === "network" && <button type="button" onClick={() => { setLoading(true); setRefreshNonce((value) => value + 1); }}><RotateCcw size={16} /> Повторить</button>}</div>}
+        {loadError && <div className={styles.networkNotice} role="alert"><CircleAlert size={19} /><span><strong>{loadError === "not-found" ? "Заказ недоступен по этой ссылке" : "Не удалось обновить статус"}</strong><small>{loadError === "not-found" ? "Войдите в аккаунт владельца или откройте полную секретную ссылку после оплаты." : "Проверьте интернет. Последние загруженные данные остались на экране."}</small></span>{loadError === "network" && <button type="button" onClick={() => { setLoading(true); setRefreshNonce((value) => value + 1); }}><RotateCcw size={16} /> Повторить</button>}</div>}
 
         {snapshot?.paymentUrl && phase === 0 && !failed && (
           <section className={styles.checkoutAction} aria-label="Оплата заказа">
@@ -211,15 +211,15 @@ function StatusContent() {
             <div className={styles.channelHeading}>
               <span className={styles.channelHeadingIcon}><BellRing /></span>
               <div>
-                <span>Оставайся на связи</span>
-                <h2 id="post-purchase-channels">Получай статусы там, где удобно</h2>
-                <p>Подключи Telegram для персональных уведомлений или подпишись на наши площадки — там новости, розыгрыши и предложения для постоянных клиентов.</p>
+                <span>Оставайтесь на связи</span>
+                <h2 id="post-purchase-channels">Получайте статусы там, где удобно</h2>
+                <p>Подключите Telegram для персональных уведомлений или подпишитесь на наши площадки — там новости, розыгрыши и предложения для постоянных клиентов.</p>
               </div>
             </div>
             <div className={styles.channelGrid}>
               <article className={`${styles.channelCard} ${styles.telegramCard}`}>
                 <span className={styles.channelLogo}><Send /></span>
-                <div><strong>Telegram</strong><p>Свяжем бот с твоим кабинетом и будем присылать изменения по заказам.</p></div>
+                <div><strong>Telegram</strong><p>Свяжем бот с вашим кабинетом и будем присылать изменения по заказам.</p></div>
                 <button type="button" disabled={channelBusy} onClick={() => void connectTelegram()}>
                   {channelBusy ? <Loader2 className={styles.spin} /> : <BellRing />} {channelBusy ? "Открываем…" : "Подключить уведомления"}
                 </button>
@@ -229,7 +229,7 @@ function StatusContent() {
               </article>
               <article className={`${styles.channelCard} ${styles.vkCard}`}>
                 <span className={styles.channelLogo}><MessageCircle /></span>
-                <div><strong>ВКонтакте</strong><p>Подпишись на сообщество, чтобы не пропускать розыгрыши, новости и новые предложения.</p></div>
+                <div><strong>ВКонтакте</strong><p>Подпишитесь на сообщество, чтобы не пропускать розыгрыши, новости и новые предложения.</p></div>
                 <a className={styles.channelPrimaryLink} href="https://vk.ru/bankroblox" target="_blank" rel="noopener noreferrer" onClick={() => void recordChannelIntent("VK_COMMUNITY")}>
                   <Gift /> Подписаться ВКонтакте
                 </a>
@@ -238,7 +238,7 @@ function StatusContent() {
                 </a>
               </article>
             </div>
-            {channelError && <p className={styles.channelError} role="alert">{channelError} Открой личный кабинет или подпишись на канал по ссылке ниже.</p>}
+            {channelError && <p className={styles.channelError} role="alert">{channelError} Откройте личный кабинет или подпишитесь на канал по ссылке ниже.</p>}
             <p className={styles.channelConsent}>Подписка добровольна и не влияет на оплату, очередь или выдачу заказа. Отписаться можно в любой момент.</p>
           </section>
         )}

@@ -61,7 +61,7 @@ export default function ActiveOrderBar({ enabled }: { enabled: boolean }) {
     <div
       className="border-t border-[var(--rb-border)] bg-[var(--rb-accent-soft)] text-[var(--rb-text)]"
       role="status"
-      aria-label="Твой заказ"
+      aria-label="Ваш заказ"
     >
       <div className="mx-auto flex max-w-[1280px] flex-wrap items-center gap-x-3 gap-y-1 px-5 py-2 md:px-7">
         <Icon size={15} className="shrink-0 text-[var(--rb-accent)]" aria-hidden="true" />

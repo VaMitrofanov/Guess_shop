@@ -443,6 +443,8 @@ export const GUIDE_CSS = `
  .wbi-v3 .wbi-card{padding:68px 18px 22px;border-radius:20px}.wbi-v3 .wbi-card:hover{transform:none}
  .wbi-v3 .wbi-ttl{font-size:24px}.wbi-v3 .wbi-t{font-size:16px}
  .wbi-v3 .wbi-cta{padding:30px 20px;box-shadow:6px 6px 0 #7556e8}
+ /* 📱 Проверка аккаунта: поле ника — на первом экране. */
+ .wbi-v3 .wbi-checkhero{padding-top:22px}.wbi-v3 .wbi-checkhero .wbi-h1{font-size:clamp(28px,8.4vw,38px);line-height:1.04}.wbi-v3 .wbi-checkhero .wbi-lead{margin-top:12px;line-height:1.5}
 }
 /* 480px-правила легаси-таймлайна удалены вместе с легаси-скином: .wbi-v3
    теперь на всех режимах, дот и карточка позиционируются блоком 680px. */

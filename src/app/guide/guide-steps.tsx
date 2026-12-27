@@ -129,7 +129,7 @@ function PriceCard({ target, badge, tone }: { target: CreateTarget; badge?: stri
   return (
     <div className={`wbi-calc${tone === "b" ? " wbi-calc-b" : ""}`}>
       {badge && <div className="wbi-calc-badge">{badge}</div>}
-      <div className="wbi-lbl">ЦЕНА ПАССА — ВСТАВЬ ЕЁ В ROBLOX</div>
+      <div className="wbi-lbl">ЦЕНА ПАССА — ВСТАВЬТЕ ЕЁ В ROBLOX</div>
       <div className="wbi-v wbi-copy" onClick={copy} role="button" tabIndex={0}
         onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") copy(); }}>
         <span>{target.price}</span><span className="wbi-ci">{copied ? "✓" : "📋"}</span>
@@ -137,7 +137,7 @@ function PriceCard({ target, badge, tone }: { target: CreateTarget; badge?: stri
       <div className="wbi-copyhint">
         {copied
           ? `✓ Скопировано: ${target.price}`
-          : `Нажми → скопируется. С этой цены на руки придёт ${target.amount.toLocaleString("ru-RU")} R$`}
+          : `Нажмите → скопируется. С этой цены на руки придёт ${target.amount.toLocaleString("ru-RU")} R$`}
       </div>
     </div>
   );
@@ -147,11 +147,11 @@ function PriceCard({ target, badge, tone }: { target: CreateTarget; badge?: stri
 function PlatformSwitch({ value, onChange }: { value: GuidePlatform; onChange: (p: GuidePlatform) => void }) {
   return (
     <div className="wbi-devbar wbi-reveal">
-      <div className="wbi-seg" role="group" aria-label="Устройство, с которого создаёшь геймпасс">
+      <div className="wbi-seg" role="group" aria-label="Устройство, с которого создаёте геймпасс">
         <button type="button" aria-pressed={value === "mobile"} onClick={() => onChange("mobile")}>📱 Телефон</button>
         <button type="button" aria-pressed={value === "pc"} onClick={() => onChange("pc")}>💻 Компьютер</button>
       </div>
-      <span className="wbi-devhint">Показываем кадры под твоё устройство. Не то — переключи.</span>
+      <span className="wbi-devhint">Показываем кадры под ваше устройство. Не то — переключите.</span>
     </div>
   );
 }
@@ -164,22 +164,22 @@ function PlatformSwitch({ value, onChange }: { value: GuidePlatform; onChange: (
 function LongWayFallback() {
   return (
     <details className="wbi-helper wbi-longway">
-      <summary>Не нашёл «Create Pass» в поиске? Длинный путь</summary>
+      <summary>Не нашли «Create Pass» в поиске? Длинный путь</summary>
       <div className="wbi-helper-in">
         <p>Так было раньше и так работает всегда — просто дольше:</p>
         <ol className="wbi-ol">
-          <li>Открой раздел <b>Creations</b> — там твоя игра, названа по твоему нику.</li>
-          <li>Нажми на карточку игры, чтобы открыть её.</li>
-          <li>Слева вверху <b>☰</b> → пролистай до <span className="wbi-pill">Monetization</span> → <span className="wbi-pill">Passes</span>.</li>
-          <li>На странице Passes нажми синюю <b>Create Pass</b>.</li>
+          <li>Откройте раздел <b>Creations</b> — там ваша игра, названа по вашему нику.</li>
+          <li>Нажмите на карточку игры, чтобы открыть её.</li>
+          <li>Слева вверху <b>☰</b> → пролистайте до <span className="wbi-pill">Monetization</span> → <span className="wbi-pill">Passes</span>.</li>
+          <li>На странице Passes нажмите синюю <b>Create Pass</b>.</li>
         </ol>
         <div className="wbi-thumbrow">
           <figure className="wbi-figure">
             <span className="wbi-anno">
-              <img src="/guide/wb-step2-place.png" alt="Creations: нажми на свою игру" loading="lazy" decoding="async" />
+              <img src="/guide/wb-step2-place.png" alt="Creations: нажмите на свою игру" loading="lazy" decoding="async" />
               <span className="wbi-box g" style={{ left: "9.5%", top: "20%", width: "76%", height: "50.5%" }} />
             </span>
-            <figcaption>Карточка твоей игры в <b>Creations</b>.</figcaption>
+            <figcaption>Карточка вашей игры в <b>Creations</b>.</figcaption>
           </figure>
           <figure className="wbi-figure">
             <span className="wbi-anno">
@@ -193,7 +193,7 @@ function LongWayFallback() {
           <LazyVideo src="/guide/wb-step3-passesnav.mp4" poster="/guide/wb-step3-passesnav-poster.jpg" alt="☰ → Monetization → Passes" />
           <figcaption>☰ → <b>Monetization</b> → <b>Passes</b> — как на видео.</figcaption>
         </figure>
-        <p>Дальше — тот же шаг 3: заполняешь форму и жмёшь <b>Create pass</b>.</p>
+        <p>Дальше — тот же шаг 3: заполняете форму и жмёте <b>Create pass</b>.</p>
       </div>
     </details>
   );
@@ -328,26 +328,26 @@ export default function GuideSteps({
       {/* ── 1. Вход в Creator Hub ─────────────────────────────────────── */}
       {show(0) && (<Step n="1">
         <div className="wbi-cols wbi-media wbi-intro-step">
-          <div><div className="wbi-ttl">Открой Creator Hub</div>
-            <p className="wbi-t">Это официальный раздел Roblox, где создаются геймпассы. Ты уже вошёл в свой аккаунт — логин вводить не придётся.</p>
+          <div><div className="wbi-ttl">Откройте Creator Hub</div>
+            <p className="wbi-t">Это официальный раздел Roblox, где создаются геймпассы. Вы уже вошли в свой аккаунт — логин вводить не придётся.</p>
             {isMob ? (
               <ol className="wbi-ol">
-                <li>Открой приложение <b>Roblox</b>.</li>
-                <li>Нажми <span className="wbi-pill">☰</span> слева вверху.</li>
-                <li>Пролистай меню в самый низ → <span className="wbi-pill">Create</span>.</li>
+                <li>Откройте приложение <b>Roblox</b>.</li>
+                <li>Нажмите <span className="wbi-pill">☰</span> слева вверху.</li>
+                <li>Пролистайте меню в самый низ → <span className="wbi-pill">Create</span>.</li>
               </ol>
             ) : (
               <ol className="wbi-ol">
-                <li>Зайди на <b>roblox.com</b>.</li>
-                <li>В верхнем меню нажми <span className="wbi-pill">Create</span> — между «Marketplace» и «Robux».</li>
+                <li>Зайдите на <b>roblox.com</b>.</li>
+                <li>В верхнем меню нажмите <span className="wbi-pill">Create</span> — между «Marketplace» и «Robux».</li>
                 <li>Откроется <b>create.roblox.com</b> — это он и есть.</li>
               </ol>
             )}
             <div className="wbi-quicknotes">
-              <span>✓ Можно и просто открыть ссылку справа — попадёшь туда же.</span>
+              <span>✓ Можно и просто открыть ссылку справа — попадёте туда же.</span>
               {/* Актуально только для WB-гейта: туда приходят из карточки внутри
                   мессенджера. На сайте страницу и так открывают в браузере. */}
-              {mode === "WB" && isMob && <span>↗ Открылось внутри Telegram или VK? Нажми «⋯» → «Открыть в браузере».</span>}
+              {mode === "WB" && isMob && <span>↗ Открылось внутри Telegram или VK? Нажмите «⋯» → «Открыть в браузере».</span>}
             </div></div>
           <div className="wbi-mcol">
             <a className="wbi-btnL" href="https://create.roblox.com/dashboard/creations" target="_blank" rel="noopener noreferrer">🔗 Открыть Creator Hub</a>
@@ -360,7 +360,7 @@ export default function GuideSteps({
             <span className="wbi-anno">
               <img src="/guide/wb-m-menu.jpg" alt="Меню приложения Roblox: пункт Create внизу списка" loading="lazy" decoding="async" />
               <span className="wbi-box g pill" style={{ left: "2.5%", top: "85.4%", width: "34%", height: "5%" }} />
-              <span className="wbi-tip g" style={{ left: "56%", top: "87.9%" }}>← НАЖМИ</span>
+              <span className="wbi-tip g" style={{ left: "56%", top: "87.9%" }}>← НАЖМИТЕ</span>
             </span>
             <figcaption>В приложении: <b>☰</b> слева вверху → в самом низу меню <b>Create</b>.</figcaption>
           </figure>
@@ -374,7 +374,7 @@ export default function GuideSteps({
               <span className="wbi-anno">
                 <img src="/guide/wb-pc-nav-zoom.jpg" alt="Верхнее меню roblox.com крупно: пункт Create" loading="lazy" decoding="async" />
                 <span className="wbi-box g pill" style={{ left: "32%", top: "22%", width: "33.3%", height: "47%" }} />
-                <span className="wbi-tip g" style={{ left: "11%", top: "45.5%" }}>НАЖМИ →</span>
+                <span className="wbi-tip g" style={{ left: "11%", top: "45.5%" }}>НАЖМИТЕ →</span>
               </span>
               <figcaption>Крупно: <b>Create</b> в верхнем меню roblox.com.</figcaption>
             </figure>
@@ -397,15 +397,15 @@ export default function GuideSteps({
           — текст уезжал в правую половину, слева зияла дыра (приёмка 07.09). */}
       {show(1) && (<Step n="2">
         <div className={isMob && maxi ? "wbi-cols wbi-media wbi-rev" : undefined}>
-          <div><div className="wbi-ttl">Найди «Create Pass» через поиск</div>
+          <div><div className="wbi-ttl">Найдите «Create Pass» через поиск</div>
             <p className="wbi-t">Искать свою игру и лазить по меню не нужно. Поиск в Creator Hub отведёт прямо на форму создания:</p>
             <ol className="wbi-ol">
-              <li>Нажми <span className="wbi-pill">🔍</span> справа вверху — рядом с колокольчиком.</li>
-              <li>Напиши <span className="wbi-pill">pass</span>.</li>
-              <li>В разделе <b>Hub</b> нажми первую строку — <b>Create Pass</b>.</li>
+              <li>Нажмите <span className="wbi-pill">🔍</span> справа вверху — рядом с колокольчиком.</li>
+              <li>Напишите <span className="wbi-pill">pass</span>.</li>
+              <li>В разделе <b>Hub</b> нажмите первую строку — <b>Create Pass</b>.</li>
             </ol>
-            <div className="wbi-ok">✓ Строка подписана твоим ником — значит, пасс создастся в твоей игре. Выбирать её отдельно не нужно.</div>
-            {many && <div className="wbi-ok">📌 Запомни этот путь: нужны {passCountText(targets.length)}, и сюда ты ещё вернёшься.</div>}
+            <div className="wbi-ok">✓ Строка подписана вашим ником — значит, пасс создастся в вашей игре. Выбирать её отдельно не нужно.</div>
+            {many && <div className="wbi-ok">📌 Запомните этот путь: нужны {passCountText(targets.length)}, и сюда вы ещё вернётесь.</div>}
             <LongWayFallback />
           </div>
           {isMob && maxi && (
@@ -432,9 +432,9 @@ export default function GuideSteps({
               <span className="wbi-anno">
                 <img src="/guide/wb-m-results.jpg" alt="Поиск Creator Hub: набрано Pass, первая строка Create Pass" loading="lazy" decoding="async" />
                 <span className="wbi-box g nodot" style={{ left: "2%", top: "15.2%", width: "96%", height: "5%" }} />
-                <span className="wbi-tip g caret" style={{ left: "32%", top: "12%" }}>НАПИШИ: PASS</span>
+                <span className="wbi-tip g caret" style={{ left: "32%", top: "12%" }}>НАПИШИТЕ: PASS</span>
                 <span className="wbi-box g" style={{ left: "2.5%", top: "25.2%", width: "93%", height: "5.6%" }} />
-                <span className="wbi-tip g caret" style={{ left: "78%", top: "23%" }}>ЖМИ</span>
+                <span className="wbi-tip g caret" style={{ left: "78%", top: "23%" }}>ЖМИТЕ</span>
               </span>
               <figcaption>Верхняя рамка — что напечатать. Нижняя — что нажать: <b>Create Pass</b> под заголовком <b>Hub</b>.</figcaption>
             </figure>
@@ -449,7 +449,7 @@ export default function GuideSteps({
               <span className="wbi-anno">
                 <img src="/guide/wb-pc-hub-zoom.jpg" alt="Шапка Creator Hub крупно: иконка поиска" loading="lazy" decoding="async" />
                 <span className="wbi-box g pill" style={{ left: "35.2%", top: "13%", width: "27.5%", height: "69%" }} />
-                <span className="wbi-tip g" style={{ left: "13%", top: "47%" }}>НАЖМИ →</span>
+                <span className="wbi-tip g" style={{ left: "13%", top: "47%" }}>НАЖМИТЕ →</span>
               </span>
               <figcaption>Крупно: <b>лупа</b> в шапке Creator Hub, левее колокольчика.</figcaption>
             </figure>
@@ -465,9 +465,9 @@ export default function GuideSteps({
               <span className="wbi-anno">
                 <img src="/guide/wb-pc-results.jpg" alt="Поиск Creator Hub на компьютере: набрано pass, первая строка Create Pass" loading="lazy" decoding="async" />
                 <span className="wbi-box g nodot" style={{ left: "27.1%", top: "8%", width: "45.8%", height: "4.1%" }} />
-                <span className="wbi-tip g" style={{ left: "81%", top: "10.1%" }}>← НАПИШИ: PASS</span>
+                <span className="wbi-tip g" style={{ left: "81%", top: "10.1%" }}>← НАПИШИТЕ: PASS</span>
                 <span className="wbi-box g" style={{ left: "27.1%", top: "17%", width: "45.8%", height: "5.2%" }} />
-                <span className="wbi-tip g" style={{ left: "81%", top: "19.5%" }}>← ЭТО НАЖМИ</span>
+                <span className="wbi-tip g" style={{ left: "81%", top: "19.5%" }}>← ЭТО НАЖМИТЕ</span>
               </span>
               <figcaption>Верхняя рамка — что напечатать. Нижняя — <b>Create Pass</b> в разделе <b>Hub</b>.</figcaption>
             </figure>
@@ -477,16 +477,16 @@ export default function GuideSteps({
 
       {/* ── 3. Форма: имя и Create pass ───────────────────────────────── */}
       {show(2) && (<Step n="3">
-        <div className="wbi-ttl">{firstName ? <>Назови пасс <b>{firstName}</b></> : "Заполни форму пасса"}</div>
+        <div className="wbi-ttl">{firstName ? <>Назовите пасс <b>{firstName}</b></> : "Заполните форму пасса"}</div>
         <p className="wbi-t">{firstName
-          ? <>Название — это <b>подсказка самому себе</b>: впиши в него ту цену, которую поставишь на следующем шаге. Тогда пассы не перепутаются — ни у тебя, ни у нас.</>
-          : <>Откроется форма <b>Create a Pass</b>. Название <b>любое</b> — оно ни на что не влияет, мы находим пасс по цене и твоему нику.</>}</p>
+          ? <>Название — это <b>подсказка самому себе</b>: впишите в него ту цену, которую поставите на следующем шаге. Тогда пассы не перепутаются — ни у вас, ни у нас.</>
+          : <>Откроется форма <b>Create a Pass</b>. Название <b>любое</b> — оно ни на что не влияет, мы находим пасс по цене и вашему нику.</>}</p>
         <ol className="wbi-ol">
-          <li>{firstName ? <>В поле <b>Name</b> напиши <b>{firstName}</b>.</> : <>В поле <b>Name</b> напиши <b>любое название</b> (например «VIP» или «Pop»).</>}</li>
+          <li>{firstName ? <>В поле <b>Name</b> напишите <b>{firstName}</b>.</> : <>В поле <b>Name</b> напишите <b>любое название</b> (например «VIP» или «Pop»).</>}</li>
           <li>Картинку, описание и категорию заполнять <b>не нужно</b>.</li>
-          <li>Внизу нажми синюю кнопку <b>Create pass</b>.</li>
+          <li>Внизу нажмите синюю кнопку <b>Create pass</b>.</li>
         </ol>
-        <div className="wbi-ok">✓ Кнопка серая, пока поле пустое. Впишешь название — станет активной.</div>
+        <div className="wbi-ok">✓ Кнопка серая, пока поле пустое. Впишете название — станет активной.</div>
 
         {isMob ? (
           <figure className="wbi-figure wbi-shot">
@@ -497,7 +497,7 @@ export default function GuideSteps({
               <span className="wbi-box g" style={{ left: "3.5%", top: "90.7%", width: "92%", height: "5.6%" }} />
               <span className="wbi-tip g caret" style={{ left: "50%", top: "87.2%" }}>СОЗДАТЬ</span>
             </span>
-            <figcaption>Одно поле — <b>Name</b>. Остальное пропускай и жми <b>Create pass</b>.</figcaption>
+            <figcaption>Одно поле — <b>Name</b>. Остальное пропускайте и жмите <b>Create pass</b>.</figcaption>
           </figure>
         ) : (
           <>
@@ -513,7 +513,7 @@ export default function GuideSteps({
                 <span className="wbi-box g" style={{ left: "33.9%", top: "92.8%", width: "7.5%", height: "5.2%" }} />
                 <span className="wbi-tip g" style={{ left: "49%", top: "95.4%" }}>← СОЗДАТЬ</span>
               </span>
-              <figcaption>Одно поле — <b>Name</b>. Остальное пропускай и жми <b>Create pass</b> внизу.</figcaption>
+              <figcaption>Одно поле — <b>Name</b>. Остальное пропускайте и жмите <b>Create pass</b> внизу.</figcaption>
             </figure>
           </>
         )}
@@ -521,19 +521,19 @@ export default function GuideSteps({
 
       {/* ── 4. Цена: без неё пасс не выкупить ─────────────────────────── */}
       {show(3) && (<Step n="4" cls="wbi-key">
-        <div className="wbi-ttl">{many ? <>Цена первого пасса: <b>{first.price}</b></> : "Впиши цену и сохрани"}</div>
-        <p className="wbi-t">Пасс создан, но пока не продаётся — в списке у него написано <b>Offsale</b>. Открой его и задай цену:</p>
+        <div className="wbi-ttl">{many ? <>Цена первого пасса: <b>{first.price}</b></> : "Впишите цену и сохраните"}</div>
+        <p className="wbi-t">Пасс создан, но пока не продаётся — в списке у него написано <b>Offsale</b>. Откройте его и задайте цену:</p>
         <ol className="wbi-ol">
-          <li>Нажми на <b>новый пасс</b> — он внизу списка.</li>
+          <li>Нажмите на <b>новый пасс</b> — он внизу списка.</li>
           {isMob
-            ? <li>Слева вверху <span className="wbi-pill">☰</span> → выбери <span className="wbi-pill">Sales</span>.</li>
-            : <li>В меню слева выбери <span className="wbi-pill">Sales</span>.</li>}
-          <li>Включи <b>Item for sale</b> — без этого нельзя вписать цену.</li>
-          <li>Скопируй цену ниже → вставь в поле <b>Price</b>.</li>
-          <li>Убедись, что <b>Managed pricing</b> — <b>ОТКЛЮЧЁН</b>.</li>
-          <li>Нажми синюю <b>Save Changes</b>.</li>
+            ? <li>Слева вверху <span className="wbi-pill">☰</span> → выберите <span className="wbi-pill">Sales</span>.</li>
+            : <li>В меню слева выберите <span className="wbi-pill">Sales</span>.</li>}
+          <li>Включите <b>Item for sale</b> — без этого нельзя вписать цену.</li>
+          <li>Скопируйте цену ниже → вставьте в поле <b>Price</b>.</li>
+          <li>Убедитесь, что <b>Managed pricing</b> — <b>ОТКЛЮЧЁН</b>.</li>
+          <li>Нажмите синюю <b>Save Changes</b>.</li>
         </ol>
-        <div className="wbi-checknote" style={{ background: "rgba(255,60,60,0.12)", borderColor: "#ff4444" }}>⚠️ <b>ВАЖНО: «Managed pricing»</b> (региональные цены) должен быть <b>ОТКЛЮЧЁН</b>. Если он включён — Roblox автоматически изменит цену и мы <b>не сможем</b> выкупить геймпасс, пока ты не исправишь. По умолчанию он отключён, но обязательно проверь!</div>
+        <div className="wbi-checknote" style={{ background: "rgba(255,60,60,0.12)", borderColor: "#ff4444" }}>⚠️ <b>ВАЖНО: «Managed pricing»</b> (региональные цены) должен быть <b>ОТКЛЮЧЁН</b>. Если он включён — Roblox автоматически изменит цену и мы <b>не сможем</b> выкупить геймпасс, пока вы не исправите. По умолчанию он отключён, но обязательно проверьте!</div>
         {nomRow}
         <PriceCard target={first} badge={many ? `ПАСС 1 ИЗ ${targets.length}` : undefined} />
 
@@ -541,25 +541,25 @@ export default function GuideSteps({
           <>
             <figure className="wbi-figure wbi-shot">
               <span className="wbi-anno">
-                <img src="/guide/wb-step7-menu.png" alt="Боковое меню пасса: выбери Sales" loading="lazy" decoding="async" />
+                <img src="/guide/wb-step7-menu.png" alt="Боковое меню пасса: выберите Sales" loading="lazy" decoding="async" />
                 <span className="wbi-box g" style={{ left: "18.5%", top: "29.6%", width: "23%", height: "6%" }} />
-                <span className="wbi-tip g" style={{ left: "54%", top: "32.4%" }}>← ВЫБЕРИ</span>
+                <span className="wbi-tip g" style={{ left: "54%", top: "32.4%" }}>← ВЫБЕРИТЕ</span>
               </span>
-              <figcaption>В боковом меню пасса выбери <b>Sales</b> (обведено).</figcaption>
+              <figcaption>В боковом меню пасса выберите <b>Sales</b> (обведено).</figcaption>
             </figure>
             <figure className="wbi-figure wbi-shot">
               <span className="wbi-anno">
                 <img src="/guide/wb-step6-sales.png" alt="Вкладка Sales: Price, Item for sale, Managed pricing отключён, Save Changes" loading="lazy" decoding="async" />
-                <span className="wbi-tip g caret" style={{ left: "78%", top: "12%" }}>ВКЛЮЧИ ✓</span>
+                <span className="wbi-tip g caret" style={{ left: "78%", top: "12%" }}>ВКЛЮЧИТЕ ✓</span>
                 <span className="wbi-box g nodot" style={{ left: "3.5%", top: "24%", width: "93%", height: "15%" }} />
                 <span className="wbi-price6" style={{ left: "7.8%", top: "30%", fontSize: "3.7cqw", background: "#131215", padding: "0.1em 1.1em 0.1em 0.3em" }}>{first.price}</span>
-                <span className="wbi-tip g caret" style={{ left: "26%", top: "17%" }}>ТВОЯ ЦЕНА ↓</span>
+                <span className="wbi-tip g caret" style={{ left: "26%", top: "17%" }}>ВАША ЦЕНА ↓</span>
                 <span className="wbi-box" style={{ left: "3.5%", top: "42%", width: "93%", height: "9%", borderColor: "#ff4444" }} />
                 <span className="wbi-tip r caret" style={{ left: "72%", top: "44%" }}>⚠️ ОТКЛЮЧЁН ✓</span>
                 <span className="wbi-box g" style={{ left: "3.5%", top: "85%", width: "93%", height: "13%" }} />
-                <span className="wbi-tip g caret" style={{ left: "50%", top: "81%" }}>НАЖМИ — СОХРАНИТЬ</span>
+                <span className="wbi-tip g caret" style={{ left: "50%", top: "81%" }}>НАЖМИТЕ — СОХРАНИТЬ</span>
               </span>
-              <figcaption>Включи <b>Item for sale</b>. В поле <b>Price</b> — твоя цена. <b>Managed pricing — ОТКЛЮЧЁН</b>. Внизу нажми <b>Save Changes</b>.</figcaption>
+              <figcaption>Включите <b>Item for sale</b>. В поле <b>Price</b> — ваша цена. <b>Managed pricing — ОТКЛЮЧЁН</b>. Внизу нажмите <b>Save Changes</b>.</figcaption>
             </figure>
           </>
         ) : (
@@ -572,7 +572,7 @@ export default function GuideSteps({
               <span className="wbi-anno">
                 <img src="/guide/wb-pc-passes.jpg" alt="Список Passes: новый пасс внизу со статусом Offsale" loading="lazy" decoding="async" />
                 <span className="wbi-box g" style={{ left: "28.2%", top: "82.4%", width: "70.1%", height: "7.4%" }} />
-                <span className="wbi-tip g caret" style={{ left: "45%", top: "78.6%" }}>← ТВОЙ НОВЫЙ ПАСС</span>
+                <span className="wbi-tip g caret" style={{ left: "45%", top: "78.6%" }}>← ВАШ НОВЫЙ ПАСС</span>
               </span>
               <figcaption>Новый пасс — <b>внизу списка</b>, в колонке цены у него <b>Offsale</b>.</figcaption>
             </figure>
@@ -580,24 +580,24 @@ export default function GuideSteps({
               <span className="wbi-anno">
                 <img src="/guide/wb-pc-passmenu.jpg" alt="Страница пасса: в меню слева пункт Sales" loading="lazy" decoding="async" />
                 <span className="wbi-box g" style={{ left: "13.4%", top: "20%", width: "17.3%", height: "4.2%" }} />
-                <span className="wbi-tip g" style={{ left: "38%", top: "22.1%" }}>← ВЫБЕРИ</span>
+                <span className="wbi-tip g" style={{ left: "38%", top: "22.1%" }}>← ВЫБЕРИТЕ</span>
               </span>
-              <figcaption>Открылись <b>Settings</b> пасса — в меню слева выбери <b>Sales</b>.</figcaption>
+              <figcaption>Открылись <b>Settings</b> пасса — в меню слева выберите <b>Sales</b>.</figcaption>
             </figure>
             <figure className="wbi-figure wbi-wide">
               <span className="wbi-anno">
                 <img src="/guide/wb-pc-salestab.jpg" alt="Вкладка Sales на компьютере: Item for sale, Price, Managed pricing, Save Changes" loading="lazy" decoding="async" />
                 <span className="wbi-box g pill" style={{ left: "64.7%", top: "14.6%", width: "3.4%", height: "5.4%" }} />
-                <span className="wbi-tip g" style={{ left: "84%", top: "17.1%" }}>ВКЛЮЧИ ✓</span>
+                <span className="wbi-tip g" style={{ left: "84%", top: "17.1%" }}>ВКЛЮЧИТЕ ✓</span>
                 <span className="wbi-box g nodot" style={{ left: "33.3%", top: "20.3%", width: "39.4%", height: "5.4%" }} />
                 <span className="wbi-price6" style={{ left: "35.4%", top: "23.1%", fontSize: "1.9cqw", background: "#0e0e10", padding: "0.2em 1.4em 0.2em 0.45em" }}>{first.price}</span>
-                <span className="wbi-tip g" style={{ left: "84%", top: "23.2%" }}>ТВОЯ ЦЕНА</span>
+                <span className="wbi-tip g" style={{ left: "84%", top: "23.2%" }}>ВАША ЦЕНА</span>
                 <span className="wbi-box" style={{ left: "33.3%", top: "26.8%", width: "39.4%", height: "6%", borderColor: "#ff4444" }} />
                 <span className="wbi-tip r" style={{ left: "84%", top: "29.8%" }}>⚠️ ОТКЛЮЧЁН</span>
                 <span className="wbi-box g" style={{ left: "39.3%", top: "45.7%", width: "8.5%", height: "5.4%" }} />
-                <span className="wbi-tip g caret" style={{ left: "43.5%", top: "41.8%" }}>НАЖМИ — СОХРАНИТЬ</span>
+                <span className="wbi-tip g caret" style={{ left: "43.5%", top: "41.8%" }}>НАЖМИТЕ — СОХРАНИТЬ</span>
               </span>
-              <figcaption><b>Item for sale</b> включён, в <b>Price</b> — твоя цена, <b>Managed pricing</b> отключён, внизу <b>Save Changes</b>.</figcaption>
+              <figcaption><b>Item for sale</b> включён, в <b>Price</b> — ваша цена, <b>Managed pricing</b> отключён, внизу <b>Save Changes</b>.</figcaption>
             </figure>
           </>
         )}
@@ -612,17 +612,17 @@ export default function GuideSteps({
             : count > 1
               ? <>Пассы {from}–{from + count - 1}: каждый за <b>{target.price}</b></>
               : <>Пасс {from}: <b>{target.price}</b></>}</div>
-          <p className="wbi-t">Всё то же самое, что ты уже сделал, {target.price === first.price ? "и цена та же" : "только цена другая"}. И искать снова ничего не надо — тем же поиском:</p>
+          <p className="wbi-t">Всё то же самое, что вы уже сделали, {target.price === first.price ? "и цена та же" : "только цена другая"}. И искать снова ничего не надо — тем же поиском:</p>
           <div className="wbi-mini">
             <div className="wbi-mini-i"><div className="k">Ещё раз</div><div className="v"><b>🔍</b> → <b>pass</b> → <b>Create Pass</b> — как на шаге 2.</div></div>
-            <div className="wbi-mini-i"><div className="k">Название</div><div className="v">Напиши <b>{target.price}</b> → <b>Create pass</b>.</div></div>
-            <div className="wbi-mini-i"><div className="k">Открой пасс</div><div className="v">Новый пасс → {isMob ? <><b>☰</b> → </> : <>меню слева → </>}<b>Sales</b>.</div></div>
+            <div className="wbi-mini-i"><div className="k">Название</div><div className="v">Напишите <b>{target.price}</b> → <b>Create pass</b>.</div></div>
+            <div className="wbi-mini-i"><div className="k">Откройте пасс</div><div className="v">Новый пасс → {isMob ? <><b>☰</b> → </> : <>меню слева → </>}<b>Sales</b>.</div></div>
             <div className="wbi-mini-i"><div className="k">Цена</div><div className="v"><b>Item for sale</b> ✓, цена <b>{target.price}</b>, <b>Save Changes</b>.</div></div>
-            {count > 1 && <div className="wbi-mini-i"><div className="k">Повтори</div><div className="v">Таких пассов нужно <b>{count}</b> — сделай это {timesText(count)}.</div></div>}
+            {count > 1 && <div className="wbi-mini-i"><div className="k">Повторите</div><div className="v">Таких пассов нужно <b>{count}</b> — сделайте это {timesText(count)}.</div></div>}
           </div>
           <PriceCard target={target} badge={count > 1 ? `ПАССЫ ${from}–${from + count - 1} ИЗ ${targets.length}` : `ПАСС ${from} ИЗ ${targets.length}`} tone="b" />
           {target.price !== first.price
-            ? <div className="wbi-warn">⚠️ Ставь <b>{target.price}</b>, а не {first.price}: с другой ценой заказ не соберётся.</div>
+            ? <div className="wbi-warn">⚠️ Ставьте <b>{target.price}</b>, а не {first.price}: с другой ценой заказ не соберётся.</div>
             : <div className="wbi-warn">⚠️ {count > 1 ? "Это отдельные пассы" : "Это отдельный пасс"} с той же ценой <b>{target.price}</b>. Одного пасса на всё не хватит: выкупим только часть заказа.</div>}
           <div className="wbi-thumbrow">
             <figure className="wbi-figure">
@@ -665,7 +665,7 @@ export default function GuideSteps({
             </figure>
           </div>
           <div className="wbi-ok">{i === rest.length - 1
-            ? <>✅ Теперь у тебя {passesText(targets.map((t) => t.price))}. Дальше — проверка.</>
+            ? <>✅ Теперь у вас {passesText(targets.map((t) => t.price))}. Дальше — проверка.</>
             : <>✅ Ещё {needPhrase(rest.slice(i + 1).flatMap((step) => Array<number>(step.count).fill(step.target.price)))} — следующий шаг.</>}</div>
         </Step>
       ))}
@@ -679,7 +679,7 @@ export default function GuideSteps({
             {step < total - 1 ? (
               <button type="button" className="wbi-bigbtn" onClick={() => go(step + 1)}>Дальше →</button>
             ) : (
-              <button type="button" className="wbi-bigbtn" onClick={() => onDone?.()}>✅ Сделал — проверить</button>
+              <button type="button" className="wbi-bigbtn" onClick={() => onDone?.()}>✅ Сделали — проверить</button>
             )}
           </div>
           <button type="button" className="wbi-peek" onClick={() => setListed(true)}>
@@ -694,7 +694,7 @@ export default function GuideSteps({
       )}
       {layout === "paged" && listed && (
         <div className="wbi-stepnav">
-          <button type="button" className="wbi-bigbtn" onClick={() => onDone?.()}>✅ Сделал — проверить</button>
+          <button type="button" className="wbi-bigbtn" onClick={() => onDone?.()}>✅ Сделали — проверить</button>
         </div>
       )}
     </div>
@@ -713,11 +713,11 @@ export function SaleScreens() {
       <b>С телефона</b>
       <figure className="wbi-figure wbi-shot">
         <img src="/guide/wb-step7-menu.png" alt="Боковое меню пасса: пункт Sales" loading="lazy" decoding="async" />
-        <figcaption>В боковом меню пасса выбери <b>Sales</b>.</figcaption>
+        <figcaption>В боковом меню пасса выберите <b>Sales</b>.</figcaption>
       </figure>
       <figure className="wbi-figure wbi-shot">
         <img src="/guide/wb-step6-sales.png" alt="Вкладка Sales: Item for sale, Price, Managed pricing, Save Changes" loading="lazy" decoding="async" />
-        <figcaption><b>Item for sale</b> включён, в <b>Price</b> — твоя цена, <b>Managed pricing</b> отключён, внизу <b>Save Changes</b>.</figcaption>
+        <figcaption><b>Item for sale</b> включён, в <b>Price</b> — ваша цена, <b>Managed pricing</b> отключён, внизу <b>Save Changes</b>.</figcaption>
       </figure>
     </div>
 
@@ -725,7 +725,7 @@ export function SaleScreens() {
       <b>С компьютера</b>
       <figure className="wbi-figure wbi-wide">
         <img src="/guide/wb-pc-passmenu.jpg" alt="Страница пасса: в меню слева пункт Sales" loading="lazy" decoding="async" />
-        <figcaption>Открой пасс — в меню слева выбери <b>Sales</b>.</figcaption>
+        <figcaption>Откройте пасс — в меню слева выберите <b>Sales</b>.</figcaption>
       </figure>
       <figure className="wbi-figure wbi-wide">
         <img src="/guide/wb-pc-salestab.jpg" alt="Вкладка Sales на компьютере: Item for sale, Price, Managed pricing, Save Changes" loading="lazy" decoding="async" />

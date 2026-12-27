@@ -555,7 +555,7 @@ export function questKeyFailScreen(opts: {
   // Прежний ключ сохранён, его проверит и воркер (`runFreshKeyWatch`), и кнопка.
   const fix = verdict.placeHelp ?? verdict.fixScope;
   if (fix) {
-    const help = scopeHelp(fix, "вы", scopes);
+    const help = scopeHelp(fix, scopes);
     const after = !canRetry ? "Сохранили — пришлите ключ сюда ещё раз."
       // Прямой заказ ещё не оформлен: воркеру нечего к нему привязать.
       : direct ? `Сохранили — жмите «${KEY_RECHECK_LABEL}».`

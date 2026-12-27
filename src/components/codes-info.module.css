@@ -62,6 +62,10 @@
   .ladder strong { font-size:20px; }
   .ladder span { font-size:12px; }
   .redeem { width:100%; justify-content:center; }
+  /* 📱 Условия уже сказаны в полосе «Без пароля · Картой или СБП», в шагах хватает заголовков (27.12.2026). */
+  .heading,.benefits,.steps p { display:none; }
+  .steps { gap:8px; }
+  .steps li { padding:10px 12px; align-items:center; }
   .guide { box-shadow:6px 6px 0 #45d6aa; }
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Строка «ты уже заплатил на Wildberries» у кассы сайта.
+ * Строка «вы уже заплатили на Wildberries» у кассы сайта.
  *
  * Зачем. Рельсы против второй оплаты (`src/lib/active-order.ts`,
  * `bots/shared/corridor-guard.ts`) все до одной ключуются на `userId`, то есть
@@ -17,7 +17,7 @@
  *
  * Поэтому подсказка здесь СТАТИЧЕСКАЯ и от сессии не зависит: её видит любой,
  * кто дошёл до цены. Cookie `wb_code` (её ставит сама инструкция,
- * `persistWbCodeSession`) только УТОЧНЯЕТ текст до «твой заказ такой-то» —
+ * `persistWbCodeSession`) только УТОЧНЯЕТ текст до «ваш заказ такой-то» —
  * полагаться на неё нельзя: у покупателя, открывшего ссылку в WebView Telegram,
  * в обычном браузере её не будет.
  *
@@ -60,7 +60,7 @@ export default function CorridorNotice({
 
   if (compact) {
     return (
-      <div className={className} role="note">
+      <div className={className} role="note" data-order={code ? "" : undefined}>
         <KeyRound size={16} aria-hidden="true" />
         <span>{code ? `Заказ Wildberries · ${code} уже оплачен` : "Уже купили карточку на Wildberries?"}</span>
         <Link href={href} prefetch={false}>
@@ -74,8 +74,8 @@ export default function CorridorNotice({
     <div className={className} role="note">
       <strong>
         {code
-          ? `У тебя есть заказ по карте Wildberries — код ${code}`
-          : "Карточку купил на Wildberries? Платить здесь не нужно"}
+          ? `У вас есть заказ по карте Wildberries — код ${code}`
+          : "Карточку купили на Wildberries? Платить здесь не нужно"}
       </strong>
       <small>
         {code

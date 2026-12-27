@@ -21,7 +21,7 @@ export default function CopyKeyForm({ className, onCopy }: { className?: string;
   return (
     <>
       <button type="button" className={className} onClick={() => void copy()} aria-live="polite">
-        {state === "done" ? "✓ Скопировано — вставь туда, где есть вход в Roblox" : "📋 Скопировать ссылку"}
+        {state === "done" ? "✓ Скопировано — вставьте туда, где есть вход в Roblox" : "📋 Скопировать ссылку"}
       </button>
       {/* Буфер закрыт — ссылку можно выделить руками. */}
       {state === "fail" && <small style={{ overflowWrap: "anywhere", userSelect: "all" }}>{KEY_FORM_URL}</small>}

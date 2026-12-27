@@ -342,7 +342,7 @@ function CheckoutContent() {
     const total = orderTotal.toLocaleString("ru-RU");
     const covered = coveredRobux(ownedPlan);
     return covered > 0
-      ? `Твои геймпассы закрывают ${covered.toLocaleString("ru-RU")} из ${total} R$. Ещё ${needPhrase(missing)}.`
+      ? `Ваши геймпассы закрывают ${covered.toLocaleString("ru-RU")} из ${total} R$. Ещё ${needPhrase(missing)}.`
       : `На ${total} R$ ${needPhrase(missing)}.`;
   })();
   /** «1500 + 500» — как заказ будет собран. */
@@ -366,10 +366,10 @@ function CheckoutContent() {
    */
   const quoteMismatch = useCallback((body: PriceQuote): string | null => {
     if (body.requestedRobux + body.bonusRobux !== orderTotal) {
-      return "Бонус на счёте изменился — обнови страницу, чтобы пересчитать цену геймпасса.";
+      return "Бонус на счёте изменился — обновите страницу, чтобы пересчитать цену геймпасса.";
     }
     if (!planIsSet && effectivePass && !passFitsOrder(Number(effectivePass.price), orderTotal)) {
-      return `У геймпасса должна стоять цена ${body.gamepassPriceRobux.toLocaleString("ru-RU")} R$. Поставь её (и выключи Managed pricing), потом найди пасс снова.`;
+      return `У геймпасса должна стоять цена ${body.gamepassPriceRobux.toLocaleString("ru-RU")} R$. Поставьте её (и выключите Managed pricing), потом найдите пасс снова.`;
     }
     return null;
   }, [orderTotal, planIsSet, effectivePass]);
@@ -461,18 +461,18 @@ function CheckoutContent() {
           // Те же три положения, что у коридора ВБ (`emptyQuestHead`): опечатка,
           // скрытые настройками игры и «игр нет вовсе» лечатся по-разному.
           setError(data.userExists === false
-            ? "Такого пользователя Roblox не нашли. Проверь ник — или вставь Pass ID геймпасса ниже."
+            ? "Такого пользователя Roblox не нашли. Проверьте ник — или вставьте Pass ID геймпасса ниже."
             : visibility === "hidden"
-              ? "Игры этого аккаунта скрыты настройками приватности, поэтому по нику их не видно. Если геймпасс уже создан — вставь его Pass ID ниже, найдём его в любой игре."
+              ? "Игры этого аккаунта скрыты настройками приватности, поэтому по нику их не видно. Если геймпасс уже создан — вставьте его Pass ID ниже, найдём его в любой игре."
               : visibility === "none"
-                ? "У аккаунта нет ни одной игры, а геймпасс создаётся внутри игры. Открой инструкцию — там всё по шагам. Если пасс уже есть — вставь его Pass ID ниже."
-                : "Аккаунт найден, но геймпасса на продажу не видно. Если он уже создан — вставь его Pass ID ниже, этого достаточно.");
+                ? "У аккаунта нет ни одной игры, а геймпасс создаётся внутри игры. Откройте инструкцию — там всё по шагам. Если пасс уже есть — вставьте его Pass ID ниже."
+                : "Аккаунт найден, но геймпасса на продажу не видно. Если он уже создан — вставьте его Pass ID ниже, этого достаточно.");
         }
       } else if (!silent || res.ok) {
-        setError(data.error || "Не удалось проверить геймпассы. Попробуй ещё раз.");
+        setError(data.error || "Не удалось проверить геймпассы. Попробуйте ещё раз.");
       }
     } catch {
-      setError("Не удалось выполнить поиск. Проверь соединение и попробуй ещё раз.");
+      setError("Не удалось выполнить поиск. Проверьте соединение и попробуйте ещё раз.");
     } finally {
       setSearching(false);
     }
@@ -562,7 +562,7 @@ function CheckoutContent() {
         if (controller.signal.aborted) return;
         setError(quoteError instanceof Error && quoteError.message !== "quote failed"
           ? quoteError.message
-          : "Не удалось зафиксировать цену. Попробуй ещё раз.");
+          : "Не удалось зафиксировать цену. Попробуйте ещё раз.");
       })
       .finally(() => {
         if (!controller.signal.aborted) setQuoteLoading(false);
@@ -581,7 +581,7 @@ function CheckoutContent() {
     const id = parseGamepassRef(raw);
     setManualPass(null);
     if (!id) {
-      setManualErr("Не похоже на ссылку или номер геймпасса. Скопируй адрес страницы геймпасса целиком — например roblox.com/game-pass/1234567.");
+      setManualErr("Не похоже на ссылку или номер геймпасса. Скопируйте адрес страницы геймпасса целиком — например roblox.com/game-pass/1234567.");
       return;
     }
     setManualErr("");
@@ -591,12 +591,12 @@ function CheckoutContent() {
       const data = await res.json();
       const found = (data?.gamepasses ?? [])[0] as RobloxPass | undefined;
       if (!res.ok || !data?.success || !found) {
-        setManualErr("Не нашли такой геймпасс на Roblox. Проверь, что ссылка ведёт на сам Game Pass, а не на игру, и что он опубликован.");
+        setManualErr("Не нашли такой геймпасс на Roblox. Проверьте, что ссылка ведёт на сам Game Pass, а не на игру, и что он опубликован.");
         return;
       }
       setManualPass(found);
     } catch {
-      setManualErr("Не удалось связаться с Roblox. Попробуй ещё раз через минуту.");
+      setManualErr("Не удалось связаться с Roblox. Попробуйте ещё раз через минуту.");
     } finally {
       setManualBusy(false);
     }
@@ -694,7 +694,7 @@ function CheckoutContent() {
       setManualAccountMode(false);
       await lookupUsername(nick, true, true);
     } catch {
-      setError("Не удалось выбрать Roblox-аккаунт. Попробуй ещё раз.");
+      setError("Не удалось выбрать Roblox-аккаунт. Попробуйте ещё раз.");
     } finally {
       setProfileBusy(false);
     }
@@ -723,7 +723,7 @@ function CheckoutContent() {
       setManualAccountMode(false);
       await lookupUsername(canonical, true, true);
     } catch {
-      setError("Не удалось добавить Roblox-аккаунт. Проверь соединение.");
+      setError("Не удалось добавить Roblox-аккаунт. Проверьте соединение.");
     } finally {
       setProfileBusy(false);
     }
@@ -742,7 +742,7 @@ function CheckoutContent() {
       const nextPay = availableRobux - appliedBonus;
       if (nextPay >= MIN_ROBUX) {
         setOrderAmount(nextPay);
-        setAmountNotice(`Заказ пересчитан под этот пасс: получишь ${availableRobux.toLocaleString("ru-RU")} R$${appliedBonus > 0 ? ` (из них ${appliedBonus.toLocaleString("ru-RU")} — бонус)` : ""}.`);
+        setAmountNotice(`Заказ пересчитан под этот пасс: получите ${availableRobux.toLocaleString("ru-RU")} R$${appliedBonus > 0 ? ` (из них ${appliedBonus.toLocaleString("ru-RU")} — бонус)` : ""}.`);
       } else {
         // Бонус больше, чем несёт пасс: оплачивать было бы нечего. Бонус
         // остаётся на счёте до следующего заказа.
@@ -764,7 +764,7 @@ function CheckoutContent() {
   const prepareConfirmation = async () => {
     if (!username || !passReady) {
       setError(!selectedPass || selectedPriceMatches
-        ? "Сначала найди аккаунт и выбери геймпасс."
+        ? "Сначала найдите аккаунт и выберите геймпасс."
         : needsSplit(orderTotal)
           ? needsSplitMessage(orderTotal)
           : `У выбранного пасса должна стоять цена ${expectedGamepassPrice(orderTotal).toLocaleString("ru-RU")} R$.`);
@@ -798,7 +798,7 @@ function CheckoutContent() {
       setStage("confirm");
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch {
-      setError("Не удалось зафиксировать цену. Проверь соединение.");
+      setError("Не удалось зафиксировать цену. Проверьте соединение.");
     } finally {
       setQuoteLoading(false);
     }
@@ -810,15 +810,15 @@ function CheckoutContent() {
       return;
     }
     if (!quote || new Date(quote.expiresAt) <= new Date()) {
-      setError("Цена заказа истекла. Вернись назад и обнови её.");
+      setError("Цена заказа истекла. Вернитесь назад и обновите её.");
       return;
     }
     if (!receiptEmail) {
-      setError("Укажи email для электронного чека.");
+      setError("Укажите email для электронного чека.");
       return;
     }
     if (!agreedToTerms) {
-      setError("Подтверди согласие с офертой и политикой конфиденциальности.");
+      setError("Подтвердите согласие с офертой и политикой конфиденциальности.");
       return;
     }
     setError("");
@@ -853,7 +853,7 @@ function CheckoutContent() {
       }
     } catch {
       idempotencyKey.current = crypto.randomUUID();
-      setError("Ошибка сети. Попробуй ещё раз.");
+      setError("Ошибка сети. Попробуйте ещё раз.");
     } finally {
       setPaying(false);
     }
@@ -891,7 +891,7 @@ function CheckoutContent() {
                   <div><span>Запасной вход</span><h2>Ссылка на геймпасс</h2></div>
                 </div>
                 <p className={styles.resultLead}>
-                  Открой геймпасс в браузере (Creator Hub → <b>Creations</b> → игра → <b>Passes</b> → нажми на пасс) и скопируй адрес. Подойдёт и просто <b>номер</b> геймпасса.
+                  Откройте геймпасс в браузере (Creator Hub → <b>Creations</b> → игра → <b>Passes</b> → нажмите на пасс) и скопируйте адрес. Подойдёт и просто <b>номер</b> геймпасса.
                 </p>
                 <div className={styles.searchRow}>
                   <div className={styles.searchField}>
@@ -941,13 +941,13 @@ function CheckoutContent() {
                   return (
                     <div className={styles.manualResult}>
                       {offsale && (
-                        <div className={styles.manualWarn}><CircleAlert size={18} /><span>Геймпасс найден, но он <b>не выставлен на продажу</b>. Включи <b>Item for sale</b> на его странице и нажми «Проверить» снова.</span></div>
+                        <div className={styles.manualWarn}><CircleAlert size={18} /><span>Геймпасс найден, но он <b>не выставлен на продажу</b>. Включите <b>Item for sale</b> на его странице и нажмите «Проверить» снова.</span></div>
                       )}
                       {!offsale && !ready && passNet > MAX_PASS_NET && (
-                        <div className={styles.manualWarn}><CircleAlert size={18} /><span>С этого пасса придёт <b>{passNet.toLocaleString("ru-RU")} R$</b>, а с одного мы выкупаем не больше {MAX_PASS_NET.toLocaleString("ru-RU")} R$. {needText(passPricesFor(orderTotal))} — поменяй цену и нажми «Проверить» снова.</span></div>
+                        <div className={styles.manualWarn}><CircleAlert size={18} /><span>С этого пасса придёт <b>{passNet.toLocaleString("ru-RU")} R$</b>, а с одного мы выкупаем не больше {MAX_PASS_NET.toLocaleString("ru-RU")} R$. {needText(passPricesFor(orderTotal))} — поменяйте цену и нажмите «Проверить» снова.</span></div>
                       )}
                       {!offsale && !ready && passNet <= MAX_PASS_NET && (
-                        <div className={styles.manualWarn}><CircleAlert size={18} /><span>Цена пасса <b>{Number(manualPass.price).toLocaleString("ru-RU")} R$</b> вне диапазона заказа ({MIN_ROBUX.toLocaleString("ru-RU")}–{MAX_ROBUX.toLocaleString("ru-RU")} R$). Поставь <b>{passPricesText(orderTotal)}</b> и нажми «Проверить» снова.</span></div>
+                        <div className={styles.manualWarn}><CircleAlert size={18} /><span>Цена пасса <b>{Number(manualPass.price).toLocaleString("ru-RU")} R$</b> вне диапазона заказа ({MIN_ROBUX.toLocaleString("ru-RU")}–{MAX_ROBUX.toLocaleString("ru-RU")} R$). Поставьте <b>{passPricesText(orderTotal)}</b> и нажмите «Проверить» снова.</span></div>
                       )}
                       {ready && owner && !ownerMismatch && (
                         <div className={styles.manualOk}><BadgeCheck size={18} /><span>Владелец пасса — <b>{owner}</b>. Робуксы придут именно на этот аккаунт.</span></div>
@@ -956,10 +956,10 @@ function CheckoutContent() {
                         <div className={styles.manualWarn} role="alert">
                           <CircleAlert size={18} />
                           <span>
-                            Ты искал аккаунт <b>{claimed}</b>, а этот геймпасс принадлежит <b>{owner}</b>.
+                            Вы искали аккаунт <b>{claimed}</b>, а этот геймпасс принадлежит <b>{owner}</b>.
                             Робуксы Roblox переводит <b>владельцу геймпасса</b> — они придут на <b>{owner}</b>,
-                            а не на {claimed}. Если это твой второй аккаунт — всё в порядке, подтверди ниже.
-                            Если нет — проверь ссылку на геймпасс.
+                            а не на {claimed}. Если это ваш второй аккаунт — всё в порядке, подтвердите ниже.
+                            Если нет — проверьте ссылку на геймпасс.
                           </span>
                         </div>
                       )}
@@ -974,14 +974,14 @@ function CheckoutContent() {
                           <strong>{manualPass.name}</strong>
                           <small>Цена пасса · {Number(manualPass.price).toLocaleString("ru-RU")} R$</small>
                           <em className={matches || partRobux ? styles.priceOk : passRobux ? styles.priceAlternative : styles.priceWrong}>
-                            {matches ? `Получишь ${robux.toLocaleString("ru-RU")} R$`
+                            {matches ? `Получите ${robux.toLocaleString("ru-RU")} R$`
                               : partRobux ? `Добавить в заказ: ${partRobux.toLocaleString("ru-RU")} из ${orderTotal.toLocaleString("ru-RU")} R$`
                               : passRobux ? `Купить ${passRobux.toLocaleString("ru-RU")} R$ через этот пасс`
                               : passNet > MAX_PASS_NET ? "Слишком крупный пасс" : "Вне доступного диапазона"}
                           </em>
                           {/* Последствие названо там, где палец: карточку жмут,
                               не долистав до предупреждения выше. */}
-                          {ownerMismatch && <small>Нажми, чтобы оформить заказ на <b>{owner}</b></small>}
+                          {ownerMismatch && <small>Нажмите, чтобы оформить заказ на <b>{owner}</b></small>}
                         </span>
                         {String(effectivePass?.id ?? selectedPass?.id ?? "") === String(manualPass.id) && <Check size={19} />}
                       </button>
@@ -996,13 +996,13 @@ function CheckoutContent() {
       <div className={styles.progressHeader}>
         <div>
           <span className={styles.kicker}>Покупка на сайте</span>
-          <h1>{stage === "select" ? repeatBuyerFlow ? "Купить Robux" : "Твои геймпассы" : "Проверь заказ"}</h1>
+          <h1>{stage === "select" ? repeatBuyerFlow ? "Купить Robux" : "Ваши геймпассы" : "Проверьте заказ"}</h1>
           <p>{stage === "select"
             ? repeatBuyerFlow
-              ? "Аккаунт и email уже выбраны. Укажи количество — подходящий геймпасс найдём сами."
+              ? "Аккаунт и email уже выбраны. Укажите количество — подходящий геймпасс найдём сами."
               : "По нику сразу покажем все геймпассы на продажу и поднимем готовые по цене наверх."
             : !authenticated
-              ? "Выбор сохранён. Перед оплатой войди или создай аккаунт — заказ появится в личном кабинете."
+              ? "Выбор сохранён. Перед оплатой войдите или создайте аккаунт — заказ появится в личном кабинете."
             : acquiringEnabled
               ? "Цена зафиксирована. Осталось указать email и перейти к оплате."
               : "Цена зафиксирована, но оплата пока недоступна для этого аккаунта."}</p>
@@ -1030,7 +1030,7 @@ function CheckoutContent() {
       {stage === "select" && !authenticated && (
         <div className={styles.paymentNotice} role="status">
           <UserRound size={21} />
-          <span><strong>До оплаты можно без регистрации</strong><small>Выбери ник, геймпасс и сумму. Аккаунт понадобится только перед переходом в банк.</small></span>
+          <span><strong>До оплаты можно без регистрации</strong><small>Выберите ник, геймпасс и сумму. Аккаунт понадобится только перед переходом в банк.</small></span>
         </div>
       )}
 
@@ -1097,7 +1097,7 @@ function CheckoutContent() {
             )}
 
             <div className={styles.quickAmount}>
-              <label className={styles.amountLabel} htmlFor="checkout-amount">Сколько получишь</label>
+              <label className={styles.amountLabel} htmlFor="checkout-amount">Сколько получите</label>
               <div className={styles.amountField}>
                 <input
                   id="checkout-amount"
@@ -1142,8 +1142,8 @@ function CheckoutContent() {
                     : effectivePass
                       ? `${effectivePass.name} · ${Number(effectivePass.price).toLocaleString("ru-RU")} R$`
                       : setHint
-                        ? `${setHint} Создай по инструкции или вставь Pass ID ниже.`
-                        : `Нужен геймпасс за ${passPricesText(orderTotal)} — создай его по инструкции или вставь Pass ID ниже.`}
+                        ? `${setHint} Создайте по инструкции или вставьте Pass ID ниже.`
+                        : `Нужен геймпасс за ${passPricesText(orderTotal)} — создайте его по инструкции или вставьте Pass ID ниже.`}
                 </small>
               </span>
               {!searching && !passReady && <Link href={guideHref(username)}>Инструкция</Link>}
@@ -1175,11 +1175,11 @@ function CheckoutContent() {
             <span className={styles.kicker}>К оплате</span>
             <h2>{quote ? `${(quote.finalAmountKopecks / 100).toLocaleString("ru-RU")} ₽` : priceLoading || quickQuoteLoading ? "…" : `${price.toLocaleString("ru-RU")} ₽`}</h2>
             <div className={styles.summaryRows}>
-              <div><span>Получишь</span><strong>{orderTotal.toLocaleString("ru-RU")} R$</strong></div>
+              <div><span>Получите</span><strong>{orderTotal.toLocaleString("ru-RU")} R$</strong></div>
               {appliedBonus > 0 && <div><span>Из них бонус</span><strong>+{appliedBonus.toLocaleString("ru-RU")} R$</strong></div>}
               <div><span>Аккаунт</span><strong>@{username}</strong></div>
               <div><span>{orderPassPrices.length > 1 ? "Цены геймпассов" : "Цена геймпасса"}</span><strong>{pricesText(orderPassPrices)}</strong></div>
-              <div><span>Твой курс</span><strong>{formatCustomerRate(customerRate)} ₽/R$</strong></div>
+              <div><span>Ваш курс</span><strong>{formatCustomerRate(customerRate)} ₽/R$</strong></div>
               {!!quote?.discountKopecks && <div><span>Скидка</span><strong>−{(quote.discountKopecks / 100).toLocaleString("ru-RU")} ₽</strong></div>}
             </div>
             <div className={styles.safeNote}><ShieldCheck size={19} /><span><strong>{quote ? "Цена зафиксирована" : "Готовим точную цену"}</strong><small>Пароль Roblox не нужен.</small></span></div>
@@ -1202,7 +1202,7 @@ function CheckoutContent() {
                 <span className={styles.panelIcon}><WalletCards size={21} /></span>
                 <div><span>Сумма заказа</span><h2>Сколько Robux купить?</h2></div>
               </div>
-              <label className={styles.amountLabel} htmlFor="checkout-amount">Получишь на аккаунт</label>
+              <label className={styles.amountLabel} htmlFor="checkout-amount">Получите на аккаунт</label>
               <div className={styles.amountField}>
                 <input
                   id="checkout-amount"
@@ -1229,7 +1229,7 @@ function CheckoutContent() {
             <div className={styles.panel}>
               <div className={styles.panelHeading}>
                 <span className={styles.panelIcon}><UserRound size={21} /></span>
-                <div><span>Шаг 1</span><h2>Найди аккаунт Roblox</h2></div>
+                <div><span>Шаг 1</span><h2>Найдите аккаунт Roblox</h2></div>
               </div>
               <div className={styles.searchRow}>
                 <div className={styles.searchField}><Search size={19} /><input value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void handleSearch(); }} placeholder="Ник, ссылка или ID геймпасса" aria-label="Ник, ссылка или ID геймпасса" /></div>
@@ -1247,9 +1247,9 @@ function CheckoutContent() {
                 <div className={styles.panelHeading}><span className={styles.panelIcon}><WalletCards size={21} /></span><div><span>Шаг 2 · найдено {gamepasses.length}</span><h2>Все геймпассы на продажу</h2></div></div>
                 <p className={styles.resultLead}>
                   {setHint
-                    ? <>{setHint} <Link href={guideHref(username || searchQuery.trim())}>Создай по инструкции</Link> — заказ соберётся сам. Пасса нет в списке? Вставь его Pass ID ниже.</>
+                    ? <>{setHint} <Link href={guideHref(username || searchQuery.trim())}>Создайте по инструкции</Link> — заказ соберётся сам. Пасса нет в списке? Вставьте его Pass ID ниже.</>
                     : planIsSet
-                      ? `Заказ соберём из твоих пассов: ${planSummary} R$. Выбирать ничего не нужно.`
+                      ? `Заказ соберём из ваших пассов: ${planSummary} R$. Выбирать ничего не нужно.`
                       : `Подходящие для ${orderTotal.toLocaleString("ru-RU")} R$ уже наверху. Если готов только один — мы выбрали его автоматически.`}
                 </p>
                 <div className={styles.passGrid}>
@@ -1261,7 +1261,7 @@ function CheckoutContent() {
                       const passRobux = robuxForGamepassPrice(Number(pass.price));
                       return <button type="button" key={String(pass.id)} disabled={!inSet && !matches && !passRobux} onClick={() => { if (!inSet) selectPass(pass); }} className={active ? styles.passSelected : styles.passCard}>
                         <span className={styles.passImage}>{pass.image ? <Image src={pass.image} width={150} height={150} alt="" unoptimized /> : <WalletCards size={22} />}</span>
-                        <span className={styles.passInfo}><strong>{pass.name}</strong><small>Цена пасса · {Number(pass.price).toLocaleString("ru-RU")} R$</small><em className={matches || inSet ? styles.priceOk : passRobux ? styles.priceAlternative : styles.priceWrong}>{matches ? `Получишь ${orderTotal.toLocaleString("ru-RU")} R$` : inSet ? `Идёт в заказ: ${inSet.amount.toLocaleString("ru-RU")} R$` : passRobux ? `Купить ${passRobux.toLocaleString("ru-RU")} R$ через этот пасс` : netFromPrice(Number(pass.price)) > MAX_PASS_NET ? `Больше ${MAX_PASS_NET.toLocaleString("ru-RU")} R$ одним пассом не берём` : "Вне доступного диапазона"}</em></span>
+                        <span className={styles.passInfo}><strong>{pass.name}</strong><small>Цена пасса · {Number(pass.price).toLocaleString("ru-RU")} R$</small><em className={matches || inSet ? styles.priceOk : passRobux ? styles.priceAlternative : styles.priceWrong}>{matches ? `Получите ${orderTotal.toLocaleString("ru-RU")} R$` : inSet ? `Идёт в заказ: ${inSet.amount.toLocaleString("ru-RU")} R$` : passRobux ? `Купить ${passRobux.toLocaleString("ru-RU")} R$ через этот пасс` : netFromPrice(Number(pass.price)) > MAX_PASS_NET ? `Больше ${MAX_PASS_NET.toLocaleString("ru-RU")} R$ одним пассом не берём` : "Вне доступного диапазона"}</em></span>
                         {active && <Check size={19} />}
                       </button>;
                     })}
@@ -1277,7 +1277,7 @@ function CheckoutContent() {
           </section>
 
           <aside className={styles.summaryCard}>
-            <span className={styles.kicker}>Твой заказ</span>
+            <span className={styles.kicker}>Ваш заказ</span>
             <h2>{orderTotal.toLocaleString("ru-RU")} R$</h2>
             <div className={styles.summaryRows}>
               {appliedBonus > 0 && <div><span>Из них бонус</span><strong>+{appliedBonus.toLocaleString("ru-RU")} R$</strong></div>}
@@ -1298,7 +1298,7 @@ function CheckoutContent() {
         <div className={styles.confirmGrid}>
           <section className={styles.panel}>
             <button type="button" className={styles.backButton} onClick={() => { setStage("select"); setQuote(null); setError(""); }}><ArrowLeft size={17} /> Назад к выбору</button>
-            <div className={styles.panelHeading}><span className={styles.panelIcon}><Check size={21} /></span><div><span>Заказ готов</span><h2>Проверь данные</h2></div></div>
+            <div className={styles.panelHeading}><span className={styles.panelIcon}><Check size={21} /></span><div><span>Заказ готов</span><h2>Проверьте данные</h2></div></div>
             <div className={styles.confirmPair}>
               <div className={styles.confirmIdentity}>
                 <span className={styles.confirmAvatar}>{account?.avatarUrl ? <Image src={account.avatarUrl} width={150} height={150} alt={`Аватар ${username}`} unoptimized /> : <UserRound size={25} />}</span>
@@ -1355,9 +1355,9 @@ function CheckoutContent() {
             <span className={styles.kicker}>К оплате</span>
             <h2>{quote ? `${(quote.finalAmountKopecks / 100).toLocaleString("ru-RU")} ₽` : "…"}</h2>
             <div className={styles.summaryRows}>
-              <div><span>Получишь</span><strong>{quote ? (quote.requestedRobux + quote.bonusRobux).toLocaleString("ru-RU") : robux.toLocaleString("ru-RU")} R$</strong></div>
+              <div><span>Получите</span><strong>{quote ? (quote.requestedRobux + quote.bonusRobux).toLocaleString("ru-RU") : robux.toLocaleString("ru-RU")} R$</strong></div>
               <div><span>{planIsSet ? "Геймпассы" : "Цена пасса"}</span><strong>{planIsSet && planParts ? `${planParts.map((part) => (part.price ?? expectedGamepassPrice(part.amount)).toLocaleString("ru-RU")).join(" + ")} R$` : `${quote?.gamepassPriceRobux.toLocaleString("ru-RU") ?? "…"} R$`}</strong></div>
-              <div><span>Твой курс</span><strong>{formatCustomerRate(customerRate)} ₽/R$</strong></div>
+              <div><span>Ваш курс</span><strong>{formatCustomerRate(customerRate)} ₽/R$</strong></div>
               {!!quote?.discountKopecks && <div><span>Скидка</span><strong>−{(quote.discountKopecks / 100).toLocaleString("ru-RU")} ₽</strong></div>}
             </div>
             <div className={styles.safeNote}><ShieldCheck size={19} /><span><strong>{!authenticated ? "Выбор сохранён" : acquiringEnabled ? "Цена зафиксирована" : "Денежные операции заблокированы"}</strong><small>{!authenticated ? "После входа обновим персональную цену." : acquiringEnabled ? "До окончания котировки." : "До допуска аккаунта к оплате."}</small></span></div>

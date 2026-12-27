@@ -339,7 +339,7 @@ export async function POST(req: NextRequest) {
     if (blocking) {
       return NextResponse.json(
         {
-          error: `Твой заказ ${blocking.ref} на ${blocking.amount} R$ уже оплачен на Wildberries — платить второй раз не нужно. Закончи его: осталось выбрать геймпасс.`,
+          error: `Ваш заказ ${blocking.ref} на ${blocking.amount} R$ уже оплачен на Wildberries — платить второй раз не нужно. Закончи его: осталось выбрать геймпасс.`,
           code: "CORRIDOR_ORDER_ACTIVE",
           continueHref: blocking.href,
           orderRef: blocking.ref,
@@ -366,7 +366,7 @@ export async function POST(req: NextRequest) {
     if (!accepted.ok) return acceptanceErrorResponse(accepted);
     if (!accepted.recipient) {
       return NextResponse.json(
-        { error: "Не удалось определить владельца геймпасса — проверь ник и ссылку.", code: "NO_NICK" },
+        { error: "Не удалось определить владельца геймпасса — проверьте ник и ссылку.", code: "NO_NICK" },
         { status: 422 },
       );
     }

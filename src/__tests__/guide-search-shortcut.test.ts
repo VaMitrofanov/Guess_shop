@@ -39,7 +39,7 @@ describe("инструкция: ярлык через поиск Creator Hub", (
     // она забирала левую половину экрана, а текст уезжал вправо (приёмка
     // владельца 07.09.2026 на `?source=site&amount=1000`).
     const s = steps();
-    const titleAt = s.indexOf("Найди «Create Pass» через поиск");
+    const titleAt = s.indexOf("Найдите «Create Pass» через поиск");
     const step2 = s.slice(titleAt - 600, titleAt + 2200);
     expect(step2).toContain('isMob && maxi ? "wbi-cols wbi-media wbi-rev" : undefined');
     // Сама колонка тоже рисуется под условием, а не пустым div'ом.
@@ -50,7 +50,7 @@ describe("инструкция: ярлык через поиск Creator Hub", (
   test("основной маршрут — поиск, а не Monetization → Passes", () => {
     const s = steps();
     // Шаг 2 учит искать «pass» и жать «Create Pass».
-    expect(s).toContain("Найди «Create Pass» через поиск");
+    expect(s).toContain("Найдите «Create Pass» через поиск");
     // Кадры ярлыка есть под оба устройства.
     for (const asset of ["/guide/wb-m-search.mp4", "/guide/wb-pc-search.mp4"]) {
       expect(s).toContain(asset);
@@ -105,8 +105,8 @@ describe("инструкция: ярлык через поиск Creator Hub", (
     // Хендофф живёт вне общих шагов: WB-гейт и прямой заказ уводят в бота,
     // сайт — в оформление. Платформа не должна там появляться никогда.
     const check = read("src/app/guide/GamepassCheck.tsx");
-    expect(check).toContain("Заказ оформлен — вернись в бота");
-    const handoff = check.slice(check.indexOf("Заказ оформлен — вернись в бота"));
+    expect(check).toContain("Заказ оформлен — вернитесь в бота");
+    const handoff = check.slice(check.indexOf("Заказ оформлен — вернитесь в бота"));
     expect(handoff).not.toContain("initialPlatform");
     expect(handoff).not.toContain("platform ===");
   });

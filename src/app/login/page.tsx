@@ -57,7 +57,7 @@ function LoginContent() {
           <div className={styles.featureContent}>
             <span className={styles.featureBadge}><ShieldCheck size={16} /> Личный сейф</span>
             <h1 className={styles.featureTitle}>Все покупки.<br /><span>Один кабинет.</span></h1>
-            <p className={styles.featureText}>Возвращайся к заказам, оплате и бонусам без повторного ввода данных.</p>
+            <p className={styles.featureText}>Заказы, оплата и бонусы — без повторного ввода данных.</p>
             <div className={styles.featureList}>
               {benefits.map(({ icon: Icon, title, text }) => <article key={title} className={styles.featureItem}><span className={styles.featureIcon}><Icon size={20} /></span><span><strong>{title}</strong><small>{text}</small></span></article>)}
             </div>
@@ -68,8 +68,8 @@ function LoginContent() {
         <section className={styles.card} aria-labelledby="login-title">
           <header className={styles.cardHeader}>
             <span className={styles.kicker}>Личный кабинет</span>
-            <h1 id="login-title">С возвращением</h1>
-            <p>Войдите по email или через подтверждённый профиль.</p>
+            <h1 id="login-title">Вход</h1>
+            <p>По почте или через Telegram{VK_AUTH_ENABLED ? " и ВКонтакте" : ""} — если вы их привязали.</p>
           </header>
 
           <form onSubmit={handleSubmit} className={styles.form}>
@@ -89,7 +89,7 @@ function LoginContent() {
             <TelegramLoginButton mode="login" className={styles.providerButton} returnTo={returnTo} />
             {VK_AUTH_ENABLED && <div className={styles.vkProvider}><VKAuthButton mode="login" customRedirectUrl={returnTo} /></div>}
           </div>
-          <p className={styles.footer}>Нет аккаунта? <Link href={`/register?next=${encodeURIComponent(returnTo)}`}>Создать</Link><br /><Link href="/admin/login" className={styles.secondaryLink}>Вход для администратора</Link></p>
+          <p className={styles.footer}>Нет аккаунта? <Link href={`/register?next=${encodeURIComponent(returnTo)}`}>Создать</Link></p>
         </section>
       </div>
     </main>

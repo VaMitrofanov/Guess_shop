@@ -113,14 +113,12 @@ export function keyExtraScope(_visibility?: GamesVisibility | null): KeyExtraSco
  * Одна строка «почему ключ» под результатом проверки ника. Владелец 11.12.2026:
  * «обязательно — ключ можно создать с телефона, прямо из приложения».
  */
-export function keyPitch(visibility: GamesVisibility | null | undefined, form: "вы" | "ты"): string {
-  const vy = form === "вы";
-  const send = vy ? "Пришлёте" : "Пришлёшь";
+export function keyPitch(visibility: GamesVisibility | null | undefined): string {
   const phone = "Ключ делается прямо с телефона, в приложении Roblox";
   if (visibility === "none") {
-    return `${send} один ключ из Roblox — создадим ${vy ? "вам" : "тебе"} игру и пасс нужной цены сами. ${phone}: компьютер и Studio не нужны. Пароль не нужен · минута.`;
+    return `Пришлёте один ключ из Roblox — создадим вам игру и пасс нужной цены сами. ${phone}: компьютер и Studio не нужны. Пароль не нужен · минута.`;
   }
-  return `${send} один ключ из Roblox — создадим пасс нужной цены и поставим в продажу, а если игры не видно — создадим и её. ${phone}. Пароль не нужен · минута.`;
+  return `Пришлёте один ключ из Roblox — создадим пасс нужной цены и поставим в продажу, а если игры не видно — создадим и её. ${phone}. Пароль не нужен · минута.`;
 }
 
 /** Короткая помощь при оформлении, когда у покупателя ещё нет пасса. */

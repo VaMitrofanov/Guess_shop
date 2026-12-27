@@ -59,7 +59,7 @@ describe("что читает человек", () => {
   it("10 000: «Пассы 2–6», повторить пять раз, потом 1429", () => {
     const page = text(10_000);
     expect(page).toMatch(/Пассы 2–6: каждый за 2143/);
-    expect(page).toContain("сделай это 5 раз.");
+    expect(page).toContain("сделайте это 5 раз.");
     expect(page).toContain("Пасс 7: 1429");
   });
 });

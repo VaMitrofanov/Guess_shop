@@ -19,7 +19,8 @@
 import { GAMEPASS_WRITE, KEY_SCOPES, UNIVERSE_WRITE, factsFromList, keyComplete, type KeyScopeFacts } from "./key-scopes";
 import { stepLines, type ScreenFold } from "./screen-look";
 
-export type KeyForm = "вы" | "ты";
+/** Где читают шаги: в чате ключ присылают, на сайте — вставляют в поле. */
+export type KeyPlace = "chat" | "site";
 export type KeyPlatform = "mobile" | "pc";
 
 /* ── Разметка ──────────────────────────────────────────────────────────── */
@@ -49,9 +50,7 @@ export const keyNumbered = (steps: readonly string[], render: (line: string) => 
 
 /* ── Права ─────────────────────────────────────────────────────────────── */
 
-const verbs = (form: KeyForm) => (form === "вы"
-  ? { press: "нажмите", type: "напишите", pick: "выберите", scroll: "пролистайте", open: "откройте", check: "Проверьте", save: "Сохраните", add: "Добавьте", send: "пришлите ключ сюда" }
-  : { press: "нажми", type: "напиши", pick: "выбери", scroll: "пролистай", open: "открой", check: "Проверь", save: "Сохрани", add: "Добавь", send: "вставь ключ сюда" });
+const handOver = (place: KeyPlace): string => (place === "site" ? "вставьте ключ сюда" : "пришлите ключ сюда");
 
 /** Пустая рамка с правами: на телефоне она под названием блока, на компьютере — справа. */
 const frameAt = (platform: KeyPlatform): string => (platform === "pc" ? "справа от названия" : "под названием");
@@ -62,20 +61,14 @@ const frameAt = (platform: KeyPlatform): string => (platform === "pc" ? "спр�
  * `universe.audience-restriction` — её и отмечали; нужная — самая последняя.
  * Поиск знает только слова read и write: на право целиком отвечает «No options».
  */
-const universeOperation = (form: KeyForm, platform: KeyPlatform): string => {
-  const v = verbs(form);
-  return `${v.press} рамку **▾** ${frameAt(platform)}, ${v.type} \`write\` и ${v.scroll} список до конца: нужна последняя строка **write**, под заголовком **universe** без точки. Должна появиться плашка \`${UNIVERSE_WRITE}\``;
-};
+const universeOperation = (platform: KeyPlatform): string =>
+  `нажмите рамку **▾** ${frameAt(platform)}, напишите \`write\` и пролистайте список до конца: нужна последняя строка **write**, под заголовком **universe** без точки. Должна появиться плашка \`${UNIVERSE_WRITE}\``;
 
-const gamepassRight = (form: KeyForm, platform: KeyPlatform): string => {
-  const v = verbs(form);
-  return `**Select API System** → ${v.type} \`pass\` → ${v.pick} **game-passes**, не legacy-game-passes. Затем ${v.press} пустую рамку **▾** ${frameAt(platform)} → **write**. Должна появиться плашка \`${GAMEPASS_WRITE}\``;
-};
+const gamepassRight = (platform: KeyPlatform): string =>
+  `**Select API System** → напишите \`pass\` → выберите **game-passes**, не legacy-game-passes. Затем нажмите пустую рамку **▾** ${frameAt(platform)} → **write**. Должна появиться плашка \`${GAMEPASS_WRITE}\``;
 
-const universeRight = (form: KeyForm, platform: KeyPlatform): string => {
-  const v = verbs(form);
-  return `**Select API System** → ${v.type} \`universe\` → ${v.pick} строку **universe**, не legacy-universes. Затем ${universeOperation(form, platform)}`;
-};
+const universeRight = (platform: KeyPlatform): string =>
+  `**Select API System** → напишите \`universe\` → выберите строку **universe**, не legacy-universes. Затем ${universeOperation(platform)}`;
 
 /* ── Ссылка с готовыми правами ─────────────────────────────────────────── */
 
@@ -100,29 +93,23 @@ export const KEY_SHORT_URL = "https://robloxbank.ru/key";
  * канале. Открывать там, где вход в Roblox уже выполнен: во встроенном браузере
  * Telegram и ВК его нет, и человек упирается в пароль (владелец 25.12.2026).
  */
-export function keyLinkSteps(form: KeyForm = "вы", where = form === "вы"
-  ? "нажмите кнопку ниже или скопируйте ссылку и вставьте в свой браузер"
-  : "нажми кнопку ниже или скопируй ссылку и вставь в свой браузер"): string[] {
-  const v = verbs(form);
+export function keyLinkSteps(place: KeyPlace = "chat", where = "нажмите кнопку ниже или скопируйте ссылку и вставьте в свой браузер"): string[] {
   return [
-    `${form === "вы" ? "Откройте" : "Открой"} форму **там, где вход в Roblox уже выполнен**: ${where}. Просит войти — ${form === "вы" ? "войдите" : "войди"} в аккаунт, куда нужны робуксы, и ${v.open} форму ещё раз`,
-    `В поле **Name** ${form === "вы" ? "впишите" : "впиши"} \`1\` (такой ключ уже есть — \`2\`). Права уже стоят: \`${GAMEPASS_WRITE}\` и \`${UNIVERSE_WRITE}\``,
-    `Синяя кнопка **Create** → галочка → **Copy Key To Clipboard** → ${v.send}`,
+    `Откройте форму **там, где вход в Roblox уже выполнен**: ${where}. Просит войти — войдите в аккаунт, куда нужны робуксы, и откройте форму ещё раз`,
+    `В поле **Name** впишите \`1\` (такой ключ уже есть — \`2\`). Права уже стоят: \`${GAMEPASS_WRITE}\` и \`${UNIVERSE_WRITE}\``,
+    `Синяя кнопка **Create** → галочка → **Copy Key To Clipboard** → ${handOver(place)}`,
   ];
 }
 
 /* Почему ключ можно прислать. Только то, что правда: ключ мы храним, поэтому
    «ничего у нас не останется» не пишем. */
 export const KEY_SAFE_TITLE = "🔒 Пароль и робуксы в безопасности";
-export function keySafeLines(form: KeyForm = "вы"): string[] {
-  const you = form === "вы";
-  return [
-    `Форма — на сайте самого Roblox, её можно заполнить и вручную. Мы позаботились о ${you ? "вас" : "тебе"} и заранее отметили два нужных права, чтобы не искать их в списках`,
-    `Пароль ${you ? "вы вводите" : "ты вводишь"} только на сайте Roblox: мы его не видим и никогда не спросим`,
-    "Ключ — как пропуск в одну комнату: работает только с играми и геймпассами. Потратить робуксы, купить что-то или войти в аккаунт с ним нельзя",
-    `Ключ храним зашифрованным, чтобы следующий заказ сделать без ${you ? "вас" : "тебя"}. Удалить его можно в любой момент — в Roblox, в списке API Keys`,
-  ];
-}
+export const KEY_SAFE_LINES: readonly string[] = [
+  "Форма — на сайте самого Roblox, её можно заполнить и вручную. Мы позаботились о вас и заранее отметили два нужных права, чтобы не искать их в списках",
+  "Пароль вы вводите только на сайте Roblox: мы его не видим и никогда не спросим",
+  "Ключ — как пропуск в одну комнату: работает только с играми и геймпассами. Потратить робуксы, купить что-то или войти в аккаунт с ним нельзя",
+  "Ключ храним зашифрованным, чтобы следующий заказ сделать без вас. Удалить его можно в любой момент — в Roblox, в списке API Keys",
+];
 
 /* ── Коротко, для сообщений ботов (27.12.2026) ─────────────────────────────
    Те же факты, что выше, но сообщение в чате — не инструкция: шаги показывает
@@ -181,20 +168,18 @@ export const keyHelpFold = (opts: { full?: boolean } = {}): ScreenFold => ({
 });
 
 /** Форма не открылась: тот же ключ руками, в приложении Roblox. */
-export const keyManualNote = (form: KeyForm): string =>
-  `Форма не открылась или ${form === "вы" ? "не помните" : "не помнишь"} пароль — ${form === "вы" ? "сделайте" : "сделай"} ключ в приложении Roblox, ${form === "вы" ? "там вы уже вошли" : "там ты уже вошёл"}`;
+export const KEY_MANUAL_NOTE = "Форма не открылась или не помните пароль — сделайте ключ в приложении Roblox, там вы уже вошли";
 
 /** Пять шагов нового ключа руками. */
-export function keyCreateSteps(form: KeyForm = "вы", platform: KeyPlatform = "mobile"): string[] {
-  const v = verbs(form);
+export function keyCreateSteps(place: KeyPlace = "chat", platform: KeyPlatform = "mobile"): string[] {
   return [
     platform === "pc"
-      ? `На roblox.com ${v.open} **Create** в верхнем меню`
-      : `В приложении Roblox ${v.press} **☰** слева вверху → в самом низу **Create**`,
-    `**Лупа** → ${v.type} \`api\` → **API Extensions** → синяя кнопка **Create** (или Create API Key). Имя — просто \`1\``,
-    `Первое право. Раздел **Access Permissions**, поле ${gamepassRight(form, platform)}`,
-    `Второе право. Снова поле ${universeRight(form, platform)}`,
-    `${v.check}: на экране две плашки — \`${GAMEPASS_WRITE}\` и \`${UNIVERSE_WRITE}\`. Внизу синяя кнопка **Create** (или Save & Generate Key) → галочка → **Copy Key To Clipboard** → ${v.send}`,
+      ? "На roblox.com откройте **Create** в верхнем меню"
+      : "В приложении Roblox нажмите **☰** слева вверху → в самом низу **Create**",
+    `**Лупа** → напишите \`api\` → **API Extensions** → синяя кнопка **Create** (или Create API Key). Имя — просто \`1\``,
+    `Первое право. Раздел **Access Permissions**, поле ${gamepassRight(platform)}`,
+    `Второе право. Снова поле ${universeRight(platform)}`,
+    `Проверьте: на экране две плашки — \`${GAMEPASS_WRITE}\` и \`${UNIVERSE_WRITE}\`. Внизу синяя кнопка **Create** (или Save & Generate Key) → галочка → **Copy Key To Clipboard** → ${handOver(place)}`,
   ];
 }
 
@@ -202,8 +187,7 @@ export function keyCreateSteps(form: KeyForm = "вы", platform: KeyPlatform = "
  * Перед Creator Hub Roblox показывает окно с новыми правилами (видели
  * 25.12.2026). Согласие — решение человека, мы только говорим, что это за окно.
  */
-export const keyAgreementsNote = (form: KeyForm): string =>
-  `Открылось окно **Updated Agreements** — это новые правила самого Roblox, без **Agree** он дальше не пустит. ${form === "вы" ? "Аккаунт детский — решают родители." : "Нет 18 — покажи окно родителям."}`;
+export const KEY_AGREEMENTS_NOTE = "Открылось окно **Updated Agreements** — это новые правила самого Roblox, без **Agree** он дальше не пустит. Аккаунт детский — решают родители.";
 
 /* ── Не хватает прав ───────────────────────────────────────────────────── */
 
@@ -254,11 +238,9 @@ export interface ScopeHelp {
  */
 export function scopeHelp(
   code: string | null | undefined,
-  form: KeyForm,
   scopes?: readonly string[] | null,
   platform: KeyPlatform = "mobile",
 ): ScopeHelp {
-  const v = verbs(form);
   const known = factsFromList(scopes);
   const seen = Boolean(known && !keyComplete(known));
   const facts = known && seen ? known : assumedFacts(code);
@@ -273,16 +255,16 @@ export function scopeHelp(
     what,
     missing: lacks,
     count: missing.length,
-    lead: `${what} ${lacks} ${v.add} ${many ? "их" : "его"} этому же ключу, это минута${platform === "pc" ? "" : " с телефона"}:`,
+    lead: `${what} ${lacks} Добавьте ${many ? "их" : "его"} этому же ключу, это минута${platform === "pc" ? "" : " с телефона"}:`,
     steps: [
-      `${platform === "pc" ? "roblox.com" : "Приложение Roblox → **☰** слева вверху"} → **Create** → **лупа** → \`api\` → **API Extensions** → в списке **API Keys** ${v.press} на свой ключ`,
+      `${platform === "pc" ? "roblox.com" : "Приложение Roblox → **☰** слева вверху"} → **Create** → **лупа** → \`api\` → **API Extensions** → в списке **API Keys** нажмите на свой ключ`,
       ...(facts.gpWrite ? [] : [facts.gpRead
-        ? `Блок **game-passes** у ключа уже есть: ${v.press} его рамку **▾** → **write**`
-        : `Поле ${gamepassRight(form, platform)}`]),
+        ? `Блок **game-passes** у ключа уже есть: нажмите его рамку **▾** → **write**`
+        : `Поле ${gamepassRight(platform)}`]),
       ...(facts.universeWrite ? [] : [facts.dotted.length || code === "scope_wrong_universe" && !seen
-        ? `Блок **universe** у ключа уже есть: ${universeOperation(form, platform)}. Лишнее можно не убирать`
-        : `Поле ${universeRight(form, platform)}`]),
-      `${v.save} кнопкой внизу. Сам ключ от этого не меняется`,
+        ? `Блок **universe** у ключа уже есть: ${universeOperation(platform)}. Лишнее можно не убирать`
+        : `Поле ${universeRight(platform)}`]),
+      "Сохраните кнопкой внизу. Сам ключ от этого не меняется",
     ],
     short: [
       "**☰** → **Create** → **лупа** → `api` → **API Extensions** → нажмите на свой ключ",
@@ -301,13 +283,13 @@ export function scopeHelp(
  * прежний тоже можно, поэтому говорим, чего в нём не хватает.
  */
 export function keyFixText(code: string | null | undefined, scopes?: readonly string[] | null): string {
-  const { what, missing } = scopeHelp(code, "вы", scopes);
+  const { what, missing } = scopeHelp(code, scopes);
   return [
     keyPlain(`${what} ${missing}`),
     "",
     "Проще всего сделать новый ключ по ссылке — права там уже стоят:",
     KEY_FORM_URL,
-    ...keyNumbered(keyLinkSteps("вы", KEY_FORM_BY_TEXT)),
+    ...keyNumbered(keyLinkSteps("chat", KEY_FORM_BY_TEXT)),
     "Форма — на сайте самого Roblox, пароль мы не видим.",
   ].join("\n");
 }
@@ -317,7 +299,7 @@ export function keyFixText(code: string | null | undefined, scopes?: readonly st
  * кнопку не больше 256 знаков, а одна ссылка занимает 116.
  */
 export function keyFixShort(code: string | null | undefined, scopes?: readonly string[] | null): string {
-  return `${keyPlain(scopeHelp(code, "вы", scopes).missing)} Сделайте новый ключ по ссылке — права там уже стоят:\n${KEY_FORM_URL}\nИмя — 1, нажмите Create.`;
+  return `${keyPlain(scopeHelp(code, scopes).missing)} Сделайте новый ключ по ссылке — права там уже стоят:\n${KEY_FORM_URL}\nИмя — 1, нажмите Create.`;
 }
 
 /** Права ключа галочками. Пусто — списка нет или всё на месте. */

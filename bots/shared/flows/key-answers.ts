@@ -53,7 +53,7 @@ export function keyNoOrderScreen({ nick, saved, check = { kind: "unknown" } }: N
   }
   const whose = nick ? ` Ключ от аккаунта <b>${escapeHtml(nick)}</b>, его сохранили.` : "";
   if (check.kind === "scope") {
-    const two = scopeHelp(check.code, "вы").count > 1;
+    const two = scopeHelp(check.code).count > 1;
     return {
       text: [
         `🔧 <b>Ключу не хватает ${two ? "двух галочек" : "одной галочки"}</b>`,

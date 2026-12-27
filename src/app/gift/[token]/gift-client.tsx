@@ -191,10 +191,10 @@ export default function GiftClient(props: {
                   </a>
                 </div>
                 <p className={styles.small}>Войдите в свой аккаунт Roblox, вставьте код и нажмите «Redeem» — Robux сразу на балансе. Пароль никому сообщать не нужно.</p>
-                <p className={styles.ps}>P.S. Захочешь так же порадовать друга — <Link href="/#gift">открытки живут тут</Link></p>
+                <p className={styles.ps}>P.S. Захотите так же порадовать друга — <Link href="/#gift">открытки живут тут</Link></p>
               </div>
             </article>
-            {thanked && heart && <p className={styles.thanked}><Heart size={16} fill="currentColor" /> {giver} узнает, что тебе понравилось</p>}
+            {thanked && heart && <p className={styles.thanked}><Heart size={16} fill="currentColor" /> {giver} узнает, что вам понравилось</p>}
           </section>
         )}
         <p className={styles.foot}>Если код не активируется — напишите <a href="https://t.me/RobloxBank_PA" target="_blank" rel="noopener noreferrer">@RobloxBank_PA</a> в течение 24 часов после открытия, проверим и поможем (<Link href={CODE_CLAIM_OFFER_PATH} target="_blank">оферта, п. 6.5</Link>)</p>

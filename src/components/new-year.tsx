@@ -8,8 +8,9 @@ import styles from "./new-year.module.css";
  * пиздатые анимации — с 1 декабря, а посмотреть сейчас»). Сезон решает
  * сервер (`isNewYearSeason`), предпросмотр — `/?ny=1`.
  *
- * Снег — один canvas поверх страницы, клики проходят насквозь; при «уменьшить
- * движение» снежинки стоят на месте, во фоновой вкладке анимация спит.
+ * Снег — один canvas внутри первого экрана, под его текстом: до 27.12.2026 он
+ * шёл поверх всей страницы и мешал читать. При «уменьшить движение» снежинки
+ * стоят на месте; ушли с экрана или вкладка в фоне — анимация спит.
  */
 
 export function Snowfall() {
@@ -23,14 +24,14 @@ export function Snowfall() {
     let height = 0;
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
     const resize = () => {
-      width = window.innerWidth;
-      height = window.innerHeight;
+      width = canvas.clientWidth;
+      height = canvas.clientHeight;
       canvas.width = width * ratio;
       canvas.height = height * ratio;
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     };
     resize();
-    const count = width < 640 ? 45 : 90;
+    const count = width < 640 ? 40 : 80;
     const flakes = Array.from({ length: count }, () => ({
       x: Math.random() * width,
       y: Math.random() * height,
@@ -40,6 +41,7 @@ export function Snowfall() {
       alpha: 0.45 + Math.random() * 0.5,
     }));
     let frame = 0;
+    let seen = true;
     const draw = () => {
       ctx.clearRect(0, 0, width, height);
       for (const flake of flakes) {
@@ -56,19 +58,24 @@ export function Snowfall() {
         ctx.fillStyle = `rgba(255,255,255,${flake.alpha})`;
         ctx.fill();
       }
-      if (!still) frame = window.requestAnimationFrame(draw);
     };
-    draw();
-    const onVisibility = () => {
-      if (document.hidden) window.cancelAnimationFrame(frame);
-      else if (!still) frame = window.requestAnimationFrame(draw);
+    const run = () => {
+      window.cancelAnimationFrame(frame);
+      draw();
+      if (!still && seen && !document.hidden) frame = window.requestAnimationFrame(run);
     };
-    window.addEventListener("resize", resize);
-    document.addEventListener("visibilitychange", onVisibility);
+    run();
+    // Размер первого экрана меняется вместе с текстом, поэтому следим за ним, а не за окном.
+    const size = new ResizeObserver(() => { resize(); if (still) draw(); });
+    const view = new IntersectionObserver(([entry]) => { seen = entry.isIntersecting; if (seen) run(); });
+    size.observe(canvas);
+    view.observe(canvas);
+    document.addEventListener("visibilitychange", run);
     return () => {
       window.cancelAnimationFrame(frame);
-      window.removeEventListener("resize", resize);
-      document.removeEventListener("visibilitychange", onVisibility);
+      size.disconnect();
+      view.disconnect();
+      document.removeEventListener("visibilitychange", run);
     };
   }, []);
   return <canvas ref={ref} className={styles.snow} aria-hidden="true" />;

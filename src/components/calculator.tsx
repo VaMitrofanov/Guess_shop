@@ -55,7 +55,7 @@ export default function Calculator({ codePrices = codePriceTable() }: { codePric
   const canContinue = status !== "idle" && status !== "loading" && status !== "not-found";
   const accountFound = result.status === "found";
   const nicknameError = username && !validUsername ? "Нужно 3–20 латинских букв, цифр или _."
-    : status === "not-found" ? "Такой аккаунт не найден. Проверь ник в профиле Roblox." : "";
+    : status === "not-found" ? "Такой аккаунт не найден. Проверьте ник в профиле Roblox." : "";
 
   useEffect(() => {
     fetch("/api/account/me")
@@ -131,7 +131,7 @@ export default function Calculator({ codePrices = codePriceTable() }: { codePric
       </div>
       {!validAmount && (
         <p id="calculator-amount-note" className={styles.fieldError} role="status">
-          Введи целое число от {CUSTOM_MIN} до {CUSTOM_MAX.toLocaleString("ru-RU")} R$.
+          Введите целое число от {CUSTOM_MIN} до {CUSTOM_MAX.toLocaleString("ru-RU")} R$.
         </p>
       )}
       <div className={styles.packGrid}>
@@ -158,7 +158,7 @@ export default function Calculator({ codePrices = codePriceTable() }: { codePric
           <div><span>Количество</span><strong>{amount.toLocaleString("ru-RU")} R$</strong></div>
           <div><span>Комиссия Roblox</span><strong>Учтена в цене пасса</strong></div>
           {!loading && amount > 0 && (
-            <p className={styles.tierNote}>Твой курс: {formatCustomerRate(breakdown.rubPerRobux)} ₽/R$</p>
+            <p className={styles.tierNote}>Ваш курс: {formatCustomerRate(breakdown.rubPerRobux)} ₽/R$</p>
           )}
           <a href="#codes" className={styles.codeBridge}>
             {codePrices[amount] ? `Кодом — ${codePrices[amount].toLocaleString("ru-RU")} ₽, зато сразу на баланс →` : "Кодом — сразу на баланс, без геймпасса →"}
@@ -172,7 +172,7 @@ export default function Calculator({ codePrices = codePriceTable() }: { codePric
           id="calculator-username"
           value={username}
           onChange={(event) => setEnteredName(event.target.value.trim())}
-          placeholder="Введи ник Roblox"
+          placeholder="Введите ник Roblox"
           autoComplete="off"
           autoCapitalize="none"
           spellCheck={false}
@@ -221,7 +221,7 @@ export default function Calculator({ codePrices = codePriceTable() }: { codePric
         </Link>
       ) : (
         <button type="button" disabled className={styles.checkoutActionDisabled}>
-          {!validAmount ? "Укажи количество Robux" : status === "loading" ? "Идёт проверка…" : nicknameError ? "Проверь ник" : "Введи ник для проверки"}
+          {!validAmount ? "Укажите количество Robux" : status === "loading" ? "Идёт проверка…" : nicknameError ? "Проверьте ник" : "Введите ник для проверки"}
         </button>
       )}
       {status === "wrong-price" && !needsGuide && (

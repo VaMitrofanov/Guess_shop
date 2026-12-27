@@ -19,7 +19,7 @@ import { NAG_TONES as BUYER_TONES, type NagTone as BuyerTone } from "./buyer-nag
 import { expectedGamepassPrice } from "./gamepass-plan";
 import { GAMEPASS_WRITE, UNIVERSE_WRITE } from "./key-scopes";
 import { KEY_RECHECK_LABEL } from "./gamepass-create-messages";
-import { KEY_FORM_BY_TEXT, KEY_FORM_URL, keyAgreementsNote, keyCreateSteps, keyLinkSteps, keyManualNote, keyNumbered, keyPlain, keySafeLines, scopeHelp } from "./key-steps";
+import { KEY_FORM_BY_TEXT, KEY_FORM_URL, KEY_AGREEMENTS_NOTE, keyCreateSteps, keyLinkSteps, KEY_MANUAL_NOTE, keyNumbered, keyPlain, KEY_SAFE_LINES, scopeHelp } from "./key-steps";
 import { isThanksLike } from "./pa-desk";
 import { buyoutDelayText, asksPendingTime, PENDING_DAYS, PENDING_TIMING, codesRecommendation } from "./robux-wait";
 import { WB_CHAT_MESSAGE_MAX } from "./wb-gate-link";
@@ -187,16 +187,16 @@ ROBLOX: ГДЕ ЧТО НАХОДИТСЯ И КУДА НАЖИМАТЬ
 • Если пасс уже создан, а бот его «не видит» (игра скрыта или пасс только что создан) — прислать в бот Pass ID, по номеру находим всегда.
 • КЛЮЧ «🔑 СДЕЛАЙТЕ ЗА МЕНЯ» — предлагай первым всегда, когда пасса нет. Один ключ один раз — и дальше всё делаем мы: создаём игру (если её нет или не видно) и пасс нужной цены, сами правим цену, следующий заказ собираем без клиента. Делается прямо с телефона, в приложении Roblox, это минута — говори это сразу. Ключ — код-пропуск: с ним можно только создать игру и геймпасс, войти в аккаунт или потратить робуксы нельзя, пароль не нужен. Закрыта игра, 18+ или нет — неважно. Пасс уже готов — прими ID или ссылку, ключ не навязывай.
 • КЛЮЧ ПО ССЫЛКЕ — предлагай первым, это самый простой способ. Ссылка одна на всех и открывает форму, где оба права уже стоят; давай её целиком, отдельной строкой: ${KEY_FORM_URL}
-${keyNumbered(keyLinkSteps("вы", KEY_FORM_BY_TEXT)).map((step) => `  ${step}`).join("\n")}
-  ${keyPlain(keyManualNote("вы"))}: шаги ниже. Имя ключа ссылка не подставляет, его вписывают руками.
-  Спросили, безопасно ли это, — отвечай фактами, а не общим «да»: ${keySafeLines("вы").join(". ")}. Не говори, что данных у нас не остаётся, и не обещай за Roblox, что он ничего не ограничит.
+${keyNumbered(keyLinkSteps("chat", KEY_FORM_BY_TEXT)).map((step) => `  ${step}`).join("\n")}
+  ${keyPlain(KEY_MANUAL_NOTE)}: шаги ниже. Имя ключа ссылка не подставляет, его вписывают руками.
+  Спросили, безопасно ли это, — отвечай фактами, а не общим «да»: ${KEY_SAFE_LINES.join(". ")}. Не говори, что данных у нас не остаётся, и не обещай за Roblox, что он ничего не ограничит.
 • ТОТ ЖЕ КЛЮЧ РУКАМИ, в приложении Roblox (одни и те же шаги во всех каналах; давай по одному-два за сообщение, названия кнопок не меняй):
-${keyNumbered(keyCreateSteps("вы")).map((step) => `  ${step}`).join("\n")}
-  ${keyPlain(keyAgreementsNote("вы"))}
+${keyNumbered(keyCreateSteps()).map((step) => `  ${step}`).join("\n")}
+  ${keyPlain(KEY_AGREEMENTS_NOTE)}
 • ПРАВА КЛЮЧА — ровно два, у всех одни: ${GAMEPASS_WRITE} и ${UNIVERSE_WRITE}. Других не проси; лишнее не мешает, если эти два есть. Чаще всего ошибаются со вторым: блок universe выбирают верно, а в его рамке отмечают соседнее право с точкой (например universe.audience-restriction:write) — оно не подходит. Не говори такому человеку «выберите universe», он его уже выбрал: назови право целиком — ${UNIVERSE_WRITE}, без точки. В списке у Roblox это заголовки групп и под каждым read и write; нужная write — самая последняя, под заголовком universe. Искать можно только слово write: на право целиком поиск отвечает No options.
 • Кнопки Roblox переименовал: Create API Key и Save & Generate Key у многих называются просто Create. Человек видит любую из них — это она.
 • КЛЮЧУ НЕ ХВАТАЕТ ПРАВ («нет ни одной игры», «не видим вашу игру», «отмечено соседнее право», «нет права на геймпассы») — проще всего новый ключ по ссылке выше, права там уже стоят. Можно и поправить прежний, он рабочий и сохранён:
-${keyNumbered(scopeHelp("no_universe", "вы").steps).map((step) => `  ${step}`).join("\n")}
+${keyNumbered(scopeHelp("no_universe").steps).map((step) => `  ${step}`).join("\n")}
   Не хватает ${GAMEPASS_WRITE} — то же самое, только поле Select API System → pass → game-passes. После сохранения делать ничего не нужно: бот проверяет ключ каждую минуту и напишет сам; можно и нажать «${KEY_RECHECK_LABEL}». Сделал вместо этого новый ключ — пусть пришлёт его.
 • «Ключ от другого аккаунта» — ключ сделан не на том аккаунте, что в заказе. Главное — довести клиента до конца, не бросать на полпути.
 • Новое в пути клиента (11.12.2026) — знай, что видит человек:

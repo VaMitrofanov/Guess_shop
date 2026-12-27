@@ -8,7 +8,7 @@
    ───────────────────────────────────────────────────────────────────────── */
 
 import { boldMark, needText, passPricesFor } from "./gamepass-plan";
-import { escapeHtml } from "./notify";
+import { escapeHtml, stripHtml } from "./notify";
 import { pendingStage } from "./order-age";
 import { isWbCardCode } from "./order-code";
 import { ROBLOX_TRANSACTIONS_URL } from "./robux-eta";
@@ -88,6 +88,12 @@ function now(order: StatusCardOrder, at: number): { lines: string[]; folds?: Scr
       return { lines: [`${stage.label.replace(/^(\S+) (.+)$/, "$1 <b>$2.</b>")} ${stage.note}`] };
     }
   }
+}
+
+/** Та же мысль одной фразой, без разметки: страница кода на сайте, когда код уже открыт. */
+export function orderStatusLine(order: StatusCardOrder, at = Date.now()): string {
+  const first = now(order, at).lines[0];
+  return stripHtml(/<b>(.+?)<\/b>/.exec(first)?.[1] ?? first);
 }
 
 export function orderStatusScreen(order: StatusCardOrder, at = Date.now()): ScreenLook {

@@ -256,14 +256,14 @@ export default function GamepassCheck({
       const wait = Math.max(0, SCAN_MIN_MS - (Date.now() - started));
       await new Promise((r) => setTimeout(r, wait));
       if (!data?.success) {
-        setError("Проверка временно недоступна — попробуй ещё раз через минуту.");
+        setError("Проверка временно недоступна — попробуйте ещё раз через минуту.");
         setPhase("entry");
         return;
       }
       if (data.userExists === false) {
         setAccount(null);
         replan([]);
-        setError(`Пользователя ${value} нет на Roblox. Скорее всего опечатка — скопируй ник прямо со страницы профиля.`);
+        setError(`Пользователя ${value} нет на Roblox. Скорее всего опечатка — скопируйте ник прямо со страницы профиля.`);
         setPhase("entry");
         return;
       }
@@ -284,7 +284,7 @@ export default function GamepassCheck({
       }
       requestAnimationFrame(() => resultRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
     } catch {
-      setError("Не удалось связаться с Roblox. Попробуй ещё раз через минуту.");
+      setError("Не удалось связаться с Roblox. Попробуйте ещё раз через минуту.");
       setPhase("entry");
     }
   }, [nick, code, replan, keyAutoEnabled]);
@@ -329,7 +329,7 @@ export default function GamepassCheck({
         /^\d+$/.test(raw)
           ? `В Pass ID 9–10 цифр, а здесь ${raw.length}. Похоже, это цена или номинал — Pass ID стоит в отдельной колонке, справа от названия пасса.`
           : /passes\b/i.test(raw)
-            ? "Это адрес страницы, а не номер. Pass ID стоит отдельной колонкой в таблице Passes — скопируй число оттуда."
+            ? "Это адрес страницы, а не номер. Pass ID стоит отдельной колонкой в таблице Passes — скопируйте число оттуда."
             : /experiences?\/\d+/i.test(raw)
               ? "Это номер игры, а не пасса. Нужное число — в колонке Pass ID, напротив названия пасса."
               : "Не похоже на Pass ID. Это число из колонки Pass ID — 9–10 цифр, без пробелов.",
@@ -343,7 +343,7 @@ export default function GamepassCheck({
       const data = await res.json();
       const gp = (data?.gamepasses ?? [])[0] as Record<string, unknown> | undefined;
       if (!data?.success || !gp) {
-        setManualErr("Не нашли пасс с таким номером. Проверь, что взял его из колонки Pass ID, а не номер игры.");
+        setManualErr("Не нашли пасс с таким номером. Проверьте, что взяли его из колонки Pass ID, а не номер игры.");
         return;
       }
       // Робуксы уходят ВЛАДЕЛЬЦУ пасса. Решение владельца 21.09.2026: для
@@ -352,7 +352,7 @@ export default function GamepassCheck({
       // получателем становится владелец пасса, и экран говорит это прямо, а
       // не тихо: карточка аккаунта переключается на него с пометкой.
       if (gp.isForSale === false) {
-        setManualErr("Этот пасс снят с продажи. Открой его в Creator Hub, включи продажу и вставь номер ещё раз.");
+        setManualErr("Этот пасс снят с продажи. Откройте его в Creator Hub, включите продажу и вставьте номер ещё раз.");
         return;
       }
       const owner = typeof gp.creatorName === "string" ? gp.creatorName.trim() : "";
@@ -374,7 +374,7 @@ export default function GamepassCheck({
       setPhase("result");
       requestAnimationFrame(() => resultRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
     } catch {
-      setManualErr("Не удалось связаться с Roblox. Попробуй ещё раз через минуту.");
+      setManualErr("Не удалось связаться с Roblox. Попробуйте ещё раз через минуту.");
     } finally {
       setManualBusy(false);
     }
@@ -430,7 +430,7 @@ export default function GamepassCheck({
         }
       }
     } catch {
-      setStoredErr("Не удалось связаться с Roblox. Попробуй ещё раз через минуту.");
+      setStoredErr("Не удалось связаться с Roblox. Попробуйте ещё раз через минуту.");
     } finally {
       setStoredBusy(false);
     }
@@ -477,9 +477,9 @@ export default function GamepassCheck({
       }
       setConfirmErr(typeof data?.error === "string" && data.error
         ? data.error
-        : "Не удалось оформить заказ. Проверь цену пасса и что он выставлен на продажу.");
+        : "Не удалось оформить заказ. Проверьте цену пасса и что он выставлен на продажу.");
     } catch {
-      setConfirmErr("Не удалось связаться с сервером. Попробуй ещё раз — или пришли ссылку на геймпасс прямо в бот.");
+      setConfirmErr("Не удалось связаться с сервером. Попробуйте ещё раз — или пришлите ссылку на геймпасс прямо в бот.");
     } finally {
       setConfirming(false);
     }
@@ -567,14 +567,14 @@ export default function GamepassCheck({
           {phase !== "result" && (
           <section className="wbi-hero wbi-checkhero">
             <div>
-              <div className="wbi-kick">ПОЛУЧИ СВОИ ROBUX</div>
-              <h1 className="wbi-h1">Впиши свой ник —<br /><span className="wbi-g">остальное сделаем мы</span></h1>
-              <p className="wbi-lead">Часто нужный геймпасс уже есть на аккаунте. Тогда создавать ничего не придётся: подтвердил — и заказ ушёл.</p>
+              <div className="wbi-kick">ПОЛУЧИТЕ СВОИ ROBUX</div>
+              <h1 className="wbi-h1">Впишите ник —<br /><span className="wbi-g">остальное сделаем мы</span></h1>
+              <p className="wbi-lead">Посмотрим аккаунт. Нужный геймпасс уже есть — подтвердите, и заказ оформлен. {keyAutoEnabled ? "Нет — дайте один ключ из Roblox: создадим сами, выкупим и напишем." : "Нет — покажем, как его сделать."}</p>
 
               <div className="wbi-entry">
-                <span className="wbi-entry-step">Шаг 1 — он же единственный</span>
-                <h3>Как тебя зовут в Roblox?</h3>
-                <p className="wbi-say">Впиши сюда <b>ник аккаунта, на который придут робуксы</b>.</p>
+                <span className="wbi-entry-step">Начнём с ника</span>
+                <h3>Как вас зовут в Roblox?</h3>
+                <p className="wbi-say">Впишите сюда <b>ник аккаунта, на который придут робуксы</b>.</p>
 
                 <div className={`wbi-bigfield${touched ? "" : " idle"}`}>
                   <span className="wbi-ava" aria-hidden="true">
@@ -583,7 +583,7 @@ export default function GamepassCheck({
                   <input
                     type="text"
                     value={nick}
-                    placeholder="Например: RobloxKid2011"
+                    placeholder="Например, Kid_2011"
                     aria-label="Ник Roblox"
                     autoCapitalize="off" autoCorrect="off" spellCheck={false}
                     onFocus={() => setTouched(true)}
@@ -598,9 +598,9 @@ export default function GamepassCheck({
                 {error && <div className="wbi-warn" style={{ marginTop: 12 }}>{error}</div>}
 
                 <details className="wbi-helper">
-                  <summary>Не помнишь свой ник? Покажем, где он</summary>
+                  <summary>Не помните свой ник? Покажем, где он</summary>
                   <div className="wbi-helper-in">
-                    Открой <b>roblox.com</b> или приложение Roblox и нажми на свою аватарку в правом верхнем углу — ник написан прямо под ней.
+                    Откройте <b>roblox.com</b> или приложение Roblox и нажмите на свою аватарку в правом верхнем углу — ник написан прямо под ней.
                     Это <b>не</b> отображаемое имя с эмодзи и пробелами, а короткий ник латиницей: буквы, цифры и <b>_</b>.
                   </div>
                 </details>
@@ -610,10 +610,10 @@ export default function GamepassCheck({
             <div className="wbi-checkside">
               <aside className="wbi-must">
                 <div className="wbi-must-h">🔍 ЧТО МЫ СМОТРИМ</div>
-                <div className="wbi-must-it"><span className="wbi-n">1</span><span>Что такой аккаунт вообще <b>существует</b> — покажем его аватар, чтобы ты убедился.</span></div>
-                <div className="wbi-must-it"><span className="wbi-n">2</span><span>Есть ли геймпассы, <b>выставленные на продажу</b>, и складываются ли их цены в твой номинал.</span></div>
-                <div className="wbi-must-it"><span className="wbi-n">3</span><span>Не включён ли <b>Managed pricing</b> — с ним Roblox сам меняет цену, и выкупить пасс мы не можем.</span></div>
-                <div className="wbi-must-ft">🔒 Пароль от Roblox не нужен и никогда не понадобится. Мы просто покупаем твой геймпасс — как обычный игрок.</div>
+                <div className="wbi-must-it"><span className="wbi-n">1</span><span>Что такой аккаунт вообще <b>существует</b> — покажем его аватар, чтобы вы убедились.</span></div>
+                <div className="wbi-must-it"><span className="wbi-n">2</span><span>Есть ли геймпассы, <b>выставленные на продажу</b>, и складываются ли их цены в ваш номинал.</span></div>
+                <div className="wbi-must-it"><span className="wbi-n">3</span><span>Не включены ли <b>региональные цены</b> (Managed pricing) — с ними Roblox сам меняет цену, и выкупить пасс мы не можем.</span></div>
+                <div className="wbi-must-ft">🔒 Пароль от Roblox не нужен и никогда не понадобится. Мы просто покупаем ваш геймпасс — как обычный игрок.</div>
               </aside>
               <div className="wbi-watch-ex">
                 <div className="wbi-watch-h">Так выглядит подходящий пасс</div>
@@ -636,7 +636,7 @@ export default function GamepassCheck({
               <div className="wbi-scan-h">
                 <span className="wbi-ava lg spin" aria-hidden="true">?</span>
                 <div>
-                  <div className="t">Смотрим твой аккаунт…</div>
+                  <div className="t">Смотрим ваш аккаунт…</div>
                   <div className="s">Обычно это пара секунд.</div>
                 </div>
               </div>
@@ -644,7 +644,7 @@ export default function GamepassCheck({
                 {[
                   <>Ищем аккаунт <b>{nick}</b> в Roblox</>,
                   <>Смотрим геймпассы и их цены</>,
-                  <>Считаем, что из них подходит под твой номинал</>,
+                  <>Считаем, что из них подходит под ваш номинал</>,
                 ].map((line, i) => (
                   <div key={i} className={`wbi-scanline${scanStep >= i ? " on" : ""}${scanStep > i ? " done" : ""}`}>
                     <span className="m">{scanStep > i ? "✓" : i + 1}</span><span>{line}</span>
@@ -693,11 +693,11 @@ export default function GamepassCheck({
           {phase === "result" && plan && toCreate.length > 0 && !orderPlaced && stage === "fork" && (
             <section ref={stepsRef}>
               <div className="wbi-forkhead">
-                <div className="k">ВЫБЕРИ, КАК СДЕЛАЕМ</div>
+                <div className="k">ВЫБЕРИТЕ, КАК СДЕЛАЕМ</div>
                 <h3>{toCreate.length > 1 ? `Нужны ${passCountText(toCreate.length)}` : "Как сделаем геймпасс?"}</h3>
                 <p>
                   {toCreate.length > 1
-                    ? <>{needText(toCreate.map((t) => t.price))}. Способ один на все — выбирай любой, результат одинаковый.</>
+                    ? <>{needText(toCreate.map((t) => t.price))}. Способ один на все — выбирайте любой, результат одинаковый.</>
                     : <>Нужен один геймпасс за <b>{toCreate[0].price} R$</b>. {keyAutoEnabled && storedKey ? "Быстрее всего — первым способом: ключ у нас уже есть." : `Сделать его можно ${keyAutoEnabled ? "тремя способами" : "двумя способами"} — результат одинаковый, но первый быстрее всех.`}</>}
                 </p>
               </div>
@@ -710,7 +710,7 @@ export default function GamepassCheck({
                     <span className="i">✨</span>
                     <span>
                       <span className="t">{storedBusy ? "Создаём…" : <>Создать сейчас<span className="wbi-new">КЛЮЧ ПРИВЯЗАН</span></>}</span>
-                      <span className="s">Ключ от твоего аккаунта уже у нас — сделаем геймпасс сами, делать ничего не нужно.</span>
+                      <span className="s">Ключ от вашего аккаунта уже у нас — сделаем геймпасс сами, делать ничего не нужно.</span>
                       <span className="chip">одно нажатие</span>
                     </span>
                     <span className="a" aria-hidden="true">›</span>
@@ -724,7 +724,7 @@ export default function GamepassCheck({
                     <span className="i">🔑</span>
                     <span>
                       <span className="t">Сделайте за меня<span className="wbi-new">НОВОЕ</span></span>
-                      <span className="s">Пришлёшь один ключ из Roblox — создадим сами. Ключ делается прямо с телефона, в приложении Roblox, пароль не нужен. Настроил один раз — и про геймпассы можно забыть.</span>
+                      <span className="s">Пришлёте один ключ из Roblox — создадим сами. Ключ делается прямо с телефона, в приложении Roblox, пароль не нужен. Настроили один раз — и про геймпассы можно забыть.</span>
                       <span className="chip">минута</span>
                     </span>
                     <span className="a" aria-hidden="true">›</span>
@@ -751,8 +751,8 @@ export default function GamepassCheck({
               </div>
               <div className="wbi-note" style={{ marginTop: 14, textAlign: "center" }}>
                 {keyAutoEnabled
-                  ? "Не знаешь, что выбрать? Жми первый — это самый быстрый путь, и он же избавит от возни в следующий раз."
-                  : "Не знаешь, что выбрать? Жми первый — это обычный путь."}
+                  ? "Не знаете, что выбрать? Жмите первый — это самый быстрый путь, и он же избавит от возни в следующий раз."
+                  : "Не знаете, что выбрать? Жмите первый — это обычный путь."}
               </div>
             </section>
           )}
@@ -761,7 +761,7 @@ export default function GamepassCheck({
           {phase === "result" && plan && toCreate.length > 0 && !orderPlaced && stage === "passid" && (
             <section className="wbi-rescue" ref={rescueRef}>
               <span className="k">🔢 Пасс уже создан?</span>
-              <h3>{plan.kind === "empty" ? "Вставь его Pass ID — найдём даже скрытый" : "Есть ещё один пасс? Вставь его Pass ID"}</h3>
+              <h3>{plan.kind === "empty" ? "Вставьте его Pass ID — найдём даже скрытый" : "Есть ещё один пасс? Вставьте его Pass ID"}</h3>
               <p>Если игра скрыта из поиска или пасс создан только что, по нику мы его не находим — <b>по Pass ID находим всегда</b>.</p>
               <div className="wbi-srow">
                 <input
@@ -781,14 +781,14 @@ export default function GamepassCheck({
               {manualErr && <div className="wbi-warn" style={{ marginTop: 12 }}>{manualErr}</div>}
               <div className="wbi-how">
                 <b>Где взять Pass ID:</b>
-                <span className="wbi-path">Creator Hub → твоя игра → <b>Monetization</b> → <b>Passes</b> → колонка <b>Pass ID</b>.</span>
+                <span className="wbi-path">Creator Hub → ваша игра → <b>Monetization</b> → <b>Passes</b> → колонка <b>Pass ID</b>.</span>
                 <figure className="wbi-figure wbi-shot">
                   <span className="wbi-anno">
                     <img src="/guide/wb-passid.png" alt="Таблица Passes в Creator Hub: колонка Pass ID и кнопка Copy Pass ID" loading="lazy" decoding="async" />
                     <span className="wbi-box y" style={{ left: "59.5%", top: "5.9%", width: "11%", height: "8.2%" }} />
                     <span className="wbi-box g nodot" style={{ left: "59.5%", top: "22.4%", width: "19%", height: "11.7%" }} />
                   </span>
-                  <figcaption>Число из колонки <b>Pass ID</b> (синяя рамка) — его и вставь. Рядом есть кнопка <b>Copy Pass ID</b>.</figcaption>
+                  <figcaption>Число из колонки <b>Pass ID</b> (синяя рамка) — его и вставьте. Рядом есть кнопка <b>Copy Pass ID</b>.</figcaption>
                 </figure>
               </div>
               <div className="wbi-escape">
@@ -805,8 +805,8 @@ export default function GamepassCheck({
                   <button className="wbi-opt key" onClick={() => setStage("key")}>
                     <span className="i">🔑</span>
                     <span>
-                      <span className="t">Сделаем за тебя</span>
-                      <span className="s">Пришли ключ из Roblox — создадим сами. С телефона, прямо в приложении, минута</span>
+                      <span className="t">Сделаем за вас</span>
+                      <span className="s">Пришлите ключ из Roblox — создадим сами. С телефона, прямо в приложении, минута</span>
                     </span>
                     <span className="a" aria-hidden="true">›</span>
                   </button>
@@ -850,7 +850,7 @@ export default function GamepassCheck({
               и упереться в него человек не должен. */}
           {keyAutoEnabled && phase === "result" && plan && stage === "key" && !keyDone && !orderPlaced && (
             <div className="wbi-escape">
-              <div className="wbi-escape-h">ПЕРЕДУМАЛ ИЛИ НЕ ИДЁТ</div>
+              <div className="wbi-escape-h">ПЕРЕДУМАЛИ ИЛИ НЕ ИДЁТ</div>
               <button className="wbi-opt usual" onClick={() => setStage("manual")}>
                 <span className="i">📖</span>
                 <span>
@@ -860,7 +860,7 @@ export default function GamepassCheck({
                 <span className="a" aria-hidden="true">›</span>
               </button>
               <div className="wbi-note">
-                Или <a className="wbi-supportlink" href="https://t.me/RobloxBank_PA" target="_blank" rel="noopener noreferrer">напиши менеджеру</a> — поможем руками.
+                Или <a className="wbi-supportlink" href="https://t.me/RobloxBank_PA" target="_blank" rel="noopener noreferrer">напишите менеджеру</a> — поможем руками.
               </div>
             </div>
           )}
@@ -875,7 +875,7 @@ export default function GamepassCheck({
               </div>
               {reference && (
                 <div className="wbi-ok" style={{ margin: "0 0 18px" }}>
-                  📖 Это справка «на будущее» — тебе прямо сейчас <b>создавать ничего не нужно</b>, всё уже готово.
+                  📖 Это справка «на будущее» — вам прямо сейчас <b>создавать ничего не нужно</b>, всё уже готово.
                 </div>
               )}
               <Goals plan={plan} toCreate={stepTargets} reference={reference} />
@@ -892,8 +892,8 @@ export default function GamepassCheck({
               </div>
               {reference && (
                 <section className="wbi-recheck">
-                  <h3>Что-то поменял?</h3>
-                  <p>Нажми — мы заново посмотрим твой аккаунт. Если пассы на месте, заказ соберётся сразу, вводить ник ещё раз не нужно.</p>
+                  <h3>Что-то поменяли?</h3>
+                  <p>Нажмите — мы заново посмотрим ваш аккаунт. Если пассы на месте, заказ соберётся сразу, вводить ник ещё раз не нужно.</p>
                   <div className="row">
                     <button className="wbi-bigbtn" onClick={() => runCheck()} disabled={phase !== "result"}>🔄 Проверить мой аккаунт</button>
                   </div>
@@ -906,8 +906,8 @@ export default function GamepassCheck({
                     <button className="wbi-opt key" onClick={() => setStage("key")}>
                       <span className="i">🔑</span>
                       <span>
-                        <span className="t">Сделаем за тебя</span>
-                        <span className="s">Пришли ключ из Roblox — геймпасс создадим сами. С телефона, прямо в приложении, минута</span>
+                        <span className="t">Сделаем за вас</span>
+                        <span className="s">Пришлите ключ из Roblox — геймпасс создадим сами. С телефона, прямо в приложении, минута</span>
                       </span>
                       <span className="a" aria-hidden="true">›</span>
                     </button>
@@ -915,14 +915,14 @@ export default function GamepassCheck({
                   <button className="wbi-opt" onClick={() => setStage("passid")}>
                     <span className="i">🔢</span>
                     <span>
-                      <span className="t">Создал, но его не видно</span>
-                      <span className="s">Вставь Pass ID — найдём даже скрытый</span>
+                      <span className="t">Создали, но его не видно</span>
+                      <span className="s">Вставьте Pass ID — найдём даже скрытый</span>
                     </span>
                     <span className="a" aria-hidden="true">›</span>
                   </button>
                   <div className="wbi-note">
                     Совсем не выходит?{" "}
-                    <a className="wbi-supportlink" href="https://t.me/RobloxBank_PA" target="_blank" rel="noopener noreferrer">Напиши живому менеджеру</a>.
+                    <a className="wbi-supportlink" href="https://t.me/RobloxBank_PA" target="_blank" rel="noopener noreferrer">Напишите живому менеджеру</a>.
                   </div>
                 </div>
               )}
@@ -937,8 +937,8 @@ export default function GamepassCheck({
           {/* ── Хендофф: бот или оформление на сайте ────────────────────── */}
           {orderPlaced && !isSite && (
             <div className="wbi-cta">
-              <h3>Заказ оформлен — вернись в бота</h3>
-              <div className="wbi-s">Там можно проверить статус заказа и задать вопрос. Не меняй цену и не удаляй геймпассы до сообщения «всё готово».</div>
+              <h3>Заказ оформлен — вернитесь в бота</h3>
+              <div className="wbi-s">Там можно проверить статус заказа и задать вопрос. Не меняйте цену и не удаляйте геймпассы до сообщения «всё готово».</div>
               <div className="wbi-row">
                 {channel !== "VK" && (
                   <a className="wbi-tg" href={returnHref} target="_blank" rel="noopener noreferrer">
@@ -950,7 +950,7 @@ export default function GamepassCheck({
                   <div className="wbi-vkwrap"><VKAuthButton mode="order" wbCode={code} label="Вернуться в ВКонтакте" /></div>
                 )}
               </div>
-              <div className="wbi-directcta">💎 В боте можно <b>купить Robux напрямую</b> — без карты WB, быстрее и выгоднее</div>
+              <div className="wbi-directcta">💎 В боте можно <b>заказать ещё</b> — без карты Wildberries</div>
               <a className="wbi-support" href="https://t.me/RobloxBank_PA" target="_blank" rel="noopener noreferrer">Остались вопросы? Написать живому менеджеру →</a>
             </div>
           )}
@@ -959,7 +959,7 @@ export default function GamepassCheck({
               рядом с «проверить», в неё жали раньше, чем пробовали сделать пасс. */}
           <div className="wbi-note">
             Совсем не выходит?{" "}
-            <a className="wbi-supportlink" href="https://t.me/RobloxBank_PA" target="_blank" rel="noopener noreferrer">Напиши живому менеджеру</a>{" "}
+            <a className="wbi-supportlink" href="https://t.me/RobloxBank_PA" target="_blank" rel="noopener noreferrer">Напишите живому менеджеру</a>{" "}
             — разберёмся вместе.
           </div>
         </div>
@@ -1016,13 +1016,13 @@ function emptyHead(visibility: GamesVisibility | null) {
     return {
       k: "🔍 игры нет",
       h: "У аккаунта нет ни одной игры",
-      s: <><b>Робуксы мы отправляем через геймпасс</b>: покупаем его — и Roblox зачисляет робуксы на твой аккаунт. Геймпасс живёт в игре, а игры у этого аккаунта пока нет — ни открытой, ни скрытой. Для нового аккаунта это нормально — игру создадим сами. Аккаунт не твой — нажми «Не тот аккаунт?» выше.</>,
+      s: <><b>Робуксы мы отправляем через геймпасс</b>: покупаем его — и Roblox зачисляет робуксы на ваш аккаунт. Геймпасс живёт в игре, а игры у этого аккаунта пока нет — ни открытой, ни скрытой. Для нового аккаунта это нормально — игру создадим сами. Аккаунт не ваш — нажмите «Не тот аккаунт?» выше.</>,
     };
   }
   return {
     k: "🔍 подходящего не нашли",
     h: "На аккаунте нет геймпасса, который мы можем купить",
-    s: <><b>Робуксы мы отправляем через геймпасс</b>: покупаем его в твоей игре — и Roblox зачисляет робуксы на твой аккаунт. Подходящего пасса у тебя пока нет.</>,
+    s: <><b>Робуксы мы отправляем через геймпасс</b>: покупаем его в вашей игре — и Roblox зачисляет робуксы на ваш аккаунт. Подходящего пасса у вас пока нет.</>,
   };
 }
 
@@ -1061,9 +1061,9 @@ function ResultCard({
   const create = targetsToCreate(plan);
 
   const head = {
-    ready: { k: "✅ всё уже готово", h: "Создавать ничего не нужно", s: <>У тебя уже выставлены геймпассы с нужными ценами. Мы подставили их сами — остаётся подтвердить.</> },
-    assembled: { k: "🧩 собрали из твоих", h: "Создавать ничего не нужно", s: <>Твои геймпассы складываются в <b>ровно {amount.toLocaleString("ru-RU")} R$</b> без остатка — один из них мы выкупим несколько раз, покупки идут с разных аккаунтов. Тебе делать ничего не надо.</> },
-    build: { k: "➕ берём твой и добавляем", h: "Твой геймпасс подходит — нужен ещё один", s: <>{rows.length > 1 && !rows.some((part) => part.repeat) ? "Твои закрывают" : "Твой закрывает"} <b>{covered.toLocaleString("ru-RU")} R$</b> из {amount.toLocaleString("ru-RU")}{rows.some((part) => part.repeat) ? " — его выкупим столько раз, сколько нужно" : ""}. Под остаток нужен ещё один геймпасс.</> },
+    ready: { k: "✅ всё уже готово", h: "Создавать ничего не нужно", s: <>У вас уже выставлены геймпассы с нужными ценами. Мы подставили их сами — остаётся подтвердить.</> },
+    assembled: { k: "🧩 собрали из ваших", h: "Создавать ничего не нужно", s: <>Ваши геймпассы складываются в <b>ровно {amount.toLocaleString("ru-RU")} R$</b> без остатка — один из них мы выкупим несколько раз, покупки идут с разных аккаунтов. Вам делать ничего не надо.</> },
+    build: { k: "➕ берём ваш и добавляем", h: "Ваш геймпасс подходит — нужен ещё один", s: <>{rows.length > 1 && !rows.some((part) => part.repeat) ? "Ваши закрывают" : "Ваш закрывает"} <b>{covered.toLocaleString("ru-RU")} R$</b> из {amount.toLocaleString("ru-RU")}{rows.some((part) => part.repeat) ? " — его выкупим столько раз, сколько нужно" : ""}. Под остаток нужен ещё один геймпасс.</> },
     empty: emptyHead(gamesVisibility),
   }[plan.kind];
 
@@ -1071,7 +1071,7 @@ function ResultCard({
     <section className={`wbi-res ${TONE[plan.kind]}`}>
       <span className="wbi-res-k">{head.k}</span>
       <h3>{orderPlaced ? "Заказ оформлен" : head.h}</h3>
-      <p className="wbi-said">{orderPlaced ? <>Заказ уже у менеджера. Не меняй цену и не удаляй геймпассы, пока не придут робуксы.</> : head.s}</p>
+      <p className="wbi-said">{orderPlaced ? <>Заказ уже у менеджера. Не меняйте цену и не удаляйте геймпассы, пока не придут робуксы.</> : head.s}</p>
 
       <div className="wbi-pcard">
         <span className="wbi-ava lg" aria-hidden="true">
@@ -1130,12 +1130,12 @@ function ResultCard({
                   </span>
                 </div>
               ))}
-              <span className="wbi-tnote">С одного геймпасса выкупаем не больше {MAX_PASS_NET.toLocaleString("ru-RU")} R$, поэтому {needPhrase(create.map((t) => t.price))}. Получишь ровно ту же сумму.</span>
+              <span className="wbi-tnote">С одного геймпасса выкупаем не больше {MAX_PASS_NET.toLocaleString("ru-RU")} R$, поэтому {needPhrase(create.map((t) => t.price))}. Получите ровно ту же сумму.</span>
             </>
           )}
           <span className="wbi-tnote">{keyEnabled
-            ? "Цену и продажу по ключу выставим сами — тебе ничего набирать не придётся."
-            : "Цену скопируешь на следующем шаге — набирать руками не придётся."}</span>
+            ? "Цену и продажу по ключу выставим сами — вам ничего набирать не придётся."
+            : "Цену скопируете на следующем шаге — набирать руками не придётся."}</span>
         </div>
       )}
 
@@ -1188,10 +1188,10 @@ function ResultCard({
           </div>
           <div className="wbi-note" style={{ marginTop: 10, textAlign: "center" }}>
             {storedKey
-              ? "Ключ от твоего аккаунта у нас уже есть — идти в Roblox не нужно."
+              ? "Ключ от вашего аккаунта у нас уже есть — идти в Roblox не нужно."
               : keyEnabled
-                ? keyPitch(gamesVisibility, "ты")
-                : "Два способа — выбери любой, результат одинаковый."}
+                ? keyPitch(gamesVisibility)
+                : "Два способа — выберите любой, результат одинаковый."}
           </div>
         </>
       )}

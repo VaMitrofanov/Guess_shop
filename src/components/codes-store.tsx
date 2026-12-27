@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { CODE_DENOMINATIONS, CODE_REGION_NOTES, CODE_SIGNUP_DISCOUNT_PERCENT, quoteCode } from "@/lib/codes-pricing";
 import GiftArt from "@/components/gift-art";
+import { PICK_CODE, type CodePick } from "@/components/hero-picks";
 import styles from "./codes-store.module.css";
 import { trackSiteEvent } from "@/lib/site-track";
 import { CODE_CLAIM_OFFER_PATH } from "../../bots/shared/codes-claim-policy";
@@ -147,7 +148,7 @@ function whenLabel(local: string): string {
   return new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }).format(date);
 }
 
-export default function CodesStore({ instant: instantProp = true, festive = false, usdRub }: { instant?: boolean; festive?: boolean; usdRub?: number }) {
+export default function CodesStore({ instant: instantProp = true, festive = false, usdRub, soldOut }: { instant?: boolean; festive?: boolean; usdRub?: number; soldOut?: number[] }) {
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [selected, setSelected] = useState<number>(DEFAULT_PACK);
@@ -208,7 +209,8 @@ export default function CodesStore({ instant: instantProp = true, festive = fals
   }, [load]);
 
   const instant = catalog?.instant ?? instantProp;
-  const packs = catalog?.packs ?? fallbackPacks(usdRub);
+  // Нет в продаже — в конец: первой плиткой человек должен видеть то, что можно купить.
+  const packs = [...(catalog?.packs ?? fallbackPacks(usdRub, soldOut))].sort((a, b) => Number(b.available) - Number(a.available));
   const pack = packs.find((item) => item.denomination === selected) ?? null;
   // «199 R$» (20.11.2026, владелец): пояснение под полем почты, почему не 200.
   const regionNoteText = pack ? pack.note ?? CODE_REGION_NOTES[pack.denomination] ?? null : null;
@@ -221,7 +223,7 @@ export default function CodesStore({ instant: instantProp = true, festive = fals
   const receiptValid = receiptTrim === "" ? Boolean(viewer?.hasEmail) : EMAIL_RE.test(receiptTrim);
 
   // Номинал сохраняется в адресе и в сессии — его не теряют ни вход, ни переключение сценария.
-  const choose = (denomination: number) => {
+  const choose = (denomination: number, hash = window.location.hash || "#codes") => {
     setSelected(denomination);
     trackSiteEvent("pack", denomination);
     setError("");
@@ -230,7 +232,7 @@ export default function CodesStore({ instant: instantProp = true, festive = fals
     safeSet("session", PACK_KEY, String(denomination));
     const url = new URL(window.location.href);
     url.searchParams.set("pack", String(denomination));
-    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash || "#codes"}`);
+    window.history.replaceState(null, "", `${url.pathname}${url.search}${hash}`);
   };
 
   const switchMode = (next: "self" | "gift") => {
@@ -240,6 +242,20 @@ export default function CodesStore({ instant: instantProp = true, festive = fals
     setShared(null);
     keyRef.current = "";
   };
+
+  // Номинал выбрали на первом экране телефона (`HeroPicks`). Без `gift` человек ещё там — адрес раздела не трогаем.
+  const onPickRef = useRef<(pick: CodePick) => void>(() => undefined);
+  useEffect(() => {
+    onPickRef.current = ({ denomination, gift }) => {
+      choose(denomination, gift === undefined ? window.location.hash : gift ? "#gift" : "#codes");
+      if (gift !== undefined) switchMode(gift ? "gift" : "self");
+    };
+  });
+  useEffect(() => {
+    const onPick = (event: Event) => onPickRef.current((event as CustomEvent<CodePick>).detail);
+    window.addEventListener(PICK_CODE, onPick);
+    return () => window.removeEventListener(PICK_CODE, onPick);
+  }, []);
 
   const returnPath = `/?pack=${selected}${mode === "gift" ? "&gift=1" : ""}#codes`;
   const registerHref = `/register?next=${encodeURIComponent(returnPath)}`;
@@ -332,7 +348,7 @@ export default function CodesStore({ instant: instantProp = true, festive = fals
 
   const shareLink = async (saved: SavedOrder) => {
     const link = fullLink(saved);
-    const text = `Оплати, пожалуйста, код Roblox на ${robux(saved.denomination)} Robux — ${rub(saved.finalAmountKopecks)}. Заказ уже собран, вход не нужен:`;
+    const text = `Оплатите, пожалуйста, код Roblox на ${robux(saved.denomination)} Robux — ${rub(saved.finalAmountKopecks)}. Заказ уже собран, вход не нужен:`;
     if (navigator.share) {
       try {
         await navigator.share({ title: "Оплата кода Roblox", text, url: link });
@@ -346,10 +362,8 @@ export default function CodesStore({ instant: instantProp = true, festive = fals
 
   // «Выгоднее всего» — пакет с самой низкой ценой за 1 R$ среди тех, что
   // можно купить; цифра честная, считается из той же цены, что на карточке.
-  const bestValue = useMemo(() => {
-    const pool = packs.some((item) => item.available) ? packs.filter((item) => item.available) : packs;
-    return pool.reduce((min, item) => (item.finalAmountKopecks / item.denomination < min.finalAmountKopecks / min.denomination ? item : min), pool[0])?.denomination ?? null;
-  }, [packs]);
+  const pool = packs.some((item) => item.available) ? packs.filter((item) => item.available) : packs;
+  const bestValue = pool.reduce((min, item) => (item.finalAmountKopecks / item.denomination < min.finalAmountKopecks / min.denomination ? item : min), pool[0])?.denomination ?? null;
 
   const blocked = !pack?.available || !catalog?.salesOpen;
   const discountPercent = viewer?.discountPercent ?? 0;
@@ -370,9 +384,9 @@ export default function CodesStore({ instant: instantProp = true, festive = fals
         <div className={styles.titleRow}>
           <span className={styles.titleIcon} aria-hidden="true"><KeyRound size={24} strokeWidth={2.4} /></span>
           <div>
-            <span className={styles.titleTag}>⚡ Сразу на баланс</span>
+            <span className={styles.titleTag}>{instant ? "⚡ Сразу на баланс" : "Ввели код — на балансе"}</span>
             <h3 id="codes-title">Код активации</h3>
-            <p>Введи код на roblox.com/redeem</p>
+            <p>{instant ? "Введите код на roblox.com/redeem" : "Пришлём код после оплаты, ввести — на roblox.com/redeem"}</p>
           </div>
         </div>
         <div className={styles.segment} role="group" aria-label="Для кого код">
@@ -562,7 +576,9 @@ export default function CodesStore({ instant: instantProp = true, festive = fals
               {busy === "self" ? <Loader2 size={18} className={styles.spin} /> : <Gift size={18} />}
               Подарить {pack ? `${robux(pack.denomination)} Robux · ${rub(pack.finalAmountKopecks)}` : ""}
             </button>
-            <p className={styles.quiet}>Код в письме не виден — получатель откроет подарок по кнопке. {instant ? "Письмо уйдёт сразу после оплаты" : "Открытку отправим, как только код будет готов"}{scheduled ? " или в выбранный день" : ""}.</p>
+            <p className={styles.quiet}>Код в письме не виден — получатель откроет подарок по кнопке. {instant
+              ? `Письмо уйдёт ${scheduled ? "в выбранный день" : "сразу после оплаты"}.`
+              : `Открытку отправим ${scheduled ? "в выбранный день, а если код ещё не готов — сразу, как подготовим" : "сразу, как подготовим код"}.`}</p>
           </section>
         ) : registered ? (
           <section className={styles.flow} aria-label="Оформление">
@@ -689,7 +705,7 @@ function Consent({ agreed, onChange }: { agreed: boolean; onChange: (value: bool
  * До ответа сервера — гостевые цены по курсу, который передала главная
  * (`usdRub`; без него — опорный 85 ₽/$). Та же функция, что у сервера.
  */
-function fallbackPacks(usdRub?: number): Pack[] {
+function fallbackPacks(usdRub?: number, soldOut: number[] = []): Pack[] {
   return CODE_DENOMINATIONS.map((denomination) => {
     const base = quoteCode(denomination, 0, usdRub);
     return {
@@ -698,7 +714,7 @@ function fallbackPacks(usdRub?: number): Pack[] {
       finalAmountKopecks: base.finalAmountKopecks,
       signupAmountKopecks: quoteCode(denomination, CODE_SIGNUP_DISCOUNT_PERCENT, usdRub).finalAmountKopecks,
       note: CODE_REGION_NOTES[denomination] ?? null,
-      available: true,
+      available: !soldOut.includes(denomination),
     };
   });
 }

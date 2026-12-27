@@ -191,7 +191,7 @@ export default function VKAuthCallback() {
           <>
             <div style={{ fontSize: 22, fontWeight: 800 }}>Вход не завершился</div>
             <div style={{ color: "#b8b0c5", fontSize: 16, lineHeight: 1.55 }}>
-              Ничего не потерялось{wbCode ? <>, заказ по коду <b>{wbCode}</b> на месте</> : null}. Открой диалог
+              Ничего не потерялось{wbCode ? <>, заказ по коду <b>{wbCode}</b> на месте</> : null}. Откройте диалог
               ВКонтакте — там всё продолжится с того же места.
             </div>
             <a

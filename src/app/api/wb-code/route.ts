@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import type { Prisma } from "@prisma/client";
 import { checkVkReachableFresh } from "@/lib/vk-reach";
 import { prisma } from "@/lib/prisma";
 import type { PrismaClientWithWb } from "@/types/prisma-wb";
@@ -7,6 +8,7 @@ import { REVOKED_CODE_REFUSAL, isRevokedCode } from "@/lib/wb-code-revocation";
 import { noteProbableNickByCode } from "@/lib/capture-nick";
 import { parseWbActivationCode } from "../../../../bots/shared/wb-activation-code";
 import { exactCode } from "../../../../bots/shared/search-keys";
+import { orderStatusLine } from "../../../../bots/shared/order-status-screen";
 
 /** Ник Roblox со страницы кода (необязательный, 11.12.2026). */
 const GATE_NICK_RE = /^[A-Za-z0-9_]{3,20}$/;
@@ -68,13 +70,10 @@ export async function POST(request: Request) {
         throw { status: 409, message: REVOKED_CODE_REFUSAL, code: "CODE_REVOKED" };
       }
 
-      if (wbCode.isUsed && wbCode.userId) {
-        throw { status: 409, message: "Этот код уже был активирован ранее." };
-      }
-      // Provisional state: bot claimed the code but user hasn't submitted the gamepass yet.
-      // Direct them to the bot instead of showing a generic error.
-      if (wbCode.status === "CLAIMED" && !wbCode.isUsed) {
-        throw { status: 409, message: "Код уже активирован — продолжай в боте (Telegram или ВКонтакте). Если потерял сессию — напиши код напрямую в бот.", code: "BOT_CLAIMED" };
+      // Код уже открыт в боте или по нему оформлен заказ. Это не ошибка: человек
+      // вернулся. Говорим, что с заказом, и ведём туда, где он его начал.
+      if ((wbCode.isUsed && wbCode.userId) || (wbCode.status === "CLAIMED" && !wbCode.isUsed)) {
+        throw { status: 409, message: "Этот код уже открыт.", opened: await openedCode(tx, wbCode) };
       }
 
       const reserveTime = new Date(now.getTime() + 60 * 60 * 1000); // +60 mins
@@ -127,7 +126,7 @@ export async function POST(request: Request) {
     });
   } catch (err: any) {
     if (err.status) {
-      return NextResponse.json({ error: err.message }, { status: err.status });
+      return NextResponse.json({ error: err.message, ...(err.opened ? { opened: err.opened } : {}) }, { status: err.status });
     }
     console.error("[wb-code] Unexpected error:", err);
     return NextResponse.json(
@@ -135,6 +134,19 @@ export async function POST(request: Request) {
       { status: 500 }
     );
   }
+}
+
+/** Что показать вместо ошибки «код уже активирован». Ника здесь нет: код мог ввести и не хозяин. */
+async function openedCode(tx: Pick<Prisma.TransactionClient, "wbOrder">, wbCode: { code: string; denomination: number }) {
+  const order = await tx.wbOrder.findFirst({
+    where: { wbCode: wbCode.code },
+    select: { wbCode: true, amount: true, status: true, platform: true, createdAt: true, isDirectOrder: true, heldAt: true },
+  });
+  return {
+    amount: order?.amount ?? wbCode.denomination,
+    platform: order?.platform === "TG" || order?.platform === "VK" ? order.platform : null,
+    status: order ? orderStatusLine(order) : null,
+  };
 }
 
 /** Заказы, по которым мы ещё будем писать покупателю: дальше — только итог. */

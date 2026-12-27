@@ -19,7 +19,7 @@ describe("checkout — ручной ввод геймпасса", () => {
     expect(checkout).toContain("setManualOpen(true)");
     // Тупик называется по причине — как в коридоре ВБ: опечатка, игры скрыты
     // настройками, игр нет вовсе. Во всех случаях путь один — Pass ID ниже.
-    expect(checkout).toContain("вставь Pass ID геймпасса ниже");
+    expect(checkout).toContain("вставьте Pass ID геймпасса ниже");
     expect(checkout).toContain('visibility === "hidden"');
     expect(checkout).toContain('visibility === "none"');
   });
@@ -74,7 +74,7 @@ describe("checkout — ручной ввод геймпасса", () => {
 
   it("последствие названо на самой кнопке, а не только в блоке выше", () => {
     // Карточку жмут, не долистав до предупреждения.
-    expect(checkout).toContain("Нажми, чтобы оформить заказ на");
+    expect(checkout).toContain("Нажмите, чтобы оформить заказ на");
   });
 
   it("отказ объясняется словами, а не серой кнопкой", () => {

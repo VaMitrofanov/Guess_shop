@@ -96,9 +96,9 @@ export default async function FAQPage() {
           <div className={styles.heroCopy}><span className={styles.kicker}>Центр помощи RobloxBank</span><h1>Ответ рядом.<br /><span>Без мелкого шрифта.</span></h1><p>Собрали понятные ответы о цене, геймпассе, оплате, сроках и возврате. Самый частый вопрос уже открыт.</p></div>
           <div className={styles.seal}>?</div>
         </header>
-        <div className={styles.sectionTop}><h2>Популярные вопросы</h2><p>Нажми на вопрос, чтобы открыть ответ. Всё читается нормально даже с телефона.</p></div>
+        <div className={styles.sectionTop}><h2>Популярные вопросы</h2><p>Нажмите на вопрос, чтобы открыть ответ. Всё читается нормально даже с телефона.</p></div>
         <FAQClient initialFaqs={displayFaqs} />
-        <section className={styles.cta}><div className={styles.ctaText}><Headphones size={30} /><h2>Нужен человек?</h2><p>Напиши менеджеру и приложи номер заказа или скрин проблемы.</p></div><Link href="https://t.me/RobloxBank_PA" className={styles.button}>Написать в Telegram <ArrowRight size={19} /></Link></section>
+        <section className={styles.cta}><div className={styles.ctaText}><Headphones size={30} /><h2>Нужен человек?</h2><p>Напишите менеджеру и приложите номер заказа или скрин проблемы.</p></div><Link href="https://t.me/RobloxBank_PA" className={styles.button}>Написать в Telegram <ArrowRight size={19} /></Link></section>
       </div>
       <Footer />
     </main>

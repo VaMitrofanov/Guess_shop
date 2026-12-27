@@ -8,13 +8,14 @@ import SiteMotion from "@/components/motion/site-motion";
 import Footer from "@/components/footer";
 import Calculator from "@/components/calculator";
 import CodesStore from "@/components/codes-store";
+import HeroPicks from "@/components/hero-picks";
 import CodesInfo from "@/components/codes-info";
 import GiftArt from "@/components/gift-art";
 import { HeroProof, HeroPulse, ReviewsMarquee, WbReviewsLink } from "@/components/storefront-pulse";
 import { storefrontPulseCached } from "@/lib/storefront-pulse";
 import { CODE_DISCOUNT_TIERS, codePriceTable } from "@/lib/codes-pricing";
 import { codesUsdRub } from "@/lib/codes/usd-rate";
-import { codesInstantDelivery } from "@/lib/codes/fulfillment";
+import { codesInstantDelivery, codesUnavailableDenominations } from "@/lib/codes/fulfillment";
 import { Garland, NewYearScene, Snowfall } from "@/components/new-year";
 import { isNewYearSeason } from "@/lib/new-year";
 import styles from "./storefront2.module.css";
@@ -36,6 +37,9 @@ export const metadata: Metadata = {
 // иначе «код за минуту» вшился бы в статику на момент сборки.
 export const dynamic = "force-dynamic";
 
+/** Самые ходовые номиналы — их видно на первом экране телефона. */
+const HERO_PICKS = [500, 800, 1000];
+
 /**
  * 🏠 Главная — витрина 2.0 (макет утверждён владельцем 14.11.2026,
  * docs/archive/storefront-2-plan.md). Главная мысль: маркетинг в сторону кодов.
@@ -47,7 +51,10 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ n
   // Цены кодов идут за курсом доллара (20.11.2026): тот же расчёт, что в заказе.
   const usdRub = await codesUsdRub();
   const codePrices = codePriceTable(usdRub);
-  const minCodePrice = Math.min(...Object.values(codePrices));
+  // Номинал, которого нет в продаже, не зовёт ценой «от …» и стоит в витрине последним.
+  const soldOut = [...codesUnavailableDenominations()];
+  const minCodePrice = Math.min(...Object.entries(codePrices).filter(([pack]) => !soldOut.includes(Number(pack))).map(([, price]) => price));
+  const heroPacks = HERO_PICKS.filter((pack) => !soldOut.includes(pack)).map((pack) => ({ denomination: pack, price: codePrices[pack] }));
   // Пульс (счётчик, лента выдач, отзывы WB) — готовый из кэша, без ожидания базы:
   // блок виден сразу вместе со страницей (16.11.2026). `null` — сразу после старта.
   const pulse = storefrontPulseCached();
@@ -69,11 +76,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ n
       <Navbar />
       {/* 🎞 Подсветка раздела по якорю и появление блоков при прокрутке. */}
       <SiteMotion />
-      {ny && <Snowfall />}
 
       {/* ── Первый экран: код — главный способ ─────────────────────────── */}
       <section className={`${styles.hero} ${ny ? styles.heroNY : ""}`}>
-        {ny && <div className={styles.garlandRow}><Garland /></div>}
+        {/* Снег — внутри первого экрана и под текстом: поверх он мешал читать. */}
+        {ny && <><Snowfall /><div className={styles.garlandRow}><Garland /></div></>}
         {!ny && (
           <>
             <div className={styles.heroGlow} aria-hidden="true" />
@@ -83,36 +90,41 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ n
         <div className={styles.heroCopy}>
           <div className={styles.eyebrow}><span className={styles.statusDot} /> {ny ? "🎄 Новогодние коды Roblox" : "Коды активации Roblox"}</div>
           {ny ? (
-            <h1 className={styles.title}>Robux<br />под ёлку.<br /><span>Подари открыткой.</span></h1>
+            <h1 className={styles.title}>Robux <br className={styles.wideOnly} />под ёлку.<br /><span>Подарите открыткой.</span></h1>
           ) : instant ? (
-            <h1 className={styles.title}>Robux<br />за минуту.<br /><span>Без ожидания.</span></h1>
+            <h1 className={styles.title}>Robux <br className={styles.wideOnly} />за минуту.<br /><span>Без ожидания.</span></h1>
           ) : (
-            <h1 className={styles.title}>Robux<br />кодом.<br /><span>Сразу на баланс.</span></h1>
+            <h1 className={styles.title}>Robux <br className={styles.wideOnly} />кодом.<br /><span>Без пароля.</span></h1>
           )}
           <p className={styles.lead}>
             {ny
-              ? "Код Robux в новогодней открытке: выберите номинал, напишите пару тёплых слов — и письмо придёт точно к празднику, хоть 31 декабря в 23:55. Без пароля от Roblox."
+              // Точный час обещаем, только когда код уходит сам: пока его выдаёт человек, ночью 31 декабря слово не сдержать.
+              ? instant
+                ? "Выберите номинал и напишите пару тёплых слов — открытка с кодом придёт точно к празднику, хоть 31 декабря в 23:55."
+                : "Выберите номинал и напишите пару тёплых слов. После оплаты подготовим код и отправим открытку получателю."
               : instant
-              ? "Код активации приходит сразу после оплаты — на почту или в кабинет. Без ожидания и без пароля от Roblox."
-              : "Оплатите — пришлём код активации на почту или в кабинет. Ввели его на roblox.com/redeem — Robux сразу на балансе. Без пароля от Roblox."}
+              ? "Код активации приходит сразу после оплаты — на почту или в кабинет."
+              : "Оплатите — пришлём код активации на почту или в кабинет. Введёте его на roblox.com/redeem — Robux сразу на балансе."}
+            <span className={styles.wideOnly}> Без пароля от Roblox.</span>
           </p>
+          <HeroPicks packs={heroPacks} festive={ny} instant={instant} />
           <div className={styles.heroActions}>
             {ny ? (
               <>
                 <a href="#gift" className={styles.buyCode}>
                   <b>🎁 Подарить открыткой</b>
-                  <span>открытка в нужный день · от {minCodePrice} ₽</span>
+                  <span>{instant ? "открытка в нужный день" : "код в новогодней открытке"} · от {minCodePrice} ₽</span>
                 </a>
                 <a href="#codes" className={styles.viaPass}>
                   <b>Купить код себе</b>
-                  <span>сразу на баланс</span>
+                  <span>{instant ? "сразу на баланс" : "придёт на почту"}</span>
                 </a>
               </>
             ) : (
               <>
                 <a href="#codes" className={styles.buyCode}>
                   <b>Купить код</b>
-                  <span>сразу на баланс · от {minCodePrice} ₽</span>
+                  <span>{instant ? "сразу на баланс" : "придёт на почту"} · от {minCodePrice} ₽</span>
                 </a>
                 <a href="#calculator" className={styles.viaPass}>
                   <b>Через геймпасс</b>
@@ -131,8 +143,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ n
               инструкция, клиентский переход Next туда не нужен. */}
           <a className={styles.wbCard} href="/guide?source=wb">
             <span>
-              <b>Купил карточку на Wildberries?</b>
-              <small>Введи код с карточки — платить второй раз не нужно</small>
+              <b>Купили карточку на Wildberries?</b>
+              <small>Введите код с карточки — платить второй раз не нужно</small>
             </span>
             <span className={styles.wbCardAction}>Ввести код</span>
           </a>
@@ -151,7 +163,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ n
 
       {/* ── Покупка: код первым и крупнее, геймпасс — вторым ───────────── */}
       <section data-section="codes" className={styles.buy}>
-        <CodesStore instant={instant} festive={ny} usdRub={usdRub} />
+        <CodesStore instant={instant} festive={ny} usdRub={usdRub} soldOut={soldOut} />
         <div id="calculator" data-section="calculator" className={styles.passColumn}>
           <div className={styles.passHead}>
             <div className={styles.passTitle}>
@@ -172,7 +184,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ n
       <section data-reveal data-section="compare" className={styles.compare} aria-labelledby="compare-title">
         <div className={styles.sectionHead}>
           <span className={styles.kicker}>Как выбрать</span>
-          <h2 id="compare-title">Не хочешь ждать? Бери код</h2>
+          <h2 id="compare-title">Не хотите ждать? Берите код</h2>
         </div>
         <div className={styles.compareGrid}>
           <article className={`${styles.compareCard} ${styles.compareMain}`}>
@@ -210,11 +222,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ n
       </section>
 
       {/* ── Подарок ───────────────────────────────────────────────────── */}
-      <section data-reveal data-section="gift" className={styles.giftPromo} aria-labelledby="gift-title">
+      <section data-reveal data-section="gift" className={`${styles.giftPromo} ${ny ? styles.giftTwice : ""}`} aria-labelledby="gift-title">
         <div className={styles.giftCopy}>
           <span className={styles.kicker}>Подарок, который точно порадует</span>
-          <h2 id="gift-title">Подари Robux открыткой</h2>
-          <p>Выбери номинал и открытку, напиши пару слов. Получатель откроет подарок по кнопке в письме и сразу введёт код. Можно отправить в день праздника.</p>
+          <h2 id="gift-title">Подарите Robux открыткой</h2>
+          <p>Выберите номинал и открытку, напишите пару слов. Получатель откроет подарок по кнопке в письме и сразу введёт код. Можно отправить в день праздника.</p>
           <a href="#gift" className={styles.giftCta}><Gift size={18} /> Выбрать подарок</a>
         </div>
         <div className={styles.giftCards} aria-hidden="true">
@@ -234,9 +246,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ n
       {/* ── Приглашения ───────────────────────────────────────────────── */}
       <section data-reveal data-section="invite" id="invite" className={styles.invite} aria-labelledby="invite-title">
         <div className={styles.inviteCopy}>
-          <span className={styles.kicker}>Приглашай друзей</span>
+          <span className={styles.kicker}>Приглашайте друзей</span>
           <h2 id="invite-title">Скидка на коды растёт вместе с друзьями</h2>
-          <p>1% — за регистрацию и подписку на наш канал. Друг купил код по твоей ссылке — он засчитан. Скидка остаётся навсегда — на сайте и в наших ботах.</p>
+          <p>1% — за регистрацию и подписку на наш канал. Друг купил код по вашей ссылке — он засчитан. Скидка остаётся навсегда — на сайте и в наших ботах.</p>
           <Link href="/dashboard#referral" className={styles.inviteCta}>Получить ссылку <ArrowRight size={17} /></Link>
         </div>
         <ol className={styles.tiers}>
@@ -254,7 +266,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ n
 
       <section data-reveal data-section="bottom" className={styles.bottomCta}>
         <div>
-          <span className={styles.kicker}>Готов?</span>
+          <span className={styles.kicker}>Готовы?</span>
           <h2>{instant ? "Robux через минуту" : "Robux — кодом"}</h2>
         </div>
         <div className={styles.bottomActions}>
