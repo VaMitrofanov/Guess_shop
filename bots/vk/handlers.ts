@@ -120,8 +120,11 @@ import { reviewPitchDue, robuxGotCardText, WB_REVIEW_BUTTON } from "../shared/ro
 /** Фото, ждущее ответа «что на нём» (26.10.2026): vkUserId → URL + момент. */
 const vkPendingPhotoKind = new Map<number, { url: string; at: number }>();
 import { requoteForPass } from "../shared/direct-requote";
-import { priceMismatchText } from "../shared/direct-gamepass-copy";
-import { expectedGamepassPrice } from "../shared/gamepass-plan";
+import { bonusPassLine, priceMismatchText } from "../shared/direct-gamepass-copy";
+import {
+  expectedGamepassPrice, neededPassesText, needsSplit, passPriceLabel, passPriceLine, passShortText,
+} from "../shared/gamepass-plan";
+import { missingPassPrices } from "../shared/quest-steps";
 import { buildBuyerMenuText } from "../shared/buyer-menu";
 import {
   cancelIntake,
@@ -152,6 +155,7 @@ import {
 import { passFitsAmount } from "../shared/direct-requote";
 import { loadRobloxApiKeyForUser, rememberRobloxApiKey, type RobloxApiKeyClient } from "../shared/roblox-api-key-store";
 import { confirmGpWatch, declineGpWatch } from "../shared/gp-watch-confirm";
+import { gpWatchReplyPlain } from "../shared/gp-watch-ping";
 import { assertOwnsIntent, vkActor } from "../shared/ownership";
 import { createBotPayment, isTerminalBotPaymentError, type BotPaymentMethod } from "../shared/bot-payment-api";
 import {
@@ -226,8 +230,7 @@ async function rePromptAfterSupport(vkUserId: number): Promise<void> {
     }
     let msg = "🤖 Бот снова на связи!";
     if (state?.type === "AWAITING_LINK") {
-      const passPrice = Math.ceil(state.denomination / 0.7);
-      msg = `🤖 Бот снова на связи! Цена геймпасса: ${passPrice} R$\n\nНапишите свой ник в Roblox — найду геймпасс 🔎`;
+      msg = `🤖 Бот снова на связи! ${passPriceLine(state.denomination)}\n\nНапишите свой ник в Roblox — найду геймпасс 🔎`;
     }
     await _vkApi.messages.send({ peer_id: vkUserId, message: msg, random_id: Date.now() + Math.floor(Math.random() * 1000) });
   } catch (e) {
@@ -883,7 +886,7 @@ const VK_FAQ_ITEMS: { key: string; label: string; answer: string }[] = [
   // 🧭 15.11.2026: ответ строится под заказ (`personalFaqAnswer`).
   { key: GP_HIDDEN_ITEM.key, label: GP_HIDDEN_ITEM.label, answer: personalFaqAnswer(GP_HIDDEN_ITEM.key, null, "none", "plain", "vk") ?? "" },
   { key: "how_gp",    label: "📖 Как создать геймпасс?",    answer: "Полная пошаговая инструкция — по кнопке 📖 ИНСТРУКЦИЯ.\n\nВкратце: зайдите на create.roblox.com → выберите свою игру → Monetization → Passes → Create Pass → поставьте нужную цену → сохраните." },
-  { key: "price",     label: "💰 Какую цену ставить?",      answer: "Цена геймпасса = номинал ÷ 0.7 (округлённо вверх).\n\nНапример: 500 R$ → 715 R$, 1000 R$ → 1429 R$.\n\nТочная цена написана в карточке заказа и в инструкции." },
+  { key: "price",     label: "💰 Какую цену ставить?",      answer: "Цена геймпасса = номинал ÷ 0,7 (округлённо вверх).\n\nНапример: 500 R$ → 715 R$, 1000 R$ → 1429 R$.\n\nБольше 1500 R$ — несколькими геймпассами: 2000 R$ → 2143 R$ и 715 R$.\n\nТочная цена написана в карточке заказа и в инструкции." },
   { key: "managed",   label: "⚠️ Managed pricing?",         answer: "Managed pricing (региональные цены) должен быть ОТКЛЮЧЁН.\n\nЕсли он включён — Roblox автоматически меняет цену геймпасса и мы не сможем его выкупить. Робуксы вы получите только когда всё будет сделано правильно.\n\nПроверьте: Passes → ваш пасс → ☰ → Sales → переключатель Managed pricing = OFF.\n\nПо умолчанию он отключён, но если случайно включил — отключите и нажмите Save Changes." },
 ];
 
@@ -1006,7 +1009,6 @@ async function sendPostSubscribeContinuation(ctx: MessageContext, vkUserId: numb
   }
   // Ник со страницы кода — сразу разбор аккаунта (11.12.2026).
   if (await runVkGateNickSearch(ctx, vkUserId, st.wbCode, st.denomination)) return true;
-  const passPrice = Math.ceil(st.denomination / 0.7);
   const user = await db.user.findUnique({
     where: { vkId: String(vkUserId) },
     select: { id: true, robloxUsername: true },
@@ -1023,7 +1025,7 @@ async function sendPostSubscribeContinuation(ctx: MessageContext, vkUserId: numb
       message:
         `✅ Подписка подтверждена!\n\n` +
         `🎮 Ваш ник: ${knownNick}\n` +
-        `📌 Цена геймпасса: ${passPrice} R$\n\n` +
+        `📌 ${passPriceLine(st.denomination)}\n\n` +
         `Продолжим? Найду ваши геймпассы сам 🔎`,
       keyboard: Keyboard.builder()
         .textButton({ label: `✅ Найти у ${knownNick}`, payload: { command: "find_gp_recheck" }, color: "positive" })
@@ -1035,7 +1037,7 @@ async function sendPostSubscribeContinuation(ctx: MessageContext, vkUserId: numb
     await ctx.reply(
       `✅ Подписка подтверждена!\n\n` +
       `Пришлите свой ник в Roblox — найду геймпасс сам 🔎\n` +
-      `📌 Цена геймпасса: ${passPrice} R$\n\n` +
+      `📌 ${passPriceLine(st.denomination)}\n\n` +
       `Также можно прислать ссылку или Asset ID.`
     );
   }
@@ -1420,17 +1422,7 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
     // «Не удалось распознать. Напиши свой ник…».
     clearState(vkUserId);
     const res = await confirmGpWatch(String(msgPayload.orderId), vkActor(vkUserId));
-    await ctx.reply(
-      res.status === "ok"
-        ? `✅ Отлично! Геймпасс ${res.passName} (${res.robux} R$) принят на ник ${res.nick}.\n\nЗаказ в очереди на выкуп — как только выкупим, сразу напишу сюда 💛`
-        : res.status === "already"
-        ? "✅ Этот заказ уже в работе — ничего делать не нужно."
-        : res.status === "gone"
-        ? "⚠️ Геймпасс сейчас не находится по этому нику. Проверьте, что он выставлен на продажу за нужную цену, и пришлите ссылку сюда."
-        : res.status === "forbidden"
-        ? "⚠️ Этот заказ привязан к другому аккаунту — действие отклонено."
-        : "⚠️ Не получилось обработать. Пришлите ссылку на геймпасс сюда, помогу.",
-    );
+    await ctx.reply(gpWatchReplyPlain(res));
     return;
   }
   if (msgPayload?.command === "gpw_no" && msgPayload?.orderId) {
@@ -1459,11 +1451,10 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
       const order = await db.wbOrder.findFirst({ where: { wbCode: resubCode, userId: user.id } });
       if (order && (order.status === "REJECTED" || order.status === "AWAITING_GAMEPASS")) {
         setState(vkUserId, { type: "AWAITING_LINK", wbCode: resubCode, denomination: order.amount });
-        const passPrice = Math.ceil(order.amount / 0.7);
         await ctx.reply({
           message:
             `🔄 Исправление ссылки\n\n💎 Номинал: ${order.amount} R$\n` +
-            `📌 Цена геймпасса: ${passPrice} R$\n\n` +
+            `📌 ${passPriceLine(order.amount)}\n\n` +
             `Пришлите свой ник в Roblox — найду геймпасс сам 🔎\nИли отправьте ссылку / Asset ID.\n\n` +
             `Если нужна помощь — https://t.me/RobloxBank_PA`,
           keyboard: Keyboard.builder()
@@ -1713,7 +1704,6 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
   if (!ref && (text === "Начать" || text.toLowerCase() === "start")) {
     // 1. If already in AWAITING_LINK, remind user about pending code
     if (state?.type === "AWAITING_LINK") {
-      const passPrice = Math.ceil(state.denomination / 0.7);
       const custStatus = await getCustomerStatus(String(vkUserId), "VK");
       const firstName = await vkGetName(vkUserId);
       const isDirect = state.wbCode.startsWith("DIR-");
@@ -1736,7 +1726,7 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
       await ctx.reply({
         message:
           `${getGreeting(custStatus, firstName)}\n` +
-          `✅ Код активирован! 📌 Цена геймпасса: ${passPrice} R$${awNickLine}\n\n` +
+          `✅ Код активирован! 📌 ${passPriceLine(state.denomination)}${awNickLine}\n\n` +
           `📖 Откройте свою персональную инструкцию — заказ оформляется там же: создайте геймпасс и найдите его по нику Roblox 🔎\n` +
           `👉 ${startGuideUrl}\n\n` +
           `🔔 Здесь, в боте, придут уведомления о заказе.`,
@@ -1753,7 +1743,6 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
     if (outcome === "handled") return;
     if (outcome === "restored") {
       const restoredState = getState(vkUserId) as { type: "AWAITING_LINK"; wbCode: string; denomination: number };
-      const passPrice = Math.ceil(restoredState.denomination / 0.7);
       const custStatus = await getCustomerStatus(String(vkUserId), "VK");
       const firstName = await vkGetName(vkUserId);
       const isDirect = restoredState.wbCode.startsWith("DIR-");
@@ -1761,7 +1750,7 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
         ? `https://robloxbank.ru/guide?source=direct`
         : `https://robloxbank.ru/guide?source=wb&skip=1&code=${restoredState.wbCode}`;
       // One-tap: gamepass already picked on the website → offer confirm.
-      if (await vkOfferPreselectedGamepass(ctx, restoredState.wbCode, passPrice, restoredGuideUrl)) return;
+      if (await vkOfferPreselectedGamepass(ctx, restoredState.wbCode, restoredState.denomination, restoredGuideUrl)) return;
       const resUser = await db.user.findUnique({ where: { vkId: String(vkUserId) }, select: { robloxUsername: true } });
       const resNick = resUser?.robloxUsername;
       const resNickLine = resNick ? `\n🎮 Ник: ${resNick}` : "";
@@ -1778,7 +1767,7 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
       await ctx.reply({
         message:
           `${getGreeting(custStatus, firstName)}\n` +
-          `✅ Код активирован · цена геймпасса ${passPrice} R$${resNickLine}\n\n` +
+          `✅ Код активирован · ${passPriceLabel(restoredState.denomination)}${resNickLine}\n\n` +
           `📖 Вот ваша персональная инструкция — заказ оформляется там же: создайте геймпасс и найдите его по нику Roblox 🔎\n\n` +
           `🔔 Здесь, в боте, вы получите уведомления о заказе — приняли → выкупаем → готово.`,
         keyboard: resKb.inline(),
@@ -2428,11 +2417,11 @@ async function sweepStaleVkOrderState(
 async function vkOfferPreselectedGamepass(
   ctx: MessageContext,
   code: string,
-  passPrice: number,
+  amount: number,
   guideUrl: string,
 ): Promise<boolean> {
   // Сценарий общий с TG (`flows/preselected-pass.ts`).
-  return offerPreselectedPass(db, { platform: "VK", show: (screen) => showVkFlow(ctx, screen, "VK/preselected") }, { code, passPrice, guideUrl });
+  return offerPreselectedPass(db, { platform: "VK", show: (screen) => showVkFlow(ctx, screen, "VK/preselected") }, { code, amount, guideUrl });
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2681,7 +2670,6 @@ async function handleRefActivation(
 
   // Bonus balance is NOT applied to WB-code orders — strictly for direct bot orders only.
   const totalAmount = wbCode.denomination;
-  const passPrice = Math.ceil(totalAmount / 0.7);
   const custStatus = await getCustomerStatus(String(vkUserId), "VK");
   const firstName = fullName.split(" ")[0] || "друг";
   const greetLine = getGreeting(custStatus, firstName);
@@ -2757,7 +2745,7 @@ async function handleRefActivation(
   // «Код активирован» — хроника, в беседы с 30.11.2026 не пишется (chronicleInChat).
   if (provisionalCreated && !foldedIntoDbsCard && chronicleInChat()) {
     await sendAdminNotice(...codeActivatedNotice({
-      channel: "VK", code, amount: totalAmount, passPrice, buyer: vkUserDisplay(fullName, vkUserId), source: await resolveWbOrderSource(db, wbCode.code),
+      channel: "VK", code, amount: totalAmount, buyer: vkUserDisplay(fullName, vkUserId), source: await resolveWbOrderSource(db, wbCode.code),
     }));
   }
 
@@ -2769,7 +2757,7 @@ async function handleRefActivation(
 
   const vkGuideUrl = `https://robloxbank.ru/guide?source=wb&skip=1&code=${code}`;
   // One-tap: gamepass already picked on the website → offer confirm.
-  if (await vkOfferPreselectedGamepass(ctx, code, passPrice, vkGuideUrl)) return;
+  if (await vkOfferPreselectedGamepass(ctx, code, totalAmount, vkGuideUrl)) return;
   // Ник со страницы кода — сразу разбор аккаунта (11.12.2026).
   if (await runVkGateNickSearch(ctx, vkUserId, code, totalAmount)) return;
   // Returning user with saved nick — show it and offer auto-search.
@@ -2863,6 +2851,8 @@ async function handleGamepassLink(
       const edit = buildVkEditInPlace(ctx, vkUserId, checkingMsg);
       return (screen) => edit(vkFlowPayload(screen, "VK/gamepass"));
     },
+    quest: () => getQuestPlan(vkUserId),
+    rememberPlan: (plan) => setQuestPlan(vkUserId, plan),
     searchOwner: (owner) => handleRobloxNickInput(ctx, vkUserId, owner, wbCode, denomination),
     buyerHtml: async () => vkDialogLink(vkUserId, escapeHtml(await vkGetName(vkUserId))),
     clearStep: () => clearState(vkUserId),
@@ -2996,7 +2986,6 @@ async function handleSendGpLink(ctx: MessageContext, vkUserId: number): Promise<
     denomination: order.amount,
     viaManualLink: true,
   });
-  const passPrice = Math.ceil(order.amount / 0.7);
   // VK не берёт фото по ссылке — качаем свой кадр и загружаем; не вышло — только текст.
   try {
     const img = await fetch(PASS_ID_IMAGE, { signal: AbortSignal.timeout(10_000) });
@@ -3006,7 +2995,8 @@ async function handleSendGpLink(ctx: MessageContext, vkUserId: number): Promise<
     console.warn("[VK] скрин Pass ID не ушёл:", errText(err));
   }
   await ctx.reply({
-    message: passIdHelpText("plain", passPrice, order.robloxUsername),
+    // Цены НЕДОСТАЮЩИХ пассов, а не «цена всего заказа».
+    message: passIdHelpText("plain", missingPassPrices(getQuestPlan(vkUserId), order), order.robloxUsername),
     keyboard: Keyboard.builder()
       .urlButton({ label: "📖 ИНСТРУКЦИЯ", url: `https://robloxbank.ru/guide?source=wb&skip=1&code=${order.wbCode}` })
       .row()
@@ -3049,7 +3039,7 @@ async function handleFindGpStart(ctx: MessageContext, vkUserId: number): Promise
   // единственный способ убедиться, что ник уйдёт в тот заказ, который он выбрал.
   const forOrder = String(order.wbCode).startsWith("DIR-") ? "" : ` для заказа ${order.wbCode}`;
   // Обещание изменилось вместе с флоу: раньше бот искал пассы РОВНО за
-  // `ceil(номинал/0.7)`, теперь смотрит аккаунт целиком и складывает заказ из
+  // цену всего номинала, теперь смотрит аккаунт целиком и складывает заказ из
   // того, что уже выставлено (то же самое делает инструкция на сайте).
   await ctx.reply(
     `🔎 Введите ник Roblox${forOrder} — то, как вы заходите в игру.\n\n` +
@@ -3154,11 +3144,10 @@ async function handleChangeNick(ctx: MessageContext, vkUserId: number): Promise<
     wbCode: order.wbCode,
     denomination: order.amount,
   });
-  const passPrice = Math.ceil(order.amount / 0.7);
   await ctx.reply(
     `⚠️ Внимание: меняем ник и геймпасс в заказе!\n\n` +
     `Текущий геймпасс будет заменён на новый.\n` +
-    `Пришлите новый ник Roblox — найду геймпассы за ${passPrice} R$ и переоформлю заказ.\n\n` +
+    `Пришлите новый ник Roblox — найду ${needsSplit(order.amount) ? `${neededPassesText(order.amount)} —` : `геймпассы за ${expectedGamepassPrice(order.amount)} R$`} и переоформлю заказ.\n\n` +
     `Используйте это только если ошибся с ником при оформлении.`
   );
 }
@@ -3286,6 +3275,7 @@ function vkNickChannel(ctx: MessageContext, vkUserId: number): NickStepChannel {
     keepSearching: (step) => setState(vkUserId, { type: "AWAITING_LINK", ...step }),
     // Следующим сообщением всё ещё может прийти ссылка.
     leaveNickStep: (step) => setState(vkUserId, { type: "AWAITING_LINK", ...step }),
+    quest: () => getQuestPlan(vkUserId),
     showPlan: async (input, bubble) => { await showVkQuestPlan(ctx, vkUserId, input, bubble); },
   };
 }
@@ -3673,14 +3663,13 @@ async function handleOrderPick(ctx: MessageContext, vkUserId: number, code: stri
     return;
   }
   setState(vkUserId, { type: "AWAITING_LINK", wbCode: order.wbCode, denomination: order.amount });
-  const passPrice = Math.ceil(order.amount / 0.7);
   const guideUrl = String(order.wbCode).startsWith("DIR-")
     ? `https://robloxbank.ru/guide?source=direct`
     : `https://robloxbank.ru/guide?source=wb&skip=1&code=${order.wbCode}`;
   const nick = order.robloxUsername ?? order.probableNick;
   await ctx.reply({
     message:
-      `📦 Работаем с заказом ${order.wbCode} · ${order.amount} R$ → геймпасс ${passPrice} R$\n` +
+      `📦 Работаем с заказом ${order.wbCode} · ${order.amount} R$ → ${passShortText(order.amount)}\n` +
       (nick ? `🎮 Ник: ${nick}\n` : `🎮 Ник ещё не указан — робуксы придут на тот аккаунт, который назовёте здесь.\n`) +
       `📊 Статус: ${VK_STATUS_LABEL[order.status] ?? order.status}\n\n` +
       `📖 Инструкция по этому заказу: ${guideUrl}`,
@@ -3807,7 +3796,6 @@ async function handleDirectPackSelect(ctx: MessageContext, vkUserId: number, amo
   const bonusExpired = user?.bonusExpiresAt ? user.bonusExpiresAt <= new Date() : false;
   const bonus = rawBonus > 0 && !bonusExpired && amount >= BONUS_MIN_PACK ? rawBonus : 0;
   const totalAmount = amount + bonus;
-  const passPrice = Math.ceil(totalAmount / 0.7);
   const baseRublePrice = directPrice(amount);
   const discount = user?.rubleDiscount ?? 0;
   const rublePrice = discount > 0 ? Math.max(0, baseRublePrice - discount) : baseRublePrice;
@@ -3845,7 +3833,7 @@ async function handleDirectPackSelect(ctx: MessageContext, vkUserId: number, amo
       `📦 Итого получите:  ${totalAmount} R$\n` +
       rateLine + discountLine +
       `💰 К оплате:       ${fmtRub(rublePrice)} (бонус бесплатный)\n\n` +
-      `📌 С бонусом цена геймпасса — ${passPrice} R$ (без бонуса — ${Math.ceil(amount / 0.7)} R$).`,
+      `📌 ${bonusPassLine(totalAmount, amount)}`,
     keyboard: kb.inline(),
   });
 }
@@ -4119,7 +4107,7 @@ async function handleVkDirectNickResolved(ctx: MessageContext, vkUserId: number,
   const state = getState(vkUserId);
   if (!state || (state.type !== "AWAITING_DIRECT_NICK" && state.type !== "AWAITING_DIRECT_NICK_INPUT" && state.type !== "AWAITING_DIRECT_GAMEPASS")) return;
 
-  const passPrice = Math.ceil(state.totalAmount / 0.7);
+  const passPrice = expectedGamepassPrice(state.totalAmount);
   const flowData = { amount: state.amount, totalAmount: state.totalAmount, bonus: state.bonus, rubleDiscount: state.rubleDiscount, rublePrice: state.rublePrice, hasBonusStep: state.hasBonusStep };
 
   setState(vkUserId, { type: "AWAITING_DIRECT_GAMEPASS", robloxUsername: nick, ...flowData });
@@ -4186,7 +4174,8 @@ async function showVkSummary(ctx: MessageContext, flowState: { totalAmount: numb
   /* Цена пасса ≠ расчётной. Зеркало TG: не предупреждение при живой кнопке
      «Оформить», а развилка с честным пересчётом (разбор DIR-39544969). */
   const expectedGp = expectedGamepassPrice(flowState.totalAmount);
-  const mismatch = !set && expectedGp > 0 && Math.abs(gpRobux - expectedGp) > 2;
+  // Больше 1500 на руки одним пассом не оформить, даже если цена «сходится» (27.12.2026).
+  const mismatch = !set && (needsSplit(flowState.totalAmount) || (expectedGp > 0 && Math.abs(gpRobux - expectedGp) > 2));
   if (mismatch) {
     const requote = requoteForPass({
       passPrice: gpRobux,
@@ -5096,7 +5085,6 @@ async function handleIdleMessage(
       REJECTED:          "❌ Отклонён",
     };
 
-    const passPrice = Math.ceil((order.amount as number) / 0.7);
     const pendingAgeMs   = Date.now() - new Date(order.createdAt).getTime();
     const pendingOver120 = order.status === "PENDING" && pendingAgeMs > 120 * 60 * 1000;
     // PENDING shows a time-based pseudo-stage so it visibly "moves" over time.
@@ -5109,7 +5097,7 @@ async function handleIdleMessage(
         : order.status === "PAYMENT_PENDING"
         ? "\n\n💳 Пришлите скриншот оплаты сюда (фотографией, не файлом)."
         : order.status === "AWAITING_GAMEPASS"
-        ? `\n\nПройди инструкцию, создайте геймпасс — затем напишите свой ник в Roblox 🔎\nЦена геймпасса: ${passPrice} R$` +
+        ? `\n\nПройдите инструкцию, создайте геймпасс — затем напишите свой ник в Roblox 🔎\n${passPriceLine(order.amount)}` +
           "\n💡 Ник, ссылку на геймпасс или ключ можно прислать прямо сюда — одним сообщением."
         : order.status === "PENDING"
         ? `\n\n💬 ${stage!.note}` + (pendingOver120 ? "\n💡 Ответы на частые вопросы — в кнопке ниже 👇" : "")
@@ -5194,7 +5182,6 @@ async function handleIdleMessage(
       await handleGamepassLink(ctx, vkUserId, text.trim(), restoredState.wbCode, restoredState.denomination);
       return;
     }
-    const passPrice = Math.ceil(restoredState.denomination / 0.7);
     const firstName = await vkGetName(vkUserId);
     const isDirect = restoredState.wbCode.startsWith("DIR-");
     const idleGuideUrl = isDirect
@@ -5203,7 +5190,7 @@ async function handleIdleMessage(
     await ctx.reply({
       message:
         `${getGreeting(status, firstName)}\n` +
-        `✅ Код активирован! 📌 Цена геймпасса: ${passPrice} R$\n\n` +
+        `✅ Код активирован! 📌 ${passPriceLine(restoredState.denomination)}\n\n` +
         `📖 Откройте свою персональную инструкцию — заказ оформляется там же: создайте геймпасс и найдите его по нику Roblox 🔎\n` +
         `👉 ${idleGuideUrl}\n\n` +
         `🔔 Здесь, в боте, придут уведомления о заказе.`,

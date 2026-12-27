@@ -9,7 +9,7 @@ import {
   WebOrderError,
   type CheckoutPart,
 } from "@/lib/canonical-web-order";
-import { MAX_AUTO_PARTS } from "@/lib/gamepass-plan";
+import { MAX_SET_PARTS } from "@/lib/gamepass-plan";
 import { prisma } from "@/lib/prisma";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { getCheckoutGamepassDetails, getGamepassDetails, getRobloxUser, getRobloxUserById } from "@/lib/roblox";
@@ -45,7 +45,7 @@ const CreateOrderSchema = z.object({
   parts: z
     .array(z.object({ gamepassId: z.string().regex(/^\d+$/), amount: z.number().int().positive() }))
     .min(1)
-    .max(MAX_AUTO_PARTS)
+    .max(MAX_SET_PARTS)
     .optional(),
   receiptEmail: z.email().max(254),
   agreedToTerms: z.literal(true),

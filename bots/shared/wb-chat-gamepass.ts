@@ -14,6 +14,8 @@
  *    выставлен на продажу и стоить ровно ту цену, которую мы просим (те же
  *    ±2 R$, что и в ботах). Закрытая игра и возрастной рейтинг — не причина
  *    отказа (решение владельца 21.09.2026): выкуп ручной, нужен только Pass ID.
+ *    Заказ больше 1500 R$ на руки одним пассом не закрываем (27.12.2026,
+ *    `needsSplit`): собираем набор и говорим покупателю, какие пассы нужны.
  * 2. **Ник берём у пасса, а не у заказа.** Робуксы Roblox переводит ВЛАДЕЛЬЦУ
  *    пасса. Если у заказа уже стоит подтверждённый ник и он не совпал с
  *    владельцем — не подставляем ничего и зовём оператора: это ровно тот
@@ -35,8 +37,11 @@
  */
 
 import { getGamepassDetails } from "./roblox";
-import { MAX_AUTO_PARTS, MIN_AUTO_PART_ROBUX, expectedGamepassPrice, isAllowedPartAmount } from "./gamepass-plan";
-import { passNotSoldDetail } from "./gamepass-acceptance";
+import {
+  MAX_AUTO_PARTS, MIN_AUTO_PART_ROBUX, PASS_PRICE_TOLERANCE, expectedGamepassPrice, idealTargetsFor, isAllowedPartAmount,
+  isPassPrice, maxPartsFor, needText, needsSplit, netFromPrice, passPricesFor, passesText, type ClosingPass,
+} from "./gamepass-plan";
+import { passNotSoldDetail, splitStepsText } from "./gamepass-acceptance";
 import { auditGamepassSubmitted, type OrderAuditClient } from "./order-audit";
 import { countPreviousOrders } from "./order-loyalty";
 import { deliverOrderCard } from "./order-card-live";
@@ -80,9 +85,6 @@ const WB_SYSTEM_LINE_RE = /чат с покупателем по товару/i;
  * телефон, и такие числа в переписке о доставке встречаются чаще пассов.
  */
 const BARE_RE = /(?<!\d)(\d{9,10})(?!\d)/g;
-
-/** Расхождение цены, которое мы прощаем, — то же, что у ботов и у сайта. */
-const PRICE_TOLERANCE = 2;
 
 /**
  * Кандидат в геймпассы из текста сообщения.
@@ -200,7 +202,6 @@ interface AttachInput {
 export async function tryAttachGamepassFromChat(db: ChatGamepassDb, input: AttachInput): Promise<ChatGamepassOutcome> {
   const ids = findGamepassRefsInChatText(input.text, input.nmId);
   if (!ids.length) return { kind: "skipped" };
-  const gamepassId = ids[0];
 
   const order = await db.wbOrder
     .findFirst({
@@ -216,7 +217,7 @@ export async function tryAttachGamepassFromChat(db: ChatGamepassDb, input: Attac
 
   // Заказа нет — покупатель не проходил сайт (нет Telegram и VK): создаём его
   // сами после тех же проверок (31.10.2026, PXGLH7F).
-  if (!order) return createOrderFromChat(db, input, gamepassId);
+  if (!order) return createOrderFromChat(db, input, ids);
   // Заказ уже собран — подставлять некуда. Молчим: покупатель мог прислать
   // ссылку «на всякий случай» уже после того, как оформил заказ.
   if (order.status !== "AWAITING_GAMEPASS") return { kind: "skipped" };
@@ -227,9 +228,9 @@ export async function tryAttachGamepassFromChat(db: ChatGamepassDb, input: Attac
     .catch(() => null);
   if (active && !active.releasedAt) return { kind: "skipped" };
 
-  // Набор уже начат — продолжаем копить его.
-  if ((await loadSplitParts(db, order.id)).length > 0) return collectFromChat(db, input, order, ids);
-  // Пасс на всю сумму — сразу в заказ, любой номинал (потолка 1500 нет с 11.12.2026).
+  // Заказ больше 1500 — только набор; меньше — набор, если он уже начат.
+  if (needsSplit(order.amount) || (await loadSplitParts(db, order)).length > 0) return collectFromChat(db, input, order, ids);
+  // Один пасс на весь заказ — сразу в заказ.
   let last: ChatGamepassOutcome = { kind: "skipped" };
   let parts = false;
   for (const id of ids) {
@@ -250,11 +251,11 @@ async function attachOneFromChat(db: ChatGamepassDb, input: AttachInput, order: 
   // цену в этом случае отвечать некому.
   if (details.validationSkipped) return { kind: "skipped" };
 
-  const expectedPrice = Math.ceil(order.amount / 0.7);
-  const verdict = checkChatPass(details, expectedPrice);
+  const prices = passPricesFor(order.amount);
+  const verdict = checkChatPass(details, order.amount);
   if (!verdict.ok) {
     if (details.isActive && partAmountForPrice(details.price, order.amount) !== null) return { kind: "part", gamepassId };
-    notifyDbsChatGamepassRejected(input.ref, { gamepassId, reason: verdict.reason, expectedPrice });
+    notifyDbsChatGamepassRejected(input.ref, { gamepassId, reason: verdict.reason, prices });
     return { kind: "rejected", gamepassId, reason: verdict.reason };
   }
   const creator = verdict.creator;
@@ -263,7 +264,7 @@ async function attachOneFromChat(db: ChatGamepassDb, input: AttachInput, order: 
   // не мелочь, а другой человек на том конце: решает оператор, не автоматика.
   if (order.robloxUsername && order.robloxUsername.toLowerCase() !== creator.toLowerCase()) {
     const reason = `пасс принадлежит ${creator}, а в заказе ник ${order.robloxUsername}`;
-    notifyDbsChatGamepassRejected(input.ref, { gamepassId, reason, expectedPrice });
+    notifyDbsChatGamepassRejected(input.ref, { gamepassId, reason, prices });
     return { kind: "rejected", gamepassId, reason };
   }
 
@@ -313,7 +314,8 @@ async function attachOneFromChat(db: ChatGamepassDb, input: AttachInput, order: 
 type PassDetails = NonNullable<Awaited<ReturnType<typeof getGamepassDetails>>>;
 type PassVerdict = { ok: true; creator: string } | { ok: false; reason: string };
 
-function checkChatPass(details: PassDetails, expectedPrice: number): PassVerdict {
+/** Годится ли один пасс на весь заказ. Заказ больше 1500 сюда не доходит — его собирает `collectSplitPart`. */
+function checkChatPass(details: PassDetails, orderAmount: number): PassVerdict {
   // Закрытый плейс сам по себе больше не отказ: выкуп ручной, и если Roblox
   // подтверждает продажу и цену, заказ собирается (решение владельца 13.09.2026,
   // проверка первоисточника — в `getGamepassDetailsDirect`). Признаки остаются
@@ -322,8 +324,8 @@ function checkChatPass(details: PassDetails, expectedPrice: number): PassVerdict
     // Те же слова, что у ботов (`passNotSoldDetail`): закрытая игра — не отказ (11.12.2026).
     return { ok: false, reason: passNotSoldDetail(details) };
   }
-  if (Math.abs(details.price - expectedPrice) > PRICE_TOLERANCE) {
-    return { ok: false, reason: `цена ${details.price} R$ вместо ${expectedPrice} R$` };
+  if (!isPassPrice(details.price, orderAmount)) {
+    return { ok: false, reason: `цена ${details.price} R$ вместо ${expectedGamepassPrice(orderAmount)} R$` };
   }
   const creator = details.creatorName?.trim();
   if (!creator) return { ok: false, reason: "Roblox не отдал владельца пасса" };
@@ -337,13 +339,15 @@ const LIVE_ORDER_STATUSES = ["AWAITING_GAMEPASS", "PENDING", "IN_PROGRESS", "ERR
  * Заказа по коду нет — создать его из пасса, присланного в чат WB.
  *
  * Те же проверки, что у кнопки в консоли DBS, но без «создать принудительно»:
- * всё сомнительное уходит оператору с причиной.
+ * всё сомнительное уходит оператору с причиной. Номинал больше 1500 — набором:
+ * части копим по коду, а заказ создаём, когда сумма сошлась.
  */
 async function createOrderFromChat(
   db: ChatGamepassDb,
   input: AttachInput,
-  gamepassId: string,
+  ids: string[],
 ): Promise<ChatGamepassOutcome> {
+  const gamepassId = ids[0];
   if (!db.wbMarketplaceOrder || !db.$transaction) return { kind: "skipped" };
   const mp = await db.wbMarketplaceOrder.findFirst({
     where: { wbCode: { code: input.wbCode }, isTest: false },
@@ -360,9 +364,9 @@ async function createOrderFromChat(
   if (mp.wbCode?.isUsed || (mp.wbCode?.status && mp.wbCode.status !== "AVAILABLE")) return { kind: "skipped" };
 
   const denomination = mp.denominationSnapshot;
-  const expectedPrice = Math.ceil(denomination / 0.7);
+  const wbCodeId = mp.wbCodeId;
   const reject = (reason: string): ChatGamepassOutcome => {
-    notifyDbsChatGamepassRejected(input.ref, { gamepassId, reason, expectedPrice });
+    notifyDbsChatGamepassRejected(input.ref, { gamepassId, reason, prices: passPricesFor(denomination) });
     return { kind: "rejected", gamepassId, reason };
   };
 
@@ -371,10 +375,67 @@ async function createOrderFromChat(
     .catch(() => null);
   if (hold && !hold.releasedAt) return reject("код заморожен — заказ не создан, решает оператор");
 
+  /** Заказ из проверенных пассов: запись, аудит, карточка выкупа. `null` — заказ уже появился (гонка). */
+  const create = async (passes: SplitPart[], nick: string): Promise<{ gamepassUrl: string } | null> => {
+    const gamepassUrl = passUrl(passes[0].gamepassId);
+    const stamp = new Date().toISOString().slice(0, 10);
+    const created = await createDbsBuyoutOrder(db, {
+      activationCode: input.wbCode,
+      wbCodeId,
+      wbCodeUserId: mp.wbCode?.userId ?? null,
+      denomination,
+      saleAmountKopecks: mp.finalPriceKopecks ?? mp.priceKopecks ?? null,
+      gamepassId: passes[0].gamepassId,
+      gamepassUrl,
+      parts: passes,
+      nick,
+      adminNote: `[DBS CHAT ${stamp}] заказ WB #${mp.wbOrderId}: покупатель прислал ${passes.length > 1 ? "набор пассов" : "пасс"} в чат WB, заказ создан автоматически`,
+    }).catch((err: unknown) => {
+      // Уникальность `wbCode` — защёлка от гонки двух сообщений подряд.
+      console.warn("[wb-chat-gamepass] заказ из чата не создан:", err instanceof Error ? err.message : err);
+      return null;
+    });
+    if (!created) return null;
+    for (const pass of passes) {
+      void auditGamepassSubmitted(db as unknown as OrderAuditClient, {
+        gamepassId: pass.gamepassId, via: "wb-chat", orderId: created.id, wbCode: input.wbCode, creatorName: nick, price: pass.price,
+      });
+    }
+    const row: ChatOrderRow = {
+      id: created.id,
+      amount: created.amount,
+      status: created.status,
+      platform: created.platform,
+      orderSource: created.orderSource,
+      wbCode: created.wbCode,
+      robloxUsername: nick,
+      gamepassUrl,
+      userId: created.userId,
+      createdAt: created.createdAt,
+      heldAt: null,
+    };
+    await sendBuyoutCard(db, row, gamepassUrl, nick).catch((err: unknown) => {
+      console.warn("[wb-chat-gamepass] карточка выкупа не ушла:", err instanceof Error ? err.message : err);
+    });
+    return { gamepassUrl };
+  };
+
+  if (needsSplit(denomination)) {
+    const draft: ChatOrderRow = {
+      id: draftOrderId(input.wbCode), amount: denomination, status: "AWAITING_GAMEPASS", platform: "TG", orderSource: "WB_DBS",
+      wbCode: input.wbCode, robloxUsername: null, gamepassUrl: null, userId: "", createdAt: new Date(), heldAt: null,
+    };
+    return collectFromChat(db, input, draft, ids, async (parts, nick) => {
+      const done = await create(parts, nick);
+      if (done) await dropSplitParts(db, draft);
+      return done;
+    });
+  }
+
   const details = await getGamepassDetails(gamepassId).catch(() => null);
   if (!details) return { kind: "skipped" };
   if (details.validationSkipped) return { kind: "skipped" };
-  const verdict = checkChatPass(details, expectedPrice);
+  const verdict = checkChatPass(details, denomination);
   if (!verdict.ok) return reject(verdict.reason);
 
   const busy = await db.wbOrder
@@ -382,59 +443,11 @@ async function createOrderFromChat(
     .catch(() => 0);
   if (busy > 0) return reject("на этот пасс уже есть живой заказ — заказ не создан");
 
-  const gamepassUrl = `https://www.roblox.com/game-pass/${gamepassId}`;
-  const stamp = new Date().toISOString().slice(0, 10);
-  const created = await createDbsBuyoutOrder(db, {
-    activationCode: input.wbCode,
-    wbCodeId: mp.wbCodeId,
-    wbCodeUserId: mp.wbCode?.userId ?? null,
-    denomination,
-    saleAmountKopecks: mp.finalPriceKopecks ?? mp.priceKopecks ?? null,
-    gamepassId,
-    gamepassUrl,
-    nick: verdict.creator,
-    adminNote: `[DBS CHAT ${stamp}] заказ WB #${mp.wbOrderId}: покупатель прислал пасс в чат WB, заказ создан автоматически`,
-  }).catch((err: unknown) => {
-    // Уникальность `wbCode` — защёлка от гонки двух сообщений подряд.
-    console.warn("[wb-chat-gamepass] заказ из чата не создан:", err instanceof Error ? err.message : err);
-    return null;
-  });
-  if (!created) return { kind: "skipped" };
-
-  void auditGamepassSubmitted(db as unknown as OrderAuditClient, {
-    gamepassId,
-    via: "wb-chat",
-    orderId: created.id,
-    wbCode: input.wbCode,
-    creatorName: verdict.creator,
-    price: details.price,
-  });
-  notifyDbsChatGamepassAttached(input.ref, {
-    wbCode: input.wbCode,
-    gamepassId,
-    nick: verdict.creator,
-    price: details.price,
-    amount: denomination,
-    created: true,
-  });
-  const row: ChatOrderRow = {
-    id: created.id,
-    amount: created.amount,
-    status: created.status,
-    platform: created.platform,
-    orderSource: created.orderSource,
-    wbCode: created.wbCode,
-    robloxUsername: verdict.creator,
-    gamepassUrl,
-    userId: created.userId,
-    createdAt: created.createdAt,
-    heldAt: null,
-  };
-  await sendBuyoutCard(db, row, gamepassUrl, verdict.creator).catch((err: unknown) => {
-    console.warn("[wb-chat-gamepass] карточка выкупа не ушла:", err instanceof Error ? err.message : err);
-  });
-  await confirmToBuyer(db, input.wbCode, denomination, verdict.creator);
-  return { kind: "attached", gamepassId, price: details.price, nick: verdict.creator, wbCode: input.wbCode };
+  const nick = verdict.creator;
+  if (!await create([{ gamepassId, amount: denomination, price: details.price, creator: nick }], nick)) return { kind: "skipped" };
+  notifyDbsChatGamepassAttached(input.ref, { wbCode: input.wbCode, gamepassId, nick, price: details.price, amount: denomination, created: true });
+  await confirmToBuyer(db, input.wbCode, denomination, nick);
+  return { kind: "attached", gamepassId, price: details.price, nick, wbCode: input.wbCode };
 }
 
 /**
@@ -506,7 +519,9 @@ export type SupportPassOutcome =
   | { kind: "partial"; order: ChatOrderRow; gamepassId: string; price: number; nick: string; parts: SplitPart[]; remaining: number; need: number[] }
   /** `toBuyer` — причину можно сказать покупателю (цена, не в продаже); иначе только оператору. */
   | {
-      kind: "rejected"; order: ChatOrderRow; gamepassId: string; reason: string; expectedPrice: number; toBuyer: boolean;
+      kind: "rejected"; order: ChatOrderRow; gamepassId: string; reason: string; toBuyer: boolean;
+      /** Цены пассов, которых заказ ждёт сейчас: одна или несколько (набор). */
+      prices: number[];
       /** Готовый текст покупателю вместо стандартного «нужен пасс за N R$» (заказ требует набора). */
       buyerText?: string;
     };
@@ -538,40 +553,42 @@ export async function attachGamepassFromSupport(
 
   // Какой заказ: тот, чьей цене пасс соответствует. Один заказ — он и есть.
   // Иначе — единственный заказ под набор, к которому пасс годится частью.
-  const fits = open.filter((o) => Math.abs(details.price - Math.ceil(o.amount / 0.7)) <= PRICE_TOLERANCE);
+  const isFullPrice = (o: ChatOrderRow) => isPassPrice(details.price, o.amount);
+  const fits = open.filter((o) => !needsSplit(o.amount) && isFullPrice(o));
   if (fits.length > 1) return { kind: "skipped", why: "ambiguous" };
   const splitFits = open.filter((o) => partAmountForPrice(details.price, o.amount) !== null);
-  const order = fits[0] ?? (open.length === 1 ? open[0] : splitFits.length === 1 ? splitFits[0] : null);
+  // Пасс на весь заказ больше 1500: не примем, но понятно, о каком заказе речь.
+  const tooBig = open.filter((o) => needsSplit(o.amount) && isFullPrice(o));
+  const order = fits[0] ?? (open.length === 1 ? open[0] : splitFits.length === 1 ? splitFits[0] : tooBig.length === 1 ? tooBig[0] : null);
   if (!order) {
-    const prices = open.map((o) => Math.ceil(o.amount / 0.7));
     return {
       kind: "rejected", order: open[0], gamepassId: input.gamepassId, toBuyer: true,
-      reason: `цена ${details.price} R$ не подходит ни к одному заказу (нужно ${prices.join(" или ")} R$)`,
-      expectedPrice: prices[0],
+      reason: `цена ${details.price} R$ не подходит ни к одному заказу (нужно ${open.map((o) => passPricesFor(o.amount).join(" + ")).join(" или ")} R$)`,
+      prices: passPricesFor(open[0].amount),
     };
   }
 
-  const expectedPrice = Math.ceil(order.amount / 0.7);
-  // Пасс дешевле заказа, но годится частью, или набор уже начат — копим набор.
-  const priceIsFull = Math.abs(details.price - expectedPrice) <= PRICE_TOLERANCE;
-  if (!priceIsFull && details.isActive && partAmountForPrice(details.price, order.amount) !== null) {
+  const prices = passPricesFor(order.amount);
+  // Больше 1500 — только набор. Дешевле заказа, но годится частью, или набор уже начат — тоже копим набор.
+  if (needsSplit(order.amount)) return collectSplitPart(db, order, input.gamepassId, details);
+  if (!isFullPrice(order) && details.isActive && partAmountForPrice(details.price, order.amount) !== null) {
     return collectSplitPart(db, order, input.gamepassId, details);
   }
-  if ((await loadSplitParts(db, order.id)).length > 0) return collectSplitPart(db, order, input.gamepassId, details);
-  const verdict = checkChatPass(details, expectedPrice);
+  if ((await loadSplitParts(db, order)).length > 0) return collectSplitPart(db, order, input.gamepassId, details);
+  const verdict = checkChatPass(details, order.amount);
   if (!verdict.ok) {
-    return { kind: "rejected", order, gamepassId: input.gamepassId, reason: verdict.reason, expectedPrice, toBuyer: verdict.reason !== "Roblox не отдал владельца пасса" };
+    return { kind: "rejected", order, gamepassId: input.gamepassId, reason: verdict.reason, prices, toBuyer: verdict.reason !== "Roblox не отдал владельца пасса" };
   }
   const creator = verdict.creator;
   if (order.robloxUsername && order.robloxUsername.toLowerCase() !== creator.toLowerCase()) {
     return {
-      kind: "rejected", order, gamepassId: input.gamepassId, expectedPrice, toBuyer: false,
+      kind: "rejected", order, gamepassId: input.gamepassId, prices, toBuyer: false,
       reason: `пасс принадлежит ${creator}, а в заказе ник ${order.robloxUsername}`,
     };
   }
   const busy = await db.wbOrder.count({ where: { gamepassId: input.gamepassId, status: { in: LIVE_ORDER_STATUSES }, id: { not: order.id } } }).catch(() => 0);
   if (busy > 0) {
-    return { kind: "rejected", order, gamepassId: input.gamepassId, expectedPrice, toBuyer: false, reason: "этот пасс уже стоит в другом живом заказе" };
+    return { kind: "rejected", order, gamepassId: input.gamepassId, prices, toBuyer: false, reason: "этот пасс уже стоит в другом живом заказе" };
   }
 
   const gamepassUrl = `https://www.roblox.com/game-pass/${input.gamepassId}`;
@@ -600,9 +617,12 @@ export async function attachGamepassFromSupport(
 /* ── Набор из нескольких пассов, присланных по одному (27.11.2026) ──────────
    Владелец: «надо обучить воркера принимать несколько, считать их сумму,
    ориентироваться в них». Заказ закрывается набором, если покупатель прислал
-   пассы дешевле заказа (2 × 1000 на 2000; потолка части нет с 11.12.2026). Покупатель шлёт пассы по одному — каждый проверяем, номинал части
-   выводим из цены, копим в `WbSyncCursor(split-collect:<orderId>)`; сумма
-   сошлась — заказ уходит в выкуп со строками `WbOrderGamepass`.
+   пассы дешевле заказа (2 × 1000 на 2000). Заказ больше 1500 R$ закрывается
+   ТОЛЬКО набором (27.12.2026). Покупатель шлёт пассы по одному — каждый
+   проверяем, номинал части выводим из цены, копим в
+   `WbSyncCursor(split-collect:<orderId>)`; сумма сошлась — заказ уходит в
+   выкуп со строками `WbOrderGamepass`. Заказа ещё нет (код не открыли, пассы
+   пришли в чат WB) — копим по коду: `split-collect:code:<код>`.
    ───────────────────────────────────────────────────────────────────────── */
 
 export type SplitPart = { gamepassId: string; amount: number; price: number; creator: string };
@@ -611,48 +631,58 @@ export type SplitPart = { gamepassId: string; amount: number; price: number; cre
 export function partAmountForPrice(price: number, orderAmount: number): number | null {
   // Цена = сумма заказа — это забытые 30 % комиссии, а не часть набора:
   // покупателю нужна подсказка про цену, а не «осталось 300».
-  if (Math.abs(price - orderAmount) <= PRICE_TOLERANCE) return null;
+  if (Math.abs(price - orderAmount) <= PASS_PRICE_TOLERANCE) return null;
   // Из чата видна одна цена, без аккаунта. Частью считаем только круглый
   // номинал (кратный 100: 500, 1000, 1500) — иначе любая опечатка в цене
   // начинала бы набор. В допуск ±2 R$ попадает несколько номиналов
   // (2143 → 1499…1501), круглый среди них один.
   for (let a = orderAmount - 1; a > 0; a--) {
     if (a % 100 !== 0) continue;
-    if (Math.abs(expectedGamepassPrice(a) - price) <= PRICE_TOLERANCE && isAllowedPartAmount(a, orderAmount)) return a;
+    if (isPassPrice(price, a) && isAllowedPartAmount(a, orderAmount)) return a;
   }
   return null;
 }
 
-/** Чего не хватает: остаток и пассы (в робуксах на руки), которыми его закрыть. */
+/** Чего не хватает: остаток и пассы (в робуксах на руки), которыми его закрыть, — не крупнее 1500 каждый. */
 export function splitRemaining(orderAmount: number, parts: SplitPart[]): { remaining: number; need: number[] } {
   const remaining = orderAmount - parts.reduce((s, p) => s + p.amount, 0);
-  return { remaining, need: remaining > 0 ? [remaining] : [] };
+  return { remaining, need: remaining > 0 ? idealTargetsFor(remaining) : [] };
 }
 
 /** Текст покупателю: что принято, сколько осталось, какой пасс прислать. */
 export function splitProgressText(orderAmount: number, parts: SplitPart[]): string {
   const { remaining, need } = splitRemaining(orderAmount, parts);
-  const got = parts.map((p) => `${p.amount}`).join(" + ");
-  const head = `Геймпасс принят ✅ Собрано ${got} = ${orderAmount - remaining} из ${orderAmount} R$.`;
+  const got = orderAmount - remaining;
+  const sum = parts.length > 1 ? `${parts.map((p) => p.amount).join(" + ")} = ${got}` : `${got}`;
+  const head = `Геймпасс принят ✅ Собрано ${sum} из ${orderAmount} R$.`;
   if (remaining <= 0) return head;
-  const prices = need.map((n) => `${expectedGamepassPrice(n)} R$`).join(" + ");
-  return `${head}\nОсталось ${remaining} R$ — пришлите ${need.length > 1 ? "геймпассы" : "геймпасс"} за ${prices} (ссылку или ID).`;
+  return `${head}\nОсталось ${remaining} R$ — пришлите ${passesText(need.map(expectedGamepassPrice))} (ссылку или ID).`;
 }
 
+/** Ключ набора по коду, пока заказа ещё нет. */
+const draftOrderId = (wbCode: string) => `code:${wbCode}`;
+const splitStream = (orderId: string) => `split-collect:${orderId}`;
+
+/** Собранный набор больше не копим: под заказом и под кодом. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function collectSplitPart(db: any, order: ChatOrderRow, gamepassId: string, details: PassDetails, via: true | "support" = "support"): Promise<SupportPassOutcome> {
-  const stream = `split-collect:${order.id}`;
-  const row = await db.wbSyncCursor.findUnique({ where: { stream } }).catch(() => null);
-  const parts: SplitPart[] = (row?.metadata as { parts?: SplitPart[] } | null)?.parts ?? [];
+const dropSplitParts = (db: any, order: { id: string; wbCode: string }): Promise<unknown> =>
+  db.wbSyncCursor.deleteMany({ where: { stream: { in: [splitStream(order.id), splitStream(draftOrderId(order.wbCode))] } } }).catch(() => undefined);
+
+type CommitSet = (parts: SplitPart[], creator: string) => Promise<{ gamepassUrl: string } | null>;
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function collectSplitPart(db: any, order: ChatOrderRow, gamepassId: string, details: PassDetails, via: true | "support" = "support", commit?: CommitSet): Promise<SupportPassOutcome> {
+  const stream = splitStream(order.id);
+  const parts = await loadSplitParts(db, order);
   const { remaining, need } = splitRemaining(order.amount, parts);
   const needPrices = need.map(expectedGamepassPrice);
   const reject = (reason: string, toBuyer = true, buyerText?: string): SupportPassOutcome =>
-    ({ kind: "rejected", order, gamepassId, reason, expectedPrice: needPrices[0] ?? 0, toBuyer, ...(buyerText ? { buyerText } : {}) });
+    ({ kind: "rejected", order, gamepassId, reason, prices: needPrices, toBuyer, ...(buyerText ? { buyerText } : {}) });
 
   if (parts.some((p) => p.gamepassId === gamepassId)) {
     return reject("этот пасс уже принят в набор", true, splitProgressText(order.amount, parts).replace("Геймпасс принят ✅", "Этот геймпасс уже приняли."));
   }
-  if (parts.length >= MAX_AUTO_PARTS) return reject(`в наборе уже ${parts.length} пасса — дальше вручную`, false);
+  if (parts.length >= maxPartsFor(order.amount)) return reject(`в наборе уже ${parts.length} пасса — дальше вручную`, false);
   if (!details.isActive) return reject(details.isGamePrivate ? "Roblox не подтвердил продажу пасса" : "пасс не выставлен на продажу");
   const creator = details.creatorName?.trim();
   if (!creator) return reject("Roblox не отдал владельца пасса", false);
@@ -661,7 +691,9 @@ async function collectSplitPart(db: any, order: ChatOrderRow, gamepassId: string
     return reject(`цена ${details.price} R$ не подходит к набору (осталось ${remaining} R$)`, true,
       parts.length
         ? `Проверили геймпасс: цена ${details.price} R$ не подходит. ${splitProgressText(order.amount, parts).replace(/^Геймпасс принят ✅ /, "")}`
-        : `Проверили геймпасс: цена ${details.price} R$ не подходит — нужен геймпасс за ${expectedGamepassPrice(order.amount)} R$ (придёт ${order.amount} R$). Можно и несколько дешевле, если в сумме выходит ${order.amount} R$.`);
+        : needsSplit(order.amount)
+          ? splitStepsText({ orderAmount: order.amount, price: details.price, html: false })
+          : `Проверили геймпасс: цена ${details.price} R$ не подходит — нужен геймпасс за ${expectedGamepassPrice(order.amount)} R$ (придёт ${order.amount} R$). Можно и несколько дешевле, если в сумме выходит ${order.amount} R$.`);
   }
   const owner = order.robloxUsername ?? parts[0]?.creator ?? null;
   if (owner && owner.toLowerCase() !== creator.toLowerCase()) {
@@ -677,7 +709,7 @@ async function collectSplitPart(db: any, order: ChatOrderRow, gamepassId: string
     return { kind: "partial", order, gamepassId, price: details.price, nick: creator, parts: next, ...left };
   }
 
-  const done = await commitSplitSet(db, order, next, creator, via);
+  const done = await (commit ? commit(next, creator) : commitSplitSet(db, order, next, creator, via));
   if (!done) return { kind: "skipped", why: "race" };
   return { kind: "attached", order: { ...order, robloxUsername: creator, gamepassUrl: done.gamepassUrl }, gamepassId, price: details.price, nick: creator, parts: next };
 }
@@ -689,13 +721,12 @@ async function collectSplitPart(db: any, order: ChatOrderRow, gamepassId: string
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function commitSplitSet(db: any, order: ChatOrderRow, next: SplitPart[], creator: string, via: true | "support" | "autopickup"): Promise<{ gamepassUrl: string } | null> {
-  const stream = `split-collect:${order.id}`;
   const gamepassUrl = passUrl(next[0].gamepassId);
   const done = await putPassesOnOrder(db, {
     order: { ...order, status: "AWAITING_GAMEPASS" }, passes: next,
     actor: via === "autopickup" ? "bot:autopickup" : "bot:wb-chat", reason: `набор из ${next.length} пассов собран`,
     data: { robloxUsername: creator },
-    also: (tx) => tx.wbSyncCursor.deleteMany({ where: { stream } }),
+    also: (tx) => tx.wbSyncCursor.deleteMany({ where: { stream: { in: [splitStream(order.id), splitStream(draftOrderId(order.wbCode))] } } }),
   }).catch((e: unknown) => { console.warn("[split-collect]", e instanceof Error ? e.message : e); return false; });
   if (!done) return null;
   await db.wbCode.updateMany({
@@ -711,11 +742,47 @@ export async function commitSplitSet(db: any, order: ChatOrderRow, next: SplitPa
   return { gamepassUrl };
 }
 
-/** Уже принятые части набора по заказу. */
+/** Набор из уже выставленных пассов: живая проверка каждой части у Roblox. */
+async function liveSetParts(passes: readonly ClosingPass[], nick: string): Promise<SplitPart[] | null> {
+  const out: SplitPart[] = [];
+  for (const pass of passes) {
+    const d = await getGamepassDetails(pass.gamepassId).catch(() => null);
+    if (!d || d.validationSkipped || !d.isActive) return null;
+    if (netFromPrice(Number(d.price)) !== pass.amount && !isPassPrice(Number(d.price), pass.amount)) return null;
+    const creator = d.creatorName?.trim();
+    if (!creator || creator.toLowerCase() !== nick.toLowerCase()) return null;
+    out.push({ gamepassId: pass.gamepassId, amount: pass.amount, price: Number(d.price), creator });
+  }
+  return out;
+}
+
+/**
+ * Поставить в заказ то, что нашли на аккаунте сами (`closingPasses`): один пасс —
+ * обычным путём, набор — целиком и только если каждая часть у Roblox жива и
+ * принадлежит этому нику. `null` — не вышло, заказ не тронут.
+ */
+export async function attachClosingPasses(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  db: any, order: ChatOrderRow, passes: readonly ClosingPass[], nick: string,
+): Promise<{ nick: string; prices: number[] } | null> {
+  if (passes.length === 1) {
+    const r = await attachGamepassFromSupport(db, { orderIds: [order.id], gamepassId: passes[0].gamepassId });
+    return r.kind === "attached" ? { nick: r.nick, prices: [r.price] } : null;
+  }
+  const parts = await liveSetParts(passes, nick);
+  if (!parts?.length || !await commitSplitSet(db, order, parts, parts[0].creator, "autopickup")) return null;
+  return { nick: parts[0].creator, prices: parts.map((part) => part.price) };
+}
+
+/** Уже принятые части набора по заказу; начали до активации кода — те, что лежат под кодом. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export async function loadSplitParts(db: any, orderId: string): Promise<SplitPart[]> {
-  const row = await db.wbSyncCursor?.findUnique({ where: { stream: `split-collect:${orderId}` } }).catch(() => null);
-  return (row?.metadata as { parts?: SplitPart[] } | null)?.parts ?? [];
+export async function loadSplitParts(db: any, order: { id: string; wbCode: string }): Promise<SplitPart[]> {
+  for (const id of new Set([order.id, draftOrderId(order.wbCode)])) {
+    const row = await db.wbSyncCursor?.findUnique({ where: { stream: splitStream(id) } }).catch(() => null);
+    const parts = (row?.metadata as { parts?: SplitPart[] } | null)?.parts;
+    if (parts?.length) return parts;
+  }
+  return [];
 }
 
 /**
@@ -731,31 +798,35 @@ export function splitBatchText(orderAmount: number, parts: SplitPart[], outcomes
   const rejects = outcomes.filter((o): o is Extract<SupportPassOutcome, { kind: "rejected" }> => o.kind === "rejected" && o.toBuyer);
   const accepted = outcomes.some((o) => o.kind === "partial");
   if (!rejects.length && !accepted) return null;
+  // Один пасс и готовый ответ про него (крупнее 1500 — как разбить) — им и отвечаем.
+  if (!accepted && rejects.length === 1 && rejects[0].buyerText) return rejects[0].buyerText;
   const lines = rejects.map((r) => `Геймпасс ${r.gamepassId}: ${r.reason}.`);
   const progress = parts.length
     ? splitProgressText(orderAmount, parts).replace(/^Геймпасс принят ✅ /, accepted ? "Принято ✅ " : "")
-    : `Нужен геймпасс за ${expectedGamepassPrice(orderAmount)} R$ (придёт ${orderAmount} R$) — или несколько дешевле, если в сумме выходит ${orderAmount} R$. Пришлите ссылку или ID.`;
+    : needsSplit(orderAmount)
+      ? `${needText(passPricesFor(orderAmount))} (вместе придёт ${orderAmount} R$). Пришлите ссылки или ID, можно по одному.`
+      : `Нужен геймпасс за ${expectedGamepassPrice(orderAmount)} R$ (придёт ${orderAmount} R$) — или несколько дешевле, если в сумме выходит ${orderAmount} R$. Пришлите ссылку или ID.`;
   return [...lines, progress].join("\n");
 }
 
 /** Чат WB: пассы частями набора — копим, покупателю один ответ. */
-async function collectFromChat(db: ChatGamepassDb, input: AttachInput, order: ChatOrderRow, ids: string[]): Promise<ChatGamepassOutcome> {
+async function collectFromChat(db: ChatGamepassDb, input: AttachInput, order: ChatOrderRow, ids: string[], commit?: CommitSet): Promise<ChatGamepassOutcome> {
   const outcomes: SupportPassOutcome[] = [];
   for (const id of ids) {
     const details = await getGamepassDetails(id).catch(() => null);
     if (!details || details.validationSkipped) continue;
-    const r = await collectSplitPart(db, order, id, details, true);
+    const r = await collectSplitPart(db, order, id, details, true, commit);
     outcomes.push(r);
-    if (r.kind === "rejected") notifyDbsChatGamepassRejected(input.ref, { gamepassId: id, reason: r.reason, expectedPrice: r.expectedPrice });
+    if (r.kind === "rejected") notifyDbsChatGamepassRejected(input.ref, { gamepassId: id, reason: r.reason, prices: r.prices });
     if (r.kind === "attached") break;
   }
   if (!outcomes.length) return { kind: "skipped" };
-  const parts = await loadSplitParts(db, order.id);
+  const parts = await loadSplitParts(db, order);
   const text = splitBatchText(order.amount, parts, outcomes);
   if (text) await notifyBuyerViaWbChat(db as never, order.wbCode, wbChatSafeText(text), { skipIfClaimOpen: true }).catch(() => undefined);
   const done = outcomes.find((o) => o.kind === "attached");
   if (done && done.kind === "attached") {
-    notifyDbsChatGamepassAttached(input.ref, { wbCode: order.wbCode, gamepassId: (done.parts ?? []).map((p) => p.gamepassId).join(" + "), nick: done.nick, price: done.price, amount: order.amount });
+    notifyDbsChatGamepassAttached(input.ref, { wbCode: order.wbCode, gamepassId: (done.parts ?? []).map((p) => p.gamepassId).join(" + "), nick: done.nick, price: done.price, amount: order.amount, ...(commit ? { created: true } : {}) });
     return { kind: "attached", gamepassId: done.gamepassId, price: done.price, nick: done.nick, wbCode: order.wbCode };
   }
   const last = outcomes[outcomes.length - 1];

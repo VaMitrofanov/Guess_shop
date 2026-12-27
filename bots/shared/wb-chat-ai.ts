@@ -43,8 +43,8 @@ import { escapeHtml } from "./notify";
 import { notifyDbsAiEscalation, notifyDbsBuyerMessage } from "./wb-delivery-admin-notify";
 import { type CardRef, closeAiCards, manualMode, manualRow, sendAiEscalationCard } from "./wb-ai-cards";
 import { mskTime } from "./notify-format";
-import { searchGamepassesByNick, type GamepassSearchOutcome } from "./gamepass-search";
-import { passPriceFor } from "./wb-question-templates";
+import { ownedFromSearch, searchGamepassesByNick, type GamepassSearchOutcome } from "./gamepass-search";
+import { closingPasses, expectedGamepassPrice, neededPassesText } from "./gamepass-plan";
 import { type BotChannel, answerInBuyerBot, wbBuyerBot } from "./wb-chat-key";
 import { orNullAfter } from "./or-null-after";
 
@@ -330,15 +330,15 @@ export function notStartedFact(code: string | null | undefined, ordersFound: num
   return `ЗАКАЗ WB ЕСТЬ: это чат заказа с кодом ${code}. Код покупателю уже выдан (сообщение «Спасибо, код доставки получен» выше в этом чате, там ссылка с уже подставленным кодом), но оформление он ещё не начал — поэтому заказа робуксов в данных пока нет. НЕ пиши «не нашли заказ» и не передавай человеку только из-за этого. Отвечай сам: попроси открыть ссылку из того сообщения выше в этом чате — там по шагам указать ник Roblox и создать геймпасс. Саму ссылку и названия сайтов не пиши. Если пишет, что не получается — спроси, на каком шаге и что видит на экране (можно скриншот). Просьба вернуть деньги — как обычно, через Wildberries.`;
 }
 
-export function nickFactLine(o: GamepassSearchOutcome): string {
+export function nickFactLine(o: GamepassSearchOutcome, orderAmount: number): string {
   if (o.status === "user_not_found") return `Проверка ника: аккаунта «${o.nick}» в Roblox НЕТ. В черновике попроси проверить ник (точное написание, латиница).`;
   const name = `аккаунт ${o.nick} (id ${o.userId}) существует`;
-  if (o.status === "ok" && o.matches.length) {
-    const p = o.matches[0];
-    return `Проверка ника: ${name}, есть пасс нужной цены ${o.expectedPrice} R$ (id ${p.gamepassId}). В черновике: ник поменяли, пасс видим, выкупим.`;
+  const passes = o.status === "ok" ? closingPasses(orderAmount, ownedFromSearch(o.all)) : null;
+  if (passes) {
+    return `Проверка ника: ${name}, есть всё нужное: ${passes.map((p) => `пасс за ${p.price} R$ (id ${p.gamepassId})`).join(" и ")}. В черновике: ник поменяли, ${passes.length > 1 ? "пассы видим" : "пасс видим"}, выкупим.`;
   }
   // Пасс в закрытом плейсе мы тоже выкупаем — по ссылке или ID (поиск по нику его почти не видит).
-  return `Проверка ника: ${name}, но пасса за ${o.expectedPrice} R$ поиском не видно. В черновике: попроси создать пасс ценой ${o.expectedPrice} R$ (если уже создан — просто прислать ссылку на него или его ID). НЕ пиши, что плейс должен быть публичным: по ссылке/ID выкупаем и из закрытого.`;
+  return `Проверка ника: ${name}, но нужного поиском не видно. Заказу нужно: ${neededPassesText(orderAmount)}. В черновике: попроси создать ровно это (если уже создано — просто прислать ссылку или ID). НЕ пиши, что плейс должен быть публичным: по ссылке/ID выкупаем и из закрытого.`;
 }
 
 /** Синк уже ответил про Pending на это сообщение — эхо ответа из WB могло ещё не прийти. */
@@ -430,7 +430,7 @@ export async function runWbChatAiSweep(db: Db, now = Date.now()): Promise<{ seen
     const hintLine = replyHint(history.map((t) => ({ ...t, text: t.text.replace(/^\[менеджер\] /, "") })), ref.code);
     const hintNick = hintLine ? nickFromReply(history.map((t) => ({ ...t, text: t.text.replace(/^\[менеджер\] /, "") })), ref.code) : null;
     const nickLine = hintNick && orders[0]?.amount
-      ? await orNullAfter(25_000, searchGamepassesByNick(hintNick, passPriceFor(orders[0].amount)).then(nickFactLine))
+      ? await orNullAfter(25_000, searchGamepassesByNick(hintNick, expectedGamepassPrice(orders[0].amount)).then((o) => nickFactLine(o, orders[0].amount)))
       : null;
     // Чат ведёт человек — в бот не зовём: разговор идёт здесь.
     const place = mode === "on" && !lead.led

@@ -44,7 +44,7 @@
 | Блок | Главные файлы |
 |---|---|
 | Заказ: «живой», статус, заморозка, пометки | `bots/shared/order-status.ts` (группы статусов, переходы, `moveOrder()`), `active-order.ts` (живой заказ), `order-hold.ts`, `buyout-gate.ts`, `order-*.ts` |
-| Геймпасс и ключ | `bots/shared/gamepass-plan.ts` (план и разбивка; часть ≤ 1500, по ключу — стандартные 200/300/500/1000/1500), `gamepass-acceptance.ts` (правило приёма), `gamepass-quest.ts` (экраны квеста в ботах), `key-album.ts` (кадры «ключ руками» по кнопке — файлы в образе ботов), `key-no-order.ts` (ключ без заказа: права сразу), `gamepass-autocreate.ts`, `key-scopes.ts` (права ключа), `key-steps.ts` (ссылка на форму ключа, шаги, правка, «почему безопасно» — одни слова на все каналы), `key-extract.ts` (ключ из любого сообщения), `key-claim.ts` (одна попытка на заказ), `parked-key.ts` (отложенный ключ и проверка прав раз в минуту), `roblox-api-key-store.ts` (ключ: `state`, `scopes`), `key-outcomes.ts` (исходы строками), `no-place.ts`, `gp-autopickup.ts` |
+| Геймпасс и ключ | `bots/shared/gamepass-plan.ts` (план и разбивка; часть ≤ 1500, по ключу — стандартные 200/300/500/1000/1500), `gamepass-acceptance.ts` (правило приёма, «как разбить» — `splitStepsText`), `flows/order-passes.ts` (пассы в заказ, занятость пасса), `gp-watch-ping.ts` (вопрос «это ваш геймпасс?» и ответы — воркер, админка, оба бота), `gamepass-quest.ts` (экраны квеста в ботах), `key-album.ts` (кадры «ключ руками» по кнопке — файлы в образе ботов), `key-no-order.ts` (ключ без заказа: права сразу), `gamepass-autocreate.ts`, `key-scopes.ts` (права ключа), `key-steps.ts` (ссылка на форму ключа, шаги, правка, «почему безопасно» — одни слова на все каналы), `key-extract.ts` (ключ из любого сообщения), `key-claim.ts` (одна попытка на заказ), `parked-key.ts` (отложенный ключ и проверка прав раз в минуту), `roblox-api-key-store.ts` (ключ: `state`, `scopes`), `key-outcomes.ts` (исходы строками), `no-place.ts`, `gp-autopickup.ts` |
 | Выкуп | `src/lib/rbxruby-buyout.ts`, `buyout-*.ts`, `src/lib/browser-purchase.ts` |
 | Клиент | `bots/shared/order-contacts.ts`, `account-merge.ts`, `buyer-contact.ts`, `src/lib/capture-nick.ts`; точный поиск по коду, нику и имени — `bots/shared/search-keys.ts` ([правило](ops/database.md)) |
 | Деньги | `src/lib/wb-api.ts`, `src/lib/tinkoff.ts`, `bots/shared/payment-outbox.ts`; новость банка — `src/lib/payment-apply.ts` (геймпассы) и `src/lib/codes/webhook.ts` (коды), вопрос банку — `src/lib/payment-ask-bank.ts` ([правила](payments-and-kkt.md)); баланс клиента меняют только `bonus-ledger.ts` и `order-benefits.ts` |
@@ -116,8 +116,10 @@
 
 - Пасс принимаем, если он **в продаже и цена совпадает**; закрытая игра роли не играет —
   `gamepass-acceptance.ts`, одна проверка на все входы.
-- Цена пасса = номинал ÷ 0,7 (вверх). Часть — не больше 1500 на руки; руками просим до двух пассов,
-  по ключу — стандартные 200/300/500/1000/1500, минимум штук; готовый пасс на всю сумму принимаем (`gamepass-plan.ts`).
+- Цена пасса = номинал ÷ 0,7 (вверх), считает только `gamepass-plan.ts` (сторож `price-formula-guard.test.ts`).
+  Один пасс — не больше 1500 на руки: заказ крупнее просим, создаём и принимаем только набором
+  (`needsSplit`, [решение](decisions/2026-12-27-no-pass-over-1500.md)); по ключу — стандартные
+  200/300/500/1000/1500, минимум штук.
 - Шаг клиента, который должен пережить выкат, — `DurableMap` (`durable-map.ts`, строка `WbSyncCursor` на
   человека): обычный `Map` в памяти забывается при каждом деплое. Шаг, который роутер правит «на месте»
   (`flow.step = …`), попадает в базу через `sync()` — боты зовут его раз в 5 с и перед остановкой.

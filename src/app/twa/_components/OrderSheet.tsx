@@ -6,6 +6,7 @@ import { toast } from "./Toast";
 import BottomSheet from "./BottomSheet";
 import { AskBuyerForm, GamepassToolRows, KeyCreateForm } from "./GamepassTools";
 import type { GamepassToolId } from "@/lib/gamepass-tools";
+import { isPassPrice, needsSplit, netFromPrice, partAmountOf } from "@/lib/gamepass-plan";
 
 /* ─────────────────────────────────────────────────────────────────────────────
    OrderSheet — один лист заказа: и создание, и правка.
@@ -70,6 +71,10 @@ interface ManualValidation {
     priceSource?: "live" | "mirror" | null;
     isForSale?: boolean | null;
     expected?: number | null;
+    /** Заказ больше 1500 R$ на руки: одним пассом не закрыть — сервер откажет. */
+    refusal?: string | null;
+    /** Вписан набор: номиналы частей, когда они сошлись с заказом. */
+    set?: number[];
     priceMismatch?: boolean;
     sellerMatch?: boolean | null;
     existing?: MatchedOrder | null;
@@ -266,7 +271,8 @@ export default function OrderSheet({
   const [checking, setChecking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [gpFound, setGpFound] = useState<FoundPass[]>([]);
-  const [selectedDirectPass, setSelectedDirectPass] = useState<FoundPass | null>(null);
+  /** Прямой заказ: сумму задают выбранные пассы; больше 1500 R$ — набором. */
+  const [directPasses, setDirectPasses] = useState<FoundPass[]>([]);
   const [gpSearching, setGpSearching] = useState(false);
   const [gpSearchMsg, setGpSearchMsg] = useState("");
   /** Источник заказа в режиме правки (в создании он выводится из кода). */
@@ -372,7 +378,7 @@ export default function OrderSheet({
           method: "POST", headers,
           body: JSON.stringify({
             action: "manual-validate",
-            wbCode: codeTrim, gamepassUrl: gpTrim, wbOrderId: wbTrim,
+            wbCode: codeTrim, gamepassUrl: gpTrim, wbOrderId: wbTrim, direct: isDirect && !editing,
             robloxUsername: nickTrim, amount: Number(amount) || undefined,
           }),
         });
@@ -391,7 +397,9 @@ export default function OrderSheet({
   // Номинал знает тот, кто назвал заказ: карточка доставки, код с карты или
   // менеджер руками — в таком порядке, потому что именно так его знает сервер.
   const effAmount = wbState?.denomination ?? (codeState?.ok && codeState.denomination ? codeState.denomination : (Number(amount) || null));
-  const expectedPrice = effAmount ? Math.ceil(effAmount / 0.7) : null;
+  /** Тот ли это пасс: под весь заказ до 1500 R$ или частью набора под заказ больше. */
+  const passFits = (price: number) => effAmount != null
+    && (needsSplit(effAmount) ? partAmountOf(price, effAmount) !== null : isPassPrice(price, effAmount));
 
   /* ── Совпадения, которые показываем как развилку ───────────────────────── */
   const codeMatch = !editing && codeState?.existing && !ignored.has(`code:${codeState.existing.orderId}`)
@@ -425,12 +433,18 @@ export default function OrderSheet({
 
   /** Заказ доставки DBS: назван номером заказа WB или кодом гейта DBS. */
   const isDbs = !editing && !isDirect && (Boolean(wbState && !wbState.error) || codeState?.dbs === true);
+  /* Отказ сервера, названный до нажатия. Уже стоящий пасс и выкупленный заказ
+     не трогаем: правят заметку, а не состав. */
+  const passUntouched = editing && (target?.status === "COMPLETED" || gpInput.trim() === (target?.gamepassUrl ?? ""));
+  const passRefusal = passUntouched ? null
+    : editing && gpState?.set ? "Набор ставится целиком: «🧩 Разбить выкуп» в карточке заказа"
+      : gpState?.refusal ?? null;
   const missing: string[] = [];
   if (!editing) {
     if (isDirect) {
       if (!client) missing.push("клиент");
       if (!nick.trim()) missing.push("ник");
-      if (!selectedDirectPass) missing.push("геймпасс");
+      if (!directPasses.length) missing.push("геймпасс");
     } else {
       if (!effAmount) missing.push("номинал, код или номер заказа WB");
       if (isDbs && !client && !noClient) missing.push("клиент (или «Только чат WB»)");
@@ -438,10 +452,11 @@ export default function OrderSheet({
       if (wbState?.error) missing.push("рабочий номер заказа WB");
     }
     if (gpInput.trim() && gpState?.error) missing.push("верная ссылка на геймпасс");
+    if (passRefusal) missing.push("пассы, которыми заказ закрывается");
   }
 
   const canSubmit = busy ? false
-    : editing ? (!frozen && dirtyEdit && !gpState?.error)
+    : editing ? (!frozen && dirtyEdit && !gpState?.error && !passRefusal)
       : missing.length === 0;
 
   function userLabel(u: RebindUser) {
@@ -492,6 +507,12 @@ export default function OrderSheet({
       if (passes.length === 0) setGpSearchMsg(d.msg ?? "For-sale геймпассы не найдены");
     } catch { setGpSearchMsg("Ошибка сети"); }
     finally { setGpSearching(false); }
+  }
+
+  function pickDirect(picked: FoundPass[]) {
+    setDirectPasses(picked);
+    setGpInput(picked.map(gp => `https://www.roblox.com/game-pass/${gp.gamepassId}`).join(" "));
+    setAmount(String(picked.reduce((sum, gp) => sum + netFromPrice(gp.price), 0)));
   }
 
   /** Привязать введённый геймпасс к найденному заказу (не создавая нового). */
@@ -551,7 +572,7 @@ export default function OrderSheet({
         method: "POST", headers,
         body: JSON.stringify({
           action: "create-manual",
-          direct: isDirect, confirmedPassPrice: isDirect ? selectedDirectPass?.price : undefined,
+          direct: isDirect, confirmedPassPrice: isDirect ? directPasses.reduce((sum, gp) => sum + gp.price, 0) : undefined,
           wbCode: wbCode.trim() || undefined,
           wbOrderId: wbOrderId.replace(/\D/g, "") || undefined,
           amount: Number(amount) || undefined,
@@ -602,7 +623,7 @@ export default function OrderSheet({
                 source!==(target.orderSource ?? "WB") && "Источник: "+target.orderSource+" → "+source,
               ].filter(Boolean);
               if (!diff.length || window.confirm(["Изменить "+target.wbCode+"?",...diff].join("\n"))) void saveEdit(!!dup);
-            } else if (!isDirect || window.confirm("Оплата получена? Заказ сразу попадёт в выкуп.\n"+(client?.name || client?.username || client?.tgId || client?.vkId)+" · "+nick+" · "+amount+" R$ · ID "+selectedDirectPass?.gamepassId)) void create(!!dup);
+            } else if (!isDirect || window.confirm("Оплата получена? Заказ сразу попадёт в выкуп.\n"+(client?.name || client?.username || client?.tgId || client?.vkId)+" · "+nick+" · "+amount+" R$ · ID "+directPasses.map(gp => gp.gamepassId).join(" + "))) void create(!!dup);
           }}
           disabled={!canSubmit}
           style={{
@@ -995,7 +1016,7 @@ export default function OrderSheet({
               <input
                 ref={nickRef}
                 aria-label="Ник Roblox" value={nick}
-                onChange={e => { setNick(e.target.value); setGpFound([]); setGpSearchMsg(""); setSelectedDirectPass(null); }}
+                onChange={e => { setNick(e.target.value); setGpFound([]); setGpSearchMsg(""); setDirectPasses([]); }}
                 placeholder={isDirect ? "Ник Roblox — сначала найди геймпасс" : "Ник Roblox или ссылка на профиль"}
                 autoCapitalize="off" autoCorrect="off" spellCheck={false}
                 disabled={frozen}
@@ -1021,14 +1042,16 @@ export default function OrderSheet({
             {gpFound.length > 0 && (
               <div style={{ display: "flex", flexDirection: "column", gap: 4, maxHeight: 170, overflowY: "auto" }}>
                 {gpFound.map(gp => {
-                  const priceOk = expectedPrice != null && Math.abs(gp.price - expectedPrice) <= 2;
+                  const direct = isDirect && !editing;
+                  const priceOk = direct ? directPasses.includes(gp) : passFits(gp.price);
                   return (
-                    <button key={gp.gamepassId} className="twa-press-sm"
+                    <button key={gp.gamepassId} className="twa-press-sm" aria-pressed={direct ? priceOk : undefined}
                       onClick={() => {
                         haptic.impact("light");
+                        // Прямой заказ бывает набором — список остаётся открытым.
+                        if (direct) { pickDirect(priceOk ? directPasses.filter(one => one !== gp) : [...directPasses, gp]); return; }
                         setGpInput(`https://www.roblox.com/game-pass/${gp.gamepassId}`);
-                        setSelectedDirectPass(gp);
-                        if (!editing) setAmount(String(Math.floor((gp.price * 7) / 10)));
+                        if (!editing) setAmount(String(netFromPrice(gp.price)));
                         setGpFound([]); setGpSearchMsg("");
                       }}
                       style={{
@@ -1112,7 +1135,7 @@ export default function OrderSheet({
             <input
               ref={gpRef}
               aria-label="Ссылка или ID геймпасса" value={gpInput}
-              onChange={e => { setGpInput(e.target.value); if (isDirect) setSelectedDirectPass(null); }}
+              onChange={e => { setGpInput(e.target.value); if (isDirect) setDirectPasses([]); }}
               readOnly={isDirect && !editing}
               disabled={frozen}
               placeholder={isDirect && !editing ? "Выбери геймпасс из результатов поиска" : "Геймпасс: ссылка или ID"}
@@ -1120,6 +1143,7 @@ export default function OrderSheet({
               style={{ ...inputStyle, opacity: frozen ? 0.5 : 1 }}
             />
             {gpState?.error && warn(`✖ ${gpState.error}`, C.red)}
+            {passRefusal && warn(`✖ ${passRefusal}`, C.red)}
             {gpState && !gpState.error && (
               <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
                 {gpState.livePrice != null && (
@@ -1137,10 +1161,13 @@ export default function OrderSheet({
             {/* Место под строку проверки зарезервировано: иначе она появляется и
                 исчезает на каждом нажатии клавиши и трясёт всю шторку. */}
             <div style={{ minHeight: 15, fontSize: 14, color: C.textTertiary }}>{checking ? "Проверяю…" : ""}</div>
-            {isDirect && !editing && selectedDirectPass && (
+            {isDirect && !editing && directPasses.length > 0 && !passRefusal && (
               <div style={{ fontSize: 14, color: C.green }}>
-                ✓ Клиенту: <b>{amount} R$</b> · цена пасса {selectedDirectPass.price.toLocaleString("ru-RU")} R$
+                ✓ Клиенту: <b>{amount} R$</b> · {directPasses.length > 1 ? "цены пассов" : "цена пасса"} {directPasses.map(gp => gp.price.toLocaleString("ru-RU")).join(" + ")} R$
               </div>
+            )}
+            {!isDirect && !editing && (gpState?.set?.length ?? 0) > 1 && (
+              <div style={{ fontSize: 14, color: C.green }}>✓ Набор {gpState!.set!.join(" + ")} R$</div>
             )}
           </div>
 

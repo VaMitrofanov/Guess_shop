@@ -14,7 +14,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { classifyGamepasses, type FitPass, type PickerPass, type SplitPartLike } from "@/lib/gamepass-fit";
-import { expectedGamepassPrice } from "@/lib/purchase-guard";
+import { expectedGamepassPrice, needsSplit, passPricesText } from "@/lib/gamepass-plan";
 import { gamepassTool } from "@/lib/gamepass-tools";
 import { haptic } from "./haptics";
 import { toast } from "./Toast";
@@ -135,6 +135,8 @@ export default function NickGamepasses({
   }
 
   const groups = classifyGamepasses({ passes: passes ?? [], orderAmount, currentId, parts });
+  /** Больше 1500 R$ на руки: одним пассом заказ не закрыть, сервер такой не поставит. */
+  const bySet = needsSplit(orderAmount);
   const listed = groups.order.length + groups.part.length + groups.rest.length;
   const restCount = groups.rest.length + (splittable ? 0 : groups.part.length);
 
@@ -181,7 +183,9 @@ export default function NickGamepasses({
       {splittable && groups.part.length > 0 && (
         <>
           <div className="twa-gp-group">
-            {groups.part.some(pass => pass.partAmount) ? "закрывают незакрытую часть" : "закрывают часть — если разбивать"}
+            {groups.part.some(pass => pass.partAmount) ? "закрывают незакрытую часть"
+              : bySet ? `закрывают часть набора · ${passPricesText(orderAmount)}`
+                : "закрывают часть — если разбивать"}
           </div>
           {groups.part.map(pass => row(pass, (
             <button
@@ -202,10 +206,10 @@ export default function NickGamepasses({
             <>
               {/* Разбивать нельзя (заказ закрыт, часть уже выкуплена) — тогда
                   «часть» не действие, а справка, и строки живут здесь. */}
-              {!splittable && groups.part.map(pass => row(pass, (
+              {!splittable && groups.part.map(pass => row(pass, bySet ? null : (
                 <button type="button" className="twa-gp-btn twa-press-sm" disabled={busyId === pass.gamepassId} onClick={() => void attach(pass)}>Поставить…</button>
               )))}
-              {groups.rest.map(pass => row(pass, pass.busyWith ? null : (
+              {groups.rest.map(pass => row(pass, pass.busyWith || bySet ? null : (
                 <button
                   type="button"
                   className="twa-gp-btn twa-press-sm"
@@ -214,7 +218,9 @@ export default function NickGamepasses({
                 >{busyId === pass.gamepassId ? "…" : "Поставить…"}</button>
               )))}
               <div className="twa-gp-note">
-                «Поставить…» спросит подтверждение: цена не сходится с номиналом. Гард выкупа всё равно остановит покупку.
+                {bySet
+                  ? `Одним пассом заказ на ${robux(orderAmount)} R$ не закрыть — нужен набор: ${passPricesText(orderAmount)}.`
+                  : "«Поставить…» спросит подтверждение: цена не сходится с номиналом. Гард выкупа всё равно остановит покупку."}
               </div>
             </>
           )}

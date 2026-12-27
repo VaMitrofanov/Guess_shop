@@ -24,6 +24,7 @@
 
 import { GAMEPASS_WRITE, UNIVERSE_WRITE } from "./key-scopes";
 import { parseGamepassUrl } from "./gamepass-id";
+import { needText, passPriceChoice, passPricesFor } from "./gamepass-plan";
 import { readPastedKey } from "./key-extract";
 import { parseExperienceRef } from "./roblox-owned-games";
 import { PLACE_HELP_EVENT } from "./no-place";
@@ -199,8 +200,9 @@ export function buyerStepMessage(kind: BuyerStepKind, order: BuyerStepOrder, cus
   const code = order.wbCode?.trim() ?? "";
   const corridor = !order.isDirectOrder && isCorridorCode(code);
   const head = corridor ? `📦 Заказ по коду ВБ <code>${esc(code)}</code> · <b>${order.amount} R$</b>\n\n` : `📦 Заказ на <b>${order.amount} R$</b>\n\n`;
-  const price = order.amount > 0 ? Math.ceil(order.amount / 0.7) : null;
-  const priceLine = price ? `Нужен геймпасс за <b>${price} R$</b>.` : "Сколько пассов и по какой цене — бот покажет после ника.";
+  const bold = (text: string) => `<b>${text}</b>`;
+  const known = order.amount > 0;
+  const priceLine = known ? `${needText(passPricesFor(order.amount), bold)}.` : "Сколько пассов и по какой цене — бот покажет после ника.";
   const guide = { label: "📖 Моя инструкция", url: buyerGuideUrl(order) };
 
   switch (kind) {
@@ -237,7 +239,7 @@ export function buyerStepMessage(kind: BuyerStepKind, order: BuyerStepOrder, cus
         html:
           `${head}💰 <b>Включите продажу и поставьте цену</b>\n\n` +
           `Откройте геймпасс → <b>Sales</b> → включите <b>Item for Sale</b> (ползунок синий) → ` +
-          (price ? `цена <b>${price} R$</b>` : "цена, которую назвал бот") +
+          (known ? `цена ${passPriceChoice(order.amount, bold)}` : "цена, которую назвал бот") +
           ` → <b>Managed pricing</b> выключен → <b>Save Changes</b>.\n\n` +
           `Пока пасс не продаётся или стоит другую сумму, мы не сможем его выкупить. Как сохраните — пришлите сюда ссылку на него.`,
         buttons: [

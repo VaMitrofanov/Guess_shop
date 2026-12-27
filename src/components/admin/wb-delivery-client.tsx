@@ -45,6 +45,7 @@ import {
   wbGateStateLabel,
   wbSupplierStatusLabel,
 } from "@/lib/wb-delivery-labels";
+import { needsSplit, passPriceLabel } from "@/lib/gamepass-plan";
 import type { WbDeliveryStage } from "../../../bots/shared/wb-delivery-policy";
 import css from "./wb-delivery.module.css";
 
@@ -507,9 +508,10 @@ function ActionCard({ icon, title, text, button, onClick, busy, danger = false }
 
 /** Game pass search does not always find the buyer's pass, so an order that
  * would normally open itself when the buyer activates the gate has to be opened
- * by hand. The pass is resolved first and shown in full — owner, live price and
- * what this denomination is supposed to cost — because a wrong pass here buys
- * somebody else's robux at our expense. */
+ * by hand. The passes are resolved first and shown in full — owner, live price
+ * and which part of the order each one covers — because a wrong pass here buys
+ * somebody else's robux at our expense. Заказ больше 1500 R$ закрывают набором:
+ * все номера вписывают в одно поле (27.12.2026). */
 function BuyoutBlock({ order, onPreview, onCreate, onDone }: {
   order: WbDeliveryOrderDto;
   onPreview: (gamepass: string) => Promise<{ preview?: WbGamepassPreview }>;
@@ -544,6 +546,7 @@ function BuyoutBlock({ order, onPreview, onCreate, onDone }: {
     try {
       const body = await onPreview(gamepass.trim());
       setPreview(body.preview ?? null);
+      if (body.preview?.refusal) setError(body.preview.refusal);
       if (body.preview && !nick) setNick(body.preview.robloxUsername);
     } catch (e) {
       setPreview(null);
@@ -571,25 +574,33 @@ function BuyoutBlock({ order, onPreview, onCreate, onDone }: {
     }
   }
 
+  const set = Boolean(order.denomination && needsSplit(order.denomination));
   return (
     <div className={css.buyoutBlock}>
       <div className={css.buyoutHead}>
         <span><Gamepad2 /></span>
         <div>
           <strong>Создать заказ на выкуп вручную</strong>
-          <span>Покупатель не активировал код <b>{order.activationCode}</b>. Вставьте ссылку или ID геймпасса — заказ уйдёт в общую очередь выкупа с пометкой DBS.</span>
+          <span>Покупатель не активировал код <b>{order.activationCode}</b>. {set ? `Заказ на ${order.denomination} R$ закрывают набором: ${passPriceLabel(order.denomination!)}. Вставьте все ссылки или ID через пробел` : "Вставьте ссылку или ID геймпасса"} — заказ уйдёт в общую очередь выкупа с пометкой DBS.</span>
         </div>
       </div>
       <div className={css.buyoutInputs}>
-        <input value={gamepass} onChange={(event) => editGamepass(event.target.value)} placeholder="roblox.com/game-pass/… или ID" aria-label="Геймпасс" />
+        <input value={gamepass} onChange={(event) => editGamepass(event.target.value)} placeholder={set ? "Ссылки или ID всех геймпассов через пробел" : "roblox.com/game-pass/… или ID"} aria-label="Геймпасс" />
         <button type="button" disabled={!gamepass.trim() || Boolean(busy)} onClick={() => void check()}>{busy === "preview" ? <Loader2 className={css.spin} /> : <Search />} Проверить</button>
       </div>
       {preview && (
         <div className={css.buyoutPreview}>
-          <div><span>Геймпасс</span><strong>{preview.name}</strong></div>
-          <div><span>Ник Roblox</span><input value={nick} onChange={(event) => setNick(event.target.value)} aria-label="Ник Roblox" /></div>
-          <div><span>Цена пасса</span><strong className={preview.priceOk ? css.goodText : css.badText}>{preview.price.toLocaleString("ru-RU")} R$</strong><small>{preview.expectedPrice ? `ожидается ${preview.expectedPrice.toLocaleString("ru-RU")} R$ за ${preview.denomination} R$` : "номинал не настроен"}</small></div>
-          <div><span>Продаётся</span><strong className={preview.isForSale ? css.goodText : css.badText}>{preview.isForSale ? "да" : "нет"}</strong>{preview.duplicate ? <small className={css.badText}>уже есть заказ {preview.duplicate.wbCode}</small> : null}</div>
+          {preview.passes.map((pass, index) => (
+            <div key={`${pass.gamepassId}-${index}`}>
+              <span>{preview.passes.length > 1 ? `Геймпасс ${index + 1} из ${preview.passes.length}` : "Геймпасс"}</span>
+              <strong>{pass.name}</strong>
+              <strong className={preview.priceOk ? css.goodText : css.badText}>{pass.price.toLocaleString("ru-RU")} R$</strong>
+              {pass.amount !== null && <small>на руки {pass.amount.toLocaleString("ru-RU")} из {preview.denomination?.toLocaleString("ru-RU")} R$</small>}
+              {!pass.isForSale && <small className={css.badText}>не продаётся</small>}
+              {pass.duplicate && <small className={css.badText}>уже есть заказ {pass.duplicate.wbCode}</small>}
+            </div>
+          ))}
+          <div><span>Ник Roblox</span><input value={nick} onChange={(event) => setNick(event.target.value)} aria-label="Ник Roblox" /><small>{preview.need ? `Под этот заказ: ${preview.need}` : "номинал не настроен"}</small></div>
           {needBuyer && (
             <div>
               <span>Клиент</span>
@@ -601,10 +612,10 @@ function BuyoutBlock({ order, onPreview, onCreate, onDone }: {
       )}
       {error && <div className={css.buyoutError}><AlertTriangle /> {error}</div>}
       <div className={css.buyoutActions}>
-        <button type="button" disabled={!preview || Boolean(busy) || (needBuyer && !buyer.trim() && !noClient)} onClick={() => void create(false)}>
+        <button type="button" disabled={!preview || Boolean(preview.refusal) || Boolean(busy) || (needBuyer && !buyer.trim() && !noClient)} onClick={() => void create(false)}>
           {busy === "create" ? <Loader2 className={css.spin} /> : <Check />} Создать заказ на выкуп
         </button>
-        {blocked && preview && (
+        {blocked && preview && !preview.refusal && (
           <button
             type="button"
             className={css.buyoutForce}

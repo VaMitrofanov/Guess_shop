@@ -8,7 +8,7 @@ import { notifyOrderCompleted, notifyOrderRejected, notifyRebind, notifyGamepass
 import { searchForSalePassesByNick } from "@/lib/roblox-gamepass-search";
 import { getGamepassDetails, getGamepassById, getRobloxUserById } from "@/lib/roblox";
 import { apiKeyOwnerId, isOrderNick } from "../../../../../bots/shared/api-key-owner";
-import { parseGamepassRef } from "@/lib/gamepass-id";
+import { parseGamepassRef, parseGamepassRefs } from "@/lib/gamepass-id";
 import { EDITABLE_STATUSES, ERRORABLE_STATUSES, QUEUEABLE_STATUSES, REBINDABLE_STATUSES, REJECTABLE_STATUSES } from "@/lib/order-actions";
 import { parseGamepassCard } from "../../../../../bots/shared/roblox-reads";
 import { gpLiveKey } from "@/lib/gp-live-key";
@@ -48,6 +48,7 @@ import {
   MAX_SPLIT_PARTS,
   nextUnpurchasedPart,
   partPriceMatches,
+  singlePassRefusal,
   splitChargedTotal,
   splitEditRefusal,
   splitIsComplete,
@@ -56,7 +57,8 @@ import {
 } from "@/lib/order-gamepass-split";
 import { FLAG_META, ackFlags } from "../../../../../bots/shared/order-flags";
 import { moveOrder, planOrderMove } from "../../../../../bots/shared/order-status";
-import { ORDER_CHANGED_TEXT, putPassesOnOrder } from "../../../../../bots/shared/flows/order-passes";
+import { ORDER_CHANGED_TEXT, liveOrdersOnPasses, passRows, putPassesOnOrder } from "../../../../../bots/shared/flows/order-passes";
+import { normalizeParts, partsByPrice } from "../../../../../bots/shared/gamepass-acceptance";
 import { revertWebOrderBenefits } from "@/lib/web-order-benefits";
 import {
   TAB_SQL,
@@ -81,7 +83,8 @@ import { resolveWbOrderSource } from "../../../../../bots/shared/wb-order-source
 import { gamepassAutocreateEnabled } from "@/lib/gamepass-autocreate-flag";
 import { verifyGamePassKeyViaBridge } from "@/lib/roblox-gamepass-create";
 import { createPassesWithKey } from "@/lib/gamepass-key-create";
-import { createTargetsFor, passPricesText } from "@/lib/gamepass-plan";
+import { closingPasses, createTargetsFor, needsSplit, needsSplitMessage, netFromPrice, passAmountFor, passPriceLabel, passPricesText, passesText } from "@/lib/gamepass-plan";
+import { gpWatchKey } from "../../../../../bots/shared/gp-watch-ping";
 import { rememberRobloxApiKey } from "@/lib/roblox-api-key-store";
 import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { notifyAdminsKeyCreated, passNeedsHands } from "@/lib/gamepass-key-admin-notify";
@@ -159,6 +162,25 @@ async function getGpInfoCached(gpId: string, opts: { fresh?: boolean } = {}): Pr
     }
   } catch { /* нет данных */ }
   return null;
+}
+
+/**
+ * Пассы, вписанные оператором в новый заказ: живые цены и номинал каждой части.
+ * Сумму прямого заказа задают сами пассы, у остальных набор обязан сойтись с
+ * номиналом. Больше 1500 R$ на руки одним пассом — отказ с обеих сторон.
+ */
+async function readManualPasses(ids: string[], order: { amount: number; direct: boolean }) {
+  const cards = new Map(await Promise.all(
+    [...new Set(ids)].map(async (id) => [id, await getGpInfoCached(id, { fresh: true })] as const),
+  ));
+  const unread = ids.find((id) => !cards.get(id)?.price || cards.get(id)!.isForSale === false);
+  if (unread) return { ok: false as const, error: `Не удалось подтвердить цену геймпасса ${unread} или он снят с продажи` };
+  const passes = ids.map((id) => ({ gamepassId: id, price: cards.get(id)!.price! }));
+  const priceTotal = passes.reduce((sum, pass) => sum + pass.price, 0);
+  const net = passes.map((pass) => ({ gamepassId: pass.gamepassId, amount: netFromPrice(pass.price) }));
+  const amount = order.direct ? net.reduce((sum, part) => sum + part.amount, 0) : order.amount;
+  const shape = order.direct && net.length > 1 ? normalizeParts(ids[0], net, amount) : partsByPrice(amount, passes);
+  return shape.ok ? { ok: true as const, amount, priceTotal, parts: shape.parts } : { ok: false as const, error: shape.message };
 }
 
 /* ── Данные пасса для ПРИВЯЗКИ (не для покупки) ──────────────────────────────
@@ -281,7 +303,7 @@ async function findFullPriceReplacement(
   const found = await searchForSalePassesByNick(nick).catch(() => null);
   if (!found || found.status !== "ok") return null;
 
-  const expected = Math.ceil(expectedAmount / 0.7);
+  const expected = expectedGamepassPrice(expectedAmount);
   const plausible = found.passes.filter((pass) =>
     String(pass.gamepassId) !== currentGpId && Math.abs(pass.price - expected) <= 2,
   );
@@ -1000,11 +1022,25 @@ export async function POST(req: NextRequest) {
     }
 
     const gpRaw = String(body.gamepassUrl ?? "").trim();
+    const gpSet = parseGamepassRefs(gpRaw);
     const gpId = gpRaw.match(/game-pass(?:es)?\/(\d+)/)?.[1] ?? (/^\d{4,}$/.test(gpRaw) ? gpRaw : null);
-    if (gpRaw && !gpId) out.gamepass = { error: "Нужна ссылка roblox.com/game-pass/<id> или ID" };
+    if (gpSet.length > MAX_SPLIT_PARTS) out.gamepass = { error: `Максимум ${MAX_SPLIT_PARTS} геймпассов на заказ` };
+    else if (gpSet.length > 1) {
+      const amount = Number(body.amount) || out.code?.denomination || 0;
+      const set = amount > 0 || body.direct === true ? await readManualPasses(gpSet, { amount, direct: body.direct === true }) : null;
+      out.gamepass = {
+        gamepassId: gpSet[0],
+        set: set?.ok ? set.parts.map((part) => part.amount) : [],
+        refusal: set && !set.ok ? set.error : null,
+      };
+    } else if (gpRaw && !gpId) out.gamepass = { error: "Нужна ссылка roblox.com/game-pass/<id> или ID" };
     else if (gpId) {
       const amount = Number(body.amount) || out.code?.denomination || 0;
-      const expected = amount > 0 ? Math.ceil(amount / 0.7) : null;
+      // Больше 1500 на руки один пасс не закроет — форма скажет это до нажатия.
+      const refusal = amount <= 0 ? null
+        : body.direct === true && needsSplit(amount) ? `${needsSplitMessage(amount)} Отметьте в списке все пассы набора.`
+          : singlePassRefusal(amount);
+      const expected = amount > 0 && !refusal ? expectedGamepassPrice(amount) : null;
       const info = await getGpInfoCached(gpId, { fresh: true });
       const candidates = await prisma.wbOrder.findMany({
         where: { isTest: false, status: { in: ["AWAITING_GAMEPASS", "PENDING", "IN_PROGRESS"] }, gamepassUrl: { contains: `/${gpId}` } },
@@ -1026,6 +1062,7 @@ export async function POST(req: NextRequest) {
         /** `mirror` — цена из кэширующего зеркала, первоисточник не ответил. */
         priceSource: info?.source ?? null,
         expected,
+        refusal,
         priceMismatch: expected != null && info?.price != null && Math.abs(info.price - expected) > 2,
         sellerMatch,
         existing: existing ? toMatch(existing) : null,
@@ -1190,38 +1227,36 @@ export async function POST(req: NextRequest) {
       if (!client) return NextResponse.json({ error: "Клиент не найден" }, { status: 400 });
     }
 
-    // 4) Геймпасс (опционален): дедуп как в create-avito (force обходит).
+    // 4) Геймпасс (опционален): один или набор. Дедуп как в create-avito (force обходит).
     const gpRaw = String(body.gamepassUrl ?? "").trim();
-    const gpId = gpRaw.match(/game-pass(?:es)?\/(\d+)/)?.[1] ?? (/^\d{4,}$/.test(gpRaw) ? gpRaw : null);
+    const gpSet = parseGamepassRefs(gpRaw);
+    const gpId = gpRaw.match(/game-pass(?:es)?\/(\d+)/)?.[1] ?? (/^\d{4,}$/.test(gpRaw) ? gpRaw : null) ?? gpSet[0] ?? null;
     if (gpRaw && !gpId)
       return NextResponse.json({ error: "Геймпасс: нужна ссылка roblox.com/game-pass/<id> или ID" }, { status: 400 });
+    if (gpSet.length > MAX_SPLIT_PARTS)
+      return NextResponse.json({ error: `Максимум ${MAX_SPLIT_PARTS} геймпассов на заказ` }, { status: 400 });
 
-    if (isDirect) {
+    let parts: { gamepassId: string; amount: number }[] = [];
+    if (isDirect || gpSet.length > 1) {
       if (!gpId) return NextResponse.json({ error: "Выбери геймпасс из результатов поиска" }, { status: 400 });
-      const info = await getGpInfoCached(gpId, { fresh: true });
-      if (body.confirmedPassPrice != null && info?.price !== body.confirmedPassPrice)
-        return NextResponse.json({ error: "Цена изменилась. Найдите пасс заново." }, {status:409});
-      if (!info?.price || info.isForSale === false)
-        return NextResponse.json({ error: "Не удалось подтвердить цену геймпасса или он снят с продажи" }, { status: 400 });
-      // Для ручного DIRECT сумма клиенту = цена геймпасса × 70%.
-      // Так order.amount совпадает с обычным DIR-прайс-гардом ceil(amount / 0.7).
-      amount = Math.floor((info.price * 7) / 10);
-      if (amount < 1) return NextResponse.json({ error: "Цена геймпасса слишком мала" }, { status: 400 });
+      // Сумма прямого заказа = 70 % цены его пассов: так order.amount совпадает
+      // с обычным DIR-прайс-гардом (`expectedGamepassPrice`).
+      const read = await readManualPasses(gpSet.length > 1 ? gpSet : [gpId], { amount, direct: isDirect });
+      if (!read.ok) return NextResponse.json({ error: read.error }, { status: 400 });
+      if (body.confirmedPassPrice != null && read.priceTotal !== body.confirmedPassPrice)
+        return NextResponse.json({ error: "Цена изменилась. Найдите пасс заново." }, { status: 409 });
+      if (read.amount < 1) return NextResponse.json({ error: "Цена геймпасса слишком мала" }, { status: 400 });
+      amount = read.amount;
+      if (read.parts.length > 1) parts = read.parts;
     }
     if (!amount || !Number.isFinite(amount) || amount < 1)
       return NextResponse.json({ error: "Не удалось определить сумму заказа" }, { status: 400 });
+    const bigPass = gpId && !parts.length ? singlePassRefusal(amount) : null;
+    if (bigPass) return NextResponse.json({ error: `${bigPass} Заказ создайте без пасса.` }, { status: 400 });
     if (gpId && body.force !== true) {
-      const candidates = await prisma.wbOrder.findMany({
-        where: { isTest: false, status: { in: ["AWAITING_GAMEPASS", "PENDING", "IN_PROGRESS"] }, gamepassUrl: { contains: `/${gpId}` } },
-        orderBy: { createdAt: "desc" }, take: 5,
-        select: { wbCode: true, status: true, orderSource: true, createdAt: true, gamepassUrl: true },
-      });
-      const existing = candidates.find((o: any) => gpIdOf(o.gamepassUrl) === gpId);
+      const [existing] = (await liveOrdersOnPasses(prisma, gpSet.length > 1 ? gpSet : [gpId])).values();
       if (existing)
-        return NextResponse.json({
-          error: `На этот геймпасс уже есть активный заказ ${existing.wbCode}`,
-          existing: { wbCode: existing.wbCode, status: existing.status, orderSource: existing.orderSource, createdAt: existing.createdAt },
-        }, { status: 409 });
+        return NextResponse.json({ error: `На этот геймпасс уже есть активный заказ ${existing.wbCode}`, existing }, { status: 409 });
     }
 
     const gamepassUrl = gpId ? `https://www.roblox.com/game-pass/${gpId}` : null;
@@ -1273,6 +1308,7 @@ export async function POST(req: NextRequest) {
             : { connectOrCreate: { where: { tgId: "admin" }, create: { tgId: "admin", name: "Admin (Manual)" } } },
         },
       });
+      if (parts.length) await tx.wbOrderGamepass.createMany({ data: passRows(order.id, parts) });
       // Ре-привязка кода (паритет с ботовской активацией): код закрывается для
       // повторного использования и вешается на выбранного клиента.
       if (codeRow) {
@@ -1498,7 +1534,7 @@ export async function POST(req: NextRequest) {
       }
       const gpId = activePart ? activePart.gamepassId : gpIdOf(o.gamepassUrl);
       if (!gpId) continue;
-      checks.push({ order: o, gpId, expected: Math.ceil((activePart ? activePart.amount : o.amount) / 0.7) });
+      checks.push({ order: o, gpId, expected: expectedGamepassPrice(activePart ? activePart.amount : o.amount) });
     }
 
     /* Пассы спрашиваем у Roblox ВМЕСТЕ, а не по очереди.
@@ -1887,7 +1923,7 @@ export async function POST(req: NextRequest) {
       const settings = await prisma.globalSettings.findUnique({ where: { id: "global" } });
       data.purchaseRate = settings?.purchaseRate ?? null;
       data.completedAt = new Date(); // Ф6.3: базис таймера разблокировки робуксов
-      Object.assign(data, buildOrderProfitSnapshot(order, settings ?? {}, Math.ceil(order.amount / 0.7)) ?? {});
+      Object.assign(data, buildOrderProfitSnapshot(order, settings ?? {}, expectedGamepassPrice(order.amount)) ?? {});
     }
     if (target === "REJECTED") data.rejectionReason = note;
     if (target === "DONE" || target === "REJECTED") { data.priorityAt = null; data.priorityBy = null; }
@@ -1923,10 +1959,10 @@ export async function POST(req: NextRequest) {
     const currentRate = settings?.purchaseRate ?? null;
     // У разбитого заказа себестоимость — сумма списаний по частям. Считать её
     // от номинала заказа значило бы записать в прибыль выдуманное число: три
-    // пасса по 1429 стоят 4287, а ceil(3000/0.7) = 4286.
+    // пасса по 1429 стоят 4287, а один на 3000 стоил бы 4286.
     const purchaseRobux = splitParts.length > 0
-      ? splitParts.reduce((sum, p) => sum + (Number(p.chargedPrice) || Math.ceil(p.amount / 0.7)), 0)
-      : Math.ceil(order.amount / 0.7);
+      ? splitParts.reduce((sum, p) => sum + (Number(p.chargedPrice) || expectedGamepassPrice(p.amount)), 0)
+      : expectedGamepassPrice(order.amount);
     const money = buildOrderProfitSnapshot(order, settings ?? {}, purchaseRobux);
     const completedAt = new Date();
     const completeMove = planOrderMove({
@@ -1993,7 +2029,7 @@ export async function POST(req: NextRequest) {
 
     const fresh = await markManualPart(order, part, markPurchased ? new Date() : null);
     if (!fresh) return NextResponse.json({ error: "Заказ изменён или заморожен. Обновите карточку." }, { status: 409 });
-    const change = markPurchased ? `отмечена выкупленной (${Math.ceil(part.amount / 0.7)} R$ расчётно)` : "снята отметка выкупа";
+    const change = markPurchased ? `отмечена выкупленной (${expectedGamepassPrice(part.amount)} R$ расчётно)` : "снята отметка выкупа";
     await appendAdminNote(orderId, `[РАЗБИВКА-РУЧНАЯ ${stamp}] часть ${part.position + 1}: GP ${part.gamepassId} ${change}`);
     cachedCounts = null;
 
@@ -2100,7 +2136,8 @@ export async function POST(req: NextRequest) {
         await appendAdminNote(orderId, line);
         cachedCounts = null;
         if (!wasRegional) {
-          notifyRegionalPriceNeeded(order.user, order.wbCode, Math.ceil(order.amount / 0.7)).catch(() => {});
+          // Цена части, если заказ набором: клиент чинит один конкретный пасс.
+          notifyRegionalPriceNeeded(order.user, order.wbCode, expectedGamepassPrice(guardAmount)).catch(() => {});
         }
         return NextResponse.json({
           ok: true,
@@ -2362,6 +2399,9 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "Геймпасс: нужна ссылка roblox.com/game-pass/<id> или ID" }, { status: 400 });
       const oldId = gpIdOf(order.gamepassUrl);
       if ((gpId ?? null) !== (oldId ?? null)) {
+        // Выкупленный заказ правят задним числом — там это уже факт, а не выбор.
+        const bigPass = gpId && !completedEdit ? singlePassRefusal(data.amount ?? order.amount) : null;
+        if (bigPass) return NextResponse.json({ error: bigPass, split: true }, { status: 409 });
         // Дедуп как в create-manual: ГП уже в другом активном заказе → 409,
         // force обходит (осознанное решение менеджера).
         if (gpId && body.force !== true) {
@@ -2603,7 +2643,7 @@ export async function POST(req: NextRequest) {
     if (!idMatch)
       return NextResponse.json({ error: "gamepassId обязателен (ID или URL)" }, { status: 400 });
     const gamepassUrl = `https://www.roblox.com/game-pass/${idMatch[1]}`;
-    const splitBlock = splitEditRefusal(splitParts, { gamepass: true });
+    const splitBlock = splitEditRefusal(splitParts, { gamepass: true }) ?? singlePassRefusal(order.amount);
     if (splitBlock) return NextResponse.json({ error: splitBlock, split: true }, { status: 409 });
 
     const ATTACHABLE = ["AWAITING_GAMEPASS", "REJECTED", "ERROR", "PENDING"];
@@ -3085,16 +3125,10 @@ export async function POST(req: NextRequest) {
       listed.push({ gamepassId: id, name: info.name, price: info.basePrice, manual: true });
     }
 
-    const usedByOthers = await prisma.wbOrder.findMany({
-      where: {
-        id: { not: orderId },
-        isTest: false,
-        status: { in: ["AWAITING_GAMEPASS", "PENDING", "IN_PROGRESS", "ERROR", "AWAITING_PAYMENT", "PAYMENT_PENDING"] },
-        gamepassId: { in: listed.map((p) => p.gamepassId) },
-      },
-      select: { gamepassId: true, wbCode: true },
-    });
-    const busy = new Map<string, string>(usedByOthers.map((r: any) => [String(r.gamepassId), r.wbCode]));
+    const busy = await liveOrdersOnPasses(
+      prisma, listed.map((p) => p.gamepassId), orderId,
+      ["AWAITING_GAMEPASS", "PENDING", "IN_PROGRESS", "ERROR", "AWAITING_PAYMENT", "PAYMENT_PENDING"],
+    );
 
     return NextResponse.json({
       ok: true,
@@ -3108,9 +3142,9 @@ export async function POST(req: NextRequest) {
         gamepassId: p.gamepassId,
         name: p.name,
         price: p.price,
-        // Номинал, который закрывает этот пасс: обратная сторона ceil(x/0.7).
-        amount: Math.floor(p.price * 7 / 10),
-        busyWith: busy.get(p.gamepassId) ?? null,
+        // Номинал, который закрывает этот пасс в ЭТОМ заказе: 2141 и 2145 — те же 1500.
+        amount: passAmountFor(p.price, order.amount),
+        busyWith: busy.get(p.gamepassId)?.wbCode ?? null,
         manual: p.manual ?? false,
       })),
     });
@@ -3143,7 +3177,7 @@ export async function POST(req: NextRequest) {
 
     // ── Проверка каждой части на живом Roblox ────────────────────────────────
     // Ровно те же три вопроса, что задаёт обычный выкуп, только про часть:
-    // пасс продаётся, принадлежит нику заказа, стоит ровно `ceil(amount/0.7)`.
+    // пасс продаётся, принадлежит нику заказа, стоит ровно `expectedGamepassPrice(amount)`.
     // Повторы одного пасса законны и проверяются на общих основаниях: цена у
     // него одна, значит и номинал у всех его частей одинаковый —
     // `buildSplitParts` это уже сверил.
@@ -3452,32 +3486,24 @@ export async function POST(req: NextRequest) {
     if (search.status === "error")
       return NextResponse.json({ error: "Roblox не ответил — попробуй ещё раз" }, { status: 502 });
 
-    const want = Math.ceil(order.amount / 0.7);
-    const match = search.passes
-      .filter((p) => Math.abs(p.price - want) <= 2)
-      .sort((a, b) => Math.abs(a.price - want) - Math.abs(b.price - want))[0];
-    if (!match)
+    const passes = closingPasses(order.amount, search.passes.map((p) => ({ ...p, gamepassId: String(p.gamepassId), isForSale: true })));
+    if (!passes)
       return NextResponse.json({
         found: false,
-        want,
         passes: search.passes.length,
-        error: `У «${nick}» нет геймпасса за ${want} R$ (в продаже: ${search.passes.length})`,
+        error: `У «${nick}» нет нужного: ${passPriceLabel(order.amount)} (в продаже: ${search.passes.length})`,
       }, { status: 404 });
 
-    const notified = await notifyGpWatchPing(order.user, order.id, nick, match.name, match.price).catch(() => null);
+    const notified = await notifyGpWatchPing(order.user, order.id, nick, passes).catch(() => null);
+    const passKey = gpWatchKey(passes);
     if (notified) {
       await prisma.wbOrder.update({
         where: { id: orderId },
-        data: { gpWatchNotifiedPassId: String(match.gamepassId), gpWatchLastCheckAt: new Date() },
+        data: { gpWatchNotifiedPassId: passKey, gpWatchLastCheckAt: new Date() },
       });
     }
 
-    return NextResponse.json({
-      ok: true,
-      found: true,
-      pass: { gamepassId: match.gamepassId, name: match.name, price: match.price },
-      notified,
-    });
+    return NextResponse.json({ ok: true, found: true, passKey, what: passesText(passes.map((p) => p.price)), notified });
   }
 
   return NextResponse.json({ error: "Invalid action" }, { status: 400 });

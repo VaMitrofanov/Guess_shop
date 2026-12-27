@@ -81,16 +81,17 @@ describe("экран результата", () => {
     expectFitsVk(screen);
   });
 
-  test("достраиваем по ключу: свой пасс отмечен, создаём стандартный набор на всю сумму", () => {
-    // 1500 закрывается пассом на 2143; по ключу создаём набор на 2000 — 1500 + 500, состав не расписываем.
+  test("достраиваем по ключу: свой пасс засчитан, называем одну недостающую цену", () => {
+    // 1500 закрывается пассом на 2143 — не хватает одного за 715: его можно и прислать, и сделать ключом.
     const plan = planFromOwned(2000, [pass("1", 2143)]);
     const screen = questResultScreen({ amount: 2000, nick: "Nick", plan, keyEnabled: true, wbCode: "ABC1234", owned: [pass("1", 2143)] });
 
     expect(plan.kind).toBe("build");
     expect(screen.text.replace(/\u00a0/g, " ")).toContain("(2 143 R$) — на весь заказ не хватит");
-    expect(screen.text.replace(/\u00a0/g, " ")).toContain("Нужны геймпассы на 2 000 R$");
-    expect(screen.text).toContain("Сделаем их сами");
-    expect(screen.text).not.toContain("2 858");
+    expect(screen.text.replace(/\u00a0/g, " ")).toContain("Закрыто <b>1 500 R$</b> из 2 000 — не хватает ещё одного геймпасса, за <b>715 R$</b>");
+    expect(screen.text).toContain("Сделаем его сами");
+    expect(screen.text).toContain("Уже есть геймпасс за 715 R$? Пришлите его ссылку или номер.");
+    expect(screen.text.replace(/\u00a0/g, " ")).not.toMatch(/2 ?858/);
     expectFitsVk(screen);
   });
 
@@ -142,8 +143,8 @@ describe("экран результата", () => {
   test("без пассов: до 1500 — один пасс, 2000 — пара 2143 + 715 (часть ≤ 1500)", () => {
     expect(targetsToCreate(planFromOwned(1000, [])).map((t) => t.price)).toEqual([1429]);
     expect(targetsToCreate(planFromOwned(2000, [])).map((t) => t.price)).toEqual([2143, 715]);
-    // Больше двух пассов руками не просим — один пасс.
-    expect(targetsToCreate(planFromOwned(5000, [])).map((t) => t.price)).toEqual([7143]);
+    // Крупного пасса не бывает ни у какого заказа: 5000 — куски по 1500 и остаток.
+    expect(targetsToCreate(planFromOwned(5000, [])).map((t) => t.price)).toEqual([2143, 2143, 2143, 715]);
   });
 
   test("два пасса по 1000 на заказ 2000 — набор, ничего не создаём", () => {

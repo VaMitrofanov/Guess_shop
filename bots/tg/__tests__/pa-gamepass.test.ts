@@ -25,7 +25,7 @@ const order = { id: "o1", wbCode: "ZZF7T5B", amount: 1000 };
 const api = jest.fn<Promise<object>, unknown[]>(async () => ({}));
 const LINK = "https://www.roblox.com/game-pass/1907029789/x";
 const say = (text = LINK) => attachPassFromSupport(api, { connId: "c", chatId: 1, messageId: 2, fromId: 3, fromName: "Аня <3", text });
-const rejected = (toBuyer: boolean) => ({ kind: "rejected", order, gamepassId: "1907029789", reason: "чужой пасс <x>", expectedPrice: 1429, toBuyer });
+const rejected = (toBuyer: boolean) => ({ kind: "rejected", order, gamepassId: "1907029789", reason: "чужой пасс <x>", prices: [1429], toBuyer });
 const notice = () => mockNotice.mock.calls[0] as unknown as NoticeArgs;
 
 beforeEach(() => { jest.clearAllMocks(); jest.spyOn(console, "log").mockImplementation(() => undefined); });
@@ -37,6 +37,13 @@ it("причину сказали клиенту — человеку делат
   expect(api).toHaveBeenCalledWith("sendMessage", expect.anything());
   expect(mockNotice).not.toHaveBeenCalled();
   expect(mockDigest.mock.calls[0][1]).toContain("<code>ZZF7T5B</code> · пасс из поддержки не подошёл");
+});
+
+it("заказ больше 1500 — клиенту называем все нужные пассы", async () => {
+  mockAttach.mockResolvedValue({ ...rejected(true), order: { ...order, amount: 2000 }, prices: [2143, 715] });
+  expect(await say()).toBe(true);
+  const sent = api.mock.calls.find((call) => call[0] === "sendMessage")![1] as { text: string };
+  expect(sent.text).toContain("Нужны два геймпасса: за <b>2143 R$</b> и за <b>715 R$</b>, выставленные на продажу");
 });
 
 it("клиенту не сказали — увед с заказом, клиентом, пассом и кнопкой TWA", async () => {

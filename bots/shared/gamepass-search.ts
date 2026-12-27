@@ -26,10 +26,10 @@ import {
   type GamepassSearchResult,
 } from "./roblox";
 import type { GamesVisibility } from "./roblox-owned-games";
-import type { OwnedPass } from "./gamepass-plan";
+import { PASS_PRICE_TOLERANCE, type OwnedPass } from "./gamepass-plan";
 
 interface AnnotatedGamepass extends GamepassSearchResult {
-  /** `Math.abs(robux − expectedPrice) ≤ PRICE_MATCH_TOLERANCE`. */
+  /** `Math.abs(robux − expectedPrice) ≤ PASS_PRICE_TOLERANCE`. */
   isPriceMatch: boolean;
 }
 
@@ -46,9 +46,6 @@ export type GamepassSearchOutcome =
   | { status: "user_not_found"; nick: string;           expectedPrice: number }
   | ({ status: "no_gamepasses";  nick: string;           expectedPrice: number; userId: number } & GamesInfo)
   | ({ status: "ok";             nick: string;           expectedPrice: number; userId: number; all: AnnotatedGamepass[]; matches: AnnotatedGamepass[]; nonMatches: AnnotatedGamepass[] } & GamesInfo);
-
-/** Same ±tolerance we used in Phase A — Roblox rounds prices, this preserves UX. */
-const PRICE_MATCH_TOLERANCE = 2;
 
 export async function searchGamepassesByNick(
   nick: string,
@@ -76,7 +73,7 @@ export async function searchGamepassesByNick(
 
   const annotated: AnnotatedGamepass[] = raw
     .filter(g => g.robux > 0)
-    .map(g => ({ ...g, isPriceMatch: Math.abs(g.robux - expectedPrice) <= PRICE_MATCH_TOLERANCE }))
+    .map(g => ({ ...g, isPriceMatch: Math.abs(g.robux - expectedPrice) <= PASS_PRICE_TOLERANCE }))
     // Best (closest to expected price) first — useful for both price-match and
     // wrong-price branches so the caller can `.slice(0, 5)` and trust the order.
     .sort((a, b) => Math.abs(a.robux - expectedPrice) - Math.abs(b.robux - expectedPrice));

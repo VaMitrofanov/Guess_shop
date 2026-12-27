@@ -19,6 +19,7 @@
 import {
   coveredRobux,
   createTargetsFor,
+  passCountText,
   targetsToCreate,
   type CheckPlan,
   type CreateTarget,
@@ -166,7 +167,8 @@ export function accountCheckLines(opts: {
   if (gamesVisibility === "ok") lines.push(games && games > 1 ? `✓ Игр на аккаунте: ${games}` : "✓ Игра на аккаунте есть");
   else if (gamesVisibility === "hidden") lines.push("🙈 Игры скрыты настройками Roblox — это не помеха");
   else if (gamesVisibility === "none") lines.push("➖ Игры пока нет — для нового аккаунта это нормально, создадим сами");
-  const forSale = owned.filter((p) => p.isForSale !== false && p.price > 0);
+  // Один пасс, который берём дважды, — это один пасс в продаже.
+  const forSale = [...new Map(owned.filter((p) => p.isForSale !== false && p.price > 0).map((p) => [p.gamepassId, p])).values()];
   if (forSale.length > 0) {
     const fits = planIsReady(plan);
     const tail = fits ? (forSale.length > 1 ? " — подходят" : " — подходит")
@@ -337,8 +339,13 @@ export function questResultScreen(opts: {
     // По ключу создаём стандартный набор под номинал (`createTargetsFor`), а не
     // «чего не хватает»: свой мелкий пасс клиента в заказ не идёт.
     const keyTargets = createTargetsFor(amount);
-    const many = keyTargets.length > 1;
-    lines.push(needLine(keyTargets), "");
+    // Часть заказа уже закрыта пассом покупателя: называем одну недостающую
+    // цену — второй пасс можно прислать и без ключа.
+    const missing = plan.kind === "build" && !storedKey ? plan.create : null;
+    const many = keyTargets.length > 1 && !missing;
+    lines.push(missing
+      ? `🧩 Закрыто <b>${nf(coveredRobux(plan))} R$</b> из ${nf(amount)} — не хватает ещё одного геймпасса, за <b>${missing.price} R$</b>`
+      : needLine(keyTargets), "");
     if (storedKey) {
       lines.push(`✨ Ключ от этого аккаунта уже у нас — создаём ${many ? "геймпассы" : "геймпасс"} сами, это минута. Делать ничего не нужно.`);
       return {
@@ -353,6 +360,7 @@ export function questResultScreen(opts: {
       "",
       KEY_SAFE_SHORT,
     );
+    if (missing) lines.push("", `Уже есть геймпасс за ${missing.price} R$? Пришлите его ссылку или номер.`);
     return {
       text: lines.join("\n"),
       rows: [
@@ -473,7 +481,7 @@ export function questForkScreen(opts: {
   const lines = [
     "Выберите, КАК СДЕЛАЕМ",
     "",
-    `<b>${many ? `Нужно ${targets.length} геймпасса` : "Как сделаем геймпасс?"}</b>`,
+    `<b>${many ? `Нужны ${passCountText(targets.length)}` : "Как сделаем геймпасс?"}</b>`,
     many
       ? `Нужны геймпассы на <b>${pricesList(targets)} R$</b>. Способ один на все — результат одинаковый.`
       : `Нужен один геймпасс за <b>${targets[0]?.price ?? 0} R$</b>. Сделать его можно ${keyEnabled ? "тремя способами" : "двумя способами"} — результат одинаковый.`,
@@ -502,7 +510,7 @@ export function questForkScreen(opts: {
   const rows: QuestButton[][] = [];
   if (keyEnabled && storedKey) {
     // Ключ уже привязан в кабинете — человеку не за чем идти в Roblox вообще.
-    rows.push([{ id: QUEST.keyStored, label: `✨ Создать за меня — ${many ? "оба пасса" : "пасс"}`, tone: "positive" }]);
+    rows.push([{ id: QUEST.keyStored, label: `✨ Создать за меня — ${many ? (targets.length === 2 ? "оба пасса" : "все пассы") : "пасс"}`, tone: "positive" }]);
   } else if (keyEnabled) {
     rows.push([{ id: QUEST.key, label: "🔑 Сделайте за меня", tone: "positive" }]);
   }

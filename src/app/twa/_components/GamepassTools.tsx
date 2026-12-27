@@ -63,6 +63,8 @@ export function AttachGamepassForm({ order, token, onDone, onClose }: {
     error?: string; gamepassId?: string; livePrice?: number | null;
     isForSale?: boolean | null; expected?: number | null; priceMismatch?: boolean;
     sellerMatch?: boolean | null;
+    /** Заказ больше 1500 R$ на руки: один пасс сервер не поставит. */
+    refusal?: string | null;
   } | null>(null);
   const debounce = useRef<ReturnType<typeof setTimeout>>(undefined);
   const passIds = parseGamepassRefs(value);
@@ -153,6 +155,7 @@ export function AttachGamepassForm({ order, token, onDone, onClose }: {
   }
 
   const hint = check?.error ? { text: `⛔ ${check.error}`, color: C.red }
+    : check?.refusal ? { text: `⛔ ${check.refusal}`, color: C.red }
     : check?.isForSale === false ? { text: "⛔ пасс снят с продажи", color: C.red }
       : check?.priceMismatch && check.livePrice != null
         ? { text: `⚠️ ${check.livePrice} R$ вместо ${check.expected} R$`, color: C.orange }
@@ -192,8 +195,8 @@ export function AttachGamepassForm({ order, token, onDone, onClose }: {
           style={{ flex: 1, padding: "12px", borderRadius: 10, border: "none", background: C.elevated, color: C.textSecondary, fontSize: 15, fontWeight: 500, cursor: "pointer" }}>
           Отмена
         </button>
-        <button className="twa-press" onClick={submit} disabled={busy || passIds.length === 0}
-          style={{ flex: 2, padding: "12px", borderRadius: 10, border: "none", background: C.blue, color: "#fff", fontSize: 15, fontWeight: 700, cursor: "pointer", opacity: busy || passIds.length === 0 ? 0.5 : 1 }}>
+        <button className="twa-press" onClick={submit} disabled={busy || passIds.length === 0 || Boolean(check?.refusal)}
+          style={{ flex: 2, padding: "12px", borderRadius: 10, border: "none", background: C.blue, color: "#fff", fontSize: 15, fontWeight: 700, cursor: "pointer", opacity: busy || passIds.length === 0 || check?.refusal ? 0.5 : 1 }}>
           {busy ? "…" : multi ? `Разбить на ${passIds.length} — к выкупу` : "Привязать — заказ к выкупу"}
         </button>
       </div>

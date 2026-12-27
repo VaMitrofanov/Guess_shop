@@ -2,6 +2,7 @@ import type { Tone } from "@/lib/order-presentation";
 import type { FirstInLineOrder } from "@/types/first-in-line";
 import type { RateBucket, RateSummary } from "@/lib/rbxruby-rate-stats";
 import { firstAgeBasis } from "@/lib/first-in-line-view";
+import { expectedGamepassPrice } from "@/lib/gamepass-plan";
 
 /** Метка RBXRUBY в строке заказа — одна для сайта и TWA (28.11.2026). */
 export function rbxrubyBadge(r: FirstInLineOrder["rbxruby"]): { text: string; tone: Tone; title: string } | null {
@@ -138,7 +139,7 @@ export function agoLabel(iso: string, now = Date.now()): string {
 
 /** Самый крупный номинал, чей пасс целиком берёт продавец с ёмкостью `maxOne`. */
 export function biggestNominalFor(maxOne: number): number | null {
-  return [...NOMINALS].reverse().find((n) => Math.ceil(n / 0.7) <= maxOne) ?? null;
+  return [...NOMINALS].reverse().find((n) => expectedGamepassPrice(n) <= maxOne) ?? null;
 }
 
 /** Строка плана заказа: «уйдёт по 2.9 · $2.07» / «ждёт продавца…» / причина. */
@@ -152,7 +153,7 @@ export function boardPlanText(c: RbxrubyBoardCardView, ceiling: number): string 
 
 /** Метки пасса номиналов на шкале стакана (0…3200 R$). */
 export const MARKET_SCALE = 3200;
-export const MARKET_TICKS = [500, 800, 1000, 1500].map((n) => ({ n, at: Math.ceil(n / 0.7) / 3200 }));
+export const MARKET_TICKS = [500, 800, 1000, 1500].map((n) => ({ n, at: expectedGamepassPrice(n) / MARKET_SCALE }));
 
 /**
  * Строка над стаканом (29.11.2026, владелец: «588 — что это за число?»).

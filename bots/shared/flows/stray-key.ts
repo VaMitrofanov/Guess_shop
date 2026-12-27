@@ -20,7 +20,7 @@
 import type { PrismaClient } from "@prisma/client";
 import { sendAdminNotice, type NoticeArgs } from "../admin-notice";
 import { gamepassAutocreateEnabled } from "../gamepass-autocreate-flag";
-import { planFromOwned, targetsToCreate, type OwnedPass } from "../gamepass-plan";
+import { expectedGamepassPrice, planFromOwned, targetsToCreate, type OwnedPass } from "../gamepass-plan";
 import { ownedFromSearch, searchGamepassesByNick } from "../gamepass-search";
 import { checkKeyWithoutOrder, keyNoOrderBuyerText, NO_ORDER_PARK_REASON } from "../key-no-order";
 import { keyNoOrderNotice, quietKeyNotice } from "../key-notices";
@@ -172,7 +172,7 @@ export async function handleStrayKey(db: PrismaClient, ch: StrayKeyChannel, raw:
   const done = ch.progress ? await ch.progress(`🔑 Ключ получили. Смотрю аккаунт <b>${escapeHtml(nick)}</b>…`) : null;
   let owned: OwnedPass[] = [];
   try {
-    const outcome = await searchGamepassesByNick(nick, Math.ceil(order.amount / 0.7));
+    const outcome = await searchGamepassesByNick(nick, expectedGamepassPrice(order.amount));
     if (outcome.status === "user_not_found") {
       ch.awaitNick(state);
       await ch.show({ text: `Аккаунта <b>${escapeHtml(nick)}</b> нет на Roblox. Пришлите свой ник ещё раз — потом ключ.` });

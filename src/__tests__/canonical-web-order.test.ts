@@ -1,13 +1,12 @@
 import { PaymentAttemptStatus, PriceQuoteStatus } from "@prisma/client";
 import {
-  expectedGamepassPrice,
-  expectedPartPrice,
+  createCanonicalWebOrder,
   hashStatusToken,
-  validateCheckoutGamepass,
   validateCheckoutParts,
   validateCheckoutQuote,
   WebOrderError,
 } from "@/lib/canonical-web-order";
+import { expectedGamepassPrice, idealTargetsFor } from "@/lib/gamepass-plan";
 import { notificationStatus, paymentTransitionAllowed } from "@/lib/payment-notification";
 
 describe("canonical web order invariants", () => {
@@ -36,16 +35,13 @@ describe("canonical web order invariants", () => {
   });
 
   it("принимает набор пассов, если он закрывает сумму заказа ровно", () => {
-    // Заказ на 2000 нельзя закрыть одним пассом: он стоил бы 2858 R$, а у
-    // доноров 1500 «чистых» (2143 грязных). Коридор ВБ давно собирает такой
-    // заказ парой 1500 + 500 — теперь так же умеет и сайт.
+    // Больше 1500 на руки одним пассом не принимаем (27.12.2026): 2000 — это 1500 + 500.
     const big = { requestedRobux: 2000, bonusRobux: 0 };
     expect(validateCheckoutParts(big, [
       { gamepassId: "1", amount: 1500 },
       { gamepassId: "2", amount: 500 },
     ])).toBe(2000);
-    expect(expectedPartPrice(1500)).toBe(2143);
-    expect(expectedPartPrice(500)).toBe(715);
+    expect([1500, 500].map(expectedGamepassPrice)).toEqual([2143, 715]);
   });
 
   it("бонус входит в сумму заказа: части считаются от того, что получит человек", () => {
@@ -67,18 +63,38 @@ describe("canonical web order invariants", () => {
       { gamepassId: "1", amount: 1950 },
       { gamepassId: "2", amount: 50 },
     ])).toThrow(expect.objectContaining({ code: "PARTS_INVALID" }));
-    // С 11.12.2026 шага 500 и потолка 1500 нет: 1300 + 700 и 2000 + 1000 — законные наборы.
+    // Кратности 500 нет: 1300 + 700 — законный набор.
     expect(validateCheckoutParts(big, [
       { gamepassId: "1", amount: 1300 },
       { gamepassId: "2", amount: 700 },
     ])).toBe(2000);
-    expect(validateCheckoutParts({ requestedRobux: 3000, bonusRobux: 0 }, [
+    // Часть крупнее 1500 на руки — такой пасс не берём и в наборе.
+    expect(() => validateCheckoutParts({ requestedRobux: 3000, bonusRobux: 0 }, [
       { gamepassId: "1", amount: 2000 },
       { gamepassId: "2", amount: 1000 },
-    ])).toBe(3000);
+    ])).toThrow(expect.objectContaining({ code: "PARTS_INVALID" }));
     // Одна часть — это не набор, а обычный заказ.
     expect(() => validateCheckoutParts(big, [{ gamepassId: "1", amount: 2000 }]))
       .toThrow(expect.objectContaining({ code: "PARTS_INVALID" }));
+  });
+
+  it("крупный заказ калькулятора: сколько частей просим, столько и принимаем", () => {
+    for (const total of [3200, 7000, 10_000, 100_000]) {
+      const parts = idealTargetsFor(total).map((amount, i) => ({ gamepassId: String(i + 1), amount }));
+      expect(validateCheckoutParts({ requestedRobux: total, bonusRobux: 0 }, parts)).toBe(total);
+    }
+    // Заказ до 1500 на пять мелких частей не рассыпаем.
+    const crumbs = Array.from({ length: 5 }, (_, i) => ({ gamepassId: String(i + 1), amount: 200 }));
+    expect(() => validateCheckoutParts({ requestedRobux: 1000, bonusRobux: 0 }, crumbs))
+      .toThrow(expect.objectContaining({ code: "PARTS_INVALID" }));
+  });
+
+  it("один пасс на заказ больше 1500 — отказ до записи в базу", async () => {
+    const order = { userId: "user-1", username: "Kid", gamepassId: "1" } as Parameters<typeof createCanonicalWebOrder>[0];
+    for (const [requestedRobux, bonusRobux] of [[2000, 0], [1500, 100]]) {
+      await expect(createCanonicalWebOrder({ ...order, quote: { ...quote, requestedRobux, bonusRobux } as never }))
+        .rejects.toMatchObject({ code: "PARTS_INVALID", message: expect.stringContaining("одним геймпассом не закрыть") });
+    }
   });
 
   it("rejects a policy mismatch and an amount below the provider minimum", () => {
@@ -86,22 +102,6 @@ describe("canonical web order invariants", () => {
       .toThrow(expect.objectContaining({ code: "POLICY_MISMATCH" }));
     expect(() => validateCheckoutQuote({ ...quote, finalAmountKopecks: 999 }, "user-1", now))
       .toThrow(expect.objectContaining({ code: "PAYMENT_TOO_SMALL" }));
-  });
-
-  it("binds the order to the owner, sale state and guarded gross-price tolerance", () => {
-    expect(expectedGamepassPrice(quote)).toBe(715);
-    expect(validateCheckoutGamepass(quote, { price: 715, creatorId: 42, isActive: true }, 42)).toBe(715);
-    expect(() => validateCheckoutGamepass(quote, { price: 715, creatorId: 42, isActive: false }, 42))
-      .toThrow(expect.objectContaining({ code: "GAMEPASS_NOT_FOR_SALE" }));
-    expect(() => validateCheckoutGamepass(quote, { price: 715, creatorId: 99, isActive: true }, 42))
-      .toThrow(expect.objectContaining({ code: "GAMEPASS_OWNER_MISMATCH" }));
-    expect(validateCheckoutGamepass(quote, { price: 716, creatorId: 42, isActive: true }, 42)).toBe(715);
-    expect(() => validateCheckoutGamepass(quote, { price: 718, creatorId: 42, isActive: true }, 42))
-      .toThrow(expect.objectContaining({ code: "GAMEPASS_PRICE_MISMATCH" }));
-  });
-
-  it("includes authenticated bonus Robux in the required gross price", () => {
-    expect(expectedGamepassPrice({ requestedRobux: 500, bonusRobux: 100 })).toBe(858);
   });
 
   it("stores only a one-way status-token hash", () => {

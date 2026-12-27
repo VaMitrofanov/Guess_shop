@@ -177,7 +177,7 @@ describe("контракт разбитого выкупа", () => {
     // Иначе на каждом разбитом заказе висела бы ложная тревога: пасс за
     // 1429 R$ в заказе на 3000 — это норма, а не расхождение.
     expect(route).toContain("const activePart = parts.find((p) => !p.purchasedAt) ?? null");
-    expect(route).toContain("Math.ceil((activePart ? activePart.amount : o.amount) / 0.7)");
+    expect(route).toContain("expected: expectedGamepassPrice(activePart ? activePart.amount : o.amount)");
   });
 
   it("ручная отметка части НЕ уведомляет клиента", () => {

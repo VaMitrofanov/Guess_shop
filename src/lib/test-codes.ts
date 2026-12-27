@@ -1,3 +1,4 @@
+import { passPricesText } from "@/lib/gamepass-plan";
 import { prisma } from "@/lib/prisma";
 
 /**
@@ -6,8 +7,8 @@ import { prisma } from "@/lib/prisma";
  * instruction, subscription gate, order creation, admin card, dashboard order).
  *
  * Constraints: `code` is exactly 7 chars `[A-Za-z0-9]` with ≥1 letter (matches
- * the site/bot entry regex). The pass price a tester must hit is
- * `Math.ceil(denomination / 0.7)`.
+ * the site/bot entry regex). The pass prices a tester must hit come from the
+ * shared rule (`passPricesText`): больше 1500 R$ — набор, а не один пасс.
  *
  * ⚠️ Keep this list in sync with `scripts/reset-test-code.mjs` (the CLI fallback).
  */
@@ -19,15 +20,12 @@ export const TEST_CODES: { code: string; denomination: number }[] = [
   { code: "TEST800", denomination: 800  }, // → pass 1143
   { code: "TST1000", denomination: 1000 }, // → pass 1429
   { code: "TST2000", denomination: 2000 }, // → пассы 2143 + 715 (часть ≤ 1500 на руки)
-  { code: "TST3000", denomination: 3000 }, // → pass 4286
-  { code: "TST5000", denomination: 5000 }, // → pass 7143
+  { code: "TST3000", denomination: 3000 }, // → пассы 2143 + 2143
+  { code: "TST5000", denomination: 5000 }, // → пассы 2143 × 3 + 715
 ];
 
-
-/** Pass price a tester must set on the gamepass for a given denomination. */
-export function testPassPrice(denomination: number): number {
-  return Math.ceil(denomination / 0.7);
-}
+/** Цены пассов, которые надо выставить под номинал: «715 R$» или «2 143 + 715 R$». */
+export const testPassPrices = (denomination: number): string => passPricesText(denomination);
 
 /**
  * Reset test codes back to a clean AVAILABLE state so a fresh buyer run starts

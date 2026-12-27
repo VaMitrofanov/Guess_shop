@@ -2,6 +2,7 @@ import "server-only";
 
 import { prisma } from "@/lib/prisma";
 import { adminCache } from "@/lib/admin-cache";
+import { expectedGamepassPrice } from "@/lib/gamepass-plan";
 import { getAdminDashboardData, getAdminRuntimeState } from "@/lib/admin-ecosystem";
 import { loadOrderSlices, moscowDayStartUtc } from "@/lib/order-slices";
 import { BUYOUT_QUEUE_SQL, DIRECT_ORDER_SQL, HELD_LIVE, PRIORITY_ORDER_SQL } from "@/lib/order-queue";
@@ -119,7 +120,7 @@ const loadQueueHead = adminCache(
         wbCode: row.wbCode,
         robloxUsername: row.robloxUsername,
         amount: row.amount,
-        gross: Math.ceil(row.amount / 0.7),
+        gross: expectedGamepassPrice(row.amount),
         lane: row.lane,
         status: row.status,
         since: row.since.toISOString(),

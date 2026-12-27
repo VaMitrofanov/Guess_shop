@@ -21,17 +21,11 @@ import { appendOrderAudit } from "@/lib/order-recovery";
 import { withKeyClaim } from "../../bots/shared/key-claim";
 import { parkRobloxKey } from "../../bots/shared/parked-key";
 import { auditGamepassAutocreated, type OrderAuditClient } from "@/lib/order-audit";
-import { MAX_AUTO_PARTS } from "@/lib/gamepass-plan";
+import { MAX_KEY_PASSES } from "@/lib/gamepass-plan";
 import { recordKeyOutcome } from "../../bots/shared/key-outcomes";
 import { watchKeyRefusals } from "../../bots/shared/key-refusal-notice";
 import { exactCode } from "../../bots/shared/search-keys";
 
-/**
- * Сколько пассов создаём за раз — столько же частей умеет заказ
- * (`MAX_AUTO_PARTS`). До 24.09.2026 здесь стояло 2, и набор под 3200
- * (1500 + 1000 + 700) молча обрезался до двух пассов.
- */
-const MAX_TARGETS = MAX_AUTO_PARTS;
 const MIN_PRICE = 1;
 const MAX_PRICE = 100_000;
 export const CODE_RE = /^[A-Z0-9]{7}$/;
@@ -53,12 +47,12 @@ interface KeyCreateOutcome {
   scopes?: string[];
 }
 
-/** Отсечь мусор из цен: только целые в разумных пределах, не больше `MAX_TARGETS`. */
+/** Отсечь мусор из цен: только целые в разумных пределах, не больше `MAX_KEY_PASSES`. */
 export function sanitizeTargets(raw: unknown): number[] {
   return (Array.isArray(raw) ? raw : [])
     .map((t) => Number(t))
     .filter((t) => Number.isInteger(t) && t >= MIN_PRICE && t <= MAX_PRICE)
-    .slice(0, MAX_TARGETS);
+    .slice(0, MAX_KEY_PASSES);
 }
 
 /**

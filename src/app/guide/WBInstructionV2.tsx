@@ -19,19 +19,24 @@ import Footer from "@/components/footer";
 import { getOrInitSessionId } from "@/lib/wb-session";
 import { tgBotHref, vkBotHref } from "@/lib/bot-links";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { gamepassPriceMatches, rankSellableGamepasses } from "@/lib/gamepass-search-view";
+import { passFitsOrder, rankSellableGamepasses } from "@/lib/gamepass-search-view";
 import { parseGamepassRef, parseGamepassUrl } from "@/lib/gamepass-id";
-import { idealTargetsFor } from "@/lib/gamepass-plan";
+import { expectedGamepassPrice, idealTargetsFor, needPhrase, needText, needsSplit, passPriceLabel, passPricesFor } from "@/lib/gamepass-plan";
 import { CUSTOM_MAX, CUSTOM_MIN } from "@/lib/retail-pricing";
 import { GUIDE_CSS } from "./guide-css";
 import GuideSteps, { Step, guideStepCount } from "./guide-steps";
 import type { GuidePlatform } from "@/lib/device-platform";
 
-const RATE = 0.7; // Roblox keeps 30%
-const calcPrice = (n: number) => (n > 0 ? Math.ceil(n / RATE) : 0);
-
 // ─── Step-7 nick search types ───────────────────────────────────────────────
 const NICK_RE = /^[A-Za-z0-9_]{3,20}$/;
+
+/**
+ * Эта страница ищет ОДИН пасс, а заказ больше 1500 R$ собирается из нескольких.
+ * Такого покупателя отправляем туда, где набор умеют собирать: проверка
+ * аккаунта (`GamepassCheck`) покажет, что уже есть и чего не хватает.
+ */
+const setCheckHref = (amount: number, nick: string) =>
+  `/guide?source=site&flow=order&amount=${amount}${NICK_RE.test(nick) ? `&username=${encodeURIComponent(nick)}` : ""}`;
 
 interface Pass {
   id: number | string;
@@ -103,15 +108,20 @@ export default function WBInstructionV2({
   // ── Step 7: live gamepass search by Roblox nick (one-tap handoff to bot) ──
   // WB is fixed by the activated card. SITE/BOT can edit the desired amount at
   // the calculation step, therefore their expected gamepass price follows `nom`.
-  const expectedPrice = calcPrice(mode === "WB" ? nomDefault : nom);
+  const orderAmount = mode === "WB" ? nomDefault : nom;
+  const expectedPrice = expectedGamepassPrice(orderAmount);
   /** Что предлагаем создать руками — до 1500 один пасс, больше — части не
    *  крупнее 1500 на руки (2000 → 1500 + 500; владелец 14.12.2026). */
-  const createTargets = idealTargetsFor(mode === "WB" ? nomDefault : nom)
-    .map((amount) => ({ price: calcPrice(amount), amount }));
+  const createTargets = idealTargetsFor(orderAmount)
+    .map((amount) => ({ price: expectedGamepassPrice(amount), amount }));
+  /** Больше 1500 R$ — заказ из нескольких пассов: здесь их не ищем, см. `setCheckHref`. */
+  const split = needsSplit(orderAmount);
   /** Шаги «найди пасс» и «зачем бот» идут ПОСЛЕ инструкции и продолжают её
    *  нумерацию. Считаем от самой инструкции, чтобы при её пересборке номера
    *  не разъехались молча. */
   const finishStep = guideStepCount(createTargets) + 1;
+  /** «04» или «04—05»: у набора пассов шагов больше. */
+  const stepRange = (from: number, to: number) => [...new Set([from, to])].map((n) => String(n).padStart(2, "0")).join("—");
   const [nick, setNick] = useState(initialUsername.trim().replace(/^@/, ""));
   const [searching, setSearching] = useState(false);
   const [searchErr, setSearchErr] = useState<string | null>(null);
@@ -181,16 +191,25 @@ export default function WBInstructionV2({
         setManualErr(`Этот пасс принадлежит аккаунту ${owner}, а робуксы ты просишь на ${claimed}. Робуксы придут владельцу пасса — проверь номер или поправь ник выше.`);
         return;
       }
-      setManualPass({ ...gp, isPriceMatch: gamepassPriceMatches(gp.price, expectedPrice, isSite ? 0 : undefined) });
+      setManualPass({ ...gp, isPriceMatch: passFitsOrder(gp.price, orderAmount) });
     } catch {
       setManualErr("Не удалось связаться с Roblox. Попробуй ещё раз через минуту.");
     } finally {
       setManualBusy(false);
     }
-  }, [manualRef, nick, code, expectedPrice, isSite]);
+  }, [manualRef, nick, code, orderAmount]);
 
   const runSearch = useCallback(async () => {
     const raw = nick.trim();
+    if (split) {
+      const n = raw.replace(/^@/, "");
+      if (!NICK_RE.test(n)) {
+        setSearchErr("Впиши ник Roblox: 3–20 символов — латинские буквы, цифры или _. Pass ID готового пасса вставишь на следующем экране.");
+        return;
+      }
+      window.location.assign(setCheckHref(orderAmount, n));
+      return;
+    }
     // Вставили в поле ника ссылку или Pass ID — это не опечатка, а готовый
     // ответ: у человека уже есть всё, что нам нужно. Раньше это упиралось в
     // «Ник Roblox: 3–20 символов», хотя рядом лежал прямой путь к заказу.
@@ -231,12 +250,12 @@ export default function WBInstructionV2({
       const res = await fetch(`/api/roblox/gamepasses?query=${encodeURIComponent(n)}${code ? `&code=${encodeURIComponent(code)}` : ""}`);
       const data = await res.json();
       if (!data?.success) { setSearchErr("Поиск временно недоступен — попробуй ещё раз."); return; }
-      const sellable = rankSellableGamepasses<Pass>(data.gamepasses ?? [], expectedPrice);
+      const sellable = rankSellableGamepasses<Pass>(data.gamepasses ?? [], orderAmount);
       if (sellable.length === 0) {
         setView(data.userExists === false ? { kind: "user_not_found", nick: n } : { kind: "no_gamepasses", nick: n });
         return;
       }
-      const annotated = sellable.map((g) => ({ ...g, isPriceMatch: gamepassPriceMatches(g.price, expectedPrice, isSite ? 0 : undefined) }));
+      const annotated = sellable.map((g) => ({ ...g, isPriceMatch: passFitsOrder(g.price, orderAmount) }));
       const matches = annotated.filter((g) => g.isPriceMatch);
       if (matches.length === 0) setView({ kind: "wrong_price", nick: n, passes: annotated.slice(0, 5) });
       else setView({ kind: "matches", nick: n, passes: matches.slice(0, 5) });
@@ -245,7 +264,7 @@ export default function WBInstructionV2({
     } finally {
       setSearching(false);
     }
-  }, [nick, expectedPrice, isSite, code, runManualLookup]);
+  }, [nick, orderAmount, split, code, runManualLookup]);
 
   // Which channel did the user pick earlier (TG/VK)? Drives the single CTA button
   // at the bottom. orderPlaced = the order is already materialised (site one-tap
@@ -388,10 +407,10 @@ export default function WBInstructionV2({
             <span>01—03</span><b>Создай</b><small>Находим форму пасса через поиск и создаём его</small>
           </div>
           <div className="wbi-roadmap-card wbi-roadmap-accent">
-            <span>04</span><b>Настрой</b><small>Ставим точную цену без региональных скидок</small>
+            <span>{stepRange(4, finishStep - 1)}</span><b>Настрой</b><small>{split ? "Ставим точную цену и создаём остальные пассы" : "Ставим точную цену без региональных скидок"}</small>
           </div>
           <div className="wbi-roadmap-card wbi-roadmap-dark">
-            <span>05—06</span><b>Проверь</b><small>{isSite ? "Находим геймпасс и переходим к оформлению" : "Находим геймпасс и оформляем заказ"}</small>
+            <span>{stepRange(finishStep, finishStep + 1)}</span><b>Проверь</b><small>{isSite ? "Находим геймпасс и переходим к оформлению" : "Находим геймпасс и оформляем заказ"}</small>
           </div>
         </div>
 
@@ -439,8 +458,10 @@ export default function WBInstructionV2({
             ) : (
               <>
             <div className="wbi-kbadge">🏁 ФИНИШ — {isSite ? "ПРОВЕРЯЕМ ГЕЙМПАСС" : "ОФОРМЛЯЕМ ЗАКАЗ"}</div>
-            <div className="wbi-ttl">{isSite ? "Найди готовый геймпасс" : "Геймпасс готов — оформи заказ"}</div>
-            <p className="wbi-t">{isSite
+            <div className="wbi-ttl">{isSite ? (split ? "Проверим аккаунт и соберём заказ" : "Найди готовый геймпасс") : "Геймпасс готов — оформи заказ"}</div>
+            <p className="wbi-t">{split && isSite
+              ? <>На <b>{orderAmount.toLocaleString("ru-RU")} R$</b> {needPhrase(passPricesFor(orderAmount))}. Впиши <b>ник аккаунта Roblox</b> — посмотрим, какие уже есть, и соберём заказ из них.</>
+              : isSite
               ? <>Впиши <b>ник аккаунта Roblox</b>. Мы покажем подходящий геймпасс и передадим его в оформление на сайте — повторно искать по играм не придётся.</>
               : <>🎉 Самое сложное позади! Впиши <b>ник аккаунта Roblox, на который придут робуксы</b> — мы сами найдём твой геймпасс и <b>оформим заказ</b>. Дальше всё в <b>боте</b> (Telegram или ВКонтакте — туда ты перейдёшь ниже): он покажет статус заказа и сообщит о выкупе пасса.</>}</p>
             <div className="wbi-shint" style={{ margin: "2px 0 10px" }}>💡 Это <b>твой</b> ник Roblox — именно на этот аккаунт зачислятся робуксы.</div>
@@ -518,7 +539,7 @@ export default function WBInstructionV2({
                   ответ на обоих экранах. Раскрыт сам, когда поиск по нику
                   зашёл в тупик; в остальное время — тихая строка под
                   результатами, чтобы не спорить с основным сценарием. */}
-              {!picked && (() => {
+              {!picked && !split && (() => {
                 const deadEnd = view.kind === "user_not_found" || view.kind === "no_gamepasses" || view.kind === "wrong_price";
                 if (!manualOpen && !deadEnd) {
                   return (
@@ -662,9 +683,11 @@ export default function WBInstructionV2({
         {/* Channel-specific handoff after the shared instruction. */}
         {isSite ? (
           <div className="wbi-cta wbi-reveal">
-            <h3>{picked ? "Геймпасс готов к оформлению" : "Сначала найди и выбери геймпасс"}</h3>
-            <div className="wbi-s">Желаемая сумма {nom.toLocaleString("ru-RU")} R$ · цена пасса {expectedPrice.toLocaleString("ru-RU")} R${picked ? <> · <b>{picked.name}</b></> : null}</div>
-            {picked ? (
+            <h3>{picked ? "Геймпасс готов к оформлению" : split ? "Проверь аккаунт — соберём заказ" : "Сначала найди и выбери геймпасс"}</h3>
+            <div className="wbi-s">Желаемая сумма {nom.toLocaleString("ru-RU")} R$ · {passPriceLabel(nom)}{picked ? <> · <b>{picked.name}</b></> : null}</div>
+            {split ? (
+              <a className="wbi-sitepay" href={setCheckHref(nom, nick.trim().replace(/^@/, ""))}>Проверить аккаунт →</a>
+            ) : picked ? (
               <a
                 className="wbi-sitepay"
                 href={`/checkout?amount=${nom}&username=${encodeURIComponent(pickedNick ?? nick.trim().replace(/^@/, ""))}&gamepassId=${encodeURIComponent(picked.id)}`}
@@ -688,10 +711,10 @@ export default function WBInstructionV2({
           <div className="wbi-s">{isReEntry && orderPlaced
             ? <>✅ Заказ уже у менеджера. Статус и уведомления — в боте.</>
             : orderPlaced
-              ? <>✅ <b>{picked?.name ?? "Геймпасс"}</b> · {picked?.price ?? calcPrice(nomDefault)} R$ — заказ уже у менеджера. Сейчас вернём тебя в бота — там статус и уведомления.</>
+              ? <>✅ {picked ? <><b>{picked.name}</b> · {picked.price} R$ — заказ</> : "Заказ"} уже у менеджера. Сейчас вернём тебя в бота — там статус и уведомления.</>
               : picked
                 ? <>✅ <b>{picked.name}</b> · {picked.price} R$ — бот подтвердит выкуп в один тап</>
-                : <>Номинал {nomDefault} R$ · цена пасса {calcPrice(nomDefault)} R$ · бот сообщит о выкупе</>}</div>
+                : <>Номинал {nomDefault} R$ · {passPriceLabel(nomDefault)} · бот сообщит о выкупе</>}</div>
 
           {(() => {
             const tgBtn = (disabled: boolean) => disabled ? (
@@ -738,7 +761,7 @@ export default function WBInstructionV2({
               <ul>
                 <li>Плейс закрыт настройками приватности — открой его и сделай Public</li>
                 <li>Пасс создан, но не выставлен на продажу (For Sale)</li>
-                <li>Цена пасса должна быть ровно <b>{calcPrice(nomDefault)} R$</b> — иначе выкуп не сойдётся</li>
+                <li>{needText(passPricesFor(nomDefault))} — цена ровно такая, иначе выкуп не сойдётся</li>
                 <li>После изменения настроек Roblox обновляет витрину не мгновенно — подожди пару минут</li>
               </ul>
               <a href="https://t.me/RobloxBank_PA" target="_blank" rel="noopener noreferrer">

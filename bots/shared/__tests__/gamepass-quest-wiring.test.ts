@@ -100,7 +100,7 @@ describe.each([
   });
 
   test("цена основного пасса на разбитом заказе — цена ЕГО части", () => {
-    expect(SUBMIT).toContain("parts ? parts[0].price");
+    expect(SUBMIT).toContain("given ? given[0].price");
   });
 });
 

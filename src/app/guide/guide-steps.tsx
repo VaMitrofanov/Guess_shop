@@ -9,10 +9,11 @@
  * разметка живут здесь, чтобы «как создать пасс» не разъехалось между экранами.
  *
  * `targets` — что именно надо создать (цена + сколько придёт на руки). Один
- * элемент — обычный сценарий; два — номинал, который выдаётся парой пассов
- * (`SPLIT_PLANS`). При паре пасс называется своей ценой: название совпадает с
- * числом, которое надо вставить в Price, и его же видно в результатах поиска.
- * В обычном сценарии название любое — оно ни на что не влияет.
+ * элемент — обычный сценарий; несколько — заказ больше 1500 R$, который
+ * закрывается набором (2000 → 1500 + 500, `needsSplit`). В наборе пасс
+ * называется своей ценой: название совпадает с числом, которое надо вставить в
+ * Price, и его же видно в результатах поиска. Одинаковые пассы набора — один
+ * шаг, а не десять одинаковых. В обычном сценарии название любое.
  *
  * ── Короткий путь (сентябрь 2026) ──────────────────────────────────────────
  * В Creator Hub есть поиск, и он ведёт прямо на форму создания пасса. Поэтому
@@ -29,7 +30,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { CreateTarget } from "@/lib/gamepass-plan";
+import { needPhrase, passCountText, passesText, type CreateTarget } from "@/lib/gamepass-plan";
 import {
   platformFromBrowser,
   rememberPlatform,
@@ -83,12 +84,38 @@ export function Step({ n, pulse, cls, children }: { n: string; pulse?: boolean; 
   );
 }
 
+interface TargetGroup {
+  target: CreateTarget;
+  /** Сколько таких пассов нужно. */
+  count: number;
+  /** Который по счёту в наборе первый из них. */
+  from: number;
+}
+
+/** Одинаковые пассы набора — вместе: 4500 → один шаг «три по 2143», а не три. */
+export function groupTargets(targets: readonly CreateTarget[], start = 1): TargetGroup[] {
+  const groups: TargetGroup[] = [];
+  targets.forEach((target, i) => {
+    const last = groups[groups.length - 1];
+    if (last && last.target.price === target.price) last.count++;
+    else groups.push({ target, count: 1, from: start + i });
+  });
+  return groups;
+}
+
+/** «2 раза», «5 раз», «22 раза». */
+const timesText = (count: number): string =>
+  `${count} ${count % 10 >= 2 && count % 10 <= 4 && (count % 100 < 12 || count % 100 > 14) ? "раза" : "раз"}`;
+
+/** Что создавать после первого пасса. */
+const nextSteps = (targets: readonly CreateTarget[]): TargetGroup[] => groupTargets(targets.slice(1), 2);
+
 /**
  * Сколько шагов занимает создание пасса. Нужно тем, кто рисует шаги ПОСЛЕ
  * инструкции (финиш на `/guide`) — чтобы нумерация не разъезжалась.
  */
 export function guideStepCount(targets: CreateTarget[]): number {
-  return targets.length > 1 ? 5 : 4;
+  return 4 + nextSteps(targets).length;
 }
 
 /** Копируемая цена — единственное, что человек переносит в Roblox руками. */
@@ -173,14 +200,13 @@ function LongWayFallback() {
 }
 
 export interface GuideStepsProps {
-  /** Что нужно создать. Один элемент — обычный пасс, два — пара под номинал 2000. */
+  /** Что нужно создать. Один элемент — обычный пасс, несколько — набор (заказ больше 1500 R$). */
   targets: CreateTarget[];
   /**
    * Строка «сколько робуксов ты получаешь» над ценой. На пошаговой странице там
    * живёт редактируемая сумма, в проверке аккаунта — фиксированный номинал.
    */
   nomRow?: React.ReactNode;
-  /** Показывать подсказки про второй пасс (только когда их два). */
   mode?: "WB" | "SITE" | "BOT";
   /** Догадка сервера по `User-Agent`. Дальше уточняется в браузере. */
   initialPlatform?: GuidePlatform;
@@ -200,11 +226,11 @@ export interface GuideStepsProps {
 export default function GuideSteps({
   targets, nomRow, mode = "WB", initialPlatform = "mobile", layout = "list", onDone,
 }: GuideStepsProps) {
-  const pair = targets.length > 1;
+  const many = targets.length > 1;
   const first = targets[0];
-  const second = targets[1];
-  /** При паре пасс называется своей ценой — так его не перепутать ни здесь, ни в поиске. */
-  const firstName = pair ? String(first.price) : null;
+  const rest = nextSteps(targets);
+  /** В наборе пасс называется своей ценой — так его не перепутать ни здесь, ни в поиске. */
+  const firstName = many ? String(first.price) : null;
 
   const [platform, setPlatform] = useState<GuidePlatform>(initialPlatform);
   useEffect(() => {
@@ -227,7 +253,7 @@ export default function GuideSteps({
   /** Пошаговый режим можно развернуть в список — это одно и то же содержимое. */
   const [listed, setListed] = useState(false);
   const paged = layout === "paged" && !listed;
-  const total = pair ? 5 : 4;
+  const total = guideStepCount(targets);
   const [idx, setIdx] = useState(0);
   const step = Math.min(idx, total - 1);
   const show = (i: number) => !paged || i === step;
@@ -379,7 +405,7 @@ export default function GuideSteps({
               <li>В разделе <b>Hub</b> нажми первую строку — <b>Create Pass</b>.</li>
             </ol>
             <div className="wbi-ok">✓ Строка подписана твоим ником — значит, пасс создастся в твоей игре. Выбирать её отдельно не нужно.</div>
-            {pair && <div className="wbi-ok">📌 Запомни этот путь: пассов нужно два, и сюда ты вернёшься за вторым.</div>}
+            {many && <div className="wbi-ok">📌 Запомни этот путь: нужны {passCountText(targets.length)}, и сюда ты ещё вернёшься.</div>}
             <LongWayFallback />
           </div>
           {isMob && maxi && (
@@ -495,7 +521,7 @@ export default function GuideSteps({
 
       {/* ── 4. Цена: без неё пасс не выкупить ─────────────────────────── */}
       {show(3) && (<Step n="4" cls="wbi-key">
-        <div className="wbi-ttl">{pair ? <>Цена первого пасса: <b>{first.price}</b></> : "Впиши цену и сохрани"}</div>
+        <div className="wbi-ttl">{many ? <>Цена первого пасса: <b>{first.price}</b></> : "Впиши цену и сохрани"}</div>
         <p className="wbi-t">Пасс создан, но пока не продаётся — в списке у него написано <b>Offsale</b>. Открой его и задай цену:</p>
         <ol className="wbi-ol">
           <li>Нажми на <b>новый пасс</b> — он внизу списка.</li>
@@ -509,7 +535,7 @@ export default function GuideSteps({
         </ol>
         <div className="wbi-checknote" style={{ background: "rgba(255,60,60,0.12)", borderColor: "#ff4444" }}>⚠️ <b>ВАЖНО: «Managed pricing»</b> (региональные цены) должен быть <b>ОТКЛЮЧЁН</b>. Если он включён — Roblox автоматически изменит цену и мы <b>не сможем</b> выкупить геймпасс, пока ты не исправишь. По умолчанию он отключён, но обязательно проверь!</div>
         {nomRow}
-        <PriceCard target={first} badge={pair ? "ПАСС А · 1 ИЗ 2" : undefined} />
+        <PriceCard target={first} badge={many ? `ПАСС 1 ИЗ ${targets.length}` : undefined} />
 
         {isMob ? (
           <>
@@ -575,67 +601,74 @@ export default function GuideSteps({
             </figure>
           </>
         )}
-        {pair && <div className="wbi-ok">✅ Первый пасс готов. Осталось повторить то же самое для второго — он короче, всё уже знакомо.</div>}
+        {many && <div className="wbi-ok">✅ Первый пасс готов. Осталось повторить то же самое для {targets.length === 2 ? "второго" : "остальных"} — это короче, всё уже знакомо.</div>}
       </Step>)}
 
-      {/* ── 5. Второй пасс: только у пары ─────────────────────────────── */}
-      {pair && second && show(4) && (
-        <Step n="5" cls="wbi-key">
-          <div className="wbi-ttl">Второй пасс: <b>{second.price}</b></div>
-          <p className="wbi-t">Всё то же самое, что ты уже сделал, только цена другая. И искать снова ничего не надо — тем же поиском:</p>
+      {/* ── 5 и дальше. Остальные пассы набора ────────────────────────── */}
+      {rest.map(({ target, count, from }, i) => show(4 + i) && (
+        <Step n={String(5 + i)} cls="wbi-key" key={from}>
+          <div className="wbi-ttl">{targets.length === 2
+            ? <>Второй пасс: <b>{target.price}</b></>
+            : count > 1
+              ? <>Пассы {from}–{from + count - 1}: каждый за <b>{target.price}</b></>
+              : <>Пасс {from}: <b>{target.price}</b></>}</div>
+          <p className="wbi-t">Всё то же самое, что ты уже сделал, {target.price === first.price ? "и цена та же" : "только цена другая"}. И искать снова ничего не надо — тем же поиском:</p>
           <div className="wbi-mini">
             <div className="wbi-mini-i"><div className="k">Ещё раз</div><div className="v"><b>🔍</b> → <b>pass</b> → <b>Create Pass</b> — как на шаге 2.</div></div>
-            <div className="wbi-mini-i"><div className="k">Название</div><div className="v">Напиши <b>{second.price}</b> → <b>Create pass</b>.</div></div>
+            <div className="wbi-mini-i"><div className="k">Название</div><div className="v">Напиши <b>{target.price}</b> → <b>Create pass</b>.</div></div>
             <div className="wbi-mini-i"><div className="k">Открой пасс</div><div className="v">Новый пасс → {isMob ? <><b>☰</b> → </> : <>меню слева → </>}<b>Sales</b>.</div></div>
-            <div className="wbi-mini-i"><div className="k">Цена</div><div className="v"><b>Item for sale</b> ✓, цена <b>{second.price}</b>, <b>Save Changes</b>.</div></div>
+            <div className="wbi-mini-i"><div className="k">Цена</div><div className="v"><b>Item for sale</b> ✓, цена <b>{target.price}</b>, <b>Save Changes</b>.</div></div>
+            {count > 1 && <div className="wbi-mini-i"><div className="k">Повтори</div><div className="v">Таких пассов нужно <b>{count}</b> — сделай это {timesText(count)}.</div></div>}
           </div>
-          <PriceCard target={second} badge="ПАСС Б · 2 ИЗ 2" tone="b" />
-          {second.price !== first.price
-            ? <div className="wbi-warn">⚠️ Ставь <b>{second.price}</b>, а не {first.price}. Если у обоих пассов будет одна цена, выкупить получится только половину заказа.</div>
-            : <div className="wbi-warn">⚠️ Это второй, отдельный пасс — с той же ценой <b>{second.price}</b>. Один пасс на двоих не подойдёт: выкупить получится только половину заказа.</div>}
+          <PriceCard target={target} badge={count > 1 ? `ПАССЫ ${from}–${from + count - 1} ИЗ ${targets.length}` : `ПАСС ${from} ИЗ ${targets.length}`} tone="b" />
+          {target.price !== first.price
+            ? <div className="wbi-warn">⚠️ Ставь <b>{target.price}</b>, а не {first.price}: с другой ценой заказ не соберётся.</div>
+            : <div className="wbi-warn">⚠️ {count > 1 ? "Это отдельные пассы" : "Это отдельный пасс"} с той же ценой <b>{target.price}</b>. Одного пасса на всё не хватит: выкупим только часть заказа.</div>}
           <div className="wbi-thumbrow">
             <figure className="wbi-figure">
               <span className="wbi-anno">
-                <img src={isMob ? "/guide/wb-m-form.jpg" : "/guide/wb-pc-form.jpg"} alt="Форма создания второго пасса" loading="lazy" decoding="async" />
+                <img src={isMob ? "/guide/wb-m-form.jpg" : "/guide/wb-pc-form.jpg"} alt="Форма создания следующего пасса" loading="lazy" decoding="async" />
                 {isMob ? (
                   <>
-                    <span className="wbi-tip g caret" style={{ left: "50%", top: "31.6%" }}>НАЗВАНИЕ: {second.price}</span>
+                    <span className="wbi-tip g caret" style={{ left: "50%", top: "31.6%" }}>НАЗВАНИЕ: {target.price}</span>
                     <span className="wbi-box g nodot" style={{ left: "3.5%", top: "35.2%", width: "92%", height: "5.3%" }} />
                   </>
                 ) : (
                   <>
-                    <span className="wbi-tip g caret" style={{ left: "45%", top: "47.5%" }}>НАЗВАНИЕ: {second.price}</span>
+                    <span className="wbi-tip g caret" style={{ left: "45%", top: "47.5%" }}>НАЗВАНИЕ: {target.price}</span>
                     <span className="wbi-box g nodot" style={{ left: "28.1%", top: "51.5%", width: "70.1%", height: "5.1%" }} />
                   </>
                 )}
               </span>
-              <figcaption>Второй раз — то же окно, другое название.</figcaption>
+              <figcaption>То же окно, название — цена этого пасса.</figcaption>
             </figure>
             <figure className="wbi-figure">
               <span className="wbi-anno">
-                <img src={isMob ? "/guide/wb-step6-sales.png" : "/guide/wb-pc-salestab.jpg"} alt="Вкладка Sales второго пасса" loading="lazy" decoding="async" />
+                <img src={isMob ? "/guide/wb-step6-sales.png" : "/guide/wb-pc-salestab.jpg"} alt="Вкладка Sales следующего пасса" loading="lazy" decoding="async" />
                 {isMob ? (
                   <>
                     <span className="wbi-box g nodot" style={{ left: "3.5%", top: "24%", width: "93%", height: "15%" }} />
-                    <span className="wbi-price6" style={{ left: "7.8%", top: "30%", fontSize: "3.7cqw", background: "#131215", padding: "0.1em 1.1em 0.1em 0.3em" }}>{second.price}</span>
+                    <span className="wbi-price6" style={{ left: "7.8%", top: "30%", fontSize: "3.7cqw", background: "#131215", padding: "0.1em 1.1em 0.1em 0.3em" }}>{target.price}</span>
                     <span className="wbi-box" style={{ left: "3.5%", top: "42%", width: "93%", height: "9%", borderColor: "#ff4444" }} />
                     <span className="wbi-tip r caret" style={{ left: "72%", top: "44%" }}>⚠️ ОТКЛЮЧЁН ✓</span>
                   </>
                 ) : (
                   <>
                     <span className="wbi-box g nodot" style={{ left: "33.3%", top: "20.3%", width: "39.4%", height: "5.4%" }} />
-                    <span className="wbi-price6" style={{ left: "35.4%", top: "23.1%", fontSize: "1.9cqw", background: "#0e0e10", padding: "0.2em 1.4em 0.2em 0.45em" }}>{second.price}</span>
+                    <span className="wbi-price6" style={{ left: "35.4%", top: "23.1%", fontSize: "1.9cqw", background: "#0e0e10", padding: "0.2em 1.4em 0.2em 0.45em" }}>{target.price}</span>
                     <span className="wbi-box" style={{ left: "33.3%", top: "26.8%", width: "39.4%", height: "6%", borderColor: "#ff4444" }} />
                     <span className="wbi-tip r" style={{ left: "84%", top: "29.8%" }}>⚠️ ОТКЛЮЧЁН</span>
                   </>
                 )}
               </span>
-              <figcaption>Цена <b>{second.price}</b>, <b>Managed pricing</b> снова отключён.</figcaption>
+              <figcaption>Цена <b>{target.price}</b>, <b>Managed pricing</b> снова отключён.</figcaption>
             </figure>
           </div>
-          <div className="wbi-ok">✅ Теперь у тебя два пасса: <b>{first.price}</b> и <b>{second.price}</b>. Дальше — проверка.</div>
+          <div className="wbi-ok">{i === rest.length - 1
+            ? <>✅ Теперь у тебя {passesText(targets.map((t) => t.price))}. Дальше — проверка.</>
+            : <>✅ Ещё {needPhrase(rest.slice(i + 1).flatMap((step) => Array<number>(step.count).fill(step.target.price)))} — следующий шаг.</>}</div>
         </Step>
-      )}
+      ))}
 
       {paged && (
         <div className="wbi-stepnav">

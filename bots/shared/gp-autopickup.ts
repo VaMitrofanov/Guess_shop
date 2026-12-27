@@ -9,21 +9,20 @@
 
    Здесь — заказы с ИЗВЕСТНЫМ ником. Раз в час (свежие — каждый тик, старые —
    раз в 2 часа) смотрим пассы аккаунта, закрытые игры тоже:
-     1. пасс ровно на сумму заказа → в заказ (`attachGamepassFromSupport`:
-        владелец = ник заказа, пасс не занят другим живым заказом);
-     2. нет такого — набор из уже выставленных (`planFromOwned`, без повторов
-        одного пасса) → в заказ одним набором (`commitSplitSet`).
-   Покупателю — одно сообщение «нашли ваш геймпасс», админам — строка в ленту.
+     1. пасс ровно на сумму заказа (до 1500 R$) → в заказ: владелец = ник
+        заказа, пасс не занят другим живым заказом;
+     2. нет такого или заказ больше 1500 — набор из уже выставленных, без
+        повторов одного пасса → в заказ одним набором.
+   Правило «что закрывает заказ» — `closingPasses`, постановка —
+   `attachClosingPasses`. Покупателю — одно сообщение «нашли ваш геймпасс», админам — строка в ленту.
    Ничего не нашли — молчим: напоминания шлёт свой воркер.
    ───────────────────────────────────────────────────────────────────────── */
 
-import { getGamepassDetails } from "./roblox";
-import { searchGamepassesByNick } from "./gamepass-search";
-import { expectedGamepassPrice, netFromPrice, planFromOwned, type OwnedPass } from "./gamepass-plan";
-import { attachGamepassFromSupport, commitSplitSet, type ChatOrderRow, type SplitPart } from "./wb-chat-gamepass";
+import { ownedFromSearch, searchGamepassesByNick } from "./gamepass-search";
+import { closingPasses, expectedGamepassPrice } from "./gamepass-plan";
+import { liveOrdersOnPasses } from "./flows/order-passes";
+import { attachClosingPasses, loadSplitParts, type ChatOrderRow } from "./wb-chat-gamepass";
 
-/** Статусы, в которых пасс уже занят живым заказом. */
-const LIVE = ["AWAITING_GAMEPASS", "PENDING", "IN_PROGRESS", "ERROR"];
 const MAX_CHECKS_PER_TICK = 20;
 const FRESH_MS = 3 * 24 * 60 * 60 * 1000;
 const STALE_GAP_MS = 2 * 60 * 60 * 1000;
@@ -41,16 +40,6 @@ export interface AutopickupResult { checked: number; attached: number; sets: num
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-/** Пассы из списка, занятые другими живыми заказами (одиночно или частью набора). */
-async function busyPasses(db: Db, ids: string[], orderId: string): Promise<Set<string>> {
-  if (!ids.length) return new Set();
-  const [single, parts] = await Promise.all([
-    db.wbOrder.findMany({ where: { gamepassId: { in: ids }, status: { in: LIVE }, id: { not: orderId } }, select: { gamepassId: true } }).catch(() => []),
-    db.wbOrderGamepass.findMany({ where: { gamepassId: { in: ids }, purchasedAt: null, orderId: { not: orderId }, order: { status: { in: LIVE } } }, select: { gamepassId: true } }).catch(() => []),
-  ]);
-  return new Set([...single, ...parts].map((r: { gamepassId: string | null }) => String(r.gamepassId)));
-}
-
 /** Текст покупателю (без HTML): что нашли и что дальше. Без сроков. */
 export function autopickupBuyerText(wbCode: string, nick: string, prices: number[]): string {
   const what = prices.length > 1
@@ -61,20 +50,6 @@ export function autopickupBuyerText(wbCode: string, nick: string, prices: number
     `Заказ ${wbCode} встал в очередь на выкуп — присылать ничего не нужно. ` +
     `Цену и продажу геймпасса не меняйте до выкупа. Как выкупим — напишем сюда.`
   );
-}
-
-/** Набор из уже выставленных пассов: живая проверка каждой части у Roblox. */
-async function liveSetParts(plan: { gamepassId: string; amount: number }[], nick: string): Promise<SplitPart[] | null> {
-  const out: SplitPart[] = [];
-  for (const part of plan) {
-    const d = await getGamepassDetails(part.gamepassId).catch(() => null);
-    if (!d || d.validationSkipped || !d.isActive) return null;
-    if (netFromPrice(Number(d.price)) !== part.amount && Math.abs(Number(d.price) - expectedGamepassPrice(part.amount)) > 2) return null;
-    const creator = d.creatorName?.trim();
-    if (!creator || creator.toLowerCase() !== nick.toLowerCase()) return null;
-    out.push({ gamepassId: part.gamepassId, amount: part.amount, price: Number(d.price), creator });
-  }
-  return out;
 }
 
 export async function runGpAutopickup(db: Db, deps: AutopickupDeps, now = new Date()): Promise<AutopickupResult> {
@@ -112,38 +87,20 @@ export async function runGpAutopickup(db: Db, deps: AutopickupDeps, now = new Da
     const nick = order.robloxUsername!.trim();
     const hold = await db.orderHold.findUnique({ where: { wbCode: order.wbCode }, select: { releasedAt: true } }).catch(() => null);
     if (hold && !hold.releasedAt) continue;
-    if ((await db.wbSyncCursor.findUnique({ where: { stream: `split-collect:${order.id}` } }).catch(() => null))) continue; // набор копит покупатель сам
+    if ((await loadSplitParts(db, order)).length > 0) continue; // набор копит покупатель сам
 
-    const want = expectedGamepassPrice(order.amount);
-    const found = await searchGamepassesByNick(nick, want).catch(() => null);
+    const found = await searchGamepassesByNick(nick, expectedGamepassPrice(order.amount)).catch(() => null);
     if (!found || found.status !== "ok") continue;
-    const busy = await busyPasses(db, found.all.map((g) => String(g.gamepassId)), order.id);
-
-    // 1. Один пасс на всю сумму.
-    const single = found.matches.find((g) => !busy.has(String(g.gamepassId)));
-    if (single) {
-      const r = await attachGamepassFromSupport(db, { orderIds: [order.id], gamepassId: String(single.gamepassId) });
-      if (r.kind !== "attached") continue;
-      res.attached++;
-      await deps.sendBuyer(order.user ?? { tgId: null, vkId: null }, autopickupBuyerText(order.wbCode, r.nick, [r.price]), order.wbCode).catch(() => false);
-      await deps.feed(`👁 Автоподхват · <code>${esc(order.wbCode)}</code> · ${esc(r.nick)} · пасс ${r.price} R$ → к выкупу`).catch(() => {});
-      continue;
-    }
-
-    // 2. Набор из уже выставленных — только разные пассы, без повтора одного.
-    const owned: OwnedPass[] = found.all.map((g) => ({
-      gamepassId: String(g.gamepassId), name: g.name, price: g.robux, isForSale: true,
-      ...(busy.has(String(g.gamepassId)) ? { busyWith: "другой заказ" } : {}),
-    }));
-    const plan = planFromOwned(order.amount, owned);
-    if (plan.kind !== "ready" || plan.parts.length < 2) continue;
-    const parts = await liveSetParts(plan.parts, nick);
-    if (!parts) continue;
-    const done = await commitSplitSet(db, order, parts, parts[0].creator, "autopickup");
+    const busy = await liveOrdersOnPasses(db, found.all.map((g) => String(g.gamepassId)), order.id).catch(() => null);
+    if (!busy) continue;
+    const passes = closingPasses(order.amount, ownedFromSearch(found.all).filter((pass) => !busy.has(pass.gamepassId)));
+    const done = passes && await attachClosingPasses(db, order, passes, nick);
     if (!done) continue;
-    res.sets++;
-    await deps.sendBuyer(order.user ?? { tgId: null, vkId: null }, autopickupBuyerText(order.wbCode, parts[0].creator, parts.map((p) => p.price)), order.wbCode).catch(() => false);
-    await deps.feed(`👁 Автоподхват набором · <code>${esc(order.wbCode)}</code> · ${esc(parts[0].creator)} · ${parts.map((p) => p.price).join(" + ")} R$ → к выкупу`).catch(() => {});
+    const set = done.prices.length > 1;
+    if (set) res.sets++;
+    else res.attached++;
+    await deps.sendBuyer(order.user ?? { tgId: null, vkId: null }, autopickupBuyerText(order.wbCode, done.nick, done.prices), order.wbCode).catch(() => false);
+    await deps.feed(`👁 Автоподхват${set ? " набором" : ""} · <code>${esc(order.wbCode)}</code> · ${esc(done.nick)} · ${set ? "" : "пасс "}${done.prices.join(" + ")} R$ → к выкупу`).catch(() => {});
   }
   return res;
 }

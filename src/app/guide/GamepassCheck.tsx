@@ -31,9 +31,14 @@ import PlaceSteps from "./PlaceSteps";
 import { keyPitch } from "../../../bots/shared/key-scopes";
 import SaleSteps from "./SaleSteps";
 import {
+  MAX_PASS_NET,
   coveredRobux,
   createTargetsFor,
+  expectedGamepassPrice,
   idealTargetsFor,
+  needPhrase,
+  needText,
+  passCountText,
   planFromOwned,
   targetsToCreate,
   type CheckPlan,
@@ -42,7 +47,7 @@ import {
 } from "@/lib/gamepass-plan";
 import { keyCreateVerdict, keyStoredVerdict } from "@/lib/gamepass-create-messages";
 import { GUIDE_CSS } from "./guide-css";
-import GuideSteps from "./guide-steps";
+import GuideSteps, { groupTargets } from "./guide-steps";
 import KeyCreate from "./KeyCreate";
 import type { GuidePlatform } from "@/lib/device-platform";
 import type { GamesVisibility } from "../../../bots/shared/roblox-owned-games";
@@ -296,10 +301,13 @@ export default function GamepassCheck({
     if (autoChecked.current) return;
     const value = initialUsername.trim().replace(/^@/, "");
     if (!NICK_RE.test(value)) return;
-    autoChecked.current = true;
     // Следующим тиком, а не прямо здесь: проверка начинается с трёх setState
     // подряд, и в теле эффекта это лишний каскадный рендер на первом кадре.
-    const timer = setTimeout(() => void runCheck(value), 0);
+    // «Уже проверили» — в самом тике: эффект мог перезапуститься и снять таймер.
+    const timer = setTimeout(() => {
+      autoChecked.current = true;
+      void runCheck(value);
+    }, 0);
     return () => clearTimeout(timer);
   }, [initialUsername, runCheck]);
 
@@ -479,7 +487,7 @@ export default function GamepassCheck({
 
   const toCreate = plan ? targetsToCreate(plan) : [];
   const peekTargets: CreateTarget[] = useMemo(
-    () => idealTargetsFor(amount).map((net) => ({ amount: net, price: Math.ceil(net / 0.7) })),
+    () => idealTargetsFor(amount).map((net) => ({ amount: net, price: expectedGamepassPrice(net) })),
     [amount],
   );
   const stepTargets = toCreate.length > 0 ? toCreate : peekTargets;
@@ -547,7 +555,7 @@ export default function GamepassCheck({
                 <div className="wbi-crumb">
                   <i>✓</i>
                   <span>
-                    {toCreate.length > 1 ? <>Нужны геймпассы за <b>{toCreate.map((t) => t.price).join(" и ")} R$</b></> : <>Нужен геймпасс за <b>{toCreate[0].price} R$</b></>}
+                    {needText(toCreate.map((t) => t.price))}
                   </span>
                   <button type="button" onClick={() => setStage("fork")}>другой способ</button>
                 </div>
@@ -686,10 +694,10 @@ export default function GamepassCheck({
             <section ref={stepsRef}>
               <div className="wbi-forkhead">
                 <div className="k">ВЫБЕРИ, КАК СДЕЛАЕМ</div>
-                <h3>{toCreate.length > 1 ? `Нужно ${toCreate.length} геймпасса` : "Как сделаем геймпасс?"}</h3>
+                <h3>{toCreate.length > 1 ? `Нужны ${passCountText(toCreate.length)}` : "Как сделаем геймпасс?"}</h3>
                 <p>
                   {toCreate.length > 1
-                    ? <>Нужны геймпассы на <b>{toCreate.map((t) => t.price).join(" и ")} R$</b>. Способ один на все — выбирай любой, результат одинаковый.</>
+                    ? <>{needText(toCreate.map((t) => t.price))}. Способ один на все — выбирай любой, результат одинаковый.</>
                     : <>Нужен один геймпасс за <b>{toCreate[0].price} R$</b>. {keyAutoEnabled && storedKey ? "Быстрее всего — первым способом: ключ у нас уже есть." : `Сделать его можно ${keyAutoEnabled ? "тремя способами" : "двумя способами"} — результат одинаковый, но первый быстрее всех.`}</>}
                 </p>
               </div>
@@ -1055,7 +1063,7 @@ function ResultCard({
   const head = {
     ready: { k: "✅ всё уже готово", h: "Создавать ничего не нужно", s: <>У тебя уже выставлены геймпассы с нужными ценами. Мы подставили их сами — остаётся подтвердить.</> },
     assembled: { k: "🧩 собрали из твоих", h: "Создавать ничего не нужно", s: <>Твои геймпассы складываются в <b>ровно {amount.toLocaleString("ru-RU")} R$</b> без остатка — один из них мы выкупим несколько раз, покупки идут с разных аккаунтов. Тебе делать ничего не надо.</> },
-    build: { k: "➕ берём твой и добавляем", h: "Твой геймпасс подходит — нужен ещё один", s: <>Твой закрывает <b>{covered.toLocaleString("ru-RU")} R$</b> из {amount.toLocaleString("ru-RU")} — его выкупим столько раз, сколько нужно. Ровно этим не добрать, поэтому под остаток нужен ещё один геймпасс.</> },
+    build: { k: "➕ берём твой и добавляем", h: "Твой геймпасс подходит — нужен ещё один", s: <>{rows.length > 1 && !rows.some((part) => part.repeat) ? "Твои закрывают" : "Твой закрывает"} <b>{covered.toLocaleString("ru-RU")} R$</b> из {amount.toLocaleString("ru-RU")}{rows.some((part) => part.repeat) ? " — его выкупим столько раз, сколько нужно" : ""}. Под остаток нужен ещё один геймпасс.</> },
     empty: emptyHead(gamesVisibility),
   }[plan.kind];
 
@@ -1113,18 +1121,16 @@ function ResultCard({
             </div>
           ) : (
             <>
-              <div className="wbi-tgoal">
-                <span className="v">{create[0].price}<small>R$</small></span>
-                <span className="d">Первый геймпасс — с него придёт <b>{create[0].amount.toLocaleString("ru-RU")} R$</b></span>
-              </div>
-              <div className="wbi-tgoal">
-                <span className="v">{create[1].price}<small>R$</small></span>
-                <span className="d">
-                  Второй — с него <b>{create[1].amount.toLocaleString("ru-RU")} R$</b>.
-                  <br />Вместе — <b>{amount.toLocaleString("ru-RU")} R$</b>.
-                </span>
-              </div>
-              <span className="wbi-tnote">Два геймпасса вместо одного дорогого: так заказ выкупается быстрее, а ты получаешь ровно ту же сумму.</span>
+              {groupTargets(create).map(({ target, count }, i, groups) => (
+                <div className="wbi-tgoal" key={target.price}>
+                  <span className="v">{target.price}<small>R$</small></span>
+                  <span className="d">
+                    {count > 1 ? <>{passCountText(count)[0].toUpperCase() + passCountText(count).slice(1)} — с каждого</> : i === 0 ? "Первый геймпасс — с него" : "Ещё один — с него"} придёт <b>{target.amount.toLocaleString("ru-RU")} R$</b>
+                    {i === groups.length - 1 && <><br />Вместе — <b>{amount.toLocaleString("ru-RU")} R$</b></>}
+                  </span>
+                </div>
+              ))}
+              <span className="wbi-tnote">С одного геймпасса выкупаем не больше {MAX_PASS_NET.toLocaleString("ru-RU")} R$, поэтому {needPhrase(create.map((t) => t.price))}. Получишь ровно ту же сумму.</span>
             </>
           )}
           <span className="wbi-tnote">{keyEnabled
@@ -1149,7 +1155,7 @@ function ResultCard({
               <div><span>Кому</span><b>{account?.username ?? nick}</b></div>
               <div>
                 <span>За что</span>
-                <b>{rows.length > 1 ? `${rows.length} геймпасса` : `Геймпасс ${rows[0]?.gamepassId ?? "—"}`}</b>
+                <b>{rows.length > 1 ? passCountText(rows.length) : `Геймпасс ${rows[0]?.gamepassId ?? "—"}`}</b>
               </div>
             </div>
           )}

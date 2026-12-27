@@ -7,6 +7,7 @@
    адаптеры (`bots/tg/handlers.ts`, `bots/vk/handlers.ts`).
    ───────────────────────────────────────────────────────────────────────── */
 
+import { expectedGamepassPrice, neededPassesText, needsSplit, passPricesFor } from "./gamepass-plan";
 import { fmtDateRu } from "./robux-eta";
 
 export type FaqStage = "gp" | "queue" | "done" | "none";
@@ -46,10 +47,6 @@ export const GP_HIDDEN_ITEM = {
   label: "🙈 Создал пасс, а бот его не видит",
 };
 
-export function gpPassPrice(amount: number): number {
-  return Math.ceil(amount / 0.7);
-}
-
 const esc = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const b = (fmt: Fmt, s: string) => (fmt === "html" ? `<b>${s}</b>` : s);
 const code = (fmt: Fmt, s: string) => (fmt === "html" ? `<code>${esc(s)}</code>` : s);
@@ -87,7 +84,11 @@ export function stageNextLine(stage: FaqStage, fmt: Fmt): string | null {
  */
 export function personalFaqAnswer(key: string, order: FaqOrder | null | undefined, stage: FaqStage, fmt: Fmt, platform: "tg" | "vk"): string | null {
   if (key === "price" && order && stage === "gp") {
-    return `Для вашего заказа на ${b(fmt, `${order.amount} R$`)} поставьте цену геймпасса ${b(fmt, `${gpPassPrice(order.amount)} R$`)}.\n\n` +
+    const mark = (s: string) => b(fmt, s);
+    const what = needsSplit(order.amount)
+      ? `нужны ${neededPassesText(order.amount, mark)}`
+      : `поставьте цену геймпасса ${mark(`${expectedGamepassPrice(order.amount)} R$`)}`;
+    return `Для вашего заказа на ${b(fmt, `${order.amount} R$`)} ${what}.\n\n` +
       `Roblox забирает 30% комиссии с продажи, поэтому после выкупа на ваш аккаунт придёт ровно ${order.amount}.\n\n` +
       "⚠️ Managed pricing (региональные цены) — выключен, иначе Roblox сам поменяет цену и выкупить не получится.";
   }
@@ -114,7 +115,8 @@ export function personalFaqAnswer(key: string, order: FaqOrder | null | undefine
   return null;
 }
 
-/** «— 715 R$» к пункту про цену. */
+/** «— 715 R$» к пункту про цену; у набора из двух — «— 2143 + 715 R$», длиннее в кнопку не влезет. */
 export function priceLabelSuffix(order: FaqOrder | null | undefined, stage: FaqStage): string {
-  return order && stage === "gp" ? ` — ${gpPassPrice(order.amount)} R$` : "";
+  const prices = order && stage === "gp" ? passPricesFor(order.amount) : [];
+  return prices.length && prices.length <= 2 ? ` — ${prices.join(" + ")} R$` : "";
 }

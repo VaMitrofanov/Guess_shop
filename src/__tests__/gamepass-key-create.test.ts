@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { MAX_KEY_PASSES } from "@/lib/gamepass-plan";
 
 /**
  * Метод «пасс по ключу» (инструкция V2): роут и вердикты покупателю.
@@ -140,10 +141,10 @@ describe("POST /api/roblox/gamepass-create", () => {
     expect(data.created).toHaveLength(1);
   });
 
-  test("пассов создаём не больше, чем частей умеет заказ (MAX_AUTO_PARTS = 4)", async () => {
+  test("набор крупного заказа не обрезаем, но больше MAX_KEY_PASSES за раз не создаём", async () => {
     mockCreate.mockResolvedValue({ ok: true, gamePassId: 1, priceInRobux: 100 });
-    await POST(req({ key: KEY, nick: "mono262910", targets: [100, 100, 100, 100, 100, 100] }, "10.0.1.7"));
-    expect(mockCreate).toHaveBeenCalledTimes(4);
+    await POST(req({ key: KEY, nick: "mono262910", targets: Array(30).fill(2143) }, "10.0.1.7"));
+    expect(mockCreate).toHaveBeenCalledTimes(MAX_KEY_PASSES);
   });
 
   test("частим → 429 и мост не трогаем", async () => {

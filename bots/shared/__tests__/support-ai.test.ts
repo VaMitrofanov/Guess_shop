@@ -173,11 +173,20 @@ describe("проверка ника из ответа (27.11.2026)", () => {
     expect(nickFromReply([asked, { role: "user", text: "ACMVPO" }], "TM6MZJ3")).toBe("ACMVPO");
   });
   it("нет аккаунта → проверить написание", () => {
-    expect(nickFactLine({ status: "user_not_found", nick: "x", expectedPrice: 1429 })).toMatch(/НЕТ/);
+    expect(nickFactLine({ status: "user_not_found", nick: "x", expectedPrice: 1429 }, 1000)).toMatch(/НЕТ/);
   });
   it("нет пасса → создать пасс нужной цены", () => {
-    expect(nickFactLine({ status: "no_gamepasses", nick: "Acmvpo", expectedPrice: 1429, userId: 1, games: { visibility: "hidden" as never, count: 0 } }))
-      .toMatch(/создать пасс ценой 1429/);
+    const none = { status: "no_gamepasses" as const, nick: "Acmvpo", expectedPrice: 1429, userId: 1, games: { visibility: "hidden" as never, count: 0 } };
+    expect(nickFactLine(none, 1000)).toMatch(/Заказу нужно: геймпасс за 1429 R\$/);
+    expect(nickFactLine(none, 2000)).toMatch(/Заказу нужно: два геймпасса: за 2143 R\$ и за 715 R\$/);
+  });
+  it("заказ на 2000: пасс за 2858 — не «всё есть», пара — «всё есть»", () => {
+    const found = (...prices: number[]) => ({
+      status: "ok" as const, nick: "Acmvpo", expectedPrice: 2858, userId: 1, matches: [], nonMatches: [],
+      all: prices.map((robux, i) => ({ gamepassId: i + 1, productId: i, placeId: 1, name: "p", robux, sellerName: "Acmvpo", image: "", isPriceMatch: false })),
+    });
+    expect(nickFactLine(found(2858), 2000)).toMatch(/нужного поиском не видно/);
+    expect(nickFactLine(found(2143, 715), 2000)).toMatch(/есть всё нужное: пасс за 2143 R\$ \(id 1\) и пасс за 715 R\$ \(id 2\)/);
   });
 });
 

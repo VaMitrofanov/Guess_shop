@@ -20,6 +20,7 @@
    ───────────────────────────────────────────────────────────────────────── */
 
 import type { PrismaClient } from "@prisma/client";
+import { expectedGamepassPrice, neededPassesText, needsSplit } from "./gamepass-plan";
 import { copyButton } from "./tg-flair";
 
 export type OrderPinStage = "wait" | "queue" | "done";
@@ -60,10 +61,13 @@ export function orderPinText(opts: {
   const b = (s: string) => (html ? `<b>${s}</b>` : s);
   const head = `📌 Заказ ${code} · ${opts.amount.toLocaleString("ru-RU")} R$ · ${PIN_BAR[opts.stage]} ${b(PIN_WORD[opts.stage])}`;
   const nick = opts.nick ? ` · ${html ? `<code>${opts.nick.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</code>` : opts.nick}` : "";
-  const price = ` — цена ${Math.ceil(opts.amount / 0.7)} R$`;
+  // Больше 1500 R$ — набор: «Два геймпасса: за 2143 R$ и за 715 R$».
+  const need = needsSplit(opts.amount)
+    ? neededPassesText(opts.amount).replace(/^./, (first) => first.toUpperCase())
+    : `Геймпасс — цена ${expectedGamepassPrice(opts.amount)} R$`;
   const day = opts.completedAt ? ` ${DAY_FMT.format(opts.completedAt).replace(".", "")}` : "";
   const steps = opts.stage === "wait"
-    ? ["✅ Код активирован", `⏳ ${b(`Геймпасс${price}`)}`, "○ Выкуп", "○ Robux на балансе"]
+    ? ["✅ Код активирован", `⏳ ${b(need)}`, "○ Выкуп", "○ Robux на балансе"]
     : opts.stage === "queue"
       ? ["✅ Код активирован", `✅ Геймпасс принят${nick}`, `⏳ ${b("Выкуп — заказ в очереди")}`, "○ Robux в Pending у Roblox"]
       : ["✅ Код активирован", `✅ Геймпасс принят${nick}`, `✅ Выкуплен${day}`, `⏳ ${b("Robux в Pending у Roblox")} — зачислит сам`];

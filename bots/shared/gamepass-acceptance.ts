@@ -22,13 +22,20 @@
    ───────────────────────────────────────────────────────────────────────── */
 
 import {
-  MAX_AUTO_PARTS,
+  MAX_PASS_NET,
+  evenPairPrice,
   expectedGamepassPrice,
   isAllowedPartAmount,
+  isPassPrice,
+  maxPartsFor,
+  needText,
+  needsSplit,
+  needsSplitMessage,
+  netFromPrice,
+  partAmountOf,
+  passPricesFor,
+  passesText,
 } from "./gamepass-plan";
-
-/** Допуск цены — тот же, что у прайс-гарда выкупа (`PRICE_TOL`). */
-const ACCEPT_PRICE_TOL = 2;
 
 const NICK_RE = /^[A-Za-z0-9_]{3,20}$/;
 const PASS_ID_RE = /^\d{1,20}$/;
@@ -48,6 +55,8 @@ interface AcceptancePart {
 }
 
 type AcceptanceErrorCode =
+  /** Заказ больше 1500 на руки прислали одним пассом — нужен набор. */
+  | "NEEDS_SPLIT"
   | "BAD_SPLIT"
   | "TOO_MANY_PARTS"
   | "NOT_FOR_SALE"
@@ -90,6 +99,9 @@ const fail = (
  * Привести вход к списку частей. Одна часть — это обычный одиночный заказ,
  * а не ошибка: до 24.09.2026 касса отвечала на неё 400 («частей минимум две»),
  * хотя план честно сказал «хватит одного пасса».
+ *
+ * Заказ больше 1500 на руки одним пассом не принимаем нигде (27.12.2026):
+ * здесь этот отказ один на сайт, кассу и ботов.
  */
 export function normalizeParts(
   gamepassId: string,
@@ -104,13 +116,13 @@ export function normalizeParts(
     if (only && (String(only.gamepassId) !== gamepassId || Number(only.amount) !== orderAmount)) {
       return { ok: false, code: "BAD_SPLIT", message: "Единственная часть должна закрывать весь заказ выбранным геймпассом" };
     }
-    // Готовый пасс на всю сумму принимаем любой (14.12.2026): потолок 1500 —
-    // правило того, что мы ПРОСИМ и создаём (`MAX_PASS_NET`), а отказ в уже
-    // созданном пассе — потерянный заказ.
+    if (needsSplit(orderAmount)) {
+      return { ok: false, code: "NEEDS_SPLIT", message: needsSplitMessage(orderAmount) };
+    }
     return { ok: true, parts: [{ gamepassId, amount: orderAmount }] };
   }
-  if (rawParts.length > MAX_AUTO_PARTS) {
-    return { ok: false, code: "TOO_MANY_PARTS", message: `Заказ можно закрыть максимум ${MAX_AUTO_PARTS} геймпассами` };
+  if (rawParts.length > maxPartsFor(orderAmount)) {
+    return { ok: false, code: "TOO_MANY_PARTS", message: `Заказ можно закрыть максимум ${maxPartsFor(orderAmount)} геймпассами` };
   }
 
   const parts: AcceptancePart[] = [];
@@ -122,7 +134,9 @@ export function normalizeParts(
       return { ok: false, code: "BAD_SPLIT", message: `Часть ${index + 1}: некорректный номер геймпасса` };
     }
     if (!isAllowedPartAmount(amount, orderAmount)) {
-      return { ok: false, code: "BAD_SPLIT", message: `Часть на ${amount} R$ не годится для заказа на ${orderAmount} R$` };
+      return needsSplit(amount)
+        ? { ok: false, code: "NEEDS_SPLIT", message: needsSplitMessage(orderAmount) }
+        : { ok: false, code: "BAD_SPLIT", message: `Часть на ${amount} R$ не годится для заказа на ${orderAmount} R$` };
     }
     // Один пасс может закрыть несколько частей (их выкупают разные доноры), но
     // с ОДНИМ номиналом: цена у пасса одна.
@@ -143,6 +157,32 @@ export function normalizeParts(
     return { ok: false, code: "BAD_SPLIT", message: `Сумма частей ${sum} R$ ≠ сумме заказа ${orderAmount} R$` };
   }
   return { ok: true, parts };
+}
+
+/**
+ * Пассы, которые оператор вписал сам, — по порядку выкупа. Один пасс закрывает
+ * весь заказ, его цену сверяет вызывающий. У набора номинал каждой части — из
+ * её цены; один номер дважды — две части с разных наших аккаунтов.
+ *
+ * Отказ здесь «создать принудительно» не обходит: пасс больше 1500 на руки и
+ * набор, который не сходится с заказом, не годятся никому.
+ */
+export function partsByPrice(
+  orderAmount: number,
+  passes: readonly { gamepassId: string; price: number }[],
+): ReturnType<typeof normalizeParts> {
+  const head = passes[0]?.gamepassId ?? "";
+  if (passes.length < 2) return normalizeParts(head, null, orderAmount);
+  const parts = passes.map((pass) => ({ gamepassId: pass.gamepassId, amount: partAmountOf(pass.price, orderAmount), price: pass.price }));
+  const misfit = parts.find((part) => part.amount === null);
+  if (misfit) {
+    return {
+      ok: false,
+      code: "BAD_SPLIT",
+      message: `Геймпасс ${misfit.gamepassId} за ${misfit.price} R$ в набор не годится. ${needText(passPricesFor(orderAmount))}.`,
+    };
+  }
+  return normalizeParts(head, parts, orderAmount);
 }
 
 /**
@@ -192,7 +232,7 @@ export async function acceptGamepasses(input: {
     // Номинал неизвестен (код ВБ без номинала) — цену сверить не с чем, как и раньше.
     if (part.amount <= 0) continue;
     const want = expectedGamepassPrice(part.amount);
-    if (Math.abs(Number(info.price ?? 0) - want) > ACCEPT_PRICE_TOL) {
+    if (!isPassPrice(Number(info.price ?? 0), part.amount)) {
       return fail(
         "WRONG_PRICE",
         `Цена геймпасса ${part.gamepassId} должна быть ${want} R$, а стоит ${Number(info.price ?? 0)} R$. ` +
@@ -254,6 +294,55 @@ export function intentPartsRows(
     amount: part.amount,
     position,
   }));
+}
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   Один пасс на заказ больше 1500 — не отказ, а «сделайте так» (27.12.2026).
+
+   До этого бот сам просил пасс за 2858 R$ и принимал его, хотя по ключу тот же
+   заказ создавался набором. Текст один на TG, ВК и чат WB: что не так с этим
+   пассом, какую цену ему поставить и какой ещё создать. Номера и ссылки можно
+   присылать по одному — бот помнит уже присланные (`OwnedPass.sent`).
+   ───────────────────────────────────────────────────────────────────────── */
+
+const OUT_OF = ["", "", "двух", "трёх", "четырёх"];
+
+export function splitStepsText(opts: {
+  orderAmount: number;
+  /** Цена присланного пасса; неизвестна — без первой строки. */
+  price?: number | null;
+  html?: boolean;
+}): string {
+  const b = (s: string) => (opts.html === false ? s : `<b>${s}</b>`);
+  const nf = (n: number) => n.toLocaleString("ru-RU");
+  const { orderAmount } = opts;
+  const prices = passPricesFor(orderAmount);
+  const rest = prices.slice(1);
+  const even = evenPairPrice(orderAmount);
+  const lines: string[] = [];
+
+  const price = opts.price == null ? null : Math.round(opts.price);
+  if (price != null) {
+    const net = netFromPrice(price);
+    lines.push(
+      net > MAX_PASS_NET
+        ? `🧩 Геймпасс за ${b(`${price} R$`)} слишком крупный: с одного мы выкупаем не больше ${nf(MAX_PASS_NET)} R$ на руки.`
+        : `🧩 С геймпасса за ${b(`${price} R$`)} на руки придёт ${nf(net)} R$ — 30 % забирает Roblox.`,
+      "",
+    );
+  }
+  lines.push(
+    `Заказ на ${nf(orderAmount)} R$ соберём из ${OUT_OF[prices.length] ?? prices.length} геймпассов — придёт ровно столько:`,
+    price == null
+      ? `1. создайте геймпасс за ${b(`${prices[0]} R$`)};`
+      : `1. этому поставьте цену ${b(`${prices[0]} R$`)}: Sales → цена → Save Changes;`,
+    rest.length === 1
+      ? `2. создайте ещё один — за ${b(`${rest[0]} R$`)}.`
+      : `2. создайте ещё ${passesText(rest, b)}.`,
+    "",
+    `${even ? `Подойдут и два по ${even} R$. ` : ""}Готово — пришлите ссылки или номера, можно по одному.`,
+  );
+  return lines.join("\n");
 }
 
 /* ─────────────────────────────────────────────────────────────────────────────
@@ -337,7 +426,8 @@ export function passNotSoldDetail(d: { isNotInCatalog?: boolean; isGamePrivate?:
 export function passChecklist(opts: {
   forSale: boolean;
   price: number | null | undefined;
-  expected: number;
+  /** Нужная цена; у заказа больше 1500 годится любая цена части — тогда список. */
+  expected: number | readonly number[];
   /** Региональные цены: true — включены (подтвердил product-info), false — выключены, null — не знаем. */
   managed?: boolean | null;
   owner?: string | null;
@@ -345,14 +435,15 @@ export function passChecklist(opts: {
 }): string {
   const b = (s: string) => (opts.html === false ? s : `<b>${s}</b>`);
   const esc = (s: string) => (opts.html === false ? s : s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"));
-  const expected = Math.round(opts.expected);
+  const wanted = (Array.isArray(opts.expected) ? opts.expected : [opts.expected as number]).map((p: number) => Math.round(p));
+  const need = wanted.map((p: number) => b(`${p} R$`)).join(" или ");
   const lines = [`🔎 ${b("Проверил ваш геймпасс")}`];
   lines.push(opts.forSale ? "✅ В продаже" : "❌ Не в продаже — включите «Item for sale»");
   if (typeof opts.price === "number" && opts.price > 0) {
     const price = Math.round(opts.price);
-    lines.push(Math.abs(price - expected) <= 2 ? `✅ Цена ${price} R$` : `❌ Цена ${price} R$ — нужно ${b(`${expected} R$`)}`);
+    lines.push(wanted.some((p: number) => Math.abs(price - p) <= 2) ? `✅ Цена ${price} R$` : `❌ Цена ${price} R$ — нужно ${need}`);
   } else {
-    lines.push(`○ Цена — нужно ${b(`${expected} R$`)}`);
+    lines.push(`○ Цена — нужно ${need}`);
   }
   if (opts.managed === true) lines.push("❌ Региональные цены включены — их нужно выключить");
   if (opts.managed === false) lines.push("✅ Региональные цены выключены");

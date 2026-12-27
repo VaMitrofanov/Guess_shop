@@ -2,6 +2,7 @@ import "server-only";
 import type { Prisma, WbOrder } from "@prisma/client";
 import { BUYOUT_QUEUE_STATUSES, inGroup, type OrderMovePlan } from "../../bots/shared/order-status";
 import { prisma } from "@/lib/prisma";
+import { expectedGamepassPrice } from "@/lib/gamepass-plan";
 import { nextUnpurchasedPart, type StoredPart } from "@/lib/order-gamepass-split";
 import { notifyOrderCompleted } from "@/lib/twa-notify";
 import { recordCompletedNotice } from "@/lib/notice-delivery";
@@ -49,7 +50,7 @@ export async function markManualPart(order: Version, part: StoredPart, purchased
       });
       await tx.wbOrderGamepass.update({
         where: { id: part.id, orderId: order.id, purchasedAt: part.purchasedAt },
-        data: { purchasedAt, chargedPrice: purchasedAt ? part.chargedPrice ?? Math.ceil(part.amount / 0.7) : null },
+        data: { purchasedAt, chargedPrice: purchasedAt ? part.chargedPrice ?? expectedGamepassPrice(part.amount) : null },
       });
       const parts = await tx.wbOrderGamepass.findMany({ where: { orderId: order.id }, orderBy: { position: "asc" } });
       const next = nextUnpurchasedPart(parts);

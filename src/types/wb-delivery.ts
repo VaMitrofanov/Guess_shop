@@ -238,22 +238,31 @@ export type WbDeliveryAction =
   | "request_cancel"
   | "resume_cancel";
 
-/** What the console learned about a game pass before an operator commits to
- * opening a buyout order on it. */
-export type WbGamepassPreview = {
+/** Один пасс ручного заказа, каким его видит Roblox. */
+export type WbGamepassPreviewPass = {
   gamepassId: string;
-  gamepassUrl: string;
   name: string;
-  /** Owner of the pass — the Roblox nick the buyout will be delivered to. */
-  robloxUsername: string;
   price: number;
-  basePrice: number;
   isForSale: boolean;
+  /** Сколько робуксов заказа он закрывает; `null` — набор ещё не сложился. */
+  amount: number | null;
+  /** Живой заказ, в котором этот пасс уже стоит. */
+  duplicate: { wbCode: string; status: string } | null;
+};
+
+/** What the console learned about the game passes before an operator commits to
+ * opening a buyout order on them. */
+export type WbGamepassPreview = {
+  /** По порядку выкупа; больше одного — набор. */
+  passes: WbGamepassPreviewPass[];
+  /** Owner of the passes — the Roblox nick the buyout will be delivered to. */
+  robloxUsername: string;
   denomination: number | null;
-  /** What this denomination should cost at our 70% rate. */
-  expectedPrice: number | null;
+  /** Какие пассы нужны под этот номинал — словами. */
+  need: string | null;
   priceOk: boolean;
-  duplicate: { wbCode: string; status: string; orderSource: string } | null;
+  /** Почему такой заказ не создать и принудительно; `null` — можно. */
+  refusal: string | null;
 };
 
 export type WbDeliveryActionResponse = {

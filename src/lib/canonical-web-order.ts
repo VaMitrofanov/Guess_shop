@@ -1,11 +1,13 @@
 import crypto from "crypto";
 import { PriceQuoteStatus, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { PRICE_TOL } from "@/lib/purchase-guard";
 import {
-  MAX_AUTO_PARTS,
+  MAX_PASS_NET,
   MIN_AUTO_PART_ROBUX,
   isAllowedPartAmount,
+  maxPartsFor,
+  needsSplit,
+  needsSplitMessage,
 } from "@/lib/gamepass-plan";
 import { BONUS_REASONS, webOrderBonusKey } from "@/lib/bonus-ledger";
 
@@ -20,9 +22,6 @@ export class WebOrderError extends Error {
       | "QUOTE_UNAVAILABLE"
       | "QUOTE_EXPIRED"
       | "POLICY_MISMATCH"
-      | "GAMEPASS_NOT_FOR_SALE"
-      | "GAMEPASS_OWNER_MISMATCH"
-      | "GAMEPASS_PRICE_MISMATCH"
       | "PARTS_INVALID"
       | "PAYMENT_TOO_SMALL",
     message: string,
@@ -44,16 +43,6 @@ type CheckoutQuote = {
   finalAmountKopecks: number;
   policy: { version: string };
 };
-
-type CheckoutGamepass = {
-  price: number;
-  creatorId: number;
-  isActive: boolean;
-};
-
-export function expectedGamepassPrice(quote: Pick<CheckoutQuote, "requestedRobux" | "bonusRobux">) {
-  return Math.ceil((quote.requestedRobux + quote.bonusRobux) / 0.7);
-}
 
 export function validateCheckoutQuote(quote: CheckoutQuote | null, userId: string, now = new Date()) {
   if (!quote) throw new WebOrderError("QUOTE_NOT_FOUND", "Котировка не найдена");
@@ -78,27 +67,6 @@ export function validateCheckoutQuote(quote: CheckoutQuote | null, userId: strin
   return quote;
 }
 
-export function validateCheckoutGamepass(
-  quote: Pick<CheckoutQuote, "requestedRobux" | "bonusRobux">,
-  gamepass: CheckoutGamepass,
-  robloxUserId: number,
-) {
-  if (!gamepass.isActive) {
-    throw new WebOrderError("GAMEPASS_NOT_FOR_SALE", "Геймпасс снят с продажи");
-  }
-  if (gamepass.creatorId !== robloxUserId) {
-    throw new WebOrderError("GAMEPASS_OWNER_MISMATCH", "Геймпасс принадлежит другому Roblox-пользователю");
-  }
-  const expected = expectedGamepassPrice(quote);
-  if (Math.abs(gamepass.price - expected) > PRICE_TOL) {
-    throw new WebOrderError(
-      "GAMEPASS_PRICE_MISMATCH",
-      `Цена геймпасса должна быть ${expected} R$ (допуск ±${PRICE_TOL} R$)`,
-    );
-  }
-  return expected;
-}
-
 /** Часть заказа: пасс и номинал, который он закрывает. */
 export type CheckoutPart = { gamepassId: string; amount: number };
 
@@ -111,8 +79,8 @@ export type CheckoutPart = { gamepassId: string; amount: number };
  * дешевле заказа (2 × 1000 на 2000): собираем заказ из них, ничего не создавая.
  *
  * Инвариант тот же и такой же жёсткий: **сумма номиналов частей равна сумме
- * заказа ровно**, без допуска. Цену каждой части сверяет вызывающая сторона
- * через `expectedPartPrice` — по номиналу ЧАСТИ, а не заказа.
+ * заказа ровно**, без допуска. Цену, продажу и владельца каждой части до этого
+ * сверил общий приём (`acceptGamepasses`) — по номиналу ЧАСТИ, а не заказа.
  */
 export function validateCheckoutParts(
   quote: Pick<CheckoutQuote, "requestedRobux" | "bonusRobux">,
@@ -122,14 +90,15 @@ export function validateCheckoutParts(
   if (parts.length < 2) {
     throw new WebOrderError("PARTS_INVALID", "Набор должен состоять минимум из двух геймпассов");
   }
-  if (parts.length > MAX_AUTO_PARTS) {
-    throw new WebOrderError("PARTS_INVALID", `Заказ можно закрыть максимум ${MAX_AUTO_PARTS} геймпассами`);
+  const maxParts = maxPartsFor(total);
+  if (parts.length > maxParts) {
+    throw new WebOrderError("PARTS_INVALID", `Заказ можно закрыть максимум ${maxParts} геймпассами`);
   }
   for (const part of parts) {
     if (!isAllowedPartAmount(part.amount, total)) {
       throw new WebOrderError(
         "PARTS_INVALID",
-        `Часть на ${part.amount} R$ не годится: часть — от ${MIN_AUTO_PART_ROBUX} R$ и не больше заказа`,
+        `Часть на ${part.amount} R$ не годится: часть — от ${MIN_AUTO_PART_ROBUX} до ${MAX_PASS_NET} R$ и не больше заказа`,
       );
     }
   }
@@ -138,11 +107,6 @@ export function validateCheckoutParts(
     throw new WebOrderError("PARTS_INVALID", `Сумма частей ${sum} R$ ≠ сумме заказа ${total} R$`);
   }
   return total;
-}
-
-/** Цена, которую обязан показывать пасс этой части. */
-export function expectedPartPrice(amount: number): number {
-  return Math.ceil(amount / 0.7);
 }
 
 function publicOrderId() {
@@ -180,10 +144,13 @@ type CreateCanonicalWebOrderInput = {
  */
 export async function createCanonicalWebOrder(input: CreateCanonicalWebOrderInput) {
   const now = input.now ?? new Date();
-  // Набор проверяем здесь же, вторым рубежом после приёма пассов. Готовый пасс
-  // на всю сумму принимаем любой (14.12.2026) — отказ в нём терял бы заказ.
+  // Набор проверяем здесь же, вторым рубежом после приёма пассов: заказ больше
+  // 1500 на руки одним пассом не принимаем нигде (27.12.2026).
+  const totalRobux = input.quote.requestedRobux + input.quote.bonusRobux;
   if (input.parts && input.parts.length > 1) {
     validateCheckoutParts(input.quote, input.parts);
+  } else if (needsSplit(totalRobux)) {
+    throw new WebOrderError("PARTS_INVALID", needsSplitMessage(totalRobux));
   }
   const publicId = publicOrderId();
   const rawStatusToken = createStatusToken();

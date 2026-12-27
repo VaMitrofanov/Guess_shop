@@ -15,6 +15,7 @@ import { noteAdminReply, noteBuyerMessage } from "./buyer-conversation-notice";
 import { goButton, noticeMarkup, type NoticeButton } from "./notice-buttons";
 import { rememberWbReplyMessage, wbReplyMarkup } from "./wb-reply-buttons";
 import { dbsChatMarkup, loadDbsChatStatus, type DbsChatStatus, type DbsChatTone } from "./dbs-chat-status";
+import { passesText } from "./gamepass-plan";
 
 /**
  * Всё, что нужно сообщению, чтобы выглядеть частью того же заказа, что и живая
@@ -703,7 +704,7 @@ export function notifyDbsChatGamepassAttached(
  */
 export function notifyDbsChatGamepassRejected(
   ref: DbsRef,
-  info: { gamepassId: string; reason: string; expectedPrice: number },
+  info: { gamepassId: string; reason: string; prices: number[] },
 ) {
   broadcast({
     marker: "action",
@@ -711,7 +712,7 @@ export function notifyDbsChatGamepassRejected(
     title: "покупатель прислал геймпасс в чат WB, но он не подошёл",
     lines: [
       refLine(ref),
-      `${passRef(info.gamepassId)} · нужен за <b>${info.expectedPrice} R$</b>`,
+      `${passRef(info.gamepassId)} · ${info.prices.length > 1 ? "нужны" : "нужен"} ${passesText(info.prices, (price) => `<b>${price}</b>`)}`,
       `❌ ${escapeHtml(info.reason)}`,
     ],
   }, ref);

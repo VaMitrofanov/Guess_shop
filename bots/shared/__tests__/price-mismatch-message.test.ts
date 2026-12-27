@@ -73,7 +73,12 @@ describe("оба бота зовут общий текст", () => {
 
   it("product-info спрашиваем перед тем, как винить Managed pricing (оба бота)", () => {
     const flow = read("bots/shared/flows/gamepass-submit.ts");
+    const asked = flow.indexOf("getGamepassProductInfo(passId)");
     const call = flow.indexOf("priceMismatchMessage(");
-    expect(flow.slice(Math.max(0, call - 900), call)).toContain("getGamepassProductInfo(passId)");
+    expect(asked).toBeGreaterThan(-1);
+    expect(asked).toBeLessThan(call);
+    // Виноват Managed pricing или нет — только по ответу product-info.
+    expect(flow.slice(asked, call)).toContain("const isManaged = prodInfo?.isManagedPricing ?? false;");
+    expect(flow.slice(call, call + 160)).toContain("managed: isManaged");
   });
 });

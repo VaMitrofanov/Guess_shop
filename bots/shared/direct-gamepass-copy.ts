@@ -10,8 +10,16 @@
    основной, а самый быстрый прятался вторым.
    ───────────────────────────────────────────────────────────────────────── */
 
-import { expectedGamepassPrice } from "./gamepass-plan";
+import { MAX_PASS_NET, boldMark, needPhrase, needsSplit, netFromPrice, neededPassesText, passPricesFor, passShortText } from "./gamepass-plan";
 import type { DirectRequote } from "./direct-requote";
+
+/** Шаг бонуса: что изменится в пассе, если взять бонус. */
+export function bonusPassLine(totalAmount: number, amount: number, mark?: (text: string) => string): string {
+  const without = needsSplit(amount) ? neededPassesText(amount) : passShortText(amount).replace("геймпасс ", "");
+  return needsSplit(totalAmount)
+    ? `С бонусом нужны ${neededPassesText(totalAmount, mark)} (без бонуса — ${without}).`
+    : `С бонусом цена геймпасса — ${passShortText(totalAmount, mark).replace("геймпасс ", "")} (без бонуса — ${without}).`;
+}
 
 /** Продажа ключа: почему это лучший путь. Одна формулировка на все экраны. */
 const KEY_PITCH_LINES = [
@@ -37,11 +45,14 @@ export function priceMismatchText(opts: {
   plain?: boolean;
 }): string {
   const { passRobux, totalAmount, requote } = opts;
-  const need = expectedGamepassPrice(totalAmount);
+  const net = netFromPrice(passRobux);
+  const need = needPhrase(passPricesFor(totalAmount), boldMark);
   const lines = [
     `⚠️ <b>Этот геймпасс — под другой объём</b>`,
     "",
-    `Ваш пасс стоит <b>${passRobux} R$</b>. Roblox удерживает 30%, поэтому за него вы получите <b>${robuxOf(passRobux)} R$</b>, а не ${totalAmount}.`,
+    needsSplit(net)
+      ? `Ваш пасс стоит <b>${passRobux} R$</b> — это ${net} R$ на руки. С одного геймпасса мы выкупаем не больше ${MAX_PASS_NET} R$ на руки.`
+      : `Ваш пасс стоит <b>${passRobux} R$</b>. Roblox удерживает 30%, поэтому за него вы получите <b>${net} R$</b>, а не ${totalAmount}.`,
     "",
   ];
   if (requote) {
@@ -49,18 +60,13 @@ export function priceMismatchText(opts: {
       `Два варианта — оба рабочие:`,
       "",
       `1️⃣ <b>Едем на ${requote.totalAmount} R$</b> за <b>${requote.rublePrice} ₽</b> — ничего менять не нужно, пасс уже готов.`,
-      `2️⃣ Оставить ${totalAmount} R$ — тогда нужен пасс на <b>${need} R$</b>.`,
+      `2️⃣ Оставить ${totalAmount} R$ — тогда ${need}.`,
     );
   } else {
-    lines.push(`Для заказа на ${totalAmount} R$ нужен геймпасс на <b>${need} R$</b>.`);
+    lines.push(`Для заказа на ${totalAmount} R$ ${need}.`);
   }
   lines.push("", ...KEY_PITCH_LINES);
   const text = lines.join("\n");
   return opts.plain ? text.replace(/<\/?b>/g, "") : text;
 }
 
-
-/** Сколько чистых R$ несёт пасс — та же формула, что в `direct-requote`. */
-function robuxOf(passRobux: number): number {
-  return Math.floor((passRobux * 7) / 10);
-}

@@ -19,9 +19,12 @@ describe("умный FAQ", () => {
     expect(personalFaqAnswer("price", base, "gp", "plain", "tg")).toContain("715 R$");
   });
 
-  it("большой заказ — тоже одна цена (потолка 1500 нет с 11.12.2026)", () => {
-    expect(priceLabelSuffix({ ...base, amount: 3000 }, "gp")).toBe(" — 4286 R$");
-    expect(personalFaqAnswer("price", { ...base, amount: 3000 }, "gp", "plain", "tg")).toContain("4286 R$");
+  it("больше 1500 — цены набора, а не один крупный пасс", () => {
+    expect(priceLabelSuffix({ ...base, amount: 2000 }, "gp")).toBe(" — 2143 + 715 R$");
+    expect(personalFaqAnswer("price", { ...base, amount: 2000 }, "gp", "plain", "tg")).toContain("нужны два геймпасса: за 2143 R$ и за 715 R$");
+    expect(personalFaqAnswer("price", { ...base, amount: 3000 }, "gp", "plain", "tg")).toContain("нужны два геймпасса по 2143 R$");
+    // Длинный набор в подпись кнопки не влезет — ответ целиком внутри.
+    expect(priceLabelSuffix({ ...base, amount: 3200 }, "gp")).toBe("");
   });
 
   it("шапка показывает заказ и этап, код копируется", () => {

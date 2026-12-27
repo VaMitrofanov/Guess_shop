@@ -5,6 +5,7 @@ type Pass = {gamepassId:number; price:number; name:string};
 const describe = (u:RebindUser) => [u.name, u.username && "@"+u.username, u.tgId && "TG "+u.tgId, u.vkId && "ВК "+u.vkId].filter(Boolean).join(" · ");
 
 import { useState } from "react";
+import { needsSplit, needsSplitMessage, netFromPrice } from "@/lib/gamepass-plan";
 import styles from "./orders.module.css";
 
 export default function NewOrderDialog({
@@ -23,7 +24,10 @@ export default function NewOrderDialog({
   const [query,setQuery] = useState("");
   const [users,setUsers] = useState<RebindUser[]>([]);
   const [passes,setPasses] = useState<Pass[]>([]);
-  const [pass,setPass] = useState<Pass>();
+  /** Сумму прямого заказа задают выбранные пассы; больше 1500 R$ — набором. */
+  const [picked,setPicked] = useState<Pass[]>([]);
+  const net = picked.reduce((sum,gp)=>sum+netFromPrice(gp.price),0);
+  const single = picked.length===1 && needsSplit(net) ? needsSplitMessage(net) : null;
   async function lookup(kind:"users"|"passes") {
     setSaving(true);
     try {
@@ -32,7 +36,7 @@ export default function NewOrderDialog({
       const data = await result.json();
       if (!result.ok) throw new Error(data.error || "Не удалось загрузить");
       if (kind==="users") setUsers(data.users);
-      else {setPasses(data.passes);setNick(data.nick);setPass(undefined);}
+      else {setPasses(data.passes);setNick(data.nick);setPicked([]);}
       if (!(data.users ?? data.passes).length) onToast("Нет совпадений",true);
     } catch (e) {onToast((e as Error).message,true);}
     finally { setSaving(false); }
@@ -43,14 +47,14 @@ export default function NewOrderDialog({
   const [conflict, setConflict] = useState<string | null>(null);
 
   const code = wbCode.trim().toUpperCase();
-  const canSubmit = direct ? !!buyer && !!pass : /^[A-Z0-9]{7}$/.test(code) || /^\d{5,}$/.test(wbOrderId.trim());
+  const canSubmit = direct ? !!buyer && picked.length>0 && !single : /^[A-Z0-9]{7}$/.test(code) || /^\d{5,}$/.test(wbOrderId.trim());
 
   async function submit(force = false) {
     if (!canSubmit || saving) return;
-    if (direct && buyer && pass && !window.confirm([
+    if (direct && buyer && !window.confirm([
       "Оплата получена? Прямой заказ сразу попадёт в выкуп.",
-      describe(buyer), nick+" · ID "+pass.gamepassId,
-      Math.floor(pass.price*7/10)+" R$ на руки · цена "+pass.price+" R$"
+      describe(buyer), nick+" · ID "+picked.map(gp=>gp.gamepassId).join(" + "),
+      net+" R$ на руки · цена "+picked.map(gp=>gp.price).join(" + ")+" R$"
     ].join("\n"))) return;
     setSaving(true);
     setConflict(null);
@@ -61,11 +65,11 @@ export default function NewOrderDialog({
         body: JSON.stringify({
           action: "create-manual",
           direct, clientUserId: buyer?.id,
-          confirmedPassPrice: direct ? pass?.price : undefined,
+          confirmedPassPrice: direct ? picked.reduce((sum,gp)=>sum+gp.price,0) : undefined,
           wbCode: direct ? undefined : code || undefined,
           wbOrderId: direct ? undefined : wbOrderId.trim() || undefined,
           robloxUsername: nick.trim() || undefined,
-          gamepassUrl: direct ? `https://www.roblox.com/game-pass/${pass?.gamepassId}` : gamepass.trim() || undefined,
+          gamepassUrl: direct ? picked.map(gp=>`https://www.roblox.com/game-pass/${gp.gamepassId}`).join(" ") : gamepass.trim() || undefined,
           note: note.trim() || undefined,
           force,
         }),
@@ -94,7 +98,7 @@ export default function NewOrderDialog({
           <button disabled={saving} aria-pressed={!direct} onClick={()=>{setDirect(false);setConflict(null);}}>По коду WB</button>
           <button disabled={saving} aria-pressed={direct} onClick={()=>{setDirect(true);setConflict(null);}}>Прямой</button>
         </div>
-        {direct ? <p>Только после оплаты. Сумма определяется выбранным пассом.</p> :
+        {direct ? <p>Только после оплаты. Сумма определяется выбранными пассами.</p> :
         <p>Номинал подставится из кода. Заморозку код тоже проверит — по замороженному заказ не создастся.</p>}
 
         <fieldset disabled={saving} style={{display:"grid",gap:10,minWidth:0,border:0,padding:0}} onChange={()=>setConflict(null)}>
@@ -121,12 +125,13 @@ export default function NewOrderDialog({
           </>}
           <label style={{ display: "grid", gap: 5 }}>
             <span className={styles.kvKey}>Ник Roblox{!direct && " — необязательно"}</span>
-            <input value={nick} onChange={event => {setNick(event.target.value);setPasses([]);setPass(undefined);}} placeholder="Anastasia_M" />
+            <input value={nick} onChange={event => {setNick(event.target.value);setPasses([]);setPicked([]);}} placeholder="Anastasia_M" />
           </label>
           {direct ? <>
             <button type="button" className={styles.btn} onClick={()=>void lookup("passes")} disabled={!nick.trim()}>Найти пассы по нику</button>
-            {passes.map(gp=><button type="button" key={gp.gamepassId} className={pass===gp ? styles.btnPrimary+" "+styles.btn : styles.btn}
-              onClick={()=>{setPass(gp);setConflict(null);}}>{gp.name} · {gp.gamepassId} · {gp.price} R$ → {Math.floor(gp.price*7/10)} R$</button>)}
+            {passes.map(gp=><button type="button" key={gp.gamepassId} aria-pressed={picked.includes(gp)} className={picked.includes(gp) ? styles.btnPrimary+" "+styles.btn : styles.btn}
+              onClick={()=>{setPicked(now=>now.includes(gp) ? now.filter(one=>one!==gp) : [...now,gp]);setConflict(null);}}>{gp.name} · {gp.gamepassId} · {gp.price} R$ → {netFromPrice(gp.price)} R$</button>)}
+            {picked.length>0 && <p className={styles.hint}>{single ?? `Клиенту ${net} R$${picked.length>1 ? ` · набор из ${picked.length}` : ""}`}</p>}
           </> : <label style={{ display: "grid", gap: 5 }}>
             <span className={styles.kvKey}>Ссылка на геймпасс или ID — необязательно</span>
             <input value={gamepass} onChange={event => setGamepass(event.target.value)} placeholder="roblox.com/game-pass/1907029789" />

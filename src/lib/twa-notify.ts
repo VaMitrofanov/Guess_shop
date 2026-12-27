@@ -11,6 +11,8 @@ import {
 } from "../../bots/shared/buyer-step";
 import { notifyOrderWatchers, type WatcherEvent } from "../../bots/shared/order-contacts";
 import { heldOrderBuyerText } from "../../bots/shared/held-order-notice";
+import { boldMark, needPhrase, needsSplit, passPriceLabel, passPriceLine, passPricesFor, passShortText, type ClosingPass } from "../../bots/shared/gamepass-plan";
+import { gpWatchPing } from "../../bots/shared/gp-watch-ping";
 import { TG_INVITE_LABEL, TG_INVITE_TEXT, prepareTgInvite } from "../../bots/shared/bot-bind";
 import { vkUploadMessagePhoto } from "../../bots/shared/vk-photo";
 import { effectExtra } from "../../bots/shared/tg-flair";
@@ -312,23 +314,24 @@ export async function notifyRebind(
   wbCode: string,
   hasGamepass: boolean,
 ): Promise<"tg" | "vk" | null> {
-  const dirty = Math.ceil(amount / 0.7);
   const instructionUrl = `https://robloxbank.ru/guide?skip=1&code=${wbCode}`;
   // AV-/DIR-/MN-коды — внутренние, клиенту их не показываем (политика
   // «идентификатор для клиента = код ВБ или ник», 2026-06-24). WB-код —
   // показываем как при активации. MN- — ручные заказы из TWA (П4).
   const isInternalCode = /^(AV|DIR|MN)-/.test(wbCode);
   const head = isInternalCode
-    ? `✅ <b>Заказ на ${amount} R$ оформлен</b> · цена геймпасса <b>${dirty} R$</b>`
-    : `✅ Код <b>${wbCode}</b> активирован · номинал <b>${amount} R$</b> → геймпасс <b>${dirty} R$</b>`;
+    ? `✅ <b>Заказ на ${amount} R$ оформлен</b> · ${passPriceLabel(amount, boldMark)}`
+    : `✅ Код <b>${wbCode}</b> активирован · номинал <b>${amount} R$</b> → ${passShortText(amount, boldMark)}`;
 
   if (hasGamepass) {
-    const tgMsg = `${head}\n\nГеймпасс уже у нас — выкупим, как только дойдёт очередь (сейчас у Roblox задержки — до нескольких суток), и напишем 💛`;
+    const tgMsg = `${head}\n\nГеймпасс уже у нас — выкупим, как только дойдёт очередь, и напишем 💛`;
     const vkMsg = tgMsg.replace(/<[^>]+>/g, "");
     return tgThenVk(user, tgMsg, vkMsg);
   }
 
-  const tgMsg = `${head}\n\nСоздайте геймпасс за <b>${dirty} R$</b> и пришлите ссылку сюда — выкупим и начислим робуксы 💛`;
+  const tgMsg = `${head}\n\n` + (needsSplit(amount)
+    ? "Создайте эти геймпассы и пришлите ссылки сюда — выкупим и начислим робуксы 💛"
+    : "Создайте геймпасс с этой ценой и пришлите ссылку сюда — выкупим и начислим робуксы 💛");
   const vkMsg = tgMsg.replace(/<[^>]+>/g, "") + `\n\n📖 Инструкция: ${instructionUrl}`;
 
   if (user.tgId) {
@@ -340,55 +343,20 @@ export async function notifyRebind(
   return null;
 }
 
-function escHtml(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
-
 /**
  * Пинг GP-watch из TWA-карточки («📣 Оповестить»): тот же текст и те же кнопки
- * ✅/❌, что шлёт воркер (gpw_ok:/gpw_no: ловят боты) — для клиента источник
+ * ✅/❌, что шлёт воркер (`gp-watch-ping.ts`) — для клиента источник
  * неотличим. Возвращает канал реальной доставки.
  */
 export async function notifyGpWatchPing(
   user: UserRef,
   orderId: string,
   nick: string,
-  passName: string,
-  priceRobux: number,
+  passes: readonly ClosingPass[],
 ): Promise<"tg" | "vk" | null> {
-  const tgMsg =
-    `🎉 <b>Похоже, ваш геймпасс готов!</b>\n\n` +
-    `Ник: <b>${escHtml(nick)}</b>\n` +
-    `Геймпасс: <b>${escHtml(passName)}</b> · <b>${priceRobux} R$</b>\n\n` +
-    `Это ваш геймпасс? Подтвердите — и мы сразу заберём его в выкуп 💛`;
-
-  if (user.tgId) {
-    const ok = await tgPost(user.tgId, tgMsg, {
-      reply_markup: {
-        inline_keyboard: [[
-          { text: "✅ Да, это мой", callback_data: `gpw_ok:${orderId}` },
-          { text: "❌ Не мой ник", callback_data: `gpw_no:${orderId}` },
-        ]],
-      },
-    });
-    return ok ? "tg" : null;
-  }
-  if (user.vkId) {
-    const vkKb = JSON.stringify({
-      inline: true,
-      buttons: [[
-        { action: { type: "text", label: "✅ Да, это мой", payload: JSON.stringify({ command: "gpw_ok", orderId }) }, color: "positive" },
-        { action: { type: "text", label: "❌ Не мой ник", payload: JSON.stringify({ command: "gpw_no", orderId }) }, color: "negative" },
-      ]],
-    });
-    const ok = await vkPost(
-      user.vkId,
-      `🎉 Похоже, ваш геймпасс готов!\n\nНик: ${nick}\nГеймпасс: ${passName} · ${priceRobux} R$\n\n` +
-      `Это ваш геймпасс? Подтвердите — заберём его в выкуп 💛`,
-      { keyboard: vkKb },
-    );
-    return ok ? "vk" : null;
-  }
+  const ping = gpWatchPing(orderId, nick, passes);
+  if (user.tgId) return (await tgPost(user.tgId, ping.html, { reply_markup: ping.tgMarkup })) ? "tg" : null;
+  if (user.vkId) return (await vkPost(user.vkId, ping.plain, { keyboard: ping.vkKeyboard })) ? "vk" : null;
   return null;
 }
 
@@ -502,10 +470,10 @@ export async function notifyOrderRejected(
     ? `Как исправить:\n` +
       `1. Нажмите на плейс → <b>Configure → Settings</b> → Audience → выберите <b>Public</b>\n` +
       `   Не помогло? <b>Configure → Questionnaire → Restart</b> → ответьте «No» на 10 вопросов\n` +
-      `2. Установите цену геймпасса: <b>${Math.ceil(amount / 0.7)} R$</b>\n` +
-      `3. Отправьте новую ссылку:`
+      `2. ${passPriceLine(amount, boldMark)}\n` +
+      `3. ${needsSplit(amount) ? "Отправьте новые ссылки" : "Отправьте новую ссылку"}:`
     : `Чаще всего причина в одном из двух:\n` +
-      `• Цена геймпасса неверная — нужно ${Math.ceil(amount / 0.7)} R$\n` +
+      `• Цена геймпасса неверная — ${needPhrase(passPricesFor(amount))}\n` +
       `• Геймпасс не выставлен на продажу\n\n` +
       `Исправьте и отправьте ссылку заново:`;
 

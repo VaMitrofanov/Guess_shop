@@ -18,10 +18,9 @@ import { sendAdminOrderCard } from "../shared/admin";
 import { sendAdminNotice } from "../shared/admin-notice";
 import { tgSend, tgDeliveryOutcome, vkSend, vkCanReceive, escapeHtml } from "../shared/notify";
 
-import { searchGamepassesByNick } from "../shared/gamepass-search";
-
-
-
+import { ownedFromSearch, searchGamepassesByNick } from "../shared/gamepass-search";
+import { closingPasses, expectedGamepassPrice } from "../shared/gamepass-plan";
+import { gpWatchKey, gpWatchPing } from "../shared/gp-watch-ping";
 import { runWbTokenWatch } from "../shared/wb-token-watch";
 import { runFreshKeyWatch, runParkedKeySweep, type ParkedSweepDeps } from "../shared/parked-key";
 import { runGpAutopickup } from "../shared/gp-autopickup";
@@ -43,7 +42,6 @@ import { rbxrubyTick } from "../shared/codes-bot-api";
 import { rbxrubyTickDue } from "../shared/rbxruby-tick";
 
 
-const expectedPrice = (amount: number) => Math.ceil(amount / 0.7);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const jitter = (min: number, max: number) => min + Math.floor(Math.random() * (max - min));
 
@@ -87,8 +85,7 @@ export async function runGpWatchTick(): Promise<void> {
         robloxUsername: null,            // user hasn't confirmed a different nick
         probableNick: { not: null },
         createdAt: { gte: thirtyDaysAgo },
-        // Номинал любой: до 11.12.2026 заказы больше 1500 R$ сюда не попадали
-        // (донорский потолок), и UMFKRCN 16 дней ждал с готовым пассом за 2858.
+        // Номинал любой: заказ больше 1500 R$ закрывается набором (`closingPasses`).
       },
       orderBy: { probableNickAt: "desc" },
       take: 60, // fetched wide; per-order throttle trims to ~20 actual Roblox checks
@@ -108,18 +105,18 @@ export async function runGpWatchTick(): Promise<void> {
 
       await db.wbOrder.update({ where: { id: order.id }, data: { gpWatchLastCheckAt: new Date() } });
 
-      const want = expectedPrice(order.amount);
       let outcome;
-      try { outcome = await searchGamepassesByNick(order.probableNick!, want); }
+      try { outcome = await searchGamepassesByNick(order.probableNick!, expectedGamepassPrice(order.amount)); }
       catch { continue; }
-      if (outcome.status !== "ok" || outcome.matches.length === 0) continue;
+      const passes = outcome.status === "ok" ? closingPasses(order.amount, ownedFromSearch(outcome.all)) : null;
+      if (!passes) continue;
 
-      const pass = outcome.matches[0];
-      if (String(pass.gamepassId) === order.gpWatchNotifiedPassId) continue; // already pinged for this pass
+      const passKey = gpWatchKey(passes);
+      if (passKey === order.gpWatchNotifiedPassId) continue; // already pinged for these passes
 
       // Claim the dedup slot before sending (no double-ping if we crash mid-send),
       // but ROLL BACK on a confirmed delivery failure so the next tick retries.
-      await db.wbOrder.update({ where: { id: order.id }, data: { gpWatchNotifiedPassId: String(pass.gamepassId) } });
+      await db.wbOrder.update({ where: { id: order.id }, data: { gpWatchNotifiedPassId: passKey } });
 
       // Исход пинга: доставлен / клиенту писать нельзя вообще / временный сбой.
       // Временный сбой — единственный повод повторить на следующем тике, и
@@ -128,34 +125,13 @@ export async function runGpWatchTick(): Promise<void> {
       // рождал тот же алерт (FLBDVYK: покупатель заблокировал бота, 11.10.2026).
       let delivered: "tg" | "vk" | "skip" | "unreachable" | null = pingCustomer ? null : "skip";
       if (pingCustomer) {
-        const tgMsg =
-          `🎉 <b>Похоже, ваш геймпасс готов!</b>\n\n` +
-          `Ник: <b>${escapeHtml(order.probableNick!)}</b>\n` +
-          `Геймпасс: <b>${escapeHtml(pass.name)}</b> · <b>${pass.robux} R$</b>\n\n` +
-          `Это ваш геймпасс? Подтвердите — и мы сразу заберём его в выкуп 💛`;
-        const kb = {
-          inline_keyboard: [[
-            { text: "✅ Да, это мой", callback_data: `gpw_ok:${order.id}` },
-            { text: "❌ Не мой ник", callback_data: `gpw_no:${order.id}` },
-          ]],
-        };
-
+        const ping = gpWatchPing(order.id, order.probableNick!, passes);
         if (order.user?.tgId) {
-          const res = await tgSend(order.user.tgId, tgMsg, { parse_mode: "HTML", reply_markup: kb });
+          const res = await tgSend(order.user.tgId, ping.html, { parse_mode: "HTML", reply_markup: ping.tgMarkup });
           const outcome = tgDeliveryOutcome(res);
           delivered = outcome === "delivered" ? "tg" : outcome === "permanent" ? "unreachable" : null;
         } else if (order.user?.vkId) {
-          const vkKb = JSON.stringify({
-            inline: true,
-            buttons: [[
-              { action: { type: "text", label: "✅ Да, это мой", payload: JSON.stringify({ command: "gpw_ok", orderId: order.id }) }, color: "positive" },
-              { action: { type: "text", label: "❌ Не мой ник", payload: JSON.stringify({ command: "gpw_no", orderId: order.id }) }, color: "negative" },
-            ]],
-          });
-          const ok = await vkSend(order.user.vkId,
-            `🎉 Похоже, ваш геймпасс готов!\n\nНик: ${order.probableNick}\nГеймпасс: ${pass.name} · ${pass.robux} R$\n\n` +
-            `Это ваш геймпасс? Подтвердите — заберём его в выкуп 💛`,
-            { keyboard: vkKb });
+          const ok = await vkSend(order.user.vkId, ping.plain, { keyboard: ping.vkKeyboard });
           // VK 901 («нет разрешения на сообщения») не лечится повтором —
           // спрашиваем VK прямо, а не гадаем по коду ошибки.
           if (ok) delivered = "vk";
@@ -176,18 +152,18 @@ export async function runGpWatchTick(): Promise<void> {
         const nick = escapeHtml(order.probableNick!);
         if (delivered === "tg" || delivered === "vk") {
           // Клиента спросили, ответит он кнопкой — делать нечего.
-          await queueAdminDigest(db, `👁 <code>${escapeHtml(order.wbCode)}</code> · нашли пасс ${pass.robux} R$ у ${nick}, спросили клиента`);
+          await queueAdminDigest(db, `👁 <code>${escapeHtml(order.wbCode)}</code> · нашли ${passes.length > 1 ? "пассы" : "пасс"} ${passes.map((pass) => pass.price).join(" + ")} R$ у ${nick}, спросили клиента`);
         } else {
           await sendAdminNotice({
             marker: "action",
             zone: "WB",
-            title: "нашли пасс — подтвердите сами",
+            title: passes.length > 1 ? "нашли пассы — подтвердите сами" : "нашли пасс — подтвердите сами",
             lines: [
               orderRef({ code: order.wbCode, denomination: order.amount }, [`ник <code>${nick}</code>`]),
-              `${passRef(pass.gamepassId)} · ${pass.robux} R$ · «${escapeHtml(pass.name)}»`,
+              ...passes.map((pass) => `${passRef(pass.gamepassId)} · ${pass.price} R$ · «${escapeHtml(pass.name)}»`),
               delivered === "unreachable" ? "📵 Клиенту не написать: заблокировал бота или закрыл сообщения" : "Клиенту не писали: в настройках GP-watch — «только админам»",
             ],
-          }, { code: order.wbCode, rows: [[{ text: `📋 ${pass.gamepassId}`, copy_text: { text: String(pass.gamepassId) } }]] });
+          }, { code: order.wbCode, rows: passes.slice(0, 4).map((pass) => [{ text: `📋 ${pass.gamepassId}`, copy_text: { text: pass.gamepassId } }]) });
         }
       }
       await sleep(jitter(1500, 4000));

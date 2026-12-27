@@ -28,7 +28,7 @@
    кросс-платформенных уведомлений.
    ───────────────────────────────────────────────────────────────────────── */
 
-import { expectedGamepassPrice } from "./gamepass-plan";
+import { passPricesFor, passesText } from "./gamepass-plan";
 import { fmtDateRu } from "./completed-messages";
 import { CODES_MENU_LINE } from "./codes-shop";
 
@@ -118,9 +118,9 @@ export function nextStepLine(order: BuyerMenuOrder): string {
   const nick = order.robloxUsername ?? order.probableNick ?? null;
   switch (order.status) {
     case "AWAITING_GAMEPASS": {
-      const price = expectedGamepassPrice(order.amount);
+      const prices = passPricesFor(order.amount);
       return nick
-        ? `👉 <b>От вас:</b> создать геймпасс на <b>${price} R$</b> и прислать ссылку`
+        ? `👉 <b>От вас:</b> создать ${passesText(prices, (price) => `<b>${price}</b>`)} и прислать ${prices.length > 1 ? "ссылки" : "ссылку"}`
         : `👉 <b>От вас:</b> прислать ник Roblox — найдём ваши геймпассы и скажем, что создать`;
     }
     case "PAYMENT_PENDING":

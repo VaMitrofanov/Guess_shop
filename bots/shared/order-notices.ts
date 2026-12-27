@@ -9,6 +9,7 @@
    ───────────────────────────────────────────────────────────────────────── */
 
 import type { NoticeArgs } from "./admin-notice";
+import { expectedGamepassPrice, needsSplit, passPricesFor, passesText } from "./gamepass-plan";
 import { escapeHtml } from "./notify";
 import { orderRef } from "./notify-format";
 
@@ -18,13 +19,13 @@ const rub = (n: number) => `${n.toLocaleString("ru-RU")} ₽`;
 const robux = (n: number) => `${n.toLocaleString("ru-RU")} R$`;
 
 /** Код введён, заказ создан, пасса ещё нет. Хроника: в беседу — только при `chronicleInChat()`. */
-export function codeActivatedNotice(input: { channel: Channel; code: string; amount: number; passPrice: number; buyer: string; source?: string | null }): NoticeArgs {
+export function codeActivatedNotice(input: { channel: Channel; code: string; amount: number; buyer: string; source?: string | null }): NoticeArgs {
   return [{
     marker: "waiting",
     zone: input.source === "WB_DBS" ? "DBS" : "WB",
     title: "код активирован — ждём геймпасс",
     lines: [
-      orderRef({ code: input.code, denomination: input.amount }, [`пасс на ${robux(input.passPrice)}`]),
+      orderRef({ code: input.code, denomination: input.amount }, [needsSplit(input.amount) ? passesText(passPricesFor(input.amount)) : `пасс на ${robux(expectedGamepassPrice(input.amount))}`]),
       `${CHANNEL[input.channel]} · ${input.buyer}`,
     ],
   }, { code: input.code }];

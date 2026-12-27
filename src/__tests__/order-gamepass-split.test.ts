@@ -1,7 +1,7 @@
 import {
   buildSplitParts,
   assertSplitCoversOrder,
-  suggestEqualSplit,
+  singlePassRefusal,
   nextUnpurchasedPart,
   splitIsComplete,
   splitChargedTotal,
@@ -14,8 +14,8 @@ import {
 
 /**
  * Разбиение заменяет собой прайс-гард заказа, поэтому его инварианты — это
- * инварианты денег. Заказ на 3000 R$, закрытый тремя пассами по 1000, обязан
- * стоить ровно столько же, сколько закрытый одним пассом на 3000.
+ * инварианты денег: заказ на 3000 R$, закрытый тремя пассами по 1000, обязан
+ * принести покупателю ровно 3000.
  */
 describe("разбиение выкупа на несколько геймпассов", () => {
   const three1k = [
@@ -144,13 +144,17 @@ describe("разбиение выкупа на несколько геймпас
     expect(parseSplitGamepassId("12")).toBeNull();
   });
 
-  it("равные части: остаток уходит в первую, сумма сходится всегда", () => {
-    expect(suggestEqualSplit(3000, 3)).toEqual([1000, 1000, 1000]);
-    const odd = suggestEqualSplit(1000, 3);
-    expect(odd).toEqual([334, 333, 333]);
-    expect(odd.reduce((a, b) => a + b, 0)).toBe(1000);
-    expect(() => assertSplitCoversOrder(odd.map((amount) => ({ amount })), 1000)).not.toThrow();
-    expect(suggestEqualSplit(20, 3)).toEqual([]);
+  it("часть крупнее 1500 на руки админу тоже не записать", () => {
+    expect(() => buildSplitParts([{ gamepassId: "111", amount: 2000 }, { gamepassId: "222", amount: 1000 }], 3000))
+      .toThrow(/2000 R\$ — больше 1500 R\$ на руки/);
+    expect(() => assertSplitCoversOrder([{ amount: 1500 }, { amount: 1500 }], 3000)).not.toThrow();
+  });
+
+  it("один пасс на заказ больше 1500 админу не поставить — подсказываем набор", () => {
+    expect(singlePassRefusal(1500)).toBeNull();
+    const refusal = singlePassRefusal(2000);
+    expect(refusal).toContain("за 2143 R$ и за 715 R$");
+    expect(refusal).toContain("🧩 Разбить выкуп");
   });
 
   it("части покупаются по порядку, заказ закрывается только целиком", () => {

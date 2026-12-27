@@ -17,6 +17,7 @@ import { heldCustomerFor } from "./order-hold";
 import { sendAdminNotice } from "./admin-notice";
 import { goButton, noticeMarkup, stopButton } from "./notice-buttons";
 import { formatAdminNotice, mskTime, orderRef, orderStatusWord } from "./notify-format";
+import { expectedGamepassPrice, isPassPrice } from "./gamepass-plan";
 import { getGamepassDetails } from "./roblox";
 import { vkDialogLink } from "./vk-links";
 import { adminIds, adminTargets, adminTargetsForNotice, replyToRootFor, type AdminTopic } from "./admin-route";
@@ -851,18 +852,28 @@ async function broadcastPhotoCard(
  */
 /**
  * Строка «что за пасс» для карточки оплаты: фактическая цена против ожидаемой
- * и повтор уже выкупленного пасса. Никогда не бросает — карточка важнее строки.
+ * и повтор уже выкупленного пасса. Набор сверяется по частям: цена каждого
+ * пасса — с номиналом ЕГО части, а не всего заказа. Никогда не бросает —
+ * карточка важнее строки.
  */
-async function paymentCardPassLine(orderId: string): Promise<{ text: string; alarm: boolean } | null> {
+export async function paymentCardPassLine(orderId: string): Promise<{ text: string; alarm: boolean } | null> {
   const order = await db.wbOrder.findUnique({
     where: { id: orderId },
-    select: { amount: true, gamepassId: true, robloxUsername: true },
+    select: {
+      amount: true, gamepassId: true, robloxUsername: true,
+      splitGamepasses: { select: { gamepassId: true, amount: true }, orderBy: { position: "asc" } },
+    },
   });
   if (!order?.gamepassId) return null;
-  const expected = Math.ceil(order.amount / 0.7);
+  const set = (order.splitGamepasses?.length ?? 0) > 1;
+  const amounts = new Map<string, number>(
+    set
+      ? order.splitGamepasses.map((part: { gamepassId: string; amount: number }) => [String(part.gamepassId), part.amount] as const)
+      : [[String(order.gamepassId), order.amount]],
+  );
 
   const reused = await db.wbOrder.findFirst({
-    where: { gamepassId: String(order.gamepassId), status: "COMPLETED", isTest: false, id: { not: orderId } },
+    where: { gamepassId: { in: [...amounts.keys()] }, status: "COMPLETED", isTest: false, id: { not: orderId } },
     select: { wbCode: true },
   }).catch(() => null);
   // С 21.10 повтор закрытого — справка: выкуп с разных аккаунтов, `AlreadyOwned`
@@ -871,20 +882,30 @@ async function paymentCardPassLine(orderId: string): Promise<{ text: string; ala
     ? `\n♻️ Пасс уже покупали в ${reused.wbCode} — выкупать с ДРУГОГО аккаунта`
     : "";
 
-  const pass = await getGamepassDetails(String(order.gamepassId)).catch(() => null);
-  if (!pass || pass.validationSkipped) {
-    return { text: `🎫 Пасс <code>${order.gamepassId}</code> · ожидаем ${expected} R$ (Roblox не ответил)${reusedNote}`, alarm: false };
+  const lines: string[] = [];
+  const matched: number[] = [];
+  let alarm = false;
+  for (const [passId, amount] of amounts) {
+    const expected = expectedGamepassPrice(amount);
+    const pass = await getGamepassDetails(passId).catch(() => null);
+    if (!pass || pass.validationSkipped) {
+      lines.push(`🎫 Пасс <code>${passId}</code> · ожидаем ${expected} R$ (Roblox не ответил)`);
+    } else if (!pass.isActive) {
+      alarm = true;
+      lines.push(`⛔ Пасс <code>${passId}</code> снят с продажи`);
+    } else if (isPassPrice(pass.price, amount)) {
+      matched.push(pass.price);
+    } else {
+      alarm = true;
+      lines.push(`⚠️ Пасс <b>${pass.price} R$</b>, а для ${amount} R$ нужен <b>${expected} R$</b>`);
+    }
   }
-  if (!pass.isActive) {
-    return { text: `⛔ Пасс <code>${order.gamepassId}</code> снят с продажи${reusedNote}`, alarm: true };
+  if (matched.length) {
+    lines.unshift(set
+      ? `🎫 Пассы набора <b>${matched.join(" + ")} R$</b> — ${matched.length === amounts.size ? "сходятся с заказом" : "эти сходятся"}`
+      : `🎫 Пасс <b>${matched[0]} R$</b> — сходится с заказом`);
   }
-  const ok = Math.abs(pass.price - expected) <= 2;
-  return {
-    text: (ok
-      ? `🎫 Пасс <b>${pass.price} R$</b> — сходится с заказом`
-      : `⚠️ Пасс <b>${pass.price} R$</b>, а для ${order.amount} R$ нужен <b>${expected} R$</b>`) + reusedNote,
-    alarm: !ok,
-  };
+  return { text: lines.join("\n") + reusedNote, alarm };
 }
 
 export async function sendAdminPaymentCard(payload: PaymentScreenshotCardPayload): Promise<void> {

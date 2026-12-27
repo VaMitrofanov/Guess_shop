@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { NOT_HELD_SQL } from "@/lib/order-hold";
 import { holdKindWhere, isHoldKind, type HoldKind } from "@/lib/hold-kinds";
+import { expectedGamepassPrice as grossOf } from "@/lib/gamepass-plan";
 import { BUYOUT_ERROR_REGIONAL_PRICE, BUYOUT_ERROR_ROBLOX_PLUS_FLOW } from "@/lib/purchase-guard";
 import { BUYOUT_LANE_SQL, BUYOUT_QUEUE_SQL, NEW_CUTOFF_HOURS, SILENT_REMINDERS, type FilterTab } from "@/lib/order-queue";
 
@@ -199,11 +200,6 @@ const ERROR_REASONS: { id: string; label: string; sql: string }[] = [
 
 function num(value: unknown): number {
   return Number(value ?? 0);
-}
-
-/** Грязные робуксы: Roblox забирает 30 % с цены пасса. */
-function grossOf(clean: number): number {
-  return Math.ceil(clean / 0.7);
 }
 
 export async function loadOrderSlices(): Promise<OrderSlicesPayload> {

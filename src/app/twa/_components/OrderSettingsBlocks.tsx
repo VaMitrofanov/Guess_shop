@@ -22,6 +22,7 @@ import { toast } from "./Toast";
 import { canOrderAction, ORDER_PLACES, orderPlaceOf, placeRequests, type OrderPlace } from "@/lib/order-actions";
 import { gamepassToolsFor, type GamepassToolId, type GamepassToolOrder } from "@/lib/gamepass-tools";
 import { parseGamepassRef } from "@/lib/gamepass-id";
+import { expectedGamepassPrice } from "@/lib/gamepass-plan";
 
 interface SettingsOrder extends GamepassToolOrder {
   id: string;
@@ -139,7 +140,7 @@ export function OrderComposition({ order, token, activeTool, onTool, onChanged }
         disabled={!amountEditable} onClick={() => amountEditable && startEdit("amount")}>
         <span style={{ flex: 1, display: "flex", flexDirection: "column", gap: 2 }}>
           <span style={{ fontSize: 15, fontWeight: 600 }}>Номинал</span>
-          <span style={{ fontSize: 14, color: C.textTertiary }}>{Math.ceil(order.amount / 0.7).toLocaleString("ru-RU")} грязными</span>
+          <span style={{ fontSize: 14, color: C.textTertiary }}>{expectedGamepassPrice(order.amount).toLocaleString("ru-RU")} грязными</span>
         </span>
         <span style={{ fontSize: 15 }}>{order.amount.toLocaleString("ru-RU")} R$</span>
         {amountEditable && <span aria-hidden="true" style={{ color: C.textTertiary, fontSize: 18 }}>›</span>}

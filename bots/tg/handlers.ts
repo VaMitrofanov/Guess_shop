@@ -114,7 +114,7 @@ import { managerActiveTg } from "./manager-on-line";
 import { fetchSupportImage, isConversationalText, SCREENSHOT_OWN_FLOW_RE } from "../shared/support-ai";
 import { KEY_WAIT_MAX_MISSES, STEP_SCREENSHOT_TEXT, keyStepForAi, keyWaitOffersStoredRetry, keyWaitRepromptText, textStepForAi, type TextStep } from "../shared/key-wait";
 import { reviewPitchDue, robuxGotCardText, WB_REVIEW_BUTTON } from "../shared/robux-got-card";
-import { GP_HIDDEN_ITEM, STAGE_KEYS, faqContextLines, faqStage, gpPassPrice, personalFaqAnswer, priceLabelSuffix, stageNextLine, type FaqStage } from "../shared/smart-faq";
+import { GP_HIDDEN_ITEM, STAGE_KEYS, faqContextLines, faqStage, personalFaqAnswer, priceLabelSuffix, stageNextLine, type FaqStage } from "../shared/smart-faq";
 import {
   buildRobuxEtaReply, buildRobuxEtaShort, isRepeatEtaQuestion, NO_ROBUX_BUTTON,
   loadRobuxEtaOrders, ROBLOX_TRANSACTIONS_URL, type RobuxEtaDb,
@@ -127,8 +127,12 @@ import {
 } from "../shared/robux-eta";
 import { recordCompletedNotice } from "../shared/notice-delivery";
 import { requoteForPass } from "../shared/direct-requote";
-import { priceMismatchText } from "../shared/direct-gamepass-copy";
-import { expectedGamepassPrice } from "../shared/gamepass-plan";
+import { bonusPassLine, priceMismatchText } from "../shared/direct-gamepass-copy";
+import {
+  boldMark as bold, expectedGamepassPrice, needPhrase, needText, neededPassesText, needsSplit,
+  passPriceChoice, passPriceLine, passPricesFor, passShortText, passesToCreate,
+} from "../shared/gamepass-plan";
+import { missingPassPrices } from "../shared/quest-steps";
 import {
   acceptDirectSelection,
   directKeyTargets,
@@ -146,6 +150,7 @@ import { passFitsAmount } from "../shared/direct-requote";
 import { loadRobloxApiKeyForUser, rememberRobloxApiKey, type RobloxApiKeyClient } from "../shared/roblox-api-key-store";
 import { formatOrderAge, pendingStage } from "../shared/order-age";
 import { confirmGpWatch, declineGpWatch } from "../shared/gp-watch-confirm";
+import { gpWatchReply } from "../shared/gp-watch-ping";
 import { twaLaunchUrl } from "../shared/twa-link";
 import { tgActor, assertOwnsIntent } from "../shared/ownership";
 import { applyBonusDeltaTx, revertOrderBenefits, BONUS_REASONS, directOrderBonusKey } from "../shared/order-benefits";
@@ -410,7 +415,7 @@ const FAQ_ITEMS: { key: string; label: string; answer: string; buttons?: { label
   // 🧭 15.11.2026: ответ строится под заказ (`personalFaqAnswer`).
   { key: GP_HIDDEN_ITEM.key, label: GP_HIDDEN_ITEM.label, answer: personalFaqAnswer(GP_HIDDEN_ITEM.key, null, "none", "html", "tg") ?? "" },
   { key: "how_gp",    label: "📖 Как создать геймпасс?",    answer: "Полная пошаговая инструкция — по кнопке 📖 ИНСТРУКЦИЯ в меню.\n\nВкратце: зайдите на create.roblox.com → выберите свою игру → Monetization → Passes → Create Pass → поставьте нужную цену → сохраните." },
-  { key: "price",     label: "💰 Какую цену ставить?",      answer: "Цена геймпасса = <b>номинал ÷ 0.7</b> (округлённо вверх).\n\nНапример: 500 R$ → <b>715 R$</b>, 1000 R$ → <b>1429 R$</b>.\n\nТочная цена написана в карточке заказа и в инструкции." },
+  { key: "price",     label: "💰 Какую цену ставить?",      answer: "Цена геймпасса = <b>номинал ÷ 0,7</b> (округлённо вверх).\n\nНапример: 500 R$ → <b>715 R$</b>, 1000 R$ → <b>1429 R$</b>.\n\nБольше 1500 R$ — несколькими геймпассами: 2000 R$ → <b>2143 R$</b> и <b>715 R$</b>.\n\nТочная цена написана в карточке заказа и в инструкции." },
   { key: "managed",   label: "⚠️ Managed pricing?",         answer: "<b>Managed pricing</b> (региональные цены) должен быть <b>ОТКЛЮЧЁН</b>.\n\nЕсли он включён — Roblox автоматически меняет цену геймпасса и мы <b>не сможем</b> его выкупить. Робуксы вы получите только когда всё будет сделано правильно.\n\nПроверьте: Passes → ваш пасс → ☰ → Sales → переключатель <b>Managed pricing = OFF</b>.\n\nПо умолчанию он отключён, но если случайно включил — отключите и нажмите <b>Save Changes</b>." },
 ];
 
@@ -886,14 +891,13 @@ export function registerStart(bot: Telegraf): void {
           }
           const awaitingOrder = awaitingOrders[0];
           if (awaitingOrder) {
-            const passPrice = Math.ceil(awaitingOrder.amount / 0.7);
             const isDirect = (awaitingOrder.wbCode as string).startsWith("DIR-");
             const startGuideUrl = isDirect
               ? `https://robloxbank.ru/guide?source=direct`
               : `https://robloxbank.ru/guide?source=wb&skip=1&code=${awaitingOrder.wbCode}`;
             pendingLink.set(ctx.from.id, { wbCode: awaitingOrder.wbCode, denomination: awaitingOrder.amount });
             // One-tap: gamepass already picked on the website → offer confirm.
-            if (await offerPreselectedGamepass(ctx, awaitingOrder.wbCode, passPrice, startGuideUrl)) return;
+            if (await offerPreselectedGamepass(ctx, awaitingOrder.wbCode, awaitingOrder.amount, startGuideUrl)) return;
             const startNick = startUser.robloxUsername;
             const startNickLine = startNick ? `\n🎮 Ник: <b>${escapeHtml(startNick)}</b>` : "";
             const startSearchBtns = startNick
@@ -1132,8 +1136,6 @@ export function registerStart(bot: Telegraf): void {
     clearFailCounts(ctx.from.id); // fresh session — reset progressive disclosure counters
     pendingRejectionReason.delete(ctx.from.id); // discard any in-flight admin rejection reason
 
-    const passPrice = Math.ceil(totalAmount / 0.7);
-
     // ── Provisional order: claim code + notify admins BEFORE any gates ───────────
     // Must happen first so we always capture user identity even if they skip
     // the subscription step or close Telegram immediately after landing.
@@ -1215,7 +1217,7 @@ export function registerStart(bot: Telegraf): void {
     // «Код активирован» — хроника, в беседы с 30.11.2026 не пишется (chronicleInChat).
     if (provisionalCreated && !foldedIntoDbsCard && provisionalOrder?.status === "AWAITING_GAMEPASS" && chronicleInChat()) {
         await sendAdminNotice(...codeActivatedNotice({
-          channel: "TG", code, amount: totalAmount, passPrice, buyer: userDisplay(ctx.from), source: provisionalOrder.orderSource,
+          channel: "TG", code, amount: totalAmount, buyer: userDisplay(ctx.from), source: provisionalOrder.orderSource,
         }));
     }
 
@@ -1240,7 +1242,7 @@ export function registerStart(bot: Telegraf): void {
 
     // One-tap: if the user already picked a gamepass on the website, offer the
     // confirm instead of the standard "напиши ник" welcome.
-    if (!isAdmin && await offerPreselectedGamepass(ctx, code, passPrice, guideUrl)) return;
+    if (!isAdmin && await offerPreselectedGamepass(ctx, code, totalAmount, guideUrl)) return;
 
     // Ник введён на странице кода (11.12.2026, ревью пути клиента): первое
     // сообщение — сразу разбор аккаунта и одна кнопка, без «введите ник».
@@ -1275,7 +1277,7 @@ export function registerStart(bot: Telegraf): void {
     if (!isAdmin) await pinOrderCodeTg(ctx, code, wbCode.denomination);
     const activatedText =
       `${greetLine}\n` +
-      `✅ Код <b>${code}</b> активирован · номинал <b>${wbCode.denomination} R$</b> → геймпасс <b>${passPrice} R$</b>${nickLine}\n\n` +
+      `✅ Код <b>${code}</b> активирован · номинал <b>${wbCode.denomination} R$</b> → ${passShortText(totalAmount, bold)}${nickLine}\n\n` +
       `📖 Откройте <b>инструкцию</b> по кнопке ниже — она проведёт вас по шагам. Заказ оформляется прямо там 👇` +
       multiOrderLine;
     // ✨ З7: 👍 — эффект на «код активирован» (не админам; тихие часы — без него).
@@ -1312,7 +1314,7 @@ async function handleDirectPackChosen(bot: Telegraf, ctx: any, amt: number): Pro
   const bonusExpired = dirUser?.bonusExpiresAt ? dirUser.bonusExpiresAt <= new Date() : false;
   const bonus = rawBonus > 0 && !bonusExpired && amt >= BONUS_MIN_PACK ? rawBonus : 0;
   const totalAmount = amt + bonus;
-  const passPrice = Math.ceil(totalAmount / 0.7);
+  const passPrice = expectedGamepassPrice(totalAmount);
   const baseRublePrice = directPrice(amt);
   const discount = dirUser?.rubleDiscount ?? 0;
   const rublePrice = discount > 0 ? Math.max(0, baseRublePrice - discount) : baseRublePrice;
@@ -1342,7 +1344,7 @@ async function handleDirectPackChosen(bot: Telegraf, ctx: any, amt: number): Pro
     `📦 Итого получите:  ${totalAmount} R$\n` +
     rateLine + discountLine +
     `💰 К оплате:       ${fmtRub(rublePrice)} (бонус бесплатный)\n\n` +
-    `📌 С бонусом цена геймпасса — <b>${passPrice} R$</b> (без бонуса — ${Math.ceil(amt / 0.7)} R$).`;
+    `📌 ${bonusPassLine(totalAmount, amt, bold)}`;
 
   const bonusKb = Markup.inlineKeyboard([
     [Markup.button.callback(`✅ С бонусом (+${bonus} R$)`, CB.confirmDirect)],
@@ -1421,7 +1423,8 @@ async function showSummary(ctx: any, flow: DirectFlowState, gpRobux: number, gpN
      честная цена заказа, и её надо назвать. Поэтому вместо одной кнопки —
      развилка, и «оформить не то» среди вариантов больше нет. */
   const expectedGp = flow.passPrice ?? expectedGamepassPrice(flow.totalAmount ?? 0);
-  const mismatch = !set && expectedGp > 0 && Math.abs(gpRobux - expectedGp) > 2;
+  // Больше 1500 на руки одним пассом не оформить, даже если цена «сходится» (27.12.2026).
+  const mismatch = !set && (needsSplit(flow.totalAmount ?? 0) || (expectedGp > 0 && Math.abs(gpRobux - expectedGp) > 2));
   const requote = mismatch
     ? requoteForPass({ passPrice: gpRobux, bonus: flow.bonus ?? 0, rubleDiscount: flow.rubleDiscount ?? 0 })
     : null;
@@ -2363,7 +2366,7 @@ async function buildStatusMessage(tgId: string, focusCode?: string): Promise<Sta
     note = "\n\n💳 <i>Пришлите скриншот оплаты сюда (фотографией, не файлом).</i>";
   } else if (order.status === "AWAITING_GAMEPASS") {
     // 💰 Цена пасса прямо в карточке (15.11.2026; в ВК была и раньше).
-    note = `\n💰 Цена геймпасса: <b>${gpPassPrice(order.amount)} R$</b>` + "\n\n⚠️ <i>Пройди инструкцию, создайте геймпасс — затем напишите свой ник в Roblox 🔎</i>" +
+    note = `\n💰 ${passPriceLine(order.amount, bold)}` + "\n\n⚠️ <i>Пройдите инструкцию, создайте геймпасс — затем напишите свой ник в Roblox 🔎</i>" +
       "\n💡 <i>Ник, ссылку на геймпасс или ключ можно прислать прямо сюда — одним сообщением.</i>";
   } else if (order.status === "PENDING") {
     note = `\n\n💬 <i>${stage!.note}</i>`;
@@ -3048,12 +3051,11 @@ export function registerText(bot: Telegraf): void {
 
             // If text is not a gamepass URL, remind user what to do next
             if (extractPassId(text) === null) {
-              const passPrice = Math.ceil(state.denomination / 0.7);
               const recoverGuideUrl = `https://robloxbank.ru/guide?source=wb&skip=1&code=${state.wbCode}`;
               // One-tap: gamepass already picked on the website → offer confirm.
-              if (await offerPreselectedGamepass(ctx, state.wbCode, passPrice, recoverGuideUrl)) return;
+              if (await offerPreselectedGamepass(ctx, state.wbCode, state.denomination, recoverGuideUrl)) return;
               // Пасс уже выбран на сайте — важнее любого ответа ИИ (выше); дальше вопрос посреди инструкции.
-              if (await aiTakes(`код ${state.wbCode} активирован, заказ ждёт геймпасс за ${passPrice} R$ — человек проходит инструкцию (создать пасс, прислать ник или ссылку)`)) return;
+              if (await aiTakes(`код ${state.wbCode} активирован, заказ ждёт ${neededPassesText(state.denomination)} — человек проходит инструкцию (создать пасс, прислать ник или ссылку)`)) return;
               const recoverNick = tgUser.robloxUsername;
               const recoverNickLine = recoverNick ? `\n🎮 Ник: <b>${escapeHtml(recoverNick)}</b>` : "";
               const recoverSearchBtns = recoverNick
@@ -3061,7 +3063,7 @@ export function registerText(bot: Telegraf): void {
                    [Markup.button.callback("🔎 Другой ник", CB.findGpStart)]]
                 : [[Markup.button.callback("🔎 Ввести ник Roblox", CB.findGpStart)]];
               await ctx.reply(
-                `Ваш код уже активирован! 📌 Цена геймпасса: <b>${passPrice} R$</b>${recoverNickLine}\n\n` +
+                `Ваш код уже активирован! 📌 ${passPriceLine(state.denomination, bold)}${recoverNickLine}\n\n` +
                 `📖 Откройте свою <b>персональную инструкцию</b> — заказ оформляется <b>там же</b>: создайте геймпасс и найдите его по нику Roblox 🔎\n` +
                 `👉 ${recoverGuideUrl}\n\n` +
                 `🔔 Здесь, в боте, придут <b>уведомления о заказе</b>.`,
@@ -3175,7 +3177,7 @@ export function registerText(bot: Telegraf): void {
         await handleRobloxNickInput(bot, ctx, text);
         return;
       }
-      if (await aiTakes(`заказ ${state.wbCode} на ${state.denomination} R$: бот ждёт ник Roblox или ссылку/номер геймпасса за ${Math.ceil(state.denomination / 0.7)} R$`)) return;
+      if (await aiTakes(`заказ ${state.wbCode} на ${state.denomination} R$: бот ждёт ник Roblox или ссылку/номер геймпасса; ${needPhrase(passPricesFor(state.denomination))}`)) return;
       const fc = getFailCounts(ctx.from.id);
       fc.formatError++;
       void recordBuyerDeadEnd(stepDb, { wbCode: state.wbCode, via: "tg-bot", reason: "link_format", sentLength: text.length, sent: text });
@@ -3292,10 +3294,10 @@ async function runGateNickSearch(bot: Telegraf, ctx: any, code: string, denomina
 async function offerPreselectedGamepass(
   ctx: TgFlowCtx,
   code: string,
-  passPrice: number,
+  amount: number,
   guideUrl: string,
 ): Promise<boolean> {
-  return offerPreselectedPass(db, { platform: "TG", show: (screen) => showFlow(ctx, screen) }, { code, passPrice, guideUrl });
+  return offerPreselectedPass(db, { platform: "TG", show: (screen) => showFlow(ctx, screen) }, { code, amount, guideUrl });
 }
 
 /**
@@ -3479,6 +3481,7 @@ function tgNickChannel(bot: Telegraf, ctx: TgFlowCtx): NickStepChannel {
     // После сбоя Roblox клиент, скорее всего, пришлёт ник ещё раз — шаг ника держим.
     keepSearching: () => undefined,
     leaveNickStep: () => { pendingRobloxNick.delete(tgIdNum); },
+    quest: () => questPlans.get(tgIdNum),
     showPlan: async (input, bubble) => {
       await showQuestPlan(ctx, { ...input, fromNick: input.fromNick ? { bot } : undefined }, bubble);
     },
@@ -3916,6 +3919,8 @@ async function processGamepassSubmission(
         await ctx.reply(screen.text, extra);
       };
     },
+    quest: () => questPlans.get(tgIdNum),
+    rememberPlan: (plan) => questPlans.set(tgIdNum, plan),
     searchOwner: async (owner) => {
       pendingRobloxNick.set(tgIdNum, state);
       await handleRobloxNickInput(bot, ctx, owner);
@@ -3976,7 +3981,7 @@ async function processGamepassSubmission(
  * Уведы о новых заказах — не отсюда, а из `order-card-live.ts`.
  */
 async function renderOrderCard(order: any) {
-  const passPrice = Math.ceil(order.amount / 0.7);
+  const passPrice = expectedGamepassPrice(order.amount);
   const statusLabels: any = {
     AWAITING_GAMEPASS: "⌛ Ожидаем геймпасс",
     PENDING: "⏳ В обработке",
@@ -4051,7 +4056,7 @@ async function renderOrderCard(order: any) {
     ? [
         `🧩 <b>РАЗБИВКА: ${splitRows.length} ${splitRows.length < 5 ? "части" : "частей"}</b> — каждую покупать с ОТДЕЛЬНОГО аккаунта`,
         ...splitRows.map((part: { gamepassId: string; amount: number }, index: number) =>
-          `   ${index + 1}. <code>${part.gamepassId}</code> · ${part.amount} R$ · пасс ${Math.ceil(part.amount / 0.7)} R$`),
+          `   ${index + 1}. <code>${part.gamepassId}</code> · ${part.amount} R$ · пасс ${expectedGamepassPrice(part.amount)} R$`),
       ]
     : [];
 
@@ -4068,7 +4073,9 @@ async function renderOrderCard(order: any) {
       : `заказ · ${String(statusLabels[order.status] || order.status).toLowerCase()}`,
     lines: [
       orderRef({ code: order.wbCode, denomination: order.amount }, [
-        splitRows.length > 1 ? `${splitRows.length} пасса на ${passPrice} R$ суммарно` : `геймпасс ${passPrice} R$`,
+        splitRows.length > 1 ? `${splitRows.length} пасса на ${passPrice} R$ суммарно`
+          // Пасса ещё нет — что нужно; заказ, принятый одним крупным пассом до 27.12.2026, — его цена.
+          : order.gamepassUrl ? `геймпасс ${passPrice} R$` : passShortText(order.amount),
       ]),
       order.heldAt ? `❄️ <b>ЗАМОРОЖЕН</b> — ${escapeHtml(order.heldReason ?? "причина не указана")} · выкуп только после разморозки` : null,
       viaKeyLine.trim() || null,
@@ -4365,7 +4372,6 @@ async function handleWbCodeTextEntry(bot: Telegraf, ctx: any, tgId: string, text
 
   // Bonus balance is NOT applied to WB-code orders — strictly for direct bot orders only.
   const totalAmount = wbCode.denomination;
-  const passPrice = Math.ceil(totalAmount / 0.7);
 
   pendingLink.set(ctx.from.id, { wbCode: wbCode.code, denomination: totalAmount });
   clearFailCounts(ctx.from.id);
@@ -4401,7 +4407,7 @@ async function handleWbCodeTextEntry(bot: Telegraf, ctx: any, tgId: string, text
   // «Код активирован» — хроника, в беседы с 30.11.2026 не пишется (chronicleInChat).
   if (provisionalCreated && chronicleInChat()) {
     await sendAdminNotice(...codeActivatedNotice({
-      channel: "TG", code: codeInput, amount: totalAmount, passPrice, buyer: userDisplay(ctx.from), source: await resolveWbOrderSource(db, wbCode.code),
+      channel: "TG", code: codeInput, amount: totalAmount, buyer: userDisplay(ctx.from), source: await resolveWbOrderSource(db, wbCode.code),
     }));
   }
 
@@ -4929,18 +4935,8 @@ export function registerCallbacks(bot: Telegraf): void {
       pendingDirectFlow.delete(ctx.from.id);
       linkFailCounts.delete(ctx.from.id);
       const res = await confirmGpWatch(orderId, tgActor(ctx.from.id));
-      const reply =
-        res.status === "ok"
-          ? `✅ Отлично! Геймпасс <b>${escapeHtml(res.passName)}</b> (${res.robux} R$) принят на ник <b>${escapeHtml(res.nick)}</b>.\n\nЗаказ в очереди на выкуп — как только выкупим, сразу напишу сюда 💛`
-          : res.status === "already"
-          ? "✅ Этот заказ уже в работе — ничего делать не нужно."
-          : res.status === "gone"
-          ? "⚠️ Геймпасс сейчас не находится по этому нику. Проверьте, что он выставлен на продажу за нужную цену, и пришлите ссылку сюда."
-          : res.status === "forbidden"
-          ? "⚠️ Этот заказ привязан к другому аккаунту — действие отклонено."
-          : "⚠️ Не получилось обработать. Пришлите ссылку на геймпасс сюда, помогу.";
       try { await ctx.editMessageReplyMarkup(undefined); } catch {}
-      await ctx.reply(reply, { parse_mode: "HTML" });
+      await ctx.reply(gpWatchReply(res), { parse_mode: "HTML" });
       return;
     }
     if (data.startsWith("gpw_no:")) {
@@ -4993,12 +4989,11 @@ export function registerCallbacks(bot: Telegraf): void {
       const state: LinkState = { wbCode: order.wbCode, denomination: order.amount };
       changeNickWindow.open(tgIdNum, order.wbCode);
       pendingRobloxNick.set(tgIdNum, state);
-      const passPrice = Math.ceil(order.amount / 0.7);
       await ctx.answerCbQuery().catch(() => {});
       await ctx.reply(
         `⚠️ <b>Внимание: меняем ник и геймпасс в заказе!</b>\n\n` +
         `Текущий геймпасс будет заменён на новый.\n` +
-        `Пришли <b>новый ник Roblox</b> — найду геймпассы за <b>${passPrice} R$</b> и переоформлю заказ.\n\n` +
+        `Пришлите <b>новый ник Roblox</b> — найду ${needsSplit(order.amount) ? `${neededPassesText(order.amount, bold)} —` : `геймпассы за <b>${expectedGamepassPrice(order.amount)} R$</b>`} и переоформлю заказ.\n\n` +
         `<i>Используйте это только если ошибся с ником при оформлении.</i>`,
         { parse_mode: "HTML" }
       );
@@ -5032,11 +5027,10 @@ export function registerCallbacks(bot: Telegraf): void {
       }
       // Ник со страницы кода — сразу разбор аккаунта (11.12.2026).
       if (await runGateNickSearch(bot, ctx, gateCode, gateDenom)) return;
-      const gatePassPrice = Math.ceil(gateDenom / 0.7);
       const gateNick = pendingOrder?.probableNick ?? pendingOrder?.robloxUsername ?? subUser?.robloxUsername ?? null;
       await ctx.reply(
         `✅ Код <code>${gateCode}</code> активирован 🎉\n\n` +
-        `📖 Вот ваша <b>персональная инструкция</b> — заказ оформляется <b>прямо там</b>: создадите геймпасс (цена ровно <b>${gatePassPrice} R$</b>) и найдёте его по <b>своему нику Roblox</b> 🔎 — на этот аккаунт и придут робуксы.\n\n` +
+        `📖 Вот ваша <b>персональная инструкция</b> — заказ оформляется <b>прямо там</b>: создадите ${passesToCreate(gateDenom, bold)} по <b>своему нику Roblox</b> 🔎 — на этот аккаунт и придут робуксы.\n\n` +
         `🔔 А здесь, в боте, придут <b>уведомления о заказе</b> — приняли → выкупаем → готово.`,
         {
           parse_mode: "HTML",
@@ -5183,7 +5177,7 @@ export function registerCallbacks(bot: Telegraf): void {
       pendingApiKey.delete(tgIdNum);
       await ctx.answerCbQuery().catch(() => {});
       // Обещание изменилось вместе с флоу: раньше бот искал пассы РОВНО за
-      // `ceil(номинал/0.7)`, теперь смотрит аккаунт целиком и складывает заказ
+      // цену всего номинала, теперь смотрит аккаунт целиком и складывает заказ
       // из того, что уже выставлено (то же самое делает инструкция на сайте).
       await ctx.reply(
         `🔎 Введите свой <b>ник в Roblox</b> (то, как вы заходите в игру).\n\n` +
@@ -5224,22 +5218,13 @@ export function registerCallbacks(bot: Telegraf): void {
       pendingRobloxNick.delete(tgIdNum);
       pendingApiKey.delete(tgIdNum);
       pendingLink.set(tgIdNum, linkState);
-      // На разбитом заказе цена НЕДОСТАЮЩЕГО пасса — не цена всего заказа.
-      // Спрашивать «ровно 2858 R$» у человека, которому нужен пасс на 715, —
-      // прямой путь к пассу не той цены и к отказу прайс-гарда.
-      const linkQuest = questPlans.get(tgIdNum);
-      const linkTargets = linkQuest && linkQuest.wbCode === working.order.wbCode
-        ? targetsToCreate(linkQuest.plan)
-        : [];
-      const linkPassPrice = linkTargets.length > 0
-        ? linkTargets[0].price
-        : Math.ceil(working.order.amount / 0.7);
       await ctx.answerCbQuery().catch(() => {});
       // 13.11.2026: номер (Pass ID) вместо адреса — с телефона так проще; скрин таблицы Passes.
       await ctx.replyWithPhoto(PASS_ID_IMAGE, { caption: PASS_ID_IMAGE_CAPTION })
         .catch((err) => console.warn("[TG] скрин Pass ID не ушёл:", err?.message ?? err));
       await ctx.reply(
-        passIdHelpText("html", linkPassPrice, working.order.robloxUsername),
+        // Цены НЕДОСТАЮЩИХ пассов, а не «цена всего заказа».
+        passIdHelpText("html", missingPassPrices(questPlans.get(tgIdNum), working.order), working.order.robloxUsername),
         {
           parse_mode: "HTML",
           link_preview_options: { is_disabled: true },
@@ -5506,7 +5491,7 @@ export function registerCallbacks(bot: Telegraf): void {
         // скрипт выкупал пасс, подорожавший после приёма ботом. Сверяем с номиналом
         // по эталону автовыкупа и зашиваем buyer-price, подтверждённую поверх
         // правильной base-price (для Roblox Plus она законно ниже номинала).
-        const expected = Math.ceil(order.amount / 0.7);
+        const expected = expectedGamepassPrice(order.amount);
         if (Math.abs(info.userBasePriceInRobux - expected) > 2) {
           lines.push(`\n⛔ <b>ЦЕНА-СТОП</b>`);
           lines.push(`Цена пасса <b>${info.userBasePriceInRobux} R$</b> ≠ ожидаемой <b>${expected} R$</b> (номинал ${order.amount}). Скрипт не выдан.`);
@@ -5593,7 +5578,7 @@ export function registerCallbacks(bot: Telegraf): void {
           return;
         }
 
-        const expected = Math.ceil(order.amount / 0.7);
+        const expected = expectedGamepassPrice(order.amount);
         if (Math.abs(info.userBasePriceInRobux - expected) > 2) {
           await ctx.reply(
             `⛔ Базовая цена геймпасса <b>${info.userBasePriceInRobux} R$</b>, ` +
@@ -5711,7 +5696,7 @@ export function registerCallbacks(bot: Telegraf): void {
         const currentRate = settings?.purchaseRate ?? null;
         const moneyOrder = await db.wbOrder.findUnique({ where: { id: orderId } });
         const money = moneyOrder
-          ? buildOrderProfitSnapshot(moneyOrder, settings ?? {}, Math.ceil(moneyOrder.amount / 0.7))
+          ? buildOrderProfitSnapshot(moneyOrder, settings ?? {}, expectedGamepassPrice(moneyOrder.amount))
           : null;
 
         // Atomic guard: only update if the order is still in an actionable state.
@@ -5941,7 +5926,7 @@ export function registerCallbacks(bot: Telegraf): void {
       // Strip bonus — recalculate
       flow.bonus = 0;
       flow.totalAmount = flow.amount!;
-      flow.passPrice = Math.ceil(flow.totalAmount / 0.7);
+      flow.passPrice = expectedGamepassPrice(flow.totalAmount);
       flow.rublePrice = directPrice(flow.amount!);
       if (flow.rubleDiscount && flow.rubleDiscount > 0) {
         flow.rublePrice = Math.max(0, flow.rublePrice - flow.rubleDiscount);
@@ -6814,14 +6799,13 @@ export function registerCallbacks(bot: Telegraf): void {
         });
         const payOkUser = await db.user.findUnique({ where: { id: payOkUserId } });
         if (payOkUser?.tgId) {
-          const passPrice = Math.ceil(payOkOrder.amount / 0.7);
           pendingLink.set(parseInt(payOkUser.tgId), { wbCode: payOkOrder.wbCode, denomination: payOkOrder.amount });
           try {
             await bot.telegram.sendMessage(
               payOkUser.tgId,
               `✅ <b>Оплата подтверждена!</b>\n\n` +
               `Теперь создайте геймпасс по инструкции:\n` +
-              `📌 Цена геймпасса: <b>${passPrice} R$</b>\n\n` +
+              `📌 ${passPriceLine(payOkOrder.amount, bold)}\n\n` +
               `Когда создадите — пришлите свой ник в Roblox, найду геймпасс сам 🔎\n` +
               `<i>Также можно прислать ссылку или Asset ID.</i>`,
               {
@@ -6836,12 +6820,11 @@ export function registerCallbacks(bot: Telegraf): void {
             );
           } catch { }
         } else if (payOkUser?.vkId) {
-          const passPrice = Math.ceil(payOkOrder.amount / 0.7);
           try {
             await vkSend(payOkUser.vkId,
               `✅ Оплата подтверждена!\n\n` +
               `Теперь создайте геймпасс по инструкции:\n` +
-              `📌 Цена геймпасса: ${passPrice} R$\n\n` +
+              `📌 ${passPriceLine(payOkOrder.amount)}\n\n` +
               `Когда создадите — пришлите свой ник в Roblox, найду геймпасс сам 🔎\nТакже можно прислать ссылку или Asset ID.\n\n` +
               `Инструкция: https://robloxbank.ru/guide?source=direct`
             );
@@ -6948,12 +6931,11 @@ export function registerCallbacks(bot: Telegraf): void {
       const denomination = existingOrder.amount;
 
       pendingLink.set(ctx.from.id, { wbCode: code, denomination });
-      const passPrice = Math.ceil(denomination / 0.7);
 
       await ctx.reply(
         `🔄 <b>Исправление ссылки</b>\n\n` +
         `💎 Номинал: <b>${denomination} R$</b>\n` +
-        `📌 Цена геймпасса: <b>${passPrice} R$</b>\n\n` +
+        `📌 ${passPriceLine(denomination, bold)}\n\n` +
         `Пришлите свой ник в Roblox — найду геймпасс сам 🔎\n` +
         `<i>Или отправьте ссылку / Asset ID.</i>`,
         {
@@ -7374,10 +7356,10 @@ async function notifyUserRejected(
     ? `Как исправить:\n` +
       `1. Нажмите на плейс → <b>Configure → Settings</b> → Audience → выберите <b>Public</b>\n` +
       `   Не помогло? <b>Configure → Questionnaire → Restart</b> → ответьте «No» на 10 вопросов\n` +
-      `2. Установите цену геймпасса: <b>${Math.ceil(amount / 0.7)} R$</b>\n` +
+      `2. ${needsSplit(amount) ? needText(passPricesFor(amount), bold) : `Установите цену геймпасса: <b>${expectedGamepassPrice(amount)} R$</b>`}\n` +
       `3. Нажмите кнопку ниже и пришлите новую ссылку:`
     : `Чаще всего причина в одном из двух:\n` +
-      `• Цена геймпасса неверная — нужно ${Math.ceil(amount / 0.7)} R$\n` +
+      `• Цена геймпасса неверная — нужно ${passPriceChoice(amount)}\n` +
       `• Геймпасс не выставлен на продажу\n\n` +
       `Исправьте и нажмите кнопку ниже, чтобы отправить ссылку заново:`;
 
@@ -7483,13 +7465,12 @@ export function registerChatMember(bot: Telegraf): void {
       const state = pendingLink.get(userId);
       const denomination = state?.denomination ?? pendingOrder.amount;
       const code = state?.wbCode ?? pendingOrder.wbCode;
-      const passPrice = Math.ceil(denomination / 0.7);
 
       await bot.telegram.sendMessage(
         userId,
         `✅ <b>Добро пожаловать в канал!</b>\n\n` +
         `Ваш код <code>${code}</code> активирован 🎉\n\n` +
-        `📖 Вот ваша <b>персональная инструкция</b> — заказ оформляется <b>прямо там</b>: создадите геймпасс (цена ровно <b>${passPrice} R$</b>) и найдёте его по <b>своему нику Roblox</b> 🔎 — на этот аккаунт и придут робуксы.\n\n` +
+        `📖 Вот ваша <b>персональная инструкция</b> — заказ оформляется <b>прямо там</b>: создадите ${passesToCreate(denomination, bold)} по <b>своему нику Roblox</b> 🔎 — на этот аккаунт и придут робуксы.\n\n` +
         `🔔 А здесь, в боте, вы будете получать <b>уведомления о заказе</b> — приняли → выкупаем → готово.`,
         {
           parse_mode: "HTML",

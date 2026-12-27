@@ -9,7 +9,7 @@
 
 import { gateCheckSummary } from "./gamepass-quest";
 import { gamepassAutocreateEnabled } from "./gamepass-autocreate-flag";
-import { planFromOwned, type OwnedPass } from "./gamepass-plan";
+import { expectedGamepassPrice, planFromOwned, type OwnedPass } from "./gamepass-plan";
 import { searchGamepassesByNick } from "./gamepass-search";
 
 /** Зачем подписка — одной строкой, везде одинаково. */
@@ -51,7 +51,7 @@ export function subGateOrderText(opts: {
  */
 export async function gateCheckLines(nick: string, denomination: number): Promise<string[]> {
   try {
-    const outcome = await searchGamepassesByNick(nick, Math.ceil(denomination / 0.7));
+    const outcome = await searchGamepassesByNick(nick, expectedGamepassPrice(denomination));
     if (outcome.status === "user_not_found") {
       return [`🤷 Аккаунта <b>${nick}</b> на Roblox нет — после подписки поправим ник.`];
     }

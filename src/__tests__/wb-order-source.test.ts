@@ -60,7 +60,7 @@ describe("DBS visibility in admin cards", () => {
     expect(orderZone("WB")).toBe("WB");
     expect(orderZone(null)).toBe("WB");
     const activated = (source: string | null) =>
-      codeActivatedNotice({ channel: "TG", code: "ZM4XAW3", amount: 500, passPrice: 715, buyer: "Аня", source })[0].zone;
+      codeActivatedNotice({ channel: "TG", code: "ZM4XAW3", amount: 500, buyer: "Аня", source })[0].zone;
     expect(activated("WB_DBS")).toBe("DBS");
     expect(activated("WB")).toBe("WB");
   });

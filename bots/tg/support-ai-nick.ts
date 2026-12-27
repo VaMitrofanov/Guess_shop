@@ -39,8 +39,8 @@ export async function notifyNickChanged(r: Extract<NickChangeResult, { kind: "ch
     lines: [
       orderRef({ code: wbCode }, [escapeHtml(who)]),
       `✏️ <code>${escapeHtml(r.from ?? "—")}</code> → <code>${escapeHtml(r.to)}</code>`,
-      r.detached && `${passRef(r.detached)} — пасс прежнего ника, снят${r.attachedPassId ? "" : " — заказ снова ждёт пасс"}`,
-      r.attachedPassId && `${passRef(r.attachedPassId)} — пасс нового ника, поставлен: заказ в очереди`,
+      r.detached && `${passRef(r.detached)} — пасс прежнего ника, снят${r.attachedPassIds.length ? "" : " — заказ снова ждёт пасс"}`,
+      r.attachedPassIds.length > 0 && `${r.attachedPassIds.map(passRef).join(" + ")} — ${r.attachedPassIds.length > 1 ? "пассы нового ника, поставлены" : "пасс нового ника, поставлен"}: заказ в очереди`,
       why && `<blockquote>${escapeHtml(why.slice(0, 300))}</blockquote>`,
     ],
   }, { code: wbCode, topic: "action", loud: false });
@@ -60,7 +60,7 @@ export function registerNickProposals(bot: Telegraf): void {
     if (act === "ok") {
       const r = await changeOrderNick(db, { wbCode: p.wbCode, nick: p.to, actor: `админ ${who}` }).catch(() => null);
       line = !r ? "⚠️ Не получилось — Roblox или база не ответили"
-        : r.kind === "changed" ? `✅ Ник сменён на ${r.to}${r.detached ? " · пасс старого ника снят" : ""}${r.attachedPassId ? " · пасс нового ника поставлен" : ""}`
+        : r.kind === "changed" ? `✅ Ник сменён на ${r.to}${r.detached ? " · пасс старого ника снят" : ""}${r.attachedPassIds.length ? " · пасс нового ника поставлен" : ""}`
         : r.kind === "same" ? `Ник уже ${r.nick}`
         : r.kind === "locked" ? `⚠️ Заказ ${r.status} — ник не менял`
         : r.kind === "not_found" ? `⚠️ Ника ${r.nick} нет в Roblox`

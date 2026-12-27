@@ -12,7 +12,7 @@ import {
 } from "@/lib/twa-direct";
 import { BONUS_REASONS, applyBonusDeltaTx, directOrderBonusKey } from "@/lib/bonus-ledger";
 import { parseGamepassId } from "@/lib/roblox-buyout";
-import { intentPartsRows } from "../../../../../bots/shared/gamepass-acceptance";
+import { intentPartsRows, normalizeParts } from "../../../../../bots/shared/gamepass-acceptance";
 
 /**
  * Заявки прямых заказов (DirectIntent, «⏳ Ожидаем реквизиты») в TWA.
@@ -113,6 +113,12 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Текст реквизитов обязателен" }, { status: 400 });
   if (action === "send-qr" && !(await getSbpQrBuffer()))
     return NextResponse.json({ error: "QR не настроен (GlobalSettings.sbpQrBase64)" }, { status: 400 });
+
+  // Заявка живёт сутки: пасс на всю сумму больше 1500 на руки мог остаться в ней
+  // от правила до 27.12.2026. Заказ по ней не заводим — клиент оформит заново.
+  const shape = normalizeParts(String(intent.gamepassId ?? parseGamepassId(intent.gamepassUrl ?? "") ?? ""), Array.isArray(intent.parts) ? intent.parts as never : null, intent.totalAmount);
+  if (!shape.ok && shape.code === "NEEDS_SPLIT")
+    return NextResponse.json({ error: `${shape.message} Отклоните заявку — клиент оформит её заново.` }, { status: 409 });
 
   // Транзакция = TG sqi:/spi:. Заказ сразу PAYMENT_PENDING: реквизиты/QR
   // уходят этим же запросом, промежуточный AWAITING_PAYMENT (TG ждёт ввода

@@ -15,11 +15,8 @@
    TG, VK и серверный гейт приёма заказа.
    ───────────────────────────────────────────────────────────────────────── */
 
-import { expectedGamepassPrice } from "./gamepass-plan";
+import { expectedGamepassPrice, isPassPrice, needsSplit, netFromPrice } from "./gamepass-plan";
 import { CUSTOM_MAX, CUSTOM_MIN, directPrice } from "./retail-pricing";
-
-/** Допуск цены — тот же, что у прайс-гарда выкупа (`PRICE_TOL`). */
-const PASS_PRICE_TOL = 2;
 
 /**
  * Сколько чистых R$ донесёт до покупателя пасс за такую цену.
@@ -27,13 +24,13 @@ const PASS_PRICE_TOL = 2;
  */
 export function robuxFromPassPrice(passPrice: number): number {
   if (!Number.isFinite(passPrice) || passPrice <= 0) return 0;
-  return Math.floor((passPrice * 7) / 10);
+  return netFromPrice(passPrice);
 }
 
-/** Пасс годится под этот объём заказа? */
+/** Закроет ли ОДИН пасс весь заказ? Больше 1500 на руки — никогда: такой заказ собирается набором. */
 export function passFitsAmount(passPrice: number, totalAmount: number): boolean {
   if (!Number.isFinite(passPrice) || !Number.isFinite(totalAmount) || totalAmount <= 0) return false;
-  return Math.abs(passPrice - expectedGamepassPrice(totalAmount)) <= PASS_PRICE_TOL;
+  return !needsSplit(totalAmount) && isPassPrice(passPrice, totalAmount);
 }
 
 export interface DirectRequote {
@@ -51,9 +48,10 @@ export interface DirectRequote {
  * Пересчитать заказ под уже существующий пасс.
  *
  * `null` означает «пересчёт невозможен» и требует другого ответа: пасс дешевле
- * минимального заказа (или бонус больше, чем несёт пасс), дороже потолка, либо
- * цена такая, что обратный расчёт не сходится сам с собой (кривые номиналы
- * вроде 3 R$ — там `floor`/`ceil` расходятся сильнее допуска).
+ * минимального заказа (или бонус больше, чем несёт пасс), крупнее 1500 на руки
+ * (такой одним выкупом не берём, 27.12.2026), либо цена такая, что обратный
+ * расчёт не сходится сам с собой (кривые номиналы вроде 3 R$ — там
+ * `floor`/`ceil` расходятся сильнее допуска).
  */
 export function requoteForPass(opts: {
   passPrice: number;

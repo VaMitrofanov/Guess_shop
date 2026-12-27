@@ -6,7 +6,7 @@ import { loadReviewProofs, reviewProofAiLine, type ReviewProof } from "./review-
 import { CODE_VIAS, codeOrderContextLine } from "./order-contacts";
 import { NOT_FOREIGN_REVIEW } from "./buyout-gate";
 import { gamepassDiagnosis, orderProblemRu } from "./support-ai-facts";
-import { passPriceFor } from "./wb-question-templates";
+import { expectedGamepassPrice } from "./gamepass-plan";
 import { loadBuyerSnapshot, snapshotForAi } from "./buyer-snapshot";
 import { ACTIVE_ORDER_STATUSES, PROBLEM_ORDER_STATUSES, inGroup } from "./order-status";
 
@@ -161,7 +161,8 @@ export async function loadSupportCustomer(
   const next = parts.find(p => !p.purchasedAt);
   if (live && parts.length) facts.push(`${live.wbCode}: ${splitFact(parts)}`);
   if (live && (!parts.length || next)) {
-    const expected = passPriceFor(next?.amount ?? live.amount);
+    // Пасс уже в заказе: его цену и сверяем — у старых заказов это бывает один пасс больше 1500.
+    const expected = expectedGamepassPrice(next?.amount ?? live.amount);
     const line = await gamepassDiagnosis(next?.gamepassId ?? live.gamepassId ?? live.gamepassUrl, expected).catch(() => null);
     if (line) facts.push(`${line} (заказ ${live.wbCode})`);
   }

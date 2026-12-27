@@ -29,11 +29,19 @@ describe("пересчёт прямого заказа под цену пасс�
   });
 
   it("пересчёт сам себя проверяет: под названный объём нужен ровно этот пасс", () => {
-    for (const price of [286, 715, 1429, 2858, 4286]) {
+    for (const price of [286, 715, 1429, 2143]) {
       const q = requoteForPass({ passPrice: price });
       expect(q).not.toBeNull();
       expect(Math.abs(expectedGamepassPrice(q!.totalAmount) - price)).toBeLessThanOrEqual(2);
     }
+  });
+
+  it("пасс крупнее 1500 на руки — пересчёта нет: такой одним выкупом не берём", () => {
+    for (const price of [2858, 4286]) {
+      expect(robuxFromPassPrice(price)).toBeGreaterThan(1500);
+      expect(requoteForPass({ passPrice: price })).toBeNull();
+    }
+    expect(passFitsAmount(2858, 2000)).toBe(false);
   });
 
   it("ниже минимального заказа пересчёта нет — тогда только новый пасс", () => {

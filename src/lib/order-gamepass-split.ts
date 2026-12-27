@@ -2,8 +2,8 @@
  * Разбиение выкупа: один заказ закрывается несколькими геймпассами.
  *
  * Зачем это существует. Прайс-гард (`checkGamepassPrice`) сверяет цену пасса с
- * номиналом ЗАКАЗА: заказ на 3000 R$ ждёт пасс ровно за `ceil(3000/0.7)` = 4286.
- * Пока номинал один, заказ, под который покупатель выставил три пасса по 1000,
+ * номиналом ЗАКАЗА: заказ на 1000 R$ ждёт пасс ровно за 1429.
+ * Пока номинал один, заказ, под который покупатель выставил три пасса по 300 и 400,
  * выкупить нельзя вообще — каждый из них выглядит как «цена не та». Разбиение
  * даёт каждой части собственный номинал, и гард сверяется с ним.
  *
@@ -25,12 +25,21 @@
 import { expectedGamepassPrice, PRICE_TOL } from "./purchase-guard";
 
 /** Ниже этого номинала часть не имеет смысла: пасс дешевле 2 R$ не выставить. */
-import { MIN_SPLIT_PART_ROBUX, isAllowedPartAmount } from "../../bots/shared/gamepass-plan";
+import { MAX_PASS_NET, MIN_SPLIT_PART_ROBUX, isAllowedPartAmount, needsSplit, needsSplitMessage } from "../../bots/shared/gamepass-plan";
 
 /** Порог части — общий с разбором плана (ядро в `bots/shared/gamepass-plan.ts`). */
 export { MIN_SPLIT_PART_ROBUX } from "../../bots/shared/gamepass-plan";
 /** Больше частей — это уже не «удобнее выкупать», а рассыпанный заказ. */
 export const MAX_SPLIT_PARTS = 10;
+
+/**
+ * Можно ли поставить на заказ ОДИН пасс. Больше 1500 на руки — нет, и из админки
+ * тоже (владелец 27.12.2026: «2000 мы не принимаем, а дробим»): текст говорит,
+ * какие пассы нужны и где собрать набор. `null` — можно.
+ */
+export function singlePassRefusal(orderAmount: number): string | null {
+  return needsSplit(orderAmount) ? `${needsSplitMessage(orderAmount)} Соберите набор: «🧩 Разбить выкуп».` : null;
+}
 
 type SplitPartInput = {
   gamepassId: string;
@@ -40,7 +49,7 @@ type SplitPartInput = {
 export type SplitPart = SplitPartInput & {
   position: number;
   gamepassUrl: string;
-  /** Цена, которую обязан показывать этот пасс: `ceil(amount / 0.7)`. */
+  /** Цена, которую обязан показывать этот пасс: `expectedGamepassPrice(amount)`. */
   expectedPrice: number;
 };
 
@@ -91,6 +100,9 @@ export function buildSplitParts(input: unknown, orderAmount: number): SplitPart[
     if (!Number.isFinite(amount) || amount < MIN_SPLIT_PART_ROBUX) {
       throw new SplitError(`Часть ${index + 1}: номинал должен быть целым числом от ${MIN_SPLIT_PART_ROBUX} R$`);
     }
+    if (needsSplit(amount)) {
+      throw new SplitError(`Часть ${index + 1}: ${amount} R$ — больше ${MAX_PASS_NET} R$ на руки одним пассом не выкупаем`);
+    }
 
     // Один пасс может закрыть несколько частей — но с ОДНИМ номиналом: цена у
     // пасса одна, и часть с другим номиналом не прошла бы прайс-гард.
@@ -120,7 +132,7 @@ export function buildSplitParts(input: unknown, orderAmount: number): SplitPart[
  *
  * Без допуска намеренно: допуск здесь означал бы, что покупатель систематически
  * получает на несколько робуксов меньше или больше оплаченного. Округление уже
- * заложено в цену каждого пасса (`ceil(amount / 0.7)`), а номиналы — целые.
+ * заложено в цену каждого пасса (`expectedGamepassPrice`), а номиналы — целые.
  */
 export function assertSplitCoversOrder(
   parts: readonly { amount: number }[],
@@ -134,16 +146,6 @@ export function assertSplitCoversOrder(
       `(${diff > 0 ? "лишние" : "не хватает"} ${Math.abs(diff)} R$)`,
     );
   }
-}
-
-/** Равные части с остатком в первой — то, что нужно в большинстве случаев. */
-export function suggestEqualSplit(orderAmount: number, count: number): number[] {
-  if (!Number.isInteger(count) || count < 2 || count > MAX_SPLIT_PARTS) return [];
-  const base = Math.floor(orderAmount / count);
-  if (base < MIN_SPLIT_PART_ROBUX) return [];
-  const parts = Array<number>(count).fill(base);
-  parts[0] += orderAmount - base * count;
-  return parts;
 }
 
 /**

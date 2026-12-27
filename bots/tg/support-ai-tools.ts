@@ -23,7 +23,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { db } from "../shared/db";
 import { loadSupportCustomer } from "../shared/support-ai-context";
 import { gamepassDiagnosis, gamepassIdOf, orderProblemRu } from "../shared/support-ai-facts";
-import { passPriceFor } from "../shared/wb-question-templates";
+import { acceptablePrices, closingPasses, expectedGamepassPrice, needText, neededPassesText, passesText } from "../shared/gamepass-plan";
 import { codeClaimWindowLine } from "../shared/codes-claim-policy";
 import type { SupportChannel } from "../shared/pa-ai-support";
 import { exactCode } from "../shared/search-keys";
@@ -130,18 +130,24 @@ export async function runSupportTool(name: string, input: Record<string, unknown
       }
       case "check_gamepass": {
         const amount = Number(input.amount) || null;
-        const line = await gamepassDiagnosis(String(input.gamepass ?? ""), amount ? passPriceFor(amount) : null);
+        const line = await gamepassDiagnosis(String(input.gamepass ?? ""), amount ? acceptablePrices(amount) : null);
         return line ?? "Roblox сейчас не ответил — проверить пасс не удалось, попробуй позже или позови человека.";
       }
       case "search_passes_by_nick": {
-        const { searchGamepassesByNick } = await import("../shared/gamepass-search");
+        const { ownedFromSearch, searchGamepassesByNick } = await import("../shared/gamepass-search");
         const amount = Number(input.amount);
         if (!Number.isSafeInteger(amount) || amount <= 0) return "Уточни номинал заказа. Не подставляй цену наугад.";
-        const r = await searchGamepassesByNick(String(input.nick ?? "").trim(), passPriceFor(amount));
+        const r = await searchGamepassesByNick(String(input.nick ?? "").trim(), expectedGamepassPrice(amount));
+        const need = neededPassesText(amount);
         if (r.status === "user_not_found") return `Аккаунт Roblox «${r.nick}» не найден — проверь ник (точно как в профиле).`;
-        if (r.status === "no_gamepasses") return `У «${r.nick}» нет геймпассов в продаже${r.games?.visibility === "hidden" ? " (игры скрыты)" : ""}. Нужно создать пасс за ${r.expectedPrice} R$.`;
-        const list = r.all.slice(0, 8).map((g) => `${g.name ?? "пасс"} — ${g.robux} R$ (ID ${g.gamepassId})${g.isPriceMatch ? " ✓ подходит" : ""}`).join("\n");
-        return `Пассы «${r.nick}» (нужен за ${r.expectedPrice} R$):\n${list}`;
+        if (r.status === "no_gamepasses") return `У «${r.nick}» нет геймпассов в продаже${r.games?.visibility === "hidden" ? " (игры скрыты)" : ""}. Нужно создать ${need}.`;
+        const closing = closingPasses(amount, ownedFromSearch(r.all));
+        const fits = new Set((closing ?? []).map((p) => p.gamepassId));
+        const list = r.all.slice(0, 8).map((g) => `${g.name ?? "пасс"} — ${g.robux} R$ (ID ${g.gamepassId})${fits.has(String(g.gamepassId)) ? " ✓ подходит" : ""}`).join("\n");
+        const verdict = closing
+          ? `Заказ закрывается целиком: поставь через attach_gamepass ${closing.length > 1 ? "по очереди " : ""}ID ${closing.map((p) => p.gamepassId).join(", ")}.`
+          : `Заказу нужно: ${need}.`;
+        return `Пассы «${r.nick}»:\n${list}\n${verdict}`;
       }
       case "attach_gamepass": {
         if (ctx.exam) return "(экзамен: привязка не выполняется) Пасс был бы проверен и поставлен.";
@@ -156,9 +162,9 @@ export async function runSupportTool(name: string, input: Record<string, unknown
         console.log(`[support-ai:${ctx.channel}] attach_gamepass ${order.wbCode} ← ${id}: ${r.kind}`);
         switch (r.kind) {
           case "attached": return `✅ Пасс ${id} принят (${r.price} R$, владелец ${r.nick}). Заказ ушёл в очередь на выкуп, админам отправлена карточка. Скажи покупателю, что пасс принят и заказ в очереди (сроки не называй).`;
-          case "partial": return `Пасс принят частью набора (${r.price} R$). Осталось прислать пассы на: ${r.need.join(", ")} R$ (ещё ${r.remaining} R$).`;
+          case "partial": return `Пасс принят частью набора (${r.price} R$). Осталось ${r.remaining} R$ на руки — ещё ${passesText(r.need.map(expectedGamepassPrice))}.`;
           case "rejected": return r.toBuyer
-            ? `❌ Пасс не подходит: ${r.reason}. ${r.buyerText ?? `Нужен пасс за ${r.expectedPrice} R$, в продаже, без Managed/Regional pricing.`}`
+            ? `❌ Пасс не подходит: ${r.reason}. ${r.buyerText ?? `${needText(r.prices)} — в продаже, без Managed/Regional pricing.`}`
             : `❌ Пасс не поставлен: ${r.reason}. Это решает человек — эскалируй.`;
           default: return r.why === "roblox_down" ? "Roblox не ответил — попробуй позже." : r.why === "not_a_pass" ? "Roblox не знает такого пасса — проверь ссылку/ID." : r.why === "no_orders" ? "Заказ заморожен или уже не ждёт пасс — ничего не меняю, эскалируй." : "Не удалось однозначно — эскалируй.";
         }

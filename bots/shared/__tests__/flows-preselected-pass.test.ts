@@ -17,7 +17,7 @@ function channel() {
   return { shown, ch: { platform: "VK" as const, show: async (s: FlowScreen) => { shown.push(s); } } };
 }
 
-const INPUT = { code: "ABC1234", passPrice: 715, guideUrl: "https://robloxbank.ru/guide" };
+const INPUT = { code: "ABC1234", amount: 500, guideUrl: "https://robloxbank.ru/guide" };
 
 describe("пасс выбран на сайте", () => {
   it("пасса нет или id битый — показывать нечего", async () => {
@@ -46,6 +46,14 @@ describe("пасс выбран на сайте", () => {
       expect(ids[2].url).toBe(INPUT.guideUrl);
       expect(flowPlainText(shown[0].text)).toContain("Выкупаем его за 715 R$?");
     }
+  });
+
+  it("заказ больше 1500 — один пасс его не закроет: не обещаем выкупить, а проверяем набор", async () => {
+    const { ch, shown } = channel();
+    expect(await offerPreselectedPass(fakeDb("123456", null), ch, { ...INPUT, amount: 2000 })).toBe(true);
+    expect(flowPlainText(shown[0].text)).toContain("Собираем из него заказ на 2000 R$?");
+    expect(flowPlainText(shown[0].text)).not.toContain("2858");
+    expect(shown[0].rows?.[0][0].label).toBe("✅ Да, проверить");
   });
 
   it("упали — false, бот покажет обычное приветствие", async () => {

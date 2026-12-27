@@ -15,6 +15,7 @@ import {
   primaryActionFor, nextStepFor, sourceLabel,
 } from "@/lib/order-presentation";
 import { classifyGamepasses, type FitPass, type GamepassFitGroups, type PickerPass } from "@/lib/gamepass-fit";
+import { needsSplit, passPricesText } from "@/lib/gamepass-plan";
 import { AskBuyerBox, GamepassToolRows, KeyCreateBox } from "./gamepass-tools";
 import { buyerStepEventText, type BuyerStepKind } from "../../../../bots/shared/buyer-step";
 import { contactEventText } from "../../../../bots/shared/order-contacts";
@@ -704,7 +705,7 @@ export default function OrderDossier({
                         parts,
                       })}
                       nick={picker.nick}
-                      expected={grossOf(order.amount)}
+                      orderAmount={order.amount}
                       emptyNote={pickerNote}
                       busyId={attaching}
                       splittable={hasGamepassTool(order, "split")}
@@ -850,11 +851,11 @@ export default function OrderDossier({
    список пассов, а не в заказ.
    ───────────────────────────────────────────────────────────────────────── */
 function GamepassPicker({
-  groups, nick, expected, emptyNote, busyId, splittable, showRest, onToggleRest, onRefresh, onAttach, onSplitWith, onCopy,
+  groups, nick, orderAmount, emptyNote, busyId, splittable, showRest, onToggleRest, onRefresh, onAttach, onSplitWith, onCopy,
 }: {
   groups: GamepassFitGroups;
   nick: string;
-  expected: number;
+  orderAmount: number;
   emptyNote: string | null;
   busyId: string | null;
   splittable: boolean;
@@ -867,6 +868,8 @@ function GamepassPicker({
 }) {
   /** Показанных строк: пасс, который уже на заказе, живёт в карточке выше. */
   const listed = groups.order.length + groups.part.length + groups.rest.length;
+  /** Больше 1500 R$ на руки: одним пассом заказ не закрыть, сервер такой не поставит. */
+  const bySet = needsSplit(orderAmount);
 
   const row = (pass: FitPass, action: React.ReactNode) => (
     <div className={`${styles.gpRow} ${pass.kind === "order" || pass.kind === "part" ? "" : styles.gpRowOff}`} key={pass.gamepassId}>
@@ -899,7 +902,7 @@ function GamepassPicker({
 
       {groups.order.length > 0 && (
         <>
-          <div className={styles.gpGroup}>подходят под номинал заказа · {num(expected)} R$</div>
+          <div className={styles.gpGroup}>подходят под номинал заказа · {num(grossOf(orderAmount))} R$</div>
           {groups.order.map(pass => row(pass, (
             <button type="button" className={`${styles.btnSm} ${styles.btnGreenSm}`} disabled={busyId === pass.gamepassId} onClick={() => onAttach(pass)}>
               {busyId === pass.gamepassId ? "Ставим…" : "Поставить"}
@@ -911,7 +914,9 @@ function GamepassPicker({
       {groups.part.length > 0 && splittable && (
         <>
           <div className={styles.gpGroup}>
-            {groups.part.some(pass => pass.partAmount) ? "закрывают незакрытую часть" : "закрывают часть — если разбивать заказ"}
+            {groups.part.some(pass => pass.partAmount) ? "закрывают незакрытую часть"
+              : bySet ? `закрывают часть набора · ${passPricesText(orderAmount)}`
+                : "закрывают часть — если разбивать заказ"}
           </div>
           {groups.part.map(pass => row(pass, (
             <button type="button" className={styles.btnSm} onClick={() => onSplitWith(pass)}>
@@ -935,16 +940,18 @@ function GamepassPicker({
           </button>
           {showRest && (
             <>
-              {!splittable && groups.part.map(pass => row(pass, (
+              {!splittable && groups.part.map(pass => row(pass, bySet ? null : (
                 <button type="button" className={styles.btnSm} disabled={busyId === pass.gamepassId} onClick={() => onAttach(pass)}>Поставить…</button>
               )))}
-              {groups.rest.map(pass => row(pass, pass.busyWith ? null : (
+              {groups.rest.map(pass => row(pass, pass.busyWith || bySet ? null : (
                 <button type="button" className={styles.btnSm} disabled={busyId === pass.gamepassId} onClick={() => onAttach(pass)}>
                   {busyId === pass.gamepassId ? "Ставим…" : "Поставить…"}
                 </button>
               )))}
               <div className={styles.gpEmpty}>
-                «Поставить…» спросит подтверждение: цена не сходится с номиналом. Гард выкупа всё равно остановит покупку — заказ встанет уже на выкупе.
+                {bySet
+                  ? `Одним пассом заказ на ${num(orderAmount)} R$ не закрыть — нужен набор: ${passPricesText(orderAmount)}.`
+                  : "«Поставить…» спросит подтверждение: цена не сходится с номиналом. Гард выкупа всё равно остановит покупку — заказ встанет уже на выкупе."}
               </div>
             </>
           )}

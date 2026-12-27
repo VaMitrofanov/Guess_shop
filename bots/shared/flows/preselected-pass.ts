@@ -10,6 +10,7 @@
 
 import type { PrismaClient } from "@prisma/client";
 import { errText } from "../buyer-step";
+import { expectedGamepassPrice, needsSplit } from "../gamepass-plan";
 import { FLOW, urlButton, type FlowPlatform, type FlowScreen } from "./screen";
 import { exactCode } from "../search-keys";
 
@@ -18,9 +19,9 @@ export type PreselectedPassDb = Pick<PrismaClient, "wbCode" | "wbOrder">;
 export async function offerPreselectedPass(
   db: PreselectedPassDb,
   ch: { platform: FlowPlatform; show(screen: FlowScreen): Promise<void> },
-  input: { code: string; passPrice: number; guideUrl: string },
+  input: { code: string; amount: number; guideUrl: string },
 ): Promise<boolean> {
-  const { code, passPrice, guideUrl } = input;
+  const { code, amount, guideUrl } = input;
   try {
     if (!code) return false;
     const wbCode = await db.wbCode.findFirst({
@@ -50,13 +51,17 @@ export async function offerPreselectedPass(
       return true;
     }
 
-    // Иначе — выкупить выбранный одной кнопкой.
+    // Иначе — выкупить выбранный одной кнопкой. Больше 1500 на руки один пасс не
+    // закроет: тот же приём проверит его и доберёт набор.
+    const passPrice = needsSplit(amount) ? null : expectedGamepassPrice(amount);
     await ch.show({
       text:
         `🎯 Вы уже выбрали геймпасс на сайте!\n\n` +
-        `Выкупаем его за <b>${passPrice} R$</b>? Жмите «✅ Да» — проверю и оформлю заказ.`,
+        (passPrice === null
+          ? `Собираем из него заказ на <b>${amount} R$</b>? Жмите «✅ Да» — проверю и скажу, хватает ли.`
+          : `Выкупаем его за <b>${passPrice} R$</b>? Жмите «✅ Да» — проверю и оформлю заказ.`),
       rows: [
-        [{ id: FLOW.gpPick(gpId), label: `✅ Да, выкупаем (${passPrice} R$)`, tone: "positive" }],
+        [{ id: FLOW.gpPick(gpId), label: passPrice === null ? "✅ Да, проверить" : `✅ Да, выкупаем (${passPrice} R$)`, tone: "positive" }],
         [{ id: FLOW.findGp, label: "🔎 Выбрать другой геймпасс", tone: "primary" }],
         [urlButton("📖 Инструкция", guideUrl)],
       ],

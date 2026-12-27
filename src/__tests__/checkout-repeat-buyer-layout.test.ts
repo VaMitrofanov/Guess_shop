@@ -30,6 +30,7 @@ describe("repeat-buyer checkout", () => {
     expect(css).toContain(".quickCheckoutGrid");
     expect(css).toContain(".quickAccounts");
     expect(css).toContain("overflow-x:auto");
-    expect(css).toContain(".checkoutGrid,.quickCheckoutGrid,.confirmGrid{grid-template-columns:1fr}");
+    // Не просто `1fr`: такая колонка шире экрана, если её распирает содержимое (поле суммы на телефоне).
+    expect(css).toContain(".checkoutGrid,.quickCheckoutGrid,.confirmGrid{grid-template-columns:minmax(0,1fr)}");
   });
 });

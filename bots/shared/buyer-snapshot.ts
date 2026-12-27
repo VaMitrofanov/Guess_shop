@@ -27,6 +27,7 @@
    ───────────────────────────────────────────────────────────────────────── */
 
 import { escapeHtml } from "./notify";
+import { expectedGamepassPrice, needsSplit, passPricesFor } from "./gamepass-plan";
 import { GAMEPASS_WRITE, UNIVERSE_WRITE } from "./key-scopes";
 import { keyResultLabel } from "./order-key-view";
 import { keyOriginWords, storedKeyOrigin } from "./key-origin";
@@ -227,7 +228,6 @@ export function winningAttempt(outcomes: ReadonlyArray<Pick<SnapshotKeyOutcome, 
   return 1 + (previousWin < 0 ? before.length : previousWin);
 }
 
-const grossOf = (amount: number) => Math.ceil(amount / 0.7);
 /** Причина отказа ключа без пояснения в скобках — для строки и подписи. */
 const shortLabel = (result: string) => keyResultLabel(result).replace(/\s*\([^)]*\)\s*$/, "");
 // ru-RU отдаёт разряды неразрывным пробелом — в уведах и строках нужен обычный.
@@ -371,7 +371,7 @@ export function buildBuyerSnapshot(input: BuyerSnapshotInput): BuyerSnapshot {
     : passEvent ? PASS_VIA[passViaKey] ?? passEvent.via : null;
   const passViaShort = createdByUs ? PASS_VIA_SHORT[passViaKey] ?? "ключом" : passEvent ? PASS_VIA_SHORT[passViaKey] ?? null : null;
   const passValue = partsCount > 1
-    ? `${partsCount} пасса: ${input.parts.map((p) => fmt(grossOf(p.amount))).join(" + ")} R$`
+    ? `${partsCount} пасса: ${input.parts.map((p) => fmt(expectedGamepassPrice(p.amount))).join(" + ")} R$`
     : order.gamepassId
       ? `${order.gamepassId}${passPrice ? ` · ${fmt(passPrice)} R$` : ""} → ${fmt(order.amount)} R$`
       : null;
@@ -392,14 +392,14 @@ export function buildBuyerSnapshot(input: BuyerSnapshotInput): BuyerSnapshot {
     tone: !passValue ? "none" : passProblem ? "warn" : bought ? "ok" : createdByUs ? "ours" : "ok",
     step: "pass",
     brief: partsCount > 1
-      ? bits(`${partsCount} пасса: ${input.parts.map((p) => fmt(grossOf(p.amount))).join(" + ")} R$`, bought ? "выкуплены" : null)
+      ? bits(`${partsCount} пасса: ${input.parts.map((p) => fmt(expectedGamepassPrice(p.amount))).join(" + ")} R$`, bought ? "выкуплены" : null)
       : order.gamepassId
         ? bits(
-          `${fmt(passPrice ?? grossOf(order.amount))} R$`,
+          `${fmt(passPrice ?? expectedGamepassPrice(order.amount))} R$`,
           passViaShort,
           bought && order.completedAt ? `выкуплен ${mskStamp(order.completedAt)}` : problemWords ? { text: problemWords, warn: true } : null,
         )
-        : bits(`нужен ${fmt(grossOf(order.amount))} R$`),
+        : bits(`${needsSplit(order.amount) ? "нужны" : "нужен"} ${passPricesFor(order.amount).map(fmt).join(" + ")} R$`),
     inBrief: true,
   };
 
@@ -484,7 +484,7 @@ export function buildBuyerSnapshot(input: BuyerSnapshotInput): BuyerSnapshot {
     ? "пасса нет"
     : partsCount > 1
       ? `${partsCount} пасса${bought ? " выкуплены" : ""}`
-      : `пасс ${fmt(passPrice ?? grossOf(order.amount))}${bought ? " выкуплен" : passProblem ? ` — ${problemWords}` : createdByUs ? " наш" : ""}`;
+      : `пасс ${fmt(passPrice ?? expectedGamepassPrice(order.amount))}${bought ? " выкуплен" : passProblem ? ` — ${problemWords}` : createdByUs ? " наш" : ""}`;
   // «Игра наша» — только если её создали мы (`RobloxCreatedUniverse`); пасс, созданный
   // ключом в игре клиента, строка и так называет «пасс … наш».
   const gameWords = ourUniverse ? "игра наша" : createdByUs ? "" : ownGame ? "своя игра" : vis === "hidden" ? "игры скрыты" : vis === "none" ? "игр нет" : "";

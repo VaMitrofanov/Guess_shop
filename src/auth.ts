@@ -374,7 +374,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
               const amount = wbCodeRecord?.denomination ?? 0;
               if (chronicleInChat()) {
                 await sendAdminNotice(...codeActivatedNotice({
-                  channel: "VK", code: wbCode!, amount, passPrice: Math.ceil(amount / 0.7),
+                  channel: "VK", code: wbCode!, amount,
                   buyer: `${buyer} (сайт)`, source: provisionalOrder.orderSource,
                 }));
               }

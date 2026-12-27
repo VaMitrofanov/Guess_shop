@@ -32,12 +32,16 @@ export interface PassFacts {
   notFound: boolean;
 }
 
+/** Какая цена нужна: одна — или любая из набора (заказ больше 1500 R$). `null` — номинал неизвестен. */
+type ExpectedPrice = number | readonly number[] | null;
+
 /** Чистая часть: факты пасса → строка для модели. */
-export function describePass(id: string, expected: number | null, f: PassFacts): string {
+export function describePass(id: string, expected: ExpectedPrice, f: PassFacts): string {
   if (f.notFound) return `пасс ${id}: Roblox его не находит (удалён или неверный номер)`;
   const problems: string[] = [];
   if (f.forSale === false) problems.push("не в продаже — выключен «Item for sale»");
-  if (expected && f.price !== null && f.price !== expected) problems.push(`цена ${f.price} R$ вместо нужных ${expected} R$`);
+  const wanted = expected === null ? [] : typeof expected === "number" ? [expected] : expected;
+  if (wanted.length && f.price !== null && !wanted.includes(f.price)) problems.push(`цена ${f.price} R$ вместо нужных ${wanted.join(" или ")} R$`);
   if (f.managed) problems.push("включён Managed pricing — Roblox сам меняет цену");
   if (f.regional) problems.push("включены региональные цены (Regional pricing)");
   return problems.length
@@ -46,7 +50,7 @@ export function describePass(id: string, expected: number | null, f: PassFacts):
 }
 
 /** Живая проверка пасса. `null` — Roblox не ответил вовремя. */
-export async function gamepassDiagnosis(urlOrId: string | null | undefined, expected: number | null): Promise<string | null> {
+export async function gamepassDiagnosis(urlOrId: string | null | undefined, expected: ExpectedPrice): Promise<string | null> {
   const id = gamepassIdOf(urlOrId);
   if (!id) return null;
   // Динамически: модуль Roblox тяжёлый, а чистые функции файла нужны и тестам.

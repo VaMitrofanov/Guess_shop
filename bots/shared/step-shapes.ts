@@ -7,6 +7,7 @@
    проверки для шагов квеста (`quest-steps.ts`) и меню (`menu-steps.ts`).
    ───────────────────────────────────────────────────────────────────────── */
 
+import { MAX_SET_PARTS } from "./gamepass-plan";
 import type { GamesVisibility } from "./roblox-owned-games";
 
 export type Obj = Record<string, unknown>;
@@ -14,7 +15,7 @@ export type Obj = Record<string, unknown>;
 /** Сколько пассов аккаунта держим в шаге: больше — чужое или битое. */
 export const MAX_OWNED = 1_000;
 /** Сколько частей в плане (пассов на заказ). */
-export const MAX_PARTS = 20;
+export const MAX_PARTS = MAX_SET_PARTS;
 
 export const isObj = (raw: unknown): raw is Obj => Boolean(raw) && typeof raw === "object" && !Array.isArray(raw);
 export const isWbCode = (raw: unknown): raw is string => typeof raw === "string" && /^[A-Z0-9-]{4,32}$/i.test(raw);

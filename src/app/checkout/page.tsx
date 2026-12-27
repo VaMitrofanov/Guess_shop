@@ -34,12 +34,29 @@ import PaymentMethods from "@/components/payment-methods";
 import CorridorNotice from "@/components/corridor-notice";
 import { usePricing } from "@/hooks/usePricing";
 import {
-  gamepassPriceMatches,
+  passFitsOrder,
   rankSellableGamepasses,
   robuxForGamepassPrice,
 } from "@/lib/gamepass-search-view";
 import { parseGamepassRef } from "@/lib/gamepass-id";
-import { expectedGamepassPrice as grossPassPrice, MAX_AUTO_PARTS, MAX_PASS_NET, passPricesText, planFromOwned } from "@/lib/gamepass-plan";
+import {
+  MAX_PASS_NET,
+  MAX_SET_PARTS,
+  coveredRobux,
+  expectedGamepassPrice,
+  needPhrase,
+  needText,
+  needsSplit,
+  needsSplitMessage,
+  netFromPrice,
+  partAmountOf,
+  passCountText,
+  passPricesFor,
+  passPricesText,
+  planFromOwned,
+  pricesText,
+  targetsToCreate,
+} from "@/lib/gamepass-plan";
 import { CUSTOM_MIN as MIN_ROBUX, CUSTOM_MAX as MAX_ROBUX, isRetailAmount } from "@/lib/retail-pricing";
 import styles from "./checkout.module.css";
 
@@ -87,15 +104,6 @@ type KnownRobloxAccount = {
 type CustomerRobloxProfileLike = KnownRobloxAccount;
 
 const normalizeAmount = (value: string) => Math.min(MAX_ROBUX, Math.max(MIN_ROBUX, Number.parseInt(value, 10) || 1000));
-/**
- * Цены пассов под сумму: до 1500 — один пасс, больше — части не крупнее 1500
- * на руки («2 143 + 715 R$», решение владельца 14.12.2026). Готовый пасс на всю
- * сумму страница по-прежнему принимает — его подбирает `expectedPassPrice`.
- */
-const passPriceText = (amount: number) => passPricesText(amount);
-/** Сумма делится на несколько пассов — подписи во множественном числе. */
-const isSplitAmount = (amount: number) => amount > MAX_PASS_NET;
-
 /** Часть заказа на стороне страницы: пасс, его номинал и что показать человеку. */
 type CheckoutPlanPart = { gamepassId: string; amount: number; name?: string; price?: number };
 
@@ -109,7 +117,7 @@ function parsePartsParam(raw: string | null): CheckoutPlanPart[] | null {
     if (!/^\d{3,20}$/.test(id ?? "") || !Number.isSafeInteger(parsedAmount) || parsedAmount <= 0) return null;
     parts.push({ gamepassId: id, amount: parsedAmount });
   }
-  return parts.length >= 2 && parts.length <= MAX_AUTO_PARTS ? parts : null;
+  return parts.length >= 2 && parts.length <= MAX_SET_PARTS ? parts : null;
 }
 const formatCustomerRate = (rate: number) => rate.toLocaleString("ru-RU", {
   minimumFractionDigits: 2,
@@ -241,13 +249,14 @@ function CheckoutContent() {
     setQuote(null);
     setError("");
     setAmountNotice("");
-    const nextPassPrice = grossPassPrice(normalized + bonus);
-    const ranked = rankSellableGamepasses(gamepasses, nextPassPrice);
+    const nextTotal = normalized + bonus;
+    const ranked = rankSellableGamepasses(gamepasses, nextTotal);
+    const fits = (pass: RobloxPass) => passFitsOrder(Number(pass.price), nextTotal);
     const repeatBuyer = authenticated === true && knownAccounts.length > 0;
-    const nextSelected = selectedPass && gamepassPriceMatches(Number(selectedPass.price), nextPassPrice)
+    const nextSelected = selectedPass && fits(selectedPass)
       ? selectedPass
       : repeatBuyer
-        ? ranked.find((pass) => gamepassPriceMatches(Number(pass.price), nextPassPrice)) ?? null
+        ? ranked.find(fits) ?? null
         : null;
     setGamepasses(ranked);
     setSelectedPass(nextSelected);
@@ -264,34 +273,35 @@ function CheckoutContent() {
   };
 
   const price = getPrice(robux);
-  const expectedPassPrice = useMemo(() => grossPassPrice(orderTotal), [orderTotal]);
-  const selectedPriceMatches = !!selectedPass && gamepassPriceMatches(Number(selectedPass.price), expectedPassPrice);
+  const selectedPriceMatches = !!selectedPass && passFitsOrder(Number(selectedPass.price), orderTotal);
   /**
    * Набор из уже выставленных пассов — то же, что делает коридор ВБ.
    *
    * Пасса ровно на всю сумму может не быть, а два (1000 + 1000) — быть. Раньше
    * страница в такой ситуации говорила «подходящий геймпасс не найден» и
    * отправляла человека создавать ещё один; теперь она собирает заказ из того,
-   * что уже есть.
+   * что уже есть. Заказ больше 1500 R$ закрывается только так.
    */
-  const ownedPlanParts = useMemo<CheckoutPlanPart[] | null>(() => {
+  const ownedPlan = useMemo(() => {
     if (selectedPriceMatches) return null;
-    const owned = gamepasses.map((pass) => ({
+    return planFromOwned(orderTotal, gamepasses.map((pass) => ({
       gamepassId: String(pass.id),
       name: pass.name,
       price: Number(pass.price),
       isForSale: pass.isForSale,
-    }));
-    const plan = planFromOwned(orderTotal, owned);
-    return plan.kind === "ready" || plan.kind === "assembled"
-      ? plan.parts.map((part) => ({
+    })));
+  }, [gamepasses, orderTotal, selectedPriceMatches]);
+  const ownedPlanParts = useMemo<CheckoutPlanPart[] | null>(
+    () => (ownedPlan?.kind === "ready" || ownedPlan?.kind === "assembled"
+      ? ownedPlan.parts.map((part) => ({
           gamepassId: part.gamepassId,
           amount: part.amount,
           name: part.name,
           price: part.price,
         }))
-      : null;
-  }, [gamepasses, orderTotal, selectedPriceMatches]);
+      : null),
+    [ownedPlan],
+  );
   /**
    * Решение инструкции старше собственного подбора — но только для ТОГО ника,
    * под который инструкция его считала. Сменил ник (или вход переключил на
@@ -325,8 +335,22 @@ function CheckoutContent() {
   const effectivePass = selectedPriceMatches ? selectedPass : planSinglePass;
   /** Чем платим: одним пассом нужной цены или набором из нескольких. */
   const passReady = planIsSet || !!effectivePass;
+  /** Заказ больше 1500 R$ ещё не собран: что уже есть и чего не хватает. */
+  const setHint = (() => {
+    if (!needsSplit(orderTotal) || passReady || !ownedPlan) return null;
+    const missing = targetsToCreate(ownedPlan).map((item) => item.price);
+    const total = orderTotal.toLocaleString("ru-RU");
+    const covered = coveredRobux(ownedPlan);
+    return covered > 0
+      ? `Твои геймпассы закрывают ${covered.toLocaleString("ru-RU")} из ${total} R$. Ещё ${needPhrase(missing)}.`
+      : `На ${total} R$ ${needPhrase(missing)}.`;
+  })();
   /** «1500 + 500» — как заказ будет собран. */
   const planSummary = planParts ? planParts.map((part) => part.amount.toLocaleString("ru-RU")).join(" + ") : "";
+  /** Цены в итоге: набор собран — его цены (1 429 + 1 429), нет — те, что нужны под сумму. */
+  const orderPassPrices = planParts
+    ? planParts.map((part) => part.price ?? expectedGamepassPrice(part.amount))
+    : passPricesFor(orderTotal);
   /** Инструкция под ЭТОТ заказ: сумма с бонусом (под неё делаются пассы) и оплачиваемая часть. */
   const guideHref = (nick: string) => {
     const params = new URLSearchParams({ source: "site", flow: "order", amount: String(orderTotal) });
@@ -344,7 +368,7 @@ function CheckoutContent() {
     if (body.requestedRobux + body.bonusRobux !== orderTotal) {
       return "Бонус на счёте изменился — обнови страницу, чтобы пересчитать цену геймпасса.";
     }
-    if (!planIsSet && effectivePass && !gamepassPriceMatches(Number(effectivePass.price), body.gamepassPriceRobux)) {
+    if (!planIsSet && effectivePass && !passFitsOrder(Number(effectivePass.price), orderTotal)) {
       return `У геймпасса должна стоять цена ${body.gamepassPriceRobux.toLocaleString("ru-RU")} R$. Поставь её (и выключи Managed pricing), потом найди пасс снова.`;
     }
     return null;
@@ -378,12 +402,12 @@ function CheckoutContent() {
     nick: string,
     silent = false,
     autoSelectMatching = false,
-    /** Цена пасса, когда бонус только что пришёл и в замыкании ещё старая. */
-    passPriceOverride?: number,
+    /** Сумма с бонусом, когда бонус только что пришёл и в замыкании ещё старая. */
+    totalOverride?: number,
   ) => {
     const normalized = nick.trim();
     if (!normalized) return;
-    const expectedPassPrice = passPriceOverride ?? grossPassPrice(orderTotal);
+    const total = totalOverride ?? orderTotal;
     setSearching(true);
     setError("");
     setGamepasses([]);
@@ -402,7 +426,7 @@ function CheckoutContent() {
         const visibility = data.gamesVisibility === "ok" || data.gamesVisibility === "hidden" || data.gamesVisibility === "none"
           ? data.gamesVisibility as "ok" | "hidden" | "none"
           : null;
-        let ranked = rankSellableGamepasses<RobloxPass>(data.gamepasses ?? [], expectedPassPrice);
+        let ranked = rankSellableGamepasses<RobloxPass>(data.gamepasses ?? [], total);
         // The storefront passes the exact ID it just found. If Roblox's
         // universe listing flakes between pages, verify that pass directly
         // instead of immediately telling the customer that nothing exists.
@@ -414,17 +438,17 @@ function CheckoutContent() {
           const sameOwner = creator === (data.detectedUsername || normalized).toLowerCase()
             || (directPass?.creatorId && String(directPass.creatorId) === String(data.account?.id));
           if (directPass && sameOwner) {
-            ranked = rankSellableGamepasses([directPass], expectedPassPrice);
+            ranked = rankSellableGamepasses([directPass], total);
           }
         }
         setUsername(data.detectedUsername || normalized);
         setAccount(data.account ?? null);
         setGamepasses(ranked);
         const remembered = rememberedGamepassId ? ranked.find((pass) => String(pass.id) === rememberedGamepassId) : null;
-        const matching = ranked.filter((pass) => gamepassPriceMatches(Number(pass.price), expectedPassPrice));
+        const matching = ranked.filter((pass) => passFitsOrder(Number(pass.price), total));
         if (remembered) {
           setSelectedPass(remembered);
-          if (autoSelectMatching && gamepassPriceMatches(Number(remembered.price), expectedPassPrice)) setQuoteLoading(true);
+          if (autoSelectMatching && passFitsOrder(Number(remembered.price), total)) setQuoteLoading(true);
         } else if (matching.length === 1 || (autoSelectMatching && matching.length > 0)) {
           setSelectedPass(matching[0]);
           if (autoSelectMatching) setQuoteLoading(true);
@@ -465,7 +489,7 @@ function CheckoutContent() {
         setAccountEmailVerified(data?.emailVerified === true);
         const bonusNow = Math.max(0, Number(data?.bonusRobux) || 0);
         setAvailableBonus(bonusNow);
-        const initialPassPrice = grossPassPrice(initialAmount + (rememberedUseBonus && data?.authenticated === true ? bonusNow : 0));
+        const initialTotal = initialAmount + (rememberedUseBonus && data?.authenticated === true ? bonusNow : 0);
         if (data?.email) setReceiptEmail((current) => current || data.email);
         const accounts = Array.isArray(data?.robloxAccounts) ? data.robloxAccounts as KnownRobloxAccount[] : [];
         setKnownAccounts(accounts);
@@ -482,12 +506,12 @@ function CheckoutContent() {
           setSearchQuery(selected.username);
           setUsername(selected.username);
           setManualAccountMode(false);
-          void lookupUsername(selected.username, true, true, initialPassPrice);
+          void lookupUsername(selected.username, true, true, initialTotal);
         } else if (rememberedUsername) {
           setSelectedKnownAccountId("");
           setSearchQuery(rememberedUsername);
           setUsername(rememberedUsername);
-          void lookupUsername(rememberedUsername, true, accounts.length > 0, initialPassPrice);
+          void lookupUsername(rememberedUsername, true, accounts.length > 0, initialTotal);
         }
       })
       .catch(() => setAuthenticated(false));
@@ -585,6 +609,25 @@ function CheckoutContent() {
    */
   const acceptManualPass = (pass: RobloxPass) => {
     const owner = (pass.creatorName || pass.sellerName || "").trim();
+    // Часть набора (заказ больше 1500 R$): сумму не меняем, пасс встаёт к уже
+    // найденным — следующий номер добавит остальное. Пассы другого аккаунта в
+    // этот заказ не годятся: робуксы уходят владельцу пасса.
+    if (needsSplit(orderTotal) && partAmountOf(Number(pass.price), orderTotal) !== null) {
+      const sameOwner = !owner || owner.toLowerCase() === username.trim().toLowerCase();
+      if (!sameOwner) {
+        setUsername(owner);
+        setSearchQuery(owner);
+        setAccount(null);
+      }
+      const others = sameOwner ? gamepasses.filter((item) => String(item.id) !== String(pass.id)) : [];
+      setGamepasses(rankSellableGamepasses([...others, pass], orderTotal));
+      setSelectedPass(null);
+      setManualPass(null);
+      setManualRef("");
+      setQuote(null);
+      setError("");
+      return;
+    }
     if (owner) {
       setUsername(owner);
       setSearchQuery(owner);
@@ -720,9 +763,11 @@ function CheckoutContent() {
 
   const prepareConfirmation = async () => {
     if (!username || !passReady) {
-      setError(selectedPass && !selectedPriceMatches
-        ? `У выбранного пасса должна стоять цена ${expectedPassPrice.toLocaleString("ru-RU")} R$.`
-        : "Сначала найди аккаунт и выбери геймпасс.");
+      setError(!selectedPass || selectedPriceMatches
+        ? "Сначала найди аккаунт и выбери геймпасс."
+        : needsSplit(orderTotal)
+          ? needsSplitMessage(orderTotal)
+          : `У выбранного пасса должна стоять цена ${expectedGamepassPrice(orderTotal).toLocaleString("ru-RU")} R$.`);
       return;
     }
     setError("");
@@ -821,9 +866,9 @@ function CheckoutContent() {
       <Checkbox checked={useBonus} onChange={(event) => toggleBonus(event.target.checked)} />
       <span>
         Добавить бонус <b>+{availableBonus.toLocaleString("ru-RU")} R$</b> бесплатно — придёт{" "}
-        {(robux + availableBonus).toLocaleString("ru-RU")} R$, {isSplitAmount(robux + availableBonus) ? "пассы нужны за" : "пасс нужен за"}{" "}
-        {passPriceText(robux + availableBonus)}
-        {" "}(без бонуса — {passPriceText(robux)}).
+        {(robux + availableBonus).toLocaleString("ru-RU")} R$, {needsSplit(robux + availableBonus) ? "пассы нужны за" : "пасс нужен за"}{" "}
+        {passPricesText(robux + availableBonus)}
+        {" "}(без бонуса — {passPricesText(robux)}).
       </span>
     </label>
   ) : null;
@@ -876,8 +921,11 @@ function CheckoutContent() {
                   // что именно править, а не гадал над серой кнопкой.
                   const offsale = manualPass.isForSale === false;
                   const passRobux = robuxForGamepassPrice(Number(manualPass.price));
-                  const matches = gamepassPriceMatches(Number(manualPass.price), expectedPassPrice);
-                  const ready = !offsale && (matches || passRobux !== null);
+                  const passNet = netFromPrice(Number(manualPass.price));
+                  const matches = passFitsOrder(Number(manualPass.price), orderTotal);
+                  /** Часть набора: заказ больше 1500 R$ собирается из нескольких пассов. */
+                  const partRobux = needsSplit(orderTotal) ? partAmountOf(Number(manualPass.price), orderTotal) : null;
+                  const ready = !offsale && (matches || partRobux !== null || passRobux !== null);
                   const owner = manualPass.creatorName || manualPass.sellerName || "";
                   // Ник, который человек уже назвал сам. Если владелец пасса
                   // другой — раньше поле ника молча перезаписывалось владельцем:
@@ -895,8 +943,11 @@ function CheckoutContent() {
                       {offsale && (
                         <div className={styles.manualWarn}><CircleAlert size={18} /><span>Геймпасс найден, но он <b>не выставлен на продажу</b>. Включи <b>Item for sale</b> на его странице и нажми «Проверить» снова.</span></div>
                       )}
-                      {!offsale && !matches && passRobux === null && (
-                        <div className={styles.manualWarn}><CircleAlert size={18} /><span>Цена пасса <b>{Number(manualPass.price).toLocaleString("ru-RU")} R$</b> вне диапазона заказа ({MIN_ROBUX.toLocaleString("ru-RU")}–{MAX_ROBUX.toLocaleString("ru-RU")} R$). Поставь <b>{passPriceText(orderTotal)}</b> и нажми «Проверить» снова.</span></div>
+                      {!offsale && !ready && passNet > MAX_PASS_NET && (
+                        <div className={styles.manualWarn}><CircleAlert size={18} /><span>С этого пасса придёт <b>{passNet.toLocaleString("ru-RU")} R$</b>, а с одного мы выкупаем не больше {MAX_PASS_NET.toLocaleString("ru-RU")} R$. {needText(passPricesFor(orderTotal))} — поменяй цену и нажми «Проверить» снова.</span></div>
+                      )}
+                      {!offsale && !ready && passNet <= MAX_PASS_NET && (
+                        <div className={styles.manualWarn}><CircleAlert size={18} /><span>Цена пасса <b>{Number(manualPass.price).toLocaleString("ru-RU")} R$</b> вне диапазона заказа ({MIN_ROBUX.toLocaleString("ru-RU")}–{MAX_ROBUX.toLocaleString("ru-RU")} R$). Поставь <b>{passPricesText(orderTotal)}</b> и нажми «Проверить» снова.</span></div>
                       )}
                       {ready && owner && !ownerMismatch && (
                         <div className={styles.manualOk}><BadgeCheck size={18} /><span>Владелец пасса — <b>{owner}</b>. Робуксы придут именно на этот аккаунт.</span></div>
@@ -922,8 +973,11 @@ function CheckoutContent() {
                         <span className={styles.passInfo}>
                           <strong>{manualPass.name}</strong>
                           <small>Цена пасса · {Number(manualPass.price).toLocaleString("ru-RU")} R$</small>
-                          <em className={matches ? styles.priceOk : passRobux ? styles.priceAlternative : styles.priceWrong}>
-                            {matches ? `Получишь ${robux.toLocaleString("ru-RU")} R$` : passRobux ? `Купить ${passRobux.toLocaleString("ru-RU")} R$ через этот пасс` : "Вне доступного диапазона"}
+                          <em className={matches || partRobux ? styles.priceOk : passRobux ? styles.priceAlternative : styles.priceWrong}>
+                            {matches ? `Получишь ${robux.toLocaleString("ru-RU")} R$`
+                              : partRobux ? `Добавить в заказ: ${partRobux.toLocaleString("ru-RU")} из ${orderTotal.toLocaleString("ru-RU")} R$`
+                              : passRobux ? `Купить ${passRobux.toLocaleString("ru-RU")} R$ через этот пасс`
+                              : passNet > MAX_PASS_NET ? "Слишком крупный пасс" : "Вне доступного диапазона"}
                           </em>
                           {/* Последствие названо там, где палец: карточку жмут,
                               не долистав до предупреждения выше. */}
@@ -1075,19 +1129,21 @@ function CheckoutContent() {
                   {searching
                     ? "Ищем подходящий геймпасс…"
                     : planIsSet
-                      ? `Соберём из ${planParts?.length} геймпассов`
+                      ? `Соберём заказ: ${passCountText(planParts!.length)}`
                       : effectivePass
                         ? "Геймпасс выбран автоматически"
-                        : "Подходящий геймпасс пока не найден"}
+                        : setHint
+                          ? "Геймпассов пока не хватает"
+                          : "Подходящий геймпасс пока не найден"}
                 </strong>
                 <small>
                   {planIsSet
                     ? `${planSummary} R$ — каждую часть выкупаем отдельно`
                     : effectivePass
                       ? `${effectivePass.name} · ${Number(effectivePass.price).toLocaleString("ru-RU")} R$`
-                      : isSplitAmount(orderTotal)
-                        ? `Нужны геймпассы по ${passPriceText(orderTotal)} — создай их по инструкции или вставь Pass ID ниже.`
-                        : `Нужен геймпасс за ${expectedPassPrice.toLocaleString("ru-RU")} R$ — создай его по инструкции или вставь Pass ID ниже.`}
+                      : setHint
+                        ? `${setHint} Создай по инструкции или вставь Pass ID ниже.`
+                        : `Нужен геймпасс за ${passPricesText(orderTotal)} — создай его по инструкции или вставь Pass ID ниже.`}
                 </small>
               </span>
               {!searching && !passReady && <Link href={guideHref(username)}>Инструкция</Link>}
@@ -1122,7 +1178,7 @@ function CheckoutContent() {
               <div><span>Получишь</span><strong>{orderTotal.toLocaleString("ru-RU")} R$</strong></div>
               {appliedBonus > 0 && <div><span>Из них бонус</span><strong>+{appliedBonus.toLocaleString("ru-RU")} R$</strong></div>}
               <div><span>Аккаунт</span><strong>@{username}</strong></div>
-              <div><span>{isSplitAmount(orderTotal) ? "Цены геймпассов" : "Цена геймпасса"}</span><strong>{passPriceText(orderTotal)}</strong></div>
+              <div><span>{orderPassPrices.length > 1 ? "Цены геймпассов" : "Цена геймпасса"}</span><strong>{pricesText(orderPassPrices)}</strong></div>
               <div><span>Твой курс</span><strong>{formatCustomerRate(customerRate)} ₽/R$</strong></div>
               {!!quote?.discountKopecks && <div><span>Скидка</span><strong>−{(quote.discountKopecks / 100).toLocaleString("ru-RU")} ₽</strong></div>}
             </div>
@@ -1189,15 +1245,23 @@ function CheckoutContent() {
             {gamepasses.length > 0 && (
               <div className={styles.panel}>
                 <div className={styles.panelHeading}><span className={styles.panelIcon}><WalletCards size={21} /></span><div><span>Шаг 2 · найдено {gamepasses.length}</span><h2>Все геймпассы на продажу</h2></div></div>
-                <p className={styles.resultLead}>Подходящие для {orderTotal.toLocaleString("ru-RU")} R$ уже наверху. Если готов только один — мы выбрали его автоматически.{planIsSet ? ` Заказ соберём из ${planParts?.length} твоих пассов: ${planSummary} R$.` : ""}</p>
+                <p className={styles.resultLead}>
+                  {setHint
+                    ? <>{setHint} <Link href={guideHref(username || searchQuery.trim())}>Создай по инструкции</Link> — заказ соберётся сам. Пасса нет в списке? Вставь его Pass ID ниже.</>
+                    : planIsSet
+                      ? `Заказ соберём из твоих пассов: ${planSummary} R$. Выбирать ничего не нужно.`
+                      : `Подходящие для ${orderTotal.toLocaleString("ru-RU")} R$ уже наверху. Если готов только один — мы выбрали его автоматически.`}
+                </p>
                 <div className={styles.passGrid}>
                     {gamepasses.map((pass) => {
-                      const matches = gamepassPriceMatches(Number(pass.price), expectedPassPrice);
-                      const active = String(effectivePass?.id ?? selectedPass?.id ?? "") === String(pass.id);
+                      const matches = passFitsOrder(Number(pass.price), orderTotal);
+                      // Пасс уже в наборе: нажатие не должно менять сумму заказа.
+                      const inSet = planParts?.find((part) => part.gamepassId === String(pass.id));
+                      const active = !!inSet || String(effectivePass?.id ?? selectedPass?.id ?? "") === String(pass.id);
                       const passRobux = robuxForGamepassPrice(Number(pass.price));
-                      return <button type="button" key={String(pass.id)} onClick={() => selectPass(pass)} className={active ? styles.passSelected : styles.passCard}>
+                      return <button type="button" key={String(pass.id)} disabled={!inSet && !matches && !passRobux} onClick={() => { if (!inSet) selectPass(pass); }} className={active ? styles.passSelected : styles.passCard}>
                         <span className={styles.passImage}>{pass.image ? <Image src={pass.image} width={150} height={150} alt="" unoptimized /> : <WalletCards size={22} />}</span>
-                        <span className={styles.passInfo}><strong>{pass.name}</strong><small>Цена пасса · {Number(pass.price).toLocaleString("ru-RU")} R$</small><em className={matches ? styles.priceOk : passRobux ? styles.priceAlternative : styles.priceWrong}>{matches ? `Получишь ${orderTotal.toLocaleString("ru-RU")} R$` : passRobux ? `Купить ${passRobux.toLocaleString("ru-RU")} R$ через этот пасс` : "Вне доступного диапазона"}</em></span>
+                        <span className={styles.passInfo}><strong>{pass.name}</strong><small>Цена пасса · {Number(pass.price).toLocaleString("ru-RU")} R$</small><em className={matches || inSet ? styles.priceOk : passRobux ? styles.priceAlternative : styles.priceWrong}>{matches ? `Получишь ${orderTotal.toLocaleString("ru-RU")} R$` : inSet ? `Идёт в заказ: ${inSet.amount.toLocaleString("ru-RU")} R$` : passRobux ? `Купить ${passRobux.toLocaleString("ru-RU")} R$ через этот пасс` : netFromPrice(Number(pass.price)) > MAX_PASS_NET ? `Больше ${MAX_PASS_NET.toLocaleString("ru-RU")} R$ одним пассом не берём` : "Вне доступного диапазона"}</em></span>
                         {active && <Check size={19} />}
                       </button>;
                     })}
@@ -1218,7 +1282,7 @@ function CheckoutContent() {
             <div className={styles.summaryRows}>
               {appliedBonus > 0 && <div><span>Из них бонус</span><strong>+{appliedBonus.toLocaleString("ru-RU")} R$</strong></div>}
               <div><span>Стоимость</span><strong>{priceLoading ? "…" : `${price.toLocaleString("ru-RU")} ₽`}</strong></div>
-              <div><span>{isSplitAmount(orderTotal) ? "Цены геймпассов" : "Цена геймпасса"}</span><strong>{passPriceText(orderTotal)}</strong></div>
+              <div><span>{orderPassPrices.length > 1 ? "Цены геймпассов" : "Цена геймпасса"}</span><strong>{pricesText(orderPassPrices)}</strong></div>
               <div><span>Аккаунт</span><strong>{username || "Не выбран"}</strong></div>
               <div>
                 <span>{planIsSet ? "Геймпассы" : "Геймпасс"}</span>
@@ -1292,7 +1356,7 @@ function CheckoutContent() {
             <h2>{quote ? `${(quote.finalAmountKopecks / 100).toLocaleString("ru-RU")} ₽` : "…"}</h2>
             <div className={styles.summaryRows}>
               <div><span>Получишь</span><strong>{quote ? (quote.requestedRobux + quote.bonusRobux).toLocaleString("ru-RU") : robux.toLocaleString("ru-RU")} R$</strong></div>
-              <div><span>Цена пасса</span><strong>{quote?.gamepassPriceRobux.toLocaleString("ru-RU")} R$</strong></div>
+              <div><span>{planIsSet ? "Геймпассы" : "Цена пасса"}</span><strong>{planIsSet && planParts ? `${planParts.map((part) => (part.price ?? expectedGamepassPrice(part.amount)).toLocaleString("ru-RU")).join(" + ")} R$` : `${quote?.gamepassPriceRobux.toLocaleString("ru-RU") ?? "…"} R$`}</strong></div>
               <div><span>Твой курс</span><strong>{formatCustomerRate(customerRate)} ₽/R$</strong></div>
               {!!quote?.discountKopecks && <div><span>Скидка</span><strong>−{(quote.discountKopecks / 100).toLocaleString("ru-RU")} ₽</strong></div>}
             </div>

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { extractTwaUser } from "@/lib/twa-auth";
 import { prisma } from "@/lib/prisma";
-import { TEST_CODES, testPassPrice, resetTestCodes } from "@/lib/test-codes";
+import { TEST_CODES, testPassPrices, resetTestCodes } from "@/lib/test-codes";
 
 /** GET — canonical test codes joined with their current DB status. */
 export async function GET(req: NextRequest) {
@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
     return {
       code,
       denomination,
-      passPrice: testPassPrice(denomination),
+      passPrices: testPassPrices(denomination),
       exists:    !!row,
       status:    row?.status ?? null,   // AVAILABLE | RESERVED | CLAIMED | null(не создан)
       isUsed:    row?.isUsed ?? false,

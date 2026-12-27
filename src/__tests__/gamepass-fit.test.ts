@@ -12,10 +12,10 @@ const pass = (over: Partial<PickerPass> & { gamepassId: string; price: number })
 });
 
 describe("classifyGamepasses", () => {
-  it("под номинал заказа — ровно ceil(amount / 0.7)", () => {
+  it("под номинал заказа — цена, с которой придёт ровно он", () => {
     const groups = classifyGamepasses({
-      passes: [pass({ gamepassId: "1", price: 2858 })],
-      orderAmount: 2000,
+      passes: [pass({ gamepassId: "1", price: 1429 })],
+      orderAmount: 1000,
     });
     expect(groups.order.map(row => row.gamepassId)).toEqual(["1"]);
     expect(groups.part).toHaveLength(0);
@@ -25,13 +25,29 @@ describe("classifyGamepasses", () => {
   it("допуск тот же, что у гарда: ±2 R$ подходит, 3 — уже нет", () => {
     const groups = classifyGamepasses({
       passes: [
-        pass({ gamepassId: "ok", price: 2856 }),
-        pass({ gamepassId: "no", price: 2861 }),
+        pass({ gamepassId: "ok", price: 1427 }),
+        pass({ gamepassId: "no", price: 1432 }),
       ],
-      orderAmount: 2000,
+      orderAmount: 1000,
     });
     expect(groups.order.map(row => row.gamepassId)).toEqual(["ok"]);
     expect(groups.rest.map(row => row.gamepassId)).toEqual(["no"]);
+  });
+
+  /* 27.12.2026: больше 1500 на руки одним пассом не принимаем — карточка не
+     должна предлагать то, что сервер откажется записать. */
+  it("один пасс на заказ 2000 не подходит, а пара 2143 + 715 — части", () => {
+    const groups = classifyGamepasses({
+      passes: [
+        pass({ gamepassId: "whole", price: 2858 }),
+        pass({ gamepassId: "p1500", price: 2143 }),
+        pass({ gamepassId: "p500", price: 715 }),
+      ],
+      orderAmount: 2000,
+    });
+    expect(groups.order).toHaveLength(0);
+    expect(groups.part.map(row => row.gamepassId)).toEqual(["p1500", "p500"]);
+    expect(groups.rest).toMatchObject([{ gamepassId: "whole", kind: "mismatch" }]);
   });
 
   it("текущий пасс заказа не дублируется в группах", () => {

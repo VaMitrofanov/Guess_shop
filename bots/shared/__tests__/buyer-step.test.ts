@@ -106,9 +106,11 @@ describe("сообщение «попросить у покупателя»", ()
     expect(buyerGuideUrl({ ...order, wbCode: "DIR-9D0FAFC0", isDirectOrder: true })).toBe("https://robloxbank.ru/guide?source=direct");
   });
 
-  it("цена пасса — на любой номинал (потолка 1500 нет с 11.12.2026)", () => {
+  it("цена пасса — своей цифрой, больше 1500 — набором", () => {
     expect(buyerStepMessage("link", order).html).toContain("715 R$");
-    expect(buyerStepMessage("link", { ...order, amount: 3000 }).html).toContain("4286 R$");
+    const big = buyerStepMessage("link", { ...order, amount: 2000 }).html;
+    expect(big).toContain("Нужны два геймпасса: за <b>2143 R$</b> и за <b>715 R$</b>");
+    expect(big).not.toContain("2858");
   });
 
   it("свой текст экранируется", () => {

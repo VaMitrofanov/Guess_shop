@@ -9,6 +9,7 @@ import type {
   WbDeliveryOrderDto,
   WbDeliveryOverview,
   WbDeliveryQueueSnapshot,
+  WbGamepassPreview,
 } from "@/types/wb-delivery";
 import {
   assertBulkOrderSucceeded,
@@ -42,8 +43,12 @@ import {
   wbDeliveryStage,
   wbMarketplaceTerminalFlags,
 } from "../../bots/shared/wb-delivery-policy";
-import { BuyoutError, resolveGamepass } from "@/lib/roblox-buyout";
-import { checkGamepassPrice, expectedGamepassPrice } from "@/lib/purchase-guard";
+import { BuyoutError, parseGamepassId, resolveGamepass, type ResolvedGamepass } from "@/lib/roblox-buyout";
+import { checkGamepassPrice } from "@/lib/purchase-guard";
+import { parseGamepassRefs } from "@/lib/gamepass-id";
+import { MAX_SPLIT_PARTS } from "@/lib/order-gamepass-split";
+import { passPriceLabel } from "@/lib/gamepass-plan";
+import { partsByPrice } from "../../bots/shared/gamepass-acceptance";
 import { runWbDeliverySync } from "../../bots/shared/wb-delivery-sync";
 import { dbsRef, refreshDbsCard } from "../../bots/shared/wb-dbs-thread";
 import { revokeGateCode } from "../../bots/shared/wb-code-revocation";
@@ -54,6 +59,7 @@ import { isServiceOwned, linkWbOrderToBuyer, resolveBuyerUser } from "../../bots
 import { notifyDbsBuyerUnlinked } from "../../bots/shared/wb-delivery-admin-notify";
 import { WB_QUEUE_SECTIONS, WB_STAGE_LABEL, WB_TERMINAL_STAGES, WB_URGENT_STAGES } from "@/lib/wb-delivery-labels";
 import { createDbsBuyoutOrder } from "../../bots/shared/dbs-buyout-order";
+import { liveOrdersOnPasses, passUrl } from "../../bots/shared/flows/order-passes";
 
 const db = prisma;
 const GUIDE_ORIGIN = (process.env.NEXT_PUBLIC_APP_URL || "https://robloxbank.ru").replace(/\/$/, "");
@@ -159,8 +165,8 @@ const WbDeliveryActionSchema = z.object({
   orderId: z.string().min(1).max(80).optional(),
   code: z.string().trim().regex(/^\d{5,7}$/).optional(),
   message: z.string().trim().min(1).max(1_000).optional(),
-  /** Game pass link or bare numeric id for the manual buyout order. */
-  gamepass: z.string().trim().min(1).max(200).optional(),
+  /** Game pass links or bare ids for the manual buyout order; several — a set, in buyout order. */
+  gamepass: z.string().trim().min(1).max(1_000).optional(),
   /** Overrides the pass owner when the buyer bought from someone else's pass. */
   robloxUsername: z.string().trim().max(60).optional(),
   /** `@username`, Telegram id or VK id of the real buyer, for `link_buyer`. */
@@ -1055,42 +1061,55 @@ async function saveDeliveryCode(order: ActionOrder, code: string, actor: string,
 }
 
 /** Everything the console needs to show before an operator commits to opening a
- * buyout order by hand: who owns the pass, what Roblox charges for it, and what
- * this denomination is supposed to cost. */
-async function previewGamepass(order: ActionOrder, raw: string) {
+ * buyout order by hand: who owns the passes, what Roblox charges for them, and
+ * what this denomination is supposed to cost. Заказ больше 1500 R$ на руки одним
+ * пассом не закрыть (27.12.2026): в поле вписывают весь набор. */
+async function previewGamepass(order: ActionOrder, raw: string): Promise<WbGamepassPreview> {
   const denomination = order.denominationSnapshot;
-  let pass;
-  try {
-    pass = await resolveGamepass(raw);
-  } catch (error) {
-    throw new WbDeliveryWorkflowError(
-      error instanceof BuyoutError ? error.message : "Не удалось прочитать геймпасс",
-      400,
-      "GAMEPASS_UNRESOLVED",
-    );
-  }
-  const price = checkGamepassPrice(denomination ?? 0, pass.price, pass.basePriceInRobux);
-  const duplicate = await db.wbOrder.findFirst({
-    where: {
-      isTest: false,
-      gamepassId: String(pass.gamepassId),
-      status: { in: ["AWAITING_GAMEPASS", "PENDING", "IN_PROGRESS"] },
-    },
-    orderBy: { createdAt: "desc" },
-    select: { wbCode: true, status: true, orderSource: true },
-  });
+  const listed = parseGamepassRefs(raw);
+  const single = listed.length ? null : parseGamepassId(raw);
+  const ids = single ? [single] : listed;
+  if (!ids.length) throw new WbDeliveryWorkflowError("Не разобрали геймпасс: нужна ссылка или ID", 400, "GAMEPASS_UNRESOLVED");
+  if (ids.length > MAX_SPLIT_PARTS) throw new WbDeliveryWorkflowError(`Максимум ${MAX_SPLIT_PARTS} геймпассов на заказ`, 400, "GAMEPASS_UNRESOLVED");
+
+  const known = new Map<string, ResolvedGamepass>();
+  await Promise.all([...new Set(ids)].map(async (id) => {
+    try {
+      known.set(id, await resolveGamepass(id));
+    } catch (error) {
+      throw new WbDeliveryWorkflowError(
+        `Геймпасс ${id}: ${error instanceof BuyoutError ? error.message : "не удалось прочитать"}`,
+        400,
+        "GAMEPASS_UNRESOLVED",
+      );
+    }
+  }));
+  const busy = await liveOrdersOnPasses(db, [...known.keys()]);
+
+  const passes = ids.map((id) => known.get(id)!);
+  // Цена продавца, а не покупателя: региональная скидка не меняет номинал части.
+  const shape = denomination
+    ? partsByPrice(denomination, passes.map((pass) => ({ gamepassId: String(pass.gamepassId), price: pass.basePriceInRobux || pass.price })))
+    : null;
+  const mixedOwners = new Set(passes.map((pass) => String(pass.sellerId || pass.sellerName))).size > 1;
   return {
-    gamepassId: String(pass.gamepassId),
-    gamepassUrl: `https://www.roblox.com/game-pass/${pass.gamepassId}`,
-    name: pass.name,
-    robloxUsername: pass.sellerName,
-    price: pass.price,
-    basePrice: pass.basePriceInRobux,
-    isForSale: pass.isForSale,
+    passes: passes.map((pass, index) => ({
+      gamepassId: String(pass.gamepassId),
+      name: pass.name,
+      price: pass.price,
+      isForSale: pass.isForSale,
+      amount: shape?.ok ? shape.parts[index].amount : null,
+      duplicate: busy.get(String(pass.gamepassId)) ?? null,
+    })),
+    robloxUsername: passes[0].sellerName,
     denomination,
-    expectedPrice: denomination ? expectedGamepassPrice(denomination) : null,
-    priceOk: Boolean(denomination) && price.ok,
-    duplicate: duplicate ? { wbCode: duplicate.wbCode, status: duplicate.status, orderSource: duplicate.orderSource } : null,
+    need: denomination ? passPriceLabel(denomination) : null,
+    priceOk: Boolean(shape?.ok) && (passes.length > 1 || checkGamepassPrice(denomination!, passes[0].price, passes[0].basePriceInRobux).ok),
+    refusal: shape && !shape.ok
+      ? shape.message
+      : mixedOwners
+        ? "Геймпассы разных аккаунтов: робуксы придут владельцу каждого пасса. Нужны пассы одного аккаунта."
+        : null,
   };
 }
 
@@ -1157,27 +1176,34 @@ async function createInternalOrder(
   }
 
   const preview = await previewGamepass(order, input.gamepass);
-  if (!preview.isForSale && !input.force) {
-    throw new WbDeliveryWorkflowError("Геймпасс снят с продажи — выкупить его нельзя", 409, "GAMEPASS_NOT_FOR_SALE");
+  // Правило 1500 и сумму набора принудительно не обходим: такой заказ не выкупить.
+  if (preview.refusal) throw new WbDeliveryWorkflowError(preview.refusal, 409, "GAMEPASS_REFUSED");
+  const { passes } = preview;
+  const offSale = passes.find((pass) => !pass.isForSale);
+  if (offSale && !input.force) {
+    throw new WbDeliveryWorkflowError(`Геймпасс ${offSale.gamepassId} снят с продажи — выкупить его нельзя`, 409, "GAMEPASS_NOT_FOR_SALE");
   }
   if (!preview.priceOk && !input.force) {
     throw new WbDeliveryWorkflowError(
-      `Цена геймпасса ${preview.price} R$ не сходится с номиналом ${denomination} R$ (ожидается ${preview.expectedPrice} R$). Проверьте пасс или подтвердите создание принудительно.`,
+      `Цена геймпасса ${passes[0].price} R$ не сходится с номиналом ${denomination} R$ (${preview.need}). Проверьте пасс или подтвердите создание принудительно.`,
       409,
       "PRICE_MISMATCH",
     );
   }
-  if (preview.duplicate && !input.force) {
+  const taken = passes.find((pass) => pass.duplicate);
+  if (taken?.duplicate && !input.force) {
     throw new WbDeliveryWorkflowError(
-      `На этот геймпасс уже есть активный заказ ${preview.duplicate.wbCode} (${preview.duplicate.status})`,
+      `На геймпасс ${taken.gamepassId} уже есть активный заказ ${taken.duplicate.wbCode} (${taken.duplicate.status})`,
       409,
       "GAMEPASS_DUPLICATE",
     );
   }
+  const parts = passes.map((pass) => ({ gamepassId: pass.gamepassId, amount: pass.amount ?? denomination }));
+  const passIds = parts.map((part) => part.gamepassId).join(" + ");
 
   const nick = (input.robloxUsername || preview.robloxUsername || "").trim().replace(/^@/, "") || null;
   const stamp = new Date().toISOString().slice(0, 10);
-  const mark = `[DBS MANUAL ${stamp} от ${actor}] заказ WB #${order.wbOrderId}, геймпасс добавлен вручную из раздела DBS`;
+  const mark = `[DBS MANUAL ${stamp} от ${actor}] заказ WB #${order.wbOrderId}, ${parts.length > 1 ? `набор ${parts.map((part) => part.amount).join(" + ")}` : "геймпасс"} добавлен вручную из раздела DBS`;
 
   // Та же запись, что у бота, который создаёт заказ из пасса в чате WB (31.10.2026).
   const created = await createDbsBuyoutOrder(db, {
@@ -1186,18 +1212,19 @@ async function createInternalOrder(
     wbCodeUserId: buyerUserId,
     denomination,
     saleAmountKopecks: order.finalPriceKopecks ?? order.priceKopecks ?? null,
-    gamepassId: preview.gamepassId,
-    gamepassUrl: preview.gamepassUrl,
+    gamepassId: parts[0].gamepassId,
+    gamepassUrl: passUrl(parts[0].gamepassId),
+    parts,
     nick,
     adminNote: mark,
   });
 
   await audit(order.id, "INTERNAL_ORDER_CREATED", actor, {
     activationCode,
-    gamepassId: preview.gamepassId,
+    gamepassId: passIds,
     robloxUsername: nick,
     denomination,
-    livePrice: preview.price,
+    livePrice: passes.map((pass) => pass.price).join(" + "),
     forced: Boolean(input.force),
   });
   // Пока код не активирован, `wbCode.userId` пуст, и заказ уезжает на
@@ -1208,7 +1235,7 @@ async function createInternalOrder(
   }
   return {
     ok: true,
-    message: `Заказ на выкуп ${activationCode} создан: ${nick ?? "без ника"} · ${denomination} R$ · геймпасс ${preview.gamepassId}`,
+    message: `Заказ на выкуп ${activationCode} создан: ${nick ?? "без ника"} · ${denomination} R$ · ${parts.length > 1 ? "геймпассы" : "геймпасс"} ${passIds}`,
     orderId: order.id,
     internalOrderId: created.id,
   };
@@ -1494,7 +1521,7 @@ export async function performWbDeliveryAction(
   }
   if (input.action === "preview_gamepass") {
     if (!input.gamepass) throw new WbDeliveryWorkflowError("Укажите ссылку или ID геймпасса", 400, "GAMEPASS_REQUIRED");
-    return { ok: true, message: "Геймпасс найден", orderId: order.id, preview: await previewGamepass(order, input.gamepass) };
+    return { ok: true, message: "Проверили в Roblox", orderId: order.id, preview: await previewGamepass(order, input.gamepass) };
   }
   if (input.action === "create_internal_order") {
     if (!input.gamepass) throw new WbDeliveryWorkflowError("Укажите ссылку или ID геймпасса", 400, "GAMEPASS_REQUIRED");

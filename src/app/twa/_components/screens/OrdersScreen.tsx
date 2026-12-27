@@ -44,6 +44,7 @@ import {
 } from "@/lib/order-presentation";
 import { OrderClock, OrderTimes, WaitHair, WaitMoments, WaitRelay, WaitRing, type StepState } from "@/components/wait-ring";
 import { HOLD_PRESETS, parseAdminNote } from "@/lib/order-hold";
+import { expectedGamepassPrice, netFromPrice } from "@/lib/gamepass-plan";
 import { MAX_SPLIT_PARTS } from "@/lib/order-gamepass-split";
 import { canOrderAction, ORDER_ACTION_OFF_LABEL, ORDER_ACTIONS } from "@/lib/order-actions";
 import { buildBuyoutSummary, robuxView, type BuyoutOrderInput } from "@/lib/buyout-summary";
@@ -1300,7 +1301,7 @@ function RebindModal({ order, token, onDone, onClose }: {
           <div style={{ fontSize: 15, color: C.textPrimary }}>
             <span style={{ fontWeight: 700, fontFamily: MONO, color: C.accent }}>{order.wbCode}</span>
             <span style={{ color: C.textTertiary }}> · </span>
-            <span style={{ fontWeight: 600 }}>{Math.ceil(order.amount / 0.7).toLocaleString("ru-RU")} R$</span>
+            <span style={{ fontWeight: 600 }}>{expectedGamepassPrice(order.amount).toLocaleString("ru-RU")} R$</span>
           </div>
           <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 15, color: C.textSecondary }}>
             <span>{currentOwner} ({currentPlatform})</span>
@@ -1442,7 +1443,7 @@ function buildDoneGroups(orders: Order[], sourceFilter: SourceFilter): DoneGroup
     groups.push({
       purchaser,
       orders: ords,
-      totalDirty: ords.reduce((s, o) => s + Math.ceil(o.amount / 0.7), 0),
+      totalDirty: ords.reduce((s, o) => s + expectedGamepassPrice(o.amount), 0),
       latestDate: ords[0].completedAt ?? ords[0].updatedAt,
     });
   }
@@ -2099,7 +2100,7 @@ function SplitPartsBlock({ parts, orderAmount, orderId, token, onChanged }: {
                 {copiedId === p.gamepassId ? "✓ скопирован" : p.gamepassId}
               </button>
               <span style={{ gridColumn: 3, gridRow: 1, whiteSpace: "nowrap", fontSize: 13, color: bought ? C.green : C.textSecondary, fontVariantNumeric: "tabular-nums" }}>
-                {bought ? p.chargedPrice == null ? "отмечено" : `−${p.chargedPrice.toLocaleString("ru-RU")} R$` : `ждёт ${Math.ceil(p.amount / 0.7).toLocaleString("ru-RU")} R$`}
+                {bought ? p.chargedPrice == null ? "отмечено" : `−${p.chargedPrice.toLocaleString("ru-RU")} R$` : `ждёт ${expectedGamepassPrice(p.amount).toLocaleString("ru-RU")} R$`}
               </span>
             </div>
           );
@@ -2550,7 +2551,7 @@ function OrderCard({
   const [copied, setCopied] = useState<"code" | "pass" | "nick" | null>(null);
   const [primaryBusy, setPrimaryBusy] = useState(false);
   // GP-watch: локально трекаем «клиент оповещён об этом ГП» — сервер после
-  // «Оповестить» отдаёт свежий passId, перезагрузка вкладки не нужна.
+  // «Оповестить» отдаёт свежий номер (набор — номера через «+»), перезагрузка вкладки не нужна.
   const [gpwPassId, setGpwPassId] = useState<string | null>(order.gpWatchNotifiedPassId);
   const [gpwLoading, setGpwLoading] = useState(false);
 
@@ -2615,10 +2616,10 @@ function OrderCard({
       if (!r.ok) { toast(d.error ?? "Ошибка", "error"); return; }
       if (d.notified) {
         haptic.notify("success");
-        setGpwPassId(String(d.pass.gamepassId));
-        toast(`Клиент оповещён (${String(d.notified).toUpperCase()}): «${d.pass.name}» · ${d.pass.price} R$`, "success");
+        setGpwPassId(String(d.passKey));
+        toast(`Клиент оповещён (${String(d.notified).toUpperCase()}): ${d.what}`, "success");
       } else {
-        toast(`ГП найден («${d.pass.name}» · ${d.pass.price} R$), но пинг НЕ доставлен`, "error");
+        toast(`Нашли ${d.what}, но пинг НЕ доставлен`, "error");
       }
     } catch { toast("Ошибка сети", "error"); }
     finally { setGpwLoading(false); }
@@ -2669,7 +2670,7 @@ function OrderCard({
   const viewTab = currentTab === "ATTENTION" ? orderToTab(order) : currentTab;
 
   const showDirty = viewTab === "BUYOUT" || viewTab === "DIRECT" || viewTab === "ERROR";
-  const dirtyAmount = Math.ceil(order.amount / 0.7);
+  const dirtyAmount = expectedGamepassPrice(order.amount);
   const displayAmount = showDirty ? dirtyAmount : order.amount;
 
   /* Бейдж состояния. В ленте он нужен там, где во вкладке лежат заказы в разных
@@ -3026,7 +3027,7 @@ function OrderCard({
             return (
               <span key={part.id} className={`twa-oc-part${bought ? " is-done" : isNext ? " is-next" : ""}`}>
                 <i>{bought ? "✓" : i + 1}</i>
-                <b>{(showDirty ? Math.ceil(part.amount / 0.7) : part.amount).toLocaleString("ru-RU")} R$</b>
+                <b>{(showDirty ? expectedGamepassPrice(part.amount) : part.amount).toLocaleString("ru-RU")} R$</b>
                 <em>{part.gamepassId}</em>
                 <small>{bought ? "выкуплен" : isNext ? "следующий" : ""}</small>
               </span>
@@ -3466,7 +3467,7 @@ function OrderCard({
                   <a className="twa-blk-pair-price" href={`https://www.roblox.com/game-pass/${passId}`} target="_blank" rel="noreferrer"
                     aria-label={live?.isForSale === false ? "Снят с продажи — открыть пасс" : live?.priceMismatch ? "Не та цена — открыть пасс" : "Открыть пасс в Roblox"}>
                     <span className={`twa-blk-v ${passState.tone}`}>
-                      {live?.livePrice != null ? `${live.livePrice.toLocaleString("ru-RU")} R$` : `≈ ${Math.ceil(order.amount / 0.7).toLocaleString("ru-RU")} R$`}
+                      {live?.livePrice != null ? `${live.livePrice.toLocaleString("ru-RU")} R$` : `≈ ${expectedGamepassPrice(order.amount).toLocaleString("ru-RU")} R$`}
                     </span>
                     <i aria-hidden="true">↗</i>
                   </a>
@@ -3645,14 +3646,17 @@ function OrderCard({
               flexWrap: "wrap",
             }}>
               <span style={{ fontWeight: 600 }}>👁 ГП найден по нику — клиент оповещён, ждём ✅</span>
-              <a
-                href={`https://www.roblox.com/game-pass/${gpwPassId}`}
-                target="_blank" rel="noreferrer"
-                onClick={e => e.stopPropagation()}
-                style={{ color: C.blue, fontSize: 14 }}
-              >
-                game-pass/{gpwPassId}
-              </a>
+              {gpwPassId.split("+").map(passId => (
+                <a
+                  key={passId}
+                  href={`https://www.roblox.com/game-pass/${passId}`}
+                  target="_blank" rel="noreferrer"
+                  onClick={e => e.stopPropagation()}
+                  style={{ color: C.blue, fontSize: 14 }}
+                >
+                  game-pass/{passId}
+                </a>
+              ))}
             </div>
           )}
           <button className="twa-press-sm" disabled={gpwLoading}
@@ -5028,7 +5032,7 @@ export default function OrdersScreen({
                         nick: pass.sellerName ?? undefined,
                         // Клиенту уходит 70% цены пасса — та же формула, что в
                         // «Поиск и выкуп»; менеджер может поправить в форме.
-                        amount: Math.floor((pass.price * 7) / 10),
+                        amount: netFromPrice(pass.price),
                       });
                       setCreateMode("manual");
                       setCreateOpen(true);
@@ -5553,7 +5557,7 @@ function IntentCard({ intent, token, qrConfigured, onGone }: {
   const [confirmReject, setConfirmReject] = useState(false);
 
   const platform: "tg" | "vk" | "—" = intent.user.tgId ? "tg" : intent.user.vkId ? "vk" : "—";
-  const expectedPass = Math.ceil(intent.totalAmount / 0.7);
+  const expectedPass = expectedGamepassPrice(intent.totalAmount);
 
   async function run(action: "send-qr" | "send-details" | "reject") {
     if (busy) return;

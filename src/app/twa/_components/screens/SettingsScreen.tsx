@@ -77,7 +77,8 @@ function SaveBtn({ onSave, saving, saved }: { onSave: () => void; saving: boolea
 interface TestCode {
   code: string;
   denomination: number;
-  passPrice: number;
+  /** «715 R$» или «2 143 + 715 R$» — готовая строка с сервера. */
+  passPrices: string;
   exists: boolean;
   status: "AVAILABLE" | "RESERVED" | "CLAIMED" | null;
   isUsed: boolean;
@@ -149,8 +150,8 @@ function TestCodesSection({ token }: { token: string }) {
                 >
                   {copied === c.code ? `✓ ${c.code}` : c.code}
                 </button>
-                <span style={{ flex: 1, fontSize: 14, color: C.textSecondary, whiteSpace: "nowrap" }}>
-                  {c.denomination} → {c.passPrice} R$
+                <span style={{ flex: 1, minWidth: 0, fontSize: 14, color: C.textSecondary }}>
+                  {c.denomination} → {c.passPrices}
                 </span>
                 <span style={{
                   fontSize: 14, fontWeight: 600,

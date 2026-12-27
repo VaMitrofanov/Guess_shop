@@ -14,6 +14,7 @@
  */
 
 import { escapeHtml } from "./notify";
+import { expectedGamepassPrice } from "./gamepass-plan";
 import { formatAdminNotice, liveTime, orderRef, type AdminNotice, type NoticeMarker } from "./notify-format";
 import { orderAgeMark } from "./order-age";
 import type { NoticeButton } from "./notice-buttons";
@@ -79,7 +80,6 @@ export interface OrderCardNow {
 }
 
 export const passIdOf = (url: string | null | undefined): string | null => url?.match(/game-pass(?:es)?\/(\d+)/)?.[1] ?? null;
-const grossOf = (amount: number) => Math.ceil(amount / 0.7);
 
 /** Область заказа в шапке уведа. */
 export const orderZone = (orderSource: string | null | undefined): AdminNotice["zone"] =>
@@ -129,9 +129,9 @@ export function buildAdminOrderCardText(order: AdminOrderCardInput, ctx: AdminOr
   const sameNominal = parts.length > 1 && parts.every((part) => part.amount === parts[0].amount);
   const passId = passIdOf(order.gamepassUrl);
   const passLine = parts.length > 1
-    ? `🧩 ${parts.length} ${parts.length < 5 ? "части" : "частей"}${sameNominal ? ` по ${grossOf(parts[0].amount)} R$` : ""} — с разных аккаунтов · ${partGroups.join(", ")}` +
-      (sameNominal ? "" : ` · ${parts.map((part) => grossOf(part.amount)).join(" + ")} R$`)
-    : passId ? `🎫 <code>${passId}</code> · пасс ${grossOf(order.amount)} R$ · <a href="${order.gamepassUrl}">открыть</a>` : null;
+    ? `🧩 ${parts.length} ${parts.length < 5 ? "части" : "частей"}${sameNominal ? ` по ${expectedGamepassPrice(parts[0].amount)} R$` : ""} — с разных аккаунтов · ${partGroups.join(", ")}` +
+      (sameNominal ? "" : ` · ${parts.map((part) => expectedGamepassPrice(part.amount)).join(" + ")} R$`)
+    : passId ? `🎫 <code>${passId}</code> · пасс ${expectedGamepassPrice(order.amount)} R$ · <a href="${order.gamepassUrl}">открыть</a>` : null;
 
   const platformEmoji = order.platform === "VK" ? "📘" : "📱";
   const whoLine = [
@@ -193,7 +193,7 @@ export function orderCardCopies(order: Pick<AdminOrderCardInput, "gamepassUrl" |
   if ((order.splitParts?.length ?? 0) > 1) {
     const parts = order.splitParts!.filter((part) => !part.bought);
     const ids = [...new Set(parts.map((part) => part.gamepassId))];
-    const prices = ids.map((id) => grossOf(parts.find((part) => part.gamepassId === id)!.amount));
+    const prices = ids.map((id) => expectedGamepassPrice(parts.find((part) => part.gamepassId === id)!.amount));
     return ids.map((id, i) => {
       const count = parts.filter((part) => part.gamepassId === id).length;
       // Одинаковая цена у двух пассов — отличаем по концу ID.

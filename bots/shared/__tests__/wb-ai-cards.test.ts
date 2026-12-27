@@ -70,7 +70,7 @@ describe("несколько пассов в одном сообщении (28.1
     const out = [{ kind: "partial", parts, remaining: 500, need: [500] } as never, { kind: "rejected", gamepassId: "2", reason: "пасс не выставлен на продажу", toBuyer: true } as never];
     const t = splitBatchText(2000, parts, out)!;
     expect(t).toMatch(/Геймпасс 2: пасс не выставлен/);
-    expect(t).toMatch(/Принято ✅ Собрано 1500 = 1500 из 2000 R\$/);
+    expect(t).toMatch(/Принято ✅ Собрано 1500 из 2000 R\$/);
     expect(t).toMatch(/715 R\$/);
   });
 });

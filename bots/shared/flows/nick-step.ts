@@ -18,8 +18,10 @@ import { ROBLOX_NICK_RE } from "../admin";
 import { recordBuyerDeadEnd, type BuyerStepClient } from "../buyer-step";
 import { parseGamepassUrl } from "../gamepass-id";
 import { QUEST, questNoAccountScreen } from "../gamepass-quest";
+import { expectedGamepassPrice, ownedWithSent } from "../gamepass-plan";
 import { ownedFromSearch, searchGamepassesByNick, type GamepassSearchOutcome } from "../gamepass-search";
 import { noteProbableNick } from "../nick";
+import { sentPassesOf, type StoredQuestPlan } from "../quest-steps";
 import type { QuestPlanInput } from "./quest-plan";
 import { FLOW, type FlowBubble, type FlowPlatform, type FlowScreen, type FlowVia } from "./screen";
 
@@ -41,6 +43,8 @@ export interface NickStepChannel {
   keepSearching(step: NickStep): void;
   /** Аккаунт разобран, шаг ника закрыт. TG снимает его (ссылку ловит на любом шаге), ВК ждёт ссылку. */
   leaveNickStep(step: NickStep): void;
+  /** Последний разбор аккаунта: в нём и пассы, присланные раньше ссылкой. */
+  quest(): StoredQuestPlan | undefined;
   /** Разбор аккаунта → план (`quest-plan.ts`) в том же пузыре. */
   showPlan(input: QuestPlanInput, bubble: FlowBubble): Promise<void>;
 }
@@ -81,7 +85,7 @@ export async function handleNickInput(
   const bubble = await ch.searching(`🔎 Ищу геймпассы у <b>${nick}</b>…`);
   let outcome: GamepassSearchOutcome;
   try {
-    outcome = await searchGamepassesByNick(nick, Math.ceil(step.denomination / 0.7));
+    outcome = await searchGamepassesByNick(nick, expectedGamepassPrice(step.denomination));
   } catch (err: unknown) {
     console.error(`[${ch.platform}/find-gp] searchGamepassesByNick failed:`, err instanceof Error ? err.message : err);
     ch.keepSearching(step);
@@ -117,7 +121,9 @@ export async function handleNickInput(
     return;
   }
 
-  const owned = outcome.status === "no_gamepasses" ? [] : ownedFromSearch(outcome.all);
+  // Присланный ссылкой пасс поиск может не видеть (скрытый инвентарь) — он всё равно в счёт.
+  const found = outcome.status === "no_gamepasses" ? [] : ownedFromSearch(outcome.all);
+  const owned = ownedWithSent(sentPassesOf(ch.quest(), step, nick), found);
   await ch.showPlan(
     {
       wbCode: step.wbCode,

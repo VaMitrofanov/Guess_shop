@@ -14,10 +14,10 @@ import { Api, type TelegramClient } from "telegram";
 import { generateRandomLong } from "telegram/Helpers";
 import { HTMLParser } from "telegram/extensions/html";
 import { db } from "../shared/db";
+import { expectedGamepassPrice, passPricesFor } from "../shared/gamepass-plan";
 import { robuxDelaySupportText } from "../shared/robux-wait";
 
-const priceOf = (amount: number) => Math.ceil(amount / 0.7);
-const PRICE_EXAMPLES = [100, 200, 300, 500, 800, 1000, 1500, 2000];
+const PRICE_EXAMPLES = [100, 200, 300, 500, 800, 1000, 1500];
 
 /** Ярлык (латиница, без `/`) → текст. Порядок = порядок в списке Telegram. */
 /**
@@ -29,7 +29,8 @@ export const PA_QUICK_REPLIES: Array<{ shortcut: string; text: string }> = [
     shortcut: "цена",
     text:
       "Цена геймпасса = номинал ÷ 0,7 с округлением вверх (Roblox забирает 30%):\n" +
-      PRICE_EXAMPLES.map((a) => `${a} R$ → ${priceOf(a)} R$`).join("\n") +
+      PRICE_EXAMPLES.map((a) => `${a} R$ → ${expectedGamepassPrice(a)} R$`).join("\n") +
+      `\n\nБольше 1500 R$ — несколько геймпассов: 2000 R$ → ${passPricesFor(2000).join(" и ")} R$.` +
       "\n\nТочная цена — в карточке заказа в боте @RobloxBankBot.",
   },
   {

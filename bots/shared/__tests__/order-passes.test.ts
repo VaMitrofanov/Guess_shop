@@ -1,5 +1,5 @@
 /** Пассы на заказ: пишем только в тот заказ, каким он был в начале действия (27.12.2026). */
-import { putPassesOnOrder } from "../flows/order-passes";
+import { liveOrdersOnPasses, passRows, putPassesOnOrder } from "../flows/order-passes";
 
 function fakeDb(over: { moved?: number; bought?: number } = {}) {
   const tx = {
@@ -61,6 +61,44 @@ it("неполный набор: пасс в заказ, статус прежн
   expect(await putPassesOnOrder(db, { order, partial: true, passes: [{ gamepassId: 1, amount: 1000 }], actor: "bot:key" })).toBe(true);
   expect(db.tx.wbOrder.updateMany.mock.calls[0][0].data).toEqual({ gamepassUrl: "https://www.roblox.com/game-pass/1" });
   expect(db.tx.orderEvent.create).not.toHaveBeenCalled();
+});
+
+describe("занят ли пасс живым заказом", () => {
+  const db = (single: object[] = [], parts: object[] = []) => ({
+    wbOrder: { findMany: jest.fn().mockResolvedValue(single) },
+    wbOrderGamepass: { findMany: jest.fn().mockResolvedValue(parts) },
+  });
+
+  it("находит пасс и на заказе целиком, и частью чужого набора", async () => {
+    const busy = await liveOrdersOnPasses(db(
+      [{ gamepassId: "1", wbCode: "AAA1111", status: "PENDING" }],
+      [{ gamepassId: "2", order: { wbCode: "BBB2222", status: "ERROR" } }],
+    ), ["1", "2", "3"]);
+    expect(Object.fromEntries(busy)).toEqual({ "1": { wbCode: "AAA1111", status: "PENDING" }, "2": { wbCode: "BBB2222", status: "ERROR" } });
+  });
+
+  it("свой заказ и купленные части не считаются; закрытые и тестовые заказы — тоже", async () => {
+    const d = db();
+    await liveOrdersOnPasses(d, ["1"], "mine");
+    const live = { in: ["AWAITING_GAMEPASS", "PENDING", "IN_PROGRESS", "ERROR"] };
+    expect(d.wbOrder.findMany.mock.calls[0][0].where).toEqual({ gamepassId: { in: ["1"] }, status: live, isTest: false, id: { not: "mine" } });
+    expect(d.wbOrderGamepass.findMany.mock.calls[0][0].where).toEqual({
+      gamepassId: { in: ["1"] }, purchasedAt: null, orderId: { not: "mine" }, order: { status: live, isTest: false },
+    });
+  });
+
+  it("спрашивать не о чем — в базу не ходим", async () => {
+    const d = db();
+    expect((await liveOrdersOnPasses(d, [])).size).toBe(0);
+    expect(d.wbOrder.findMany).not.toHaveBeenCalled();
+  });
+});
+
+it("строки набора — по порядку выкупа, один пасс дважды — две строки", () => {
+  expect(passRows("o1", [{ gamepassId: 7, amount: 1000 }, { gamepassId: "7", amount: 1000 }])).toEqual([
+    { orderId: "o1", gamepassId: "7", gamepassUrl: "https://www.roblox.com/game-pass/7", amount: 1000, position: 0 },
+    { orderId: "o1", gamepassId: "7", gamepassUrl: "https://www.roblox.com/game-pass/7", amount: 1000, position: 1 },
+  ]);
 });
 
 it("сбой базы не выдаём за «заказ изменили»", async () => {

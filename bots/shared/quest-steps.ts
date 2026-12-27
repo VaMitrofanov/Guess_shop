@@ -15,7 +15,7 @@
    ───────────────────────────────────────────────────────────────────────── */
 
 import { DurableMap, parseUserIdKey } from "./durable-map";
-import type { CheckPlan, OwnedPass } from "./gamepass-plan";
+import { passPricesFor, targetsToCreate, type CheckPlan, type OwnedPass } from "./gamepass-plan";
 import type { GamesVisibility } from "./roblox-owned-games";
 import { MAX_PARTS, isAmount, isNick, isObj, isOwnedList, isPartList, isTarget, isWbCode, parseVisibility } from "./step-shapes";
 
@@ -42,6 +42,27 @@ export interface StoredQuestPlan {
   owned: OwnedPass[];
   /** Видны ли игры по нику — от этого зависят права ключа (`key-scopes.ts`). */
   gamesVisibility?: GamesVisibility | null;
+}
+
+/**
+ * Пассы, которые покупатель уже прислал сам по ЭТОМУ заказу и с ЭТОГО аккаунта,
+ * свежий — первым. Набор (1500 + 500) присылают двумя сообщениями, и первый пасс
+ * не должен пропасть, даже если поиск по нику его не видит (27.12.2026).
+ */
+export function sentPassesOf(quest: StoredQuestPlan | undefined, order: { wbCode: string; denomination: number }, nick: string): OwnedPass[] {
+  if (!quest || quest.denomination !== order.denomination) return [];
+  if (quest.wbCode.toUpperCase() !== order.wbCode.toUpperCase()) return [];
+  if (quest.nick.trim().toLowerCase() !== nick.trim().toLowerCase()) return [];
+  return quest.owned.filter((pass) => pass.sent === true);
+}
+
+/**
+ * Цены пассов, которых заказу ещё не хватает: по последнему разбору аккаунта
+ * (из 2000 уже есть 1500 → нужен один за 715), иначе весь набор под номинал.
+ */
+export function missingPassPrices(quest: StoredQuestPlan | undefined, order: { wbCode: string; amount: number }): number[] {
+  const targets = quest && quest.wbCode === order.wbCode && quest.denomination === order.amount ? targetsToCreate(quest.plan) : [];
+  return targets.length > 0 ? targets.map((target) => target.price) : passPricesFor(order.amount);
 }
 
 /** План из базы: только знакомые виды и части с id, ценой и номиналом. */

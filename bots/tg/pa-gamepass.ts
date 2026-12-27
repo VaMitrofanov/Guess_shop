@@ -21,6 +21,7 @@ import { queueAdminDigest } from "../shared/admin-digest";
 import { sendAdminNotice, type NoticeArgs } from "../shared/admin-notice";
 import { escapeHtml } from "../shared/notify";
 import { orderRef, passRef } from "../shared/notify-format";
+import { needText } from "../shared/gamepass-plan";
 import { attachGamepassFromSupport, findGamepassRefsInChatText, loadSplitParts, splitBatchText, splitProgressText, type SupportPassOutcome } from "../shared/wb-chat-gamepass";
 import { pinPaOrdersNow } from "./pa-desk-worker";
 
@@ -95,7 +96,7 @@ export async function attachPassFromSupport(api: Api, m: {
     } else if (res.toBuyer) {
       await send(
         `Проверили геймпасс: ${escapeHtml(res.reason)}.\n\n` +
-        `Нужен пасс за <b>${res.expectedPrice} R$</b>, выставленный на продажу, без региональных цен (Managed pricing выключен). ` +
+        `${needText(res.prices, (price) => `<b>${price}</b>`)}, ${res.prices.length > 1 ? "выставленные" : "выставленный"} на продажу, без региональных цен (Managed pricing выключен). ` +
         `Исправьте и пришлите ссылку ещё раз — проверим сразу.`,
       );
       await read();
@@ -131,7 +132,7 @@ async function attachManyFromSupport(api: Api, m: {
   const single = meaningful.find((o) => o.kind === "attached" && !o.parts);
   const text = single && single.kind === "attached"
     ? `Геймпасс принят ✅\n\n${order.amount} R$ поставлены в очередь на выкуп на аккаунт ${single.nick}. Как только выкупим — напишем.`
-    : splitBatchText(order.amount, await loadSplitParts(db, order.id), meaningful);
+    : splitBatchText(order.amount, await loadSplitParts(db, order), meaningful);
   if (text) {
     await api("sendMessage", { business_connection_id: m.connId, chat_id: m.chatId, text: escapeHtml(text), parse_mode: "HTML", link_preview_options: { is_disabled: true } });
     await api("readBusinessMessage", { business_connection_id: m.connId, chat_id: m.chatId, message_id: m.messageId }).catch(() => undefined);

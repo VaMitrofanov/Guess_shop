@@ -10,7 +10,9 @@
        было «обрабатывается»);
      - разбивка не сходится — ничего не пишется;
      - Roblox недоступен — цена в ответе = цене ЧАСТИ, алерт — через
-       маршрутизацию админов (в ВК шёл по ADMIN_IDS мимо неё).
+       маршрутизацию админов (в ВК шёл по ADMIN_IDS мимо неё);
+     - больше 1500 на руки одним пассом не принимаем (27.12.2026): просим набор,
+       а присланные по одному пассы складываем.
    ───────────────────────────────────────────────────────────────────────── */
 
 jest.mock("../roblox", () => ({ getGamepassDetails: jest.fn(), getGamepassProductInfo: jest.fn(async () => null) }));
@@ -26,6 +28,7 @@ jest.mock("../order-audit", () => ({ auditGamepassSubmitted: jest.fn(async () =>
 jest.mock("../nick", () => ({ noteProbableNick: jest.fn(async () => undefined) }));
 jest.mock("../gamepass-stuck-notice", () => ({ reportGamepassFail: jest.fn(async () => undefined), clearGamepassFails: jest.fn() }));
 jest.mock("../direct-plan", () => ({ acceptDirectSelection: jest.fn(async () => ({ ok: true })) }));
+jest.mock("../gamepass-autocreate-flag", () => ({ gamepassAutocreateEnabled: () => true }));
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -37,6 +40,9 @@ import {
   type GamepassSubmitChannel,
 } from "../flows/gamepass-submit";
 import { flowPlainText, type FlowScreen } from "../flows/screen";
+import { targetsToCreate } from "../gamepass-plan";
+import { QUEST } from "../gamepass-quest";
+import type { StoredQuestPlan } from "../quest-steps";
 import { getGamepassDetails } from "../roblox";
 import { sendAdminNotice } from "../admin-notice";
 import { noticeText } from "../testing/notice";
@@ -74,9 +80,11 @@ function fakeDb(input: { codes?: Code[]; orders?: Order[]; purchased?: number } 
     },
     wbOrder: {
       // Как Prisma: строка — копия, а не ссылка на хранимую запись.
-      findUnique: async ({ where }: { where: { wbCode: string } }) => {
+      findUnique: async ({ where, include }: { where: { wbCode: string }; include?: unknown }) => {
         const o = orders.find((x) => x.wbCode === where.wbCode);
-        return o ? { ...o } : null;
+        if (!o) return null;
+        // `include` просит только «заказ уже закрыт?»: части и чей это заказ (канал в тестах — id 7).
+        return include ? { ...o, splitGamepasses: parts.filter((p) => p.orderId === o.id), user: { tgId: "7", vkId: "7" } } : { ...o };
       },
       update: async ({ where, data }: { where: { id: string }; data: Partial<Order> }) => {
         const o = orders.find((x) => x.id === where.id)!;
@@ -218,15 +226,30 @@ describe("транзакция приёма пасса", () => {
     expect(r.kind).toBe("accepted");
     expect(f.parts.map((p) => [p.gamepassId, p.amount])).toEqual([["555", 1500], ["556", 500]]);
   });
+
+  it("больше 1500 одним пассом (и часть крупнее 1500) не записываем", async () => {
+    const codes = [{ id: "c1", code: "ABC1234", userId: null, status: "AVAILABLE", isUsed: false }];
+    const big = [{ gamepassId: "555", amount: 2000, price: 2858 }, { gamepassId: "556", amount: 1000, price: 1429 }] as never;
+    for (const input of [{ denomination: 2000, parts: null }, { denomination: 3000, parts: big }]) {
+      const f = fakeDb({ codes });
+      expect(await commitGamepassOrder(f.db, { ...BASE, ...input })).toMatchObject({ kind: "bad_split" });
+      expect(f.writes).toEqual([]);
+    }
+  });
 });
 
 describe("экраны ответа", () => {
   it("принят: создатель, цена, код; заморожен — без «просто ждите»", () => {
-    const ok = flowPlainText(gamepassAcceptedScreen({ wbCode: "ABC1234", creator: "Kid", price: 715, held: null }).text);
+    const ok = flowPlainText(gamepassAcceptedScreen({ wbCode: "ABC1234", creator: "Kid", prices: [715], held: null }).text);
     expect(ok).toContain("👤 Создатель: Kid");
+    expect(ok).toContain("Ваш геймпасс принят");
+    expect(ok).toContain("Цена: 715 R$");
+    const set = flowPlainText(gamepassAcceptedScreen({ wbCode: "ABC1234", creator: "Kid", prices: [2143, 715], held: null }).text);
+    expect(set).toContain("Ваши геймпассы приняты");
+    expect(set).toContain("Цены: 2143 R$ + 715 R$");
     expect(ok).toContain("Код ВБ: ABC1234");
     expect(ok).not.toContain("<");
-    const held = gamepassAcceptedScreen({ wbCode: "ABC1234", creator: "Kid", price: 715, held: "плохой отзыв" });
+    const held = gamepassAcceptedScreen({ wbCode: "ABC1234", creator: "Kid", prices: [715], held: "плохой отзыв" });
     expect(held.text).not.toContain("просто ждите");
   });
 
@@ -241,20 +264,27 @@ describe("сценарий: проверка пасса", () => {
   function channel(over: Partial<GamepassSubmitChannel> = {}) {
     const shown: FlowScreen[] = [];
     const log: string[] = [];
+    let quest: StoredQuestPlan | undefined;
     const ch: GamepassSubmitChannel = {
       platform: "VK",
       via: "vk-bot",
       id: 7,
       checking: async () => async (s) => { shown.push(s); },
+      quest: () => quest,
+      rememberPlan: (plan) => { quest = plan; },
       searchOwner: async (owner) => { log.push(`owner:${owner}`); },
       buyerHtml: "vk",
       clearStep: () => { log.push("clear"); },
       afterAccepted: async () => { log.push("after"); },
       ...over,
     };
-    return { ch, shown, log };
+    return { ch, shown, log, quest: () => quest };
   }
   const INPUT = { wbCode: "ABC1234", denomination: 2000, passId: "555" };
+  const FREE_CODE = { id: "c1", code: "ABC1234", userId: null, status: "AVAILABLE", isUsed: false };
+  /** Пассы Roblox: id → цена; владелец один. */
+  const sells = (prices: Record<string, number>, creatorName = "Kid") =>
+    detailsMock.mockImplementation(async (id: string) => ({ isActive: true, name: `p${id}`, price: prices[id], creatorName }));
 
   it("Roblox недоступен: цена ЧАСТИ в ответе, алерт — через маршрутизацию админов", async () => {
     detailsMock.mockResolvedValue({ validationSkipped: true, isActive: true, price: 0 });
@@ -272,11 +302,89 @@ describe("сценарий: проверка пасса", () => {
     expect(log).toEqual(["clear", "after"]);
   });
 
-  it("пасс годится частью — разбираем аккаунт владельца", async () => {
-    detailsMock.mockResolvedValue({ isActive: true, price: 1429, creatorName: "Kid" });
-    const { ch, log } = channel();
-    await submitGamepass(fakeDb().db, ch, INPUT);
+  it("пасс годится частью — запоминаем его и разбираем аккаунт владельца", async () => {
+    sells({ "555": 1429 });
+    const f = fakeDb({ codes: [FREE_CODE] });
+    const { ch, shown, log, quest } = channel();
+    await submitGamepass(f.db, ch, INPUT);
     expect(log).toEqual(["owner:Kid"]);
+    expect(flowPlainText(shown[0].text)).toContain("закрывает 1000 из 2000 R$");
+    expect(quest()?.owned).toMatchObject([{ gamepassId: "555", price: 1429, sent: true }]);
+    expect(f.writes).toEqual([]);
+  });
+
+  it.each([
+    ["1500 + 500", { "555": 2143, "556": 715 }, [["555", 1500], ["556", 500]]],
+    ["500 + 1500 — крупный всё равно первым", { "555": 715, "556": 2143 }, [["556", 1500], ["555", 500]]],
+    ["1000 + 1000", { "555": 1429, "556": 1429 }, [["556", 1000], ["555", 1000]]],
+  ])("пассы двумя сообщениями закрывают заказ на 2000: %s", async (_name, prices, saved) => {
+    sells(prices);
+    const f = fakeDb({ codes: [FREE_CODE] });
+    const { ch, shown, log } = channel();
+    await submitGamepass(f.db, ch, INPUT);
+    expect(f.orders).toHaveLength(0);
+    await submitGamepass(f.db, ch, { ...INPUT, passId: "556" });
+    expect(f.orders).toMatchObject([{ status: "PENDING", amount: 2000 }]);
+    expect(f.parts.map((p) => [p.gamepassId, p.amount])).toEqual(saved);
+    expect(flowPlainText(shown.at(-1)!.text)).toContain("Ваши геймпассы приняты");
+    expect(log.slice(-2)).toEqual(["clear", "after"]);
+  });
+
+  it("чужой пасс к присланному раньше не складываем", async () => {
+    sells({ "555": 2143 });
+    const f = fakeDb({ codes: [FREE_CODE] });
+    const { ch, log } = channel();
+    await submitGamepass(f.db, ch, INPUT);
+    sells({ "556": 715 }, "Other");
+    await submitGamepass(f.db, ch, { ...INPUT, passId: "556" });
+    expect(f.orders).toHaveLength(0);
+    expect(log).toEqual(["owner:Kid", "owner:Other"]);
+  });
+
+  it("пасс за 2858 к заказу на 2000 — не берём: шаги набора и «сделайте за меня»", async () => {
+    sells({ "555": 2858 });
+    const f = fakeDb({ codes: [FREE_CODE] });
+    const { ch, shown, log, quest } = channel();
+    await submitGamepass(f.db, ch, INPUT);
+    const text = flowPlainText(shown[0].text);
+    expect(text).toContain("Геймпасс за 2858 R$ слишком крупный");
+    expect(text).toContain("этому поставьте цену 2143 R$");
+    expect(text).toContain("создайте ещё один — за 715 R$");
+    expect(text).toContain("Подойдут и два по 1429 R$");
+    expect(shown[0].rows?.flat().map((b) => b.id)).toContain(QUEST.key);
+    // Кнопке ключа нужен аккаунт и набор — владелец присланного пасса.
+    expect(quest()).toMatchObject({ nick: "Kid", denomination: 2000 });
+    expect(targetsToCreate(quest()!.plan).map((t) => t.price)).toEqual([2143, 715]);
+    expect(f.writes).toEqual([]);
+    expect(log).toEqual([]);
+  });
+
+  it("Roblox молчит, а заказ больше 1500 — просим прислать ещё раз, а не принимаем вслепую", async () => {
+    detailsMock.mockResolvedValue({ validationSkipped: true, isActive: true, price: 0 });
+    const f = fakeDb({ codes: [FREE_CODE] });
+    const { ch, shown, log } = channel();
+    await submitGamepass(f.db, ch, INPUT);
+    expect(flowPlainText(shown[0].text)).toContain("Пришлите ссылку ещё раз через пару минут");
+    expect(flowPlainText(shown[0].text)).toContain("за 2143 R$ и за 715 R$");
+    expect(f.writes).toEqual([]);
+    expect(sendAdminNotice).not.toHaveBeenCalled();
+    expect(log).toEqual([]);
+  });
+
+  it("набор уже принят, пасс прислали ещё раз — «уже принят», без похода в Roblox", async () => {
+    sells({ "555": 2143, "556": 715 });
+    const f = fakeDb({ codes: [FREE_CODE] });
+    const { ch, shown } = channel();
+    await submitGamepass(f.db, ch, INPUT);
+    await submitGamepass(f.db, ch, { ...INPUT, passId: "556" });
+    detailsMock.mockClear();
+    const before = f.writes.length;
+    for (const passId of ["555", "556"]) {
+      await submitGamepass(f.db, ch, { ...INPUT, passId });
+      expect(flowPlainText(shown.at(-1)!.text)).toContain("уже принят");
+    }
+    expect(detailsMock).not.toHaveBeenCalled();
+    expect(f.writes).toHaveLength(before);
   });
 
   it("пасса нет на Roblox — помощь сразу, заказ не трогаем", async () => {
@@ -310,7 +418,7 @@ describe("те же слова про продажу пасса: боты, ча�
     const shown: FlowScreen[] = [];
     await submitGamepass(fakeDb().db, {
       platform: "TG", via: "tg-bot", id: 1,
-      checking: async () => async (s) => { shown.push(s); },
+      checking: async () => async (s) => { shown.push(s); }, quest: () => undefined, rememberPlan: () => undefined,
       searchOwner: async () => undefined, buyerHtml: "tg", clearStep: () => undefined, afterAccepted: async () => undefined,
     }, { wbCode: "ABC1234", denomination: 500, passId: "555" });
     const text = flowPlainText(shown[0].text);

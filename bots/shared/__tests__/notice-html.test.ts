@@ -46,7 +46,8 @@ const BUILDERS: Record<string, NoticeArgs | NoticeArgs[]> = {
   "ключ устарел": key.keyStaleNotice({ order: keyOrder, nick: BAD, error: BAD }),
   "ключ ждал 30 дней": key.keyExpiredNotice({ nick: BAD, error: BAD }),
   "ключ не выходит": one(keyRefusalNotice({ via: "tg-bot", code: BAD, denomination: 1000, nick: BAD, streak: { result: BAD, first: at, last: at } })),
-  "код активирован": order.codeActivatedNotice({ channel: "TG", code: BAD, amount: 1000, passPrice: 1429, buyer: BUYER }),
+  "код активирован": order.codeActivatedNotice({ channel: "TG", code: BAD, amount: 1000, buyer: BUYER }),
+  "код активирован, набор": order.codeActivatedNotice({ channel: "TG", code: BAD, amount: 2000, buyer: BUYER }),
   "заявка": [
     order.intentNotice({ channel: "VK", buyer: BUYER, nick: BAD, totalAmount: 1000, rublePrice: 870, passPrice: 999, needPrice: 1429, ownerSwitchedFrom: BAD }),
     order.intentNotice({ channel: "VK", buyer: BUYER, nick: BAD, totalAmount: 2000, rublePrice: 1740, passPrice: null, needPrice: 2858, parts: [{ amount: 1500, price: 2143 }, { amount: 500, price: 715 }] }),
@@ -97,7 +98,7 @@ const DBS: Record<string, () => void> = {
   "покупатель нашёлся": () => dbs.notifyDbsBuyerFoundLate(ref, BAD, 5),
   "незнакомый код": () => { dbs.notifyDbsUnknownDeliveryCode(BAD, BAD); dbs.notifyDbsUnknownDeliveryCode(BAD, BAD); },
   "пасс из чата WB": () => dbs.notifyDbsChatGamepassAttached(ref, { wbCode: BAD, gamepassId: BAD, nick: BAD, price: 1429, amount: 1000, created: true }),
-  "пасс из чата не подошёл": () => dbs.notifyDbsChatGamepassRejected(ref, { gamepassId: BAD, reason: BAD, expectedPrice: 1429 }),
+  "пасс из чата не подошёл": () => dbs.notifyDbsChatGamepassRejected(ref, { gamepassId: BAD, reason: BAD, prices: [2143, 715] }),
   "покупатель не привязан": () => dbs.notifyDbsBuyerUnlinked(ref),
   "вопрос на WB": () => {
     for (const kind of ["complaint", "unknown", "code"] as const) {

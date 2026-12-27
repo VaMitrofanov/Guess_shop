@@ -2,6 +2,8 @@ import {
   acceptGamepasses,
   intentPartsRows,
   normalizeParts,
+  partsByPrice,
+  splitStepsText,
   type AcceptanceDetails,
 } from "../gamepass-acceptance";
 
@@ -35,14 +37,20 @@ describe("форма набора", () => {
     expect(res).toMatchObject({ ok: false, code: "BAD_SPLIT" });
   });
 
-  // До 11.12.2026 заказ больше 1500 одним пассом отклонялся (NEEDS_SPLIT,
-  // потолок донора). Выкуп идёт с сайта — Z6XQ2LL: пасс за 2858 выкуплен за час.
-  test("один пасс закрывает заказ любого номинала", () => {
-    for (const amount of [1500, 2000, 5000, 10000]) {
-      for (const raw of [null, [], [{ gamepassId: "111", amount }]]) {
-        expect(normalizeParts("111", raw, amount)).toMatchObject({ ok: true });
-      }
+  // Владелец 27.12.2026: «2000 мы не принимаем, а дробим заказы на 1500+500, 1000 х2 и тд».
+  test("один пасс — до 1500 на руки, больше — отказ со списком нужных пассов", () => {
+    const shapes = (amount: number) => [null, [], [{ gamepassId: "111", amount }]];
+    for (const raw of shapes(1500)) expect(normalizeParts("111", raw, 1500)).toMatchObject({ ok: true });
+    for (const amount of [1501, 2000, 5000, 10000]) {
+      for (const raw of shapes(amount)) expect(normalizeParts("111", raw, amount)).toMatchObject({ ok: false, code: "NEEDS_SPLIT" });
     }
+    const refusal = normalizeParts("111", null, 2000);
+    expect(refusal.ok ? "" : refusal.message).toContain("за 2143 R$ и за 715 R$");
+  });
+
+  test("часть крупнее 1500 не проходит и в наборе", () => {
+    const res = normalizeParts("1", [{ gamepassId: "1", amount: 2000 }, { gamepassId: "2", amount: 1000 }], 3000);
+    expect(res).toMatchObject({ ok: false, code: "NEEDS_SPLIT" });
   });
 
   test("2000 набором 1500 + 500 проходит", () => {
@@ -50,22 +58,64 @@ describe("форма набора", () => {
     expect(res.ok).toBe(true);
   });
 
-  test("хвост заказа больше донора — законная часть (1700 = 1000 + 700)", () => {
+  test("некруглый хвост — законная часть (1700 = 1000 + 700)", () => {
     const res = normalizeParts("1", [{ gamepassId: "1", amount: 1000 }, { gamepassId: "2", amount: 700 }], 1700);
     expect(res.ok).toBe(true);
   });
 });
 
+describe("partsByPrice — пассы, которые оператор вписал сам", () => {
+  const passes = (...prices: number[]) => prices.map((price, i) => ({ gamepassId: String(111 + i), price }));
+  const amounts = (orderAmount: number, ...prices: number[]) => {
+    const res = partsByPrice(orderAmount, passes(...prices));
+    return res.ok ? res.parts.map((part) => part.amount) : res.code;
+  };
+
+  test("номинал каждой части — из её цены, сумма обязана сойтись", () => {
+    expect(amounts(1000, 1429)).toEqual([1000]);
+    expect(amounts(2000, 2143, 715)).toEqual([1500, 500]);
+    expect(amounts(2000, 1429, 1429)).toEqual([1000, 1000]);
+    expect(amounts(2000, 2143, 429)).toBe("BAD_SPLIT"); // 1500 + 300
+  });
+
+  test("один пасс дважды — две части одного номинала", () => {
+    const twice = [{ gamepassId: "111", price: 1429 }, { gamepassId: "111", price: 1429 }];
+    expect(partsByPrice(2000, twice)).toEqual({ ok: true, parts: [{ gamepassId: "111", amount: 1000 }, { gamepassId: "111", amount: 1000 }] });
+  });
+
+  test("крупнее 1500 на руки — отказ, с одним пассом и в наборе", () => {
+    expect(amounts(2000, 2858)).toBe("NEEDS_SPLIT");
+    const res = partsByPrice(3000, passes(2858, 1429));
+    expect(res.ok ? "" : res.message).toBe("Геймпасс 111 за 2858 R$ в набор не годится. Нужны два геймпасса по 2143 R$.");
+  });
+});
+
+describe("splitStepsText — что делать с заказом больше 1500", () => {
+  test("присланному пассу — новая цена, и какой создать ещё", () => {
+    const text = splitStepsText({ orderAmount: 2000, price: 2858, html: false }).replace(/\u00a0/g, " ");
+    expect(text).toContain("Геймпасс за 2858 R$ слишком крупный: с одного мы выкупаем не больше 1 500 R$ на руки");
+    expect(text).toContain("Заказ на 2 000 R$ соберём из двух геймпассов");
+    expect(text).toContain("1. этому поставьте цену 2143 R$");
+    expect(text).toContain("2. создайте ещё один — за 715 R$.");
+    expect(text).toContain("Подойдут и два по 1429 R$.");
+    expect(text).not.toMatch(/<[^>]+>/);
+  });
+
+  test("пасса ещё нет — просто какие создать; одинаковую пару два раза не предлагаем", () => {
+    const text = splitStepsText({ orderAmount: 3000, html: false });
+    expect(text).toContain("1. создайте геймпасс за 2143 R$;");
+    expect(text).toContain("2. создайте ещё один — за 2143 R$.");
+    expect(text).not.toContain("Подойдут и два");
+    expect(splitStepsText({ orderAmount: 3200 })).toContain("из трёх геймпассов");
+  });
+});
+
 describe("acceptGamepasses", () => {
-  test("пасс за 2858 на заказ 2000 принимается (потолка донора нет)", async () => {
-    const res = await acceptGamepasses({
-      orderAmount: 2000,
-      gamepassId: "1",
-      claimedNick: "Owner",
-      getDetails: live({ "1": pass(2858) }),
-      onUnreachable: "accept",
-    });
-    expect(res.ok).toBe(true);
+  test("пасс за 2858 на заказ 2000 не принимается, даже если Roblox молчит", async () => {
+    for (const getDetails of [live({ "1": pass(2858) }), async () => null]) {
+      const res = await acceptGamepasses({ orderAmount: 2000, gamepassId: "1", claimedNick: "Owner", getDetails, onUnreachable: "accept" });
+      expect(res).toMatchObject({ ok: false, code: "NEEDS_SPLIT" });
+    }
   });
 
   test("пасс нужной цены принимается, получатель — его владелец", async () => {

@@ -12,6 +12,8 @@
    вызывающего: у консоли есть «создать принудительно», у бота — нет.
    ───────────────────────────────────────────────────────────────────────── */
 
+import { passRows } from "./flows/order-passes";
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = any;
 
@@ -25,6 +27,8 @@ interface DbsBuyoutOrderInput {
   saleAmountKopecks: number | null;
   gamepassId: string;
   gamepassUrl: string;
+  /** Набор пассов по порядку выкупа; один пасс — обычный заказ. */
+  parts?: readonly { gamepassId: string; amount: number }[];
   nick: string | null;
   adminNote: string;
 }
@@ -64,6 +68,9 @@ export async function createDbsBuyoutOrder(db: Db, input: DbsBuyoutOrderInput): 
       },
       select: { id: true, amount: true, status: true, platform: true, orderSource: true, wbCode: true, userId: true, createdAt: true },
     });
+    if (input.parts && input.parts.length > 1) {
+      await tx.wbOrderGamepass.createMany({ data: passRows(wbOrder.id, input.parts) });
+    }
     // Как при настоящей активации: код погашен и второй раз не предъявляется.
     await tx.wbCode.update({
       where: { id: input.wbCodeId },

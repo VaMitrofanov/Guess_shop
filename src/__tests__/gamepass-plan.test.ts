@@ -1,10 +1,17 @@
 import {
   MAX_AUTO_PARTS,
+  MAX_SET_PARTS,
+  acceptablePrices,
+  closingPasses,
   coveredRobux,
   createTargetsFor,
   isAllowedPartAmount,
   idealTargetsFor,
   keyPassSplit,
+  maxPartsFor,
+  needText,
+  neededPassesText,
+  needsSplitMessage,
   netFromPrice,
   passPricesText,
   planFromOwned,
@@ -28,10 +35,33 @@ describe("часть не крупнее 1500 на руки (владелец 14
     expect(idealTargetsFor(2500)).toEqual([1500, 1000]);
     expect(idealTargetsFor(2600)).toEqual([1500, 1100]);
     expect(idealTargetsFor(3000)).toEqual([1500, 1500]);
-    // Больше двух пассов руками не просим (инструкция ведёт пару) — тогда один пасс.
-    expect(idealTargetsFor(3200)).toEqual([3200]);
-    expect(idealTargetsFor(10000)).toEqual([10000]);
+    // Крупнее пары — куски по 1500 и остаток; крупного пасса не бывает ни у какого заказа.
+    expect(idealTargetsFor(3200)).toEqual([1500, 1500, 200]);
+    expect(idealTargetsFor(10000)).toEqual([1500, 1500, 1500, 1500, 1500, 1500, 1000]);
+    // Остаток мельче 100 добираем из предыдущей части.
+    expect(idealTargetsFor(1550)).toEqual([1450, 100]);
     expect(passPricesText(2000)).toBe(`${(2143).toLocaleString("ru-RU")} + 715 R$`);
+    expect(passPricesText(10000)).toBe(`${(2143).toLocaleString("ru-RU")} × 6 + ${(1429).toLocaleString("ru-RU")} R$`);
+  });
+
+  it("любой заказ до 100 000: части от 100 до 1500, сумма ровно, штук — не больше предела", () => {
+    for (let amount = 1501; amount <= 100_000; amount += amount < 12_000 ? 1 : 997) {
+      const parts = idealTargetsFor(amount);
+      if (parts.reduce((sum, part) => sum + part, 0) !== amount || parts.some((part) => !isAllowedPartAmount(part, amount)) || parts.length > maxPartsFor(amount)) {
+        throw new Error(`${amount} → ${parts.join(" + ")}`);
+      }
+    }
+    expect(maxPartsFor(100_000)).toBe(MAX_SET_PARTS);
+  });
+
+  it("слова про пассы: один, пара, два одинаковых и длинный набор", () => {
+    expect(neededPassesText(500)).toBe("геймпасс за 715 R$");
+    expect(neededPassesText(2000)).toBe("два геймпасса: за 2143 R$ и за 715 R$");
+    expect(neededPassesText(3000)).toBe("два геймпасса по 2143 R$");
+    expect(neededPassesText(3200)).toBe("три геймпасса: два по 2143 R$ и один за 286 R$");
+    expect(needText([1429])).toBe("Нужен геймпасс за 1429 R$");
+    expect(needsSplitMessage(2000)).toContain("подойдут и два по 1429 R$");
+    expect(acceptablePrices(2000)).toEqual([2143, 715, 1429]);
   });
 
   it("по ключу — стандартные пассы 200/300/500/1000/1500, минимум частей, крупные первыми", () => {
@@ -54,22 +84,22 @@ describe("часть не крупнее 1500 на руки (владелец 14
   });
 
   it("то, что просим создать, разбор и принимает — без цикла «создай ещё раз»", () => {
-    for (const amount of [1501, 1600, 1700, 1800, 2037, 2100, 3200, 5999]) {
+    // Подряд, а не выборочно: 2999 = 1500 + 1499 — цены 2143 и 2142 R$ внутри одного допуска.
+    for (let amount = 1501; amount <= 6100; amount++) {
       const created = idealTargetsFor(amount).map((part, i) => pass(String(i + 1), expectedGamepassPrice(part)));
-      for (const part of idealTargetsFor(amount)) expect(isAllowedPartAmount(part, amount)).toBe(true);
       const plan = planFromOwned(amount, created);
-      expect(["ready", "assembled"]).toContain(plan.kind);
-      expect(coveredRobux(plan)).toBe(amount);
+      if (plan.kind !== "ready" || coveredRobux(plan) !== amount) throw new Error(`${amount} → ${plan.kind}, закрыто ${coveredRobux(plan)}`);
     }
   });
 
-  it("присланное клиентом — от 100 R$ до суммы заказа (готовый набор не возвращаем)", () => {
+  it("присланное клиентом — от 100 R$ до 1500 (готовый набор не возвращаем)", () => {
     expect(isAllowedPartAmount(700, 1700)).toBe(true);
     expect(isAllowedPartAmount(700, 2000)).toBe(true);
     expect(isAllowedPartAmount(800, 2000)).toBe(true);
     expect(isAllowedPartAmount(430, 2000)).toBe(true);
-    expect(isAllowedPartAmount(2000, 2000)).toBe(true);
-    expect(isAllowedPartAmount(2000, 3000)).toBe(true);
+    expect(isAllowedPartAmount(1500, 3000)).toBe(true);
+    expect(isAllowedPartAmount(1501, 3000)).toBe(false); // крупнее 1500 — ни частью…
+    expect(isAllowedPartAmount(2000, 2000)).toBe(false); // …ни одним пассом на весь заказ
     expect(isAllowedPartAmount(99, 2000)).toBe(false);  // мелочь — выкуп ради копеек
     expect(isAllowedPartAmount(50, 50)).toBe(true);     // весь заказ целиком
     expect(isAllowedPartAmount(2001, 2000)).toBe(false);
@@ -150,11 +180,21 @@ describe("planFromOwned", () => {
     expect(coveredRobux(plan)).toBe(0);
   });
 
-  it("готовый пасс на всю сумму (2858 за 2000) принимаем, часть крупнее 1500 — нет", () => {
-    expect(planFromOwned(2000, [pass("1", 2858)]).kind).toBe("ready");
-    // Пасс на 1800 частью 2000 не берём: просим пару заново.
-    const plan = planFromOwned(2000, [pass("1", expectedGamepassPrice(1800))]);
-    expect(plan.kind).toBe("empty");
+  it("пасс крупнее 1500 не берём ни на весь заказ (2858 за 2000), ни частью", () => {
+    for (const price of [2858, expectedGamepassPrice(1800)]) {
+      const plan = planFromOwned(2000, [pass("1", price)]);
+      expect(plan.kind).toBe("empty");
+      expect(targetsToCreate(plan).map((t) => t.price)).toEqual([2143, 715]);
+    }
+  });
+
+  it("closingPasses: пассы закрывают заказ сразу или не закрывают вовсе", () => {
+    expect(closingPasses(1000, [pass("1", 1429)])).toMatchObject([{ gamepassId: "1", amount: 1000 }]);
+    expect(closingPasses(2000, [pass("1", 2143), pass("2", 715)])).toMatchObject([{ amount: 1500 }, { amount: 500 }]);
+    expect(closingPasses(2000, [pass("1", 2858)])).toBeNull();
+    expect(closingPasses(2000, [pass("1", 2143)])).toBeNull();
+    // Один пасс дважды сами не ставим: второй раз его выкупит только другой наш аккаунт.
+    expect(closingPasses(2000, [pass("1", 1429)])).toBeNull();
   });
 
   it("снятые с продажи и занятые чужим заказом пассы не считаются", () => {

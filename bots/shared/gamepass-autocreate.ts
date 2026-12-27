@@ -18,7 +18,7 @@
 
 import { createGamePassForUserRouted } from "./roblox";
 import { emitKeyOutcome } from "./key-outcomes";
-import { MAX_AUTO_PARTS } from "./gamepass-plan";
+import { MAX_KEY_PASSES } from "./gamepass-plan";
 import { auditGamepassAutocreated, type OrderAuditClient } from "./order-audit";
 import {
   loadRobloxApiKeyForUser,
@@ -28,11 +28,6 @@ import {
 } from "./roblox-api-key-store";
 import { exactCode } from "./search-keys";
 
-/**
- * Сколько пассов создаём за раз — столько же частей умеет заказ. До 24.09.2026
- * здесь стояло 2, и эталонный набор под 3200 (1500 + 1000 + 700) обрезался.
- */
-const MAX_KEY_TARGETS = MAX_AUTO_PARTS;
 /**
  * Предел одного сообщения в Telegram и во ВКонтакте. Ключ приходит текстом, и
  * всё, что мессенджер физически способен доставить, мы обязаны принять: свой
@@ -100,7 +95,7 @@ export async function createPassesByKey(opts: {
   const targets = opts.targets
     .map((t) => Number(t))
     .filter((t) => Number.isInteger(t) && t > 0)
-    .slice(0, MAX_KEY_TARGETS);
+    .slice(0, MAX_KEY_PASSES);
 
   if (targets.length === 0) return { created, error: "bad_price" };
 

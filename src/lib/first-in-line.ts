@@ -2,6 +2,7 @@ import "server-only";
 
 import { loadReplySignals } from "./reply-review";
 import { prisma } from "@/lib/prisma";
+import { expectedGamepassPrice } from "@/lib/gamepass-plan";
 import { BUYOUT_LANE_SQL, BUYOUT_QUEUE_SQL, FIRST_IN_LINE_ORDER_SQL } from "@/lib/order-queue";
 import type { FirstInLine, FirstInLineOrder } from "@/types/first-in-line";
 import { rebuyWasFromNote } from "@/lib/first-in-line-view";
@@ -214,8 +215,8 @@ export async function loadFirstInLine(): Promise<FirstInLine> {
   const shown: typeof indexed = [];
   for (const entry of indexed) {
     counts[entry.reason] += 1;
-    // Грязные считаются по каждому заказу: округление ceil(amount / 0.7) у каждого своё.
-    gross += Math.ceil(entry.row.amount / 0.7);
+    // Грязные считаются по каждому заказу: округление у каждого своё.
+    gross += expectedGamepassPrice(entry.row.amount);
     if (counts[entry.reason] <= FIRST_IN_LINE_GROUP_CAP) shown.push(entry);
   }
   const total = counts.rebuy + counts.rush + counts.asks + counts.pinned + counts.direct;
@@ -247,7 +248,7 @@ export async function loadFirstInLine(): Promise<FirstInLine> {
       wbCode: row.wbCode,
       robloxUsername: row.robloxUsername,
       amount: row.amount,
-      gross: Math.ceil(row.amount / 0.7),
+      gross: expectedGamepassPrice(row.amount),
       lane: row.lane,
       status: row.status,
       since: row.since.toISOString(),

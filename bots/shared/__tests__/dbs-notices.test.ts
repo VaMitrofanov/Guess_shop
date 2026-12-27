@@ -128,9 +128,14 @@ describe("доставка стоит", () => {
 describe("пасс из чата WB", () => {
   it("номер пасса — ссылкой на Roblox", () => {
     dbs.notifyDbsChatGamepassAttached(ref, { wbCode: "ZZF7T5B", gamepassId: "1907029789", nick: "anna", price: 1429, amount: 1000 });
-    dbs.notifyDbsChatGamepassRejected(ref, { gamepassId: "1907029789", reason: "не в продаже", expectedPrice: 1429 });
+    dbs.notifyDbsChatGamepassRejected(ref, { gamepassId: "1907029789", reason: "не в продаже", prices: [1429] });
     for (const text of texts()) expect(text).toContain('🎫 <a href="https://www.roblox.com/game-pass/1907029789">1907029789</a>');
-    expect(texts()[1]).toContain("нужен за <b>1429 R$</b>");
+    expect(texts()[1]).toContain("нужен геймпасс за <b>1429 R$</b>");
+  });
+
+  it("заказ больше 1500 — в уведе цены набора", () => {
+    dbs.notifyDbsChatGamepassRejected(ref, { gamepassId: "1907029789", reason: "цена 2858 R$", prices: [2143, 715] });
+    expect(texts()[0]).toContain("нужны два геймпасса: за <b>2143 R$</b> и за <b>715 R$</b>");
   });
 });
 

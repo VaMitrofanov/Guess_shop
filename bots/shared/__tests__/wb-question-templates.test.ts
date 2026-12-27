@@ -2,7 +2,7 @@
  * Шаблоны ответов на вопросы WB (12.11.2026). Примеры — настоящие вопросы
  * покупателей с карточек, как они пришли (опечатки сохранены).
  */
-import { classifyQuestion, passPriceFor, templateText, type QuestionTopic } from "../wb-question-templates";
+import { classifyQuestion, templateText, type QuestionTopic } from "../wb-question-templates";
 
 const P500 = { nmId: 967446616, productName: "Карта пополнения 500 Robux Роблокс Робуксы" };
 const CODE800 = { nmId: 1447864924, productName: "Карта пополнения 800 Robux Роблокс Робуксы" };
@@ -73,10 +73,18 @@ describe("типовые вопросы — автоответ", () => {
 
 describe("тексты", () => {
   it("цена пасса считается от номинала карточки", () => {
-    expect(passPriceFor(500)).toBe(715);
-    expect(passPriceFor(1000)).toBe(1429);
     const r = classifyQuestion({ text: "сколько нужно поставить цену если должны прийти 500 робуксов?", ...P500 });
     expect(r?.text ?? "").toContain("715");
+    expect(templateText("PASS_PRICE", { kind: "gamepass", amount: 1000 })).toContain("1429 R$");
+  });
+
+  it("карточка больше 1500 — цены набора, одного крупного пасса не просим", () => {
+    for (const topic of ["PASS_PRICE", "PASS_READY"] as const) {
+      const text = templateText(topic, { kind: "gamepass", amount: 2000 }).replace(/\s/g, " ");
+      expect(text).toContain("2 143 + 715 R$");
+      expect(text).not.toMatch(/2 ?858/);
+      expect(text.length).toBeLessThanOrEqual(500);
+    }
   });
 
   it("у кодовой карточки ответы про код, а не про геймпасс", () => {

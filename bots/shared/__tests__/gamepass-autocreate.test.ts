@@ -23,6 +23,7 @@ import {
   looksLikeApiKey,
   recordAutocreateTrace,
 } from "../gamepass-autocreate";
+import { MAX_KEY_PASSES } from "../gamepass-plan";
 
 const KEY = "Oc567XuPVUmyo8yc0PP27WLic2c3NZcAhUStwG1vt9m8+PhA";
 
@@ -66,10 +67,13 @@ describe("createPassesByKey", () => {
     expect(createMock).toHaveBeenCalledTimes(2);
   });
 
-  test("пассов создаём не больше, чем частей умеет заказ (MAX_AUTO_PARTS = 4)", async () => {
+  test("набор крупного заказа не обрезаем, но больше MAX_KEY_PASSES за раз не создаём", async () => {
     createMock.mockResolvedValue({ ok: true, gamePassId: 1, priceInRobux: 100 });
-    await createPassesByKey({ apiKey: KEY, nick: "Nick", targets: [100, 200, 300, 400, 500] });
-    expect(createMock).toHaveBeenCalledTimes(4);
+    await createPassesByKey({ apiKey: KEY, nick: "Nick", targets: [2143, 2143, 2143, 2143, 715] });
+    expect(createMock).toHaveBeenCalledTimes(5);
+    createMock.mockClear();
+    await createPassesByKey({ apiKey: KEY, nick: "Nick", targets: Array(30).fill(2143) });
+    expect(createMock).toHaveBeenCalledTimes(MAX_KEY_PASSES);
   });
 
   test("ключ не печатается в лог ни при успехе, ни при отказе", async () => {

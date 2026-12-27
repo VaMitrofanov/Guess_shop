@@ -10,15 +10,16 @@
    это не переписать поле, а:
    • заказ ждёт пасс — запомнить ник (пасс потом примут только с этого ника);
    • пасс уже стоит, а ник другой — снять пасс (заказ снова ждёт пасс на новом
-     нике) и, если на новом нике уже есть пасс нужной цены, сразу поставить его;
+     нике) и, если на новом нике уже есть всё нужное (один пасс, а заказу
+     больше 1500 R$ — набор), сразу поставить;
    • выкуп идёт (IN_PROGRESS) или прошёл — не трогаем: робуксы не вернуть.
    Все записи — `updateMany` с условием статуса: выкуп, начавшийся между
    чтением и записью, побеждает смену ника.
    ───────────────────────────────────────────────────────────────────────── */
 
-import { searchGamepassesByNick, type GamepassSearchOutcome } from "./gamepass-search";
+import { ownedFromSearch, searchGamepassesByNick, type GamepassSearchOutcome } from "./gamepass-search";
+import { closingPasses, expectedGamepassPrice, needText, passPricesFor, type ClosingPass } from "./gamepass-plan";
 import { moveOrder, type OrderMoveDb } from "./order-status";
-import { passPriceFor } from "./wb-question-templates";
 import { exactCode } from "./search-keys";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -35,8 +36,11 @@ export type NickChangeResult =
   | { kind: "same"; nick: string }
   | { kind: "locked"; status: string; nick: string | null }
   | { kind: "raced" }
-  /** Ник записан. `detached` — снят пасс старого ника; `attachedPassId` — сразу поставлен пасс нового. */
-  | { kind: "changed"; from: string | null; to: string; detached: string | null; attachedPassId: string | null; expectedPrice: number; gamesHidden: boolean };
+  /**
+   * Ник записан. `detached` — снят пасс старого ника; `attachedPassIds` — сразу
+   * поставлены пассы нового (пусто — ждём от клиента пассы за `prices`).
+   */
+  | { kind: "changed"; from: string | null; to: string; detached: string | null; attachedPassIds: string[]; prices: number[]; gamesHidden: boolean };
 
 function appendNote(note: string | null | undefined, line: string): string {
   const current = note?.trim() ?? "";
@@ -46,15 +50,17 @@ function appendNote(note: string | null | undefined, line: string): string {
 
 export interface NickChangeDeps {
   search?: (nick: string, price: number) => Promise<GamepassSearchOutcome>;
-  /** Поставить пасс нового ника (те же защёлки, что у `attach_gamepass`). */
-  attach?: (orderId: string, gamepassId: string) => Promise<boolean>;
+  /** Поставить пассы нового ника (те же защёлки, что у `attach_gamepass`). */
+  attach?: (orderId: string, passes: ClosingPass[]) => Promise<boolean>;
   now?: () => Date;
 }
 
-async function defaultAttach(db: Db, orderId: string, gamepassId: string): Promise<boolean> {
-  const { attachGamepassFromSupport } = await import("./wb-chat-gamepass");
-  const r = await attachGamepassFromSupport(db, { orderIds: [orderId], gamepassId });
-  return r.kind === "attached";
+async function defaultAttach(db: Db, orderId: string, passes: ClosingPass[], nick: string): Promise<boolean> {
+  const { attachClosingPasses } = await import("./wb-chat-gamepass");
+  // Заново: ник и статус только что записаны, а карточке выкупа нужны свежие.
+  const order = await db.wbOrder.findUnique({ where: { id: orderId } });
+  if (!order || order.status !== "AWAITING_GAMEPASS" || order.heldAt) return false;
+  return Boolean(await attachClosingPasses(db, order, passes, nick));
 }
 
 export async function changeOrderNick(
@@ -71,8 +77,7 @@ export async function changeOrderNick(
   if (!order) return { kind: "no_order" };
   if (!(CHANGEABLE as readonly string[]).includes(order.status)) return { kind: "locked", status: order.status, nick: order.robloxUsername };
 
-  const expectedPrice = passPriceFor(order.amount);
-  const found = await (deps.search ?? searchGamepassesByNick)(nick, expectedPrice).catch(() => null);
+  const found = await (deps.search ?? searchGamepassesByNick)(nick, expectedGamepassPrice(order.amount)).catch(() => null);
   if (!found) return { kind: "roblox_down" };
   if (found.status === "user_not_found") return { kind: "not_found", nick };
   // Регистр ника — как у Roblox, если он его вернул (поиск отдаёт sellerName).
@@ -105,15 +110,15 @@ export async function changeOrderNick(
   });
   if (!saved) return { kind: "raced" };
 
-  // На новом нике уже есть пасс нужной цены — ставим его сразу.
-  let attachedPassId: string | null = null;
-  const match = found.status === "ok" ? found.matches[0] ?? null : null;
-  if (match && !order.isDirectOrder) {
-    const ok = await (deps.attach ?? ((id, gp) => defaultAttach(db, id, gp)))(order.id, String(match.gamepassId)).catch(() => false);
-    if (ok) attachedPassId = String(match.gamepassId);
+  // На новом нике уже есть всё, что нужно заказу, — ставим сразу.
+  let attachedPassIds: string[] = [];
+  const passes = found.status === "ok" ? closingPasses(order.amount, ownedFromSearch(found.all)) : null;
+  if (passes && !order.isDirectOrder) {
+    const ok = await (deps.attach ?? ((id, list) => defaultAttach(db, id, list, canonical)))(order.id, passes).catch(() => false);
+    if (ok) attachedPassIds = passes.map((pass) => pass.gamepassId);
   }
   const gamesHidden = found.games?.visibility === "hidden";
-  return { kind: "changed", from: order.robloxUsername, to: canonical, detached, attachedPassId, expectedPrice, gamesHidden };
+  return { kind: "changed", from: order.robloxUsername, to: canonical, detached, attachedPassIds, prices: passPricesFor(order.amount), gamesHidden };
 }
 
 /** Что сказать модели (и через неё — покупателю). Без сроков и мест в очереди. */
@@ -133,9 +138,12 @@ export function nickChangeToolText(r: NickChangeResult): string {
           : `Заказ в статусе ${r.status} — ник не меняют, эскалируй.`;
     case "changed": {
       const head = `✅ Ник в заказе сменён: ${r.from ?? "—"} → ${r.to}.`;
-      if (r.attachedPassId) return `${head} На аккаунте ${r.to} нашли пасс нужной цены (ID ${r.attachedPassId}) и поставили его — заказ в очереди на выкуп. Скажи покупателю, что ник поменяли и пасс уже принят; сроки не называй.`;
+      if (r.attachedPassIds.length) {
+        const many = r.attachedPassIds.length > 1;
+        return `${head} На аккаунте ${r.to} нашли ${many ? "все нужные пассы" : "пасс нужной цены"} (ID ${r.attachedPassIds.join(", ")}) и поставили ${many ? "их" : "его"} — заказ в очереди на выкуп. Скажи покупателю, что ник поменяли и ${many ? "пассы уже приняты" : "пасс уже принят"}; сроки не называй.`;
+      }
       const hidden = r.gamesHidden ? " Игры этого аккаунта скрыты — поэтому лучше прислать ссылку или ID пасса." : "";
-      return `${head}${r.detached ? " Прежний пасс был не на этом аккаунте — его сняли, заказ снова ждёт пасс." : ""} Теперь нужен геймпасс ценой ${r.expectedPrice} R$ на аккаунте ${r.to}: попроси создать его (или прислать ссылку/ID, если уже есть) — пасс поставь через attach_gamepass.${hidden}`;
+      return `${head}${r.detached ? " Прежний пасс был не на этом аккаунте — его сняли, заказ снова ждёт пасс." : ""} ${needText(r.prices)} на аккаунте ${r.to}: попроси создать (или прислать ссылку/ID, если уже есть) — ${r.prices.length > 1 ? "каждый пасс" : "пасс"} поставь через attach_gamepass.${hidden}`;
     }
   }
 }

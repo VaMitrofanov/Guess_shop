@@ -8,13 +8,14 @@
    обе поверхности (досье сайта и карточка TWA) читают его отсюда — иначе
    «подходит» на телефоне и на ноутбуке начнёт значить разное.
 
-   Правило цены — эталон прайс-гарда (`expectedGamepassPrice` ± `PRICE_TOL`),
-   а не самостоятельная арифметика: если гард выкупа считает цену неподходящей,
-   карточка не имеет права звать её подходящей.
+   Правило цены — ядро `gamepass-plan` (`isPassPrice`), а не самостоятельная
+   арифметика: если гард выкупа считает цену неподходящей, карточка не имеет
+   права звать её подходящей. Заказ больше 1500 R$ одним пассом не закрывается
+   (`needsSplit`) — пасс за 2858 здесь такой же «не сходится», как и у бота.
    ───────────────────────────────────────────────────────────────────────── */
 
 import { splitUsableAmounts } from "@/lib/order-gamepass-split";
-import { PRICE_TOL, expectedGamepassPrice } from "@/lib/purchase-guard";
+import { isPassPrice, needsSplit } from "@/lib/gamepass-plan";
 
 /** Что строка значит для ЭТОГО заказа. */
 type GamepassFitKind =
@@ -67,9 +68,6 @@ export interface SplitPartLike {
   purchasedAt?: string | Date | null;
 }
 
-const fits = (price: number, amount: number) =>
-  Math.abs(price - expectedGamepassPrice(amount)) <= PRICE_TOL;
-
 /**
  * Раскладка списка по группам.
  *
@@ -104,7 +102,7 @@ export function classifyGamepasses({
       groups.rest.push({ ...pass, kind: "busy", partAmount: null });
       continue;
     }
-    if (fits(pass.price, orderAmount)) {
+    if (!needsSplit(orderAmount) && isPassPrice(pass.price, orderAmount)) {
       groups.order.push({ ...pass, kind: "order", partAmount: null });
       continue;
     }
@@ -112,7 +110,7 @@ export function classifyGamepasses({
       // Разбивка заведена: годится только тот пасс, который закрывает
       // конкретную незакрытую часть. «Просто дешевле заказа» здесь не годится —
       // сумма частей обязана сойтись с номиналом, допуска нет.
-      const part = open.find(item => fits(pass.price, item.amount));
+      const part = open.find(item => isPassPrice(pass.price, item.amount));
       if (part) {
         groups.part.push({ ...pass, kind: "part", partAmount: part.amount });
         continue;

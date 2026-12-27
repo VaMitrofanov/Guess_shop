@@ -5,8 +5,8 @@ import Link from "next/link";
 import { ArrowRight, Check, Gamepad2, Loader2, LockKeyhole, WalletCards } from "lucide-react";
 import { usePricing } from "@/hooks/usePricing";
 import { CUSTOM_MIN, CUSTOM_MAX, isRetailAmount } from "@/lib/retail-pricing";
-import { expectedGamepassPrice, passPricesText } from "@/lib/gamepass-plan";
-import { gamepassPriceMatches, rankSellableGamepasses } from "@/lib/gamepass-search-view";
+import { closingPasses, needPhrase, needsSplit, passPricesFor, passPricesText } from "@/lib/gamepass-plan";
+import { passFitsOrder, rankSellableGamepasses, robuxForGamepassPrice } from "@/lib/gamepass-search-view";
 import { codePriceTable } from "@/lib/codes-pricing";
 import styles from "@/app/storefront.module.css";
 import { trackSiteEvent } from "@/lib/site-track";
@@ -14,6 +14,7 @@ import { trackSiteEvent } from "@/lib/site-track";
 const PACKS = [500, 1000, 2000, 5000];
 /** «ХИТ» у геймпасса — 1 000 (решение владельца 14.11.2026; у кодов — 800). */
 const HIT_PACK = 1000;
+const formatNumber = (n: number) => n.toLocaleString("ru-RU");
 const formatCustomerRate = (rate: number) => rate.toLocaleString("ru-RU", {
   minimumFractionDigits: 2,
   maximumFractionDigits: 3,
@@ -44,11 +45,13 @@ export default function Calculator({ codePrices = codePriceTable() }: { codePric
   const lookupKey = validUsername && validAmount ? normalizedUsername : "";
   const result: LookupState = !lookupKey ? { status: "idle" }
     : lookup.key === lookupKey ? lookup : { status: "loading" };
-  const expected = validAmount ? expectedGamepassPrice(amount) : 0;
-  const passes = rankSellableGamepasses(result.passes ?? [], expected);
-  const matchingPasses = passes.filter((pass) => gamepassPriceMatches(pass.price, expected));
+  const passes = rankSellableGamepasses(result.passes ?? [], validAmount ? amount : 0);
+  const matchingPasses = passes.filter((pass) => validAmount && passFitsOrder(pass.price, amount));
+  // Больше 1500 R$ — заказ из нескольких пассов: готов, когда выставлен весь набор.
+  const setReady = validAmount && needsSplit(amount)
+    && closingPasses(amount, passes.map((pass) => ({ gamepassId: String(pass.id), name: "", price: Number(pass.price) }))) !== null;
   const status = result.status !== "found" ? result.status
-    : !passes.length ? "no-passes" : matchingPasses.length ? "ready" : "wrong-price";
+    : !passes.length ? "no-passes" : matchingPasses.length || setReady ? "ready" : "wrong-price";
   const canContinue = status !== "idle" && status !== "loading" && status !== "not-found";
   const accountFound = result.status === "found";
   const nicknameError = username && !validUsername ? "Нужно 3–20 латинских букв, цифр или _."
@@ -104,7 +107,9 @@ export default function Calculator({ codePrices = codePriceTable() }: { codePric
 
   const checkoutHref = `/checkout?amount=${amount}&username=${encodeURIComponent(normalizedUsername)}${matchingPasses.length === 1 ? `&gamepassId=${encodeURIComponent(matchingPasses[0].id)}` : ""}`;
   const guideHref = `/guide?source=site&flow=order&amount=${amount}&username=${encodeURIComponent(normalizedUsername)}`;
-  const needsGuide = status === "no-passes" || status === "error";
+  // Выбрать на оформлении нечего (все пассы мельче 100 или крупнее 1500 R$ на руки) — сразу в инструкцию.
+  const needsGuide = status === "no-passes" || status === "error"
+    || (status === "wrong-price" && !passes.some((pass) => robuxForGamepassPrice(pass.price) !== null));
 
   return (
     <div className={styles.calculator}>
@@ -199,8 +204,10 @@ export default function Calculator({ codePrices = codePriceTable() }: { codePric
               </span>
               <div>
                 <strong>{result.account?.displayName} · @{result.account?.username}</strong>
-                <small>{status === "ready" ? "Есть геймпасс по нужной цене."
-                  : status === "wrong-price" ? "Цена отличается. Можно выбрать другой номинал или создать геймпасс."
+                <small>{status === "ready" ? (setReady ? "Нужные геймпассы уже есть." : "Есть геймпасс по нужной цене.")
+                  : status === "wrong-price" ? (needsSplit(amount)
+                    ? `На ${formatNumber(amount)} R$ ${needPhrase(passPricesFor(amount))}.`
+                    : "Цена отличается. Можно выбрать другой номинал или создать геймпасс.")
                   : "Геймпассов в продаже нет. Инструкция поможет создать свой."}</small>
               </div>
               {status === "ready" ? <Check size={20} /> : <WalletCards size={20} />}
@@ -217,7 +224,7 @@ export default function Calculator({ codePrices = codePriceTable() }: { codePric
           {!validAmount ? "Укажи количество Robux" : status === "loading" ? "Идёт проверка…" : nicknameError ? "Проверь ник" : "Введи ник для проверки"}
         </button>
       )}
-      {status === "wrong-price" && (
+      {status === "wrong-price" && !needsGuide && (
         <Link href={guideHref} className={styles.lookupGuideLink}>По инструкции — {passPricesText(amount)}</Link>
       )}
       <p className={styles.securityNote}><LockKeyhole size={13} /> Пароль Roblox не потребуется</p>

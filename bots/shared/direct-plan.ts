@@ -20,6 +20,7 @@
 
 import {
   createTargetsFor,
+  expectedGamepassPrice,
   netFromPrice,
   planFromOwned,
   type CheckPlan,
@@ -61,12 +62,8 @@ export function directKeyTargets(totalAmount: number): CreateTarget[] {
   return createTargetsFor(totalAmount);
 }
 
-/** Слить два списка пассов одного аккаунта; свежие сведения побеждают. */
-export function mergeOwned(base: readonly OwnedPass[], fresh: readonly OwnedPass[]): OwnedPass[] {
-  const byId = new Map<string, OwnedPass>();
-  for (const pass of [...base, ...fresh]) byId.set(pass.gamepassId, pass);
-  return [...byId.values()];
-}
+/** Слить списки пассов одного аккаунта; свежие сведения побеждают. */
+export { mergeOwned } from "./gamepass-plan";
 
 /** Готовый план → части. `null`, если создавать ещё что-то нужно. */
 export function readyParts(plan: CheckPlan): PlanPart[] | null {
@@ -105,10 +102,11 @@ export function directNeedsScreen(opts: {
 
   // Пассы не под этот объём, но со своей честной ценой заказа. Не больше двух:
   // лимит VK — 6 рядов на клавиатуру.
+  const fullPrice = expectedGamepassPrice(opts.totalAmount);
   const alternatives = opts.owned
     .filter((pass) => pass.isForSale !== false && !passFitsAmount(pass.price, opts.totalAmount))
     .filter((pass) => requoteForPass({ passPrice: pass.price, bonus: opts.bonus ?? 0 }) !== null)
-    .sort((a, b) => Math.abs(a.price - opts.totalAmount / 0.7) - Math.abs(b.price - opts.totalAmount / 0.7))
+    .sort((a, b) => Math.abs(a.price - fullPrice) - Math.abs(b.price - fullPrice))
     .slice(0, 2);
   if (alternatives.length > 0) {
     lines.push("", "Либо возьмём то, что уже есть, — но тогда и заказ будет на другой объём:");

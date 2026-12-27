@@ -6,12 +6,19 @@
    АДРЕС геймпасса из адресной строки, — с телефона это самый трудный путь, и
    объяснять приходилось менеджеру. Номер проще: в таблице Passes рядом с ним
    кнопка копирования. Скриншот этой таблицы — тот же, что в инструкции сайта.
+
+   Цена в последней строке — недостающих пассов (`missingPassPrices`): заказ на
+   2000 собирается из двух, и до 27.12.2026 именно эта строка просила «ровно
+   2858 R$» и привела к пассу, который мы больше не принимаем.
    ───────────────────────────────────────────────────────────────────────── */
+
+import { needText } from "./gamepass-plan";
 
 export const PASS_ID_IMAGE = "https://robloxbank.ru/guide/wb-passid.png";
 export const PASS_ID_IMAGE_CAPTION = "👆 Так выглядит таблица Passes: номер — в колонке Pass ID, рядом кнопка копирования.";
 
-export function passIdHelpText(fmt: "html" | "plain", price: number, nick?: string | null): string {
+/** `prices` — цены пассов, которых заказу не хватает: одна или несколько. */
+export function passIdHelpText(fmt: "html" | "plain", prices: readonly number[], nick?: string | null): string {
   const b = (s: string) => (fmt === "html" ? `<b>${s}</b>` : s);
   // В HTML голые «<…>» Telegram не принимает — всё сообщение отклоняется целиком.
   const esc = (s: string) => (fmt === "html" ? s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;") : s);
@@ -29,6 +36,8 @@ export function passIdHelpText(fmt: "html" | "plain", price: number, nick?: stri
     `Номер — 9–10 цифр. Это не номер игры и не цена.\n` +
     `Подойдёт и ссылка на геймпасс (roblox.com/game-pass/…).\n\n` +
     `Так заказ оформится, даже если игра скрыта и поиск по нику пасс не видит.\n\n` +
-    `📌 Цена геймпасса должна быть ровно ${b(`${price} R$`)}.`
+    (prices.length > 1
+      ? `📌 ${needText(prices, b)}. Прислать можно по одному.`
+      : `📌 Цена геймпасса должна быть ровно ${b(`${prices[0]} R$`)}.`)
   );
 }

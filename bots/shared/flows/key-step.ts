@@ -48,7 +48,7 @@ import {
   keyParkedVerdict,
   keyStoredVerdict,
 } from "../gamepass-create-messages";
-import { createTargetsFor, planFromOwned, targetsToCreate, type OwnedPass } from "../gamepass-plan";
+import { createTargetsFor, expectedGamepassPrice, planFromOwned, targetsToCreate, type OwnedPass } from "../gamepass-plan";
 import {
   guideUrlFor,
   planIsReady,
@@ -436,7 +436,7 @@ export async function switchKeyOwner(db: PrismaClient, ch: KeyStepChannel): Prom
   }
   let search: GamepassSearchOutcome;
   try {
-    search = await searchGamepassesByNick(sw.owner, Math.ceil(pending.denomination / 0.7));
+    search = await searchGamepassesByNick(sw.owner, expectedGamepassPrice(pending.denomination));
   } catch {
     ch.ownerSwitch.hold(ch.id, sw);
     await ch.show({ text: "Roblox не ответил — нажмите кнопку ещё раз через минуту." });

@@ -34,6 +34,8 @@ import { searchGamepassesByNick } from "../gamepass-search";
 import { recordBuyerDeadEnd } from "../buyer-step";
 import { noteProbableNick } from "../nick";
 import type { QuestPlanInput } from "../flows/quest-plan";
+import { planFromOwned, type OwnedPass } from "../gamepass-plan";
+import type { StoredQuestPlan } from "../quest-steps";
 import type { FlowBubble, FlowScreen } from "../flows/screen";
 import type { QuestScreen } from "../gamepass-quest";
 
@@ -44,7 +46,7 @@ const noteMock = noteProbableNick as jest.Mock;
 const DB = {} as never;
 const STEP = { wbCode: "ABC1234", denomination: 500 };
 
-function nickChannel() {
+function nickChannel(quest?: StoredQuestPlan) {
   const log: string[] = [];
   const shown: FlowScreen[] = [];
   const bubbled: QuestScreen[] = [];
@@ -61,6 +63,7 @@ function nickChannel() {
     submitPass: async (_raw, passId) => { log.push(`pass:${passId}`); },
     keepSearching: () => { log.push("keep"); },
     leaveNickStep: () => { log.push("leave"); },
+    quest: () => quest,
     showPlan: async (input, b) => { plans.push(input); log.push(b === bubble ? "plan:in-bubble" : "plan:new"); },
   };
   return { ch, log, shown, bubbled, plans };
@@ -129,6 +132,16 @@ describe("ввод ника", () => {
       owned: [expect.objectContaining({ gamepassId: "9", price: 715 })],
       account: expect.objectContaining({ gamesCount: 2 }),
     }));
+  });
+
+  test("пасс, присланный ссылкой, остаётся в счёт, даже если поиск по нику его не видит", async () => {
+    searchMock.mockResolvedValue({ status: "ok", all: [{ gamepassId: 9, name: "P", robux: 715 }], account: {}, games: null });
+    const sent: OwnedPass = { gamepassId: "8", name: "Мой", price: 2143, sent: true };
+    const quest: StoredQuestPlan = { wbCode: "ABC1234", denomination: 2000, nick: "Nick_1", owned: [sent], plan: planFromOwned(2000, [sent]) };
+    const { ch, plans } = nickChannel(quest);
+    await handleNickInput(DB, ch, "Nick_1", { wbCode: "ABC1234", denomination: 2000 });
+    expect(plans[0].owned.map((pass) => pass.gamepassId)).toEqual(["8", "9"]);
+    expect(planFromOwned(2000, plans[0].owned)).toMatchObject({ kind: "ready", parts: [{ amount: 1500 }, { amount: 500 }] });
   });
 });
 

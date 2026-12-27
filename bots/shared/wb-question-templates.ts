@@ -14,7 +14,7 @@
    занимается свип, а сомнительное уходит админу на подтверждение.
    ───────────────────────────────────────────────────────────────────────── */
 
-import { MAX_PASS_NET, passPricesText } from "./gamepass-plan";
+import { MAX_PASS_NET, expectedGamepassPrice, passPricesText } from "./gamepass-plan";
 import { robuxWaitShort } from "./robux-wait";
 
 /** Как выдаётся товар карточки. Код — карта 800 R$ с кодом Roblox в чате. */
@@ -40,14 +40,6 @@ export function codeCardName(order: { nmId?: number | null; vendorCode?: string 
 export function denominationOf(productName: string | null | undefined): number | null {
   const m = /(\d{3,4})\s*robux/i.exec(productName ?? "");
   return m ? Number(m[1]) : null;
-}
-
-/**
- * Цена ОДНОГО пасса на всю сумму (Roblox забирает 30 %). Для сумм больше 1500
- * просим набор — `passPricesFor` / `passPricesText` (`gamepass-plan.ts`).
- */
-export function passPriceFor(amount: number): number {
-  return Math.ceil(amount / 0.7);
 }
 
 
@@ -117,14 +109,14 @@ export function templateText(topic: QuestionTopic, ctx: { kind: CardKind; amount
         return `Готовые пассы подойдут, если они в продаже и цены ${passPricesText(single)} (для ${single} R$ — часть не больше 1500 на пасс). Бот сам найдёт их по нику; если цены другие — создадите новые по инструкции.`;
       }
       return single
-        ? `Готовый пасс подойдёт, если он в продаже и цена ${passPriceFor(single)} R$ (для ${single} R$). Бот сам найдёт его по нику; если цена другая — создадите новый по инструкции.`
+        ? `Готовый пасс подойдёт, если он в продаже и цена ${expectedGamepassPrice(single)} R$ (для ${single} R$). Бот сам найдёт его по нику; если цена другая — создадите новый по инструкции.`
         : "Готовый пасс подойдёт, если цена совпадает с той, что покажет инструкция. Бот сам найдёт его по нику; если нет — создадите новый.";
     case "PASS_PRICE":
       if (single && single > MAX_PASS_NET) {
         return `Для ${single} R$ нужны пассы ценой ${passPricesText(single)} — после комиссии Roblox придёт ровно ${single}. Инструкция покажет эти же числа.`;
       }
       return single
-        ? `Для ${single} R$ поставьте цену пасса ${passPriceFor(single)} R$ — после комиссии Roblox придёт ровно ${single}. Инструкция покажет это же число.`
+        ? `Для ${single} R$ поставьте цену пасса ${expectedGamepassPrice(single)} R$ — после комиссии Roblox придёт ровно ${single}. Инструкция покажет это же число.`
         : "Цену и количество пассов посчитает инструкция после покупки — для крупных номиналов их несколько.";
     case "PASS_FREE":
       return "Создать геймпасс бесплатно — это делается в самом Roblox за пару минут, инструкция придёт в чат заказа.";

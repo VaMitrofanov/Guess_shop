@@ -14,7 +14,7 @@
 | Живой заказ (брошенная оплата > 2 ч — не живая) | `bots/shared/active-order.ts` — группы берёт из `order-status.ts` |
 | Обёртка сайта для журнала | `src/lib/order-status-event.ts` (`recordOrderStatusChange`) |
 | Читатели журнала | `src/lib/overview-feed.ts`, `buyer-journey.ts`, `buyout-summary.ts`, `bots/shared/order-history-text.ts` |
-| Пассы на заказ: один, набор, неполный набор — `putPassesOnOrder()` | `bots/shared/flows/order-passes.ts` |
+| Пассы на заказ: один, набор, неполный набор — `putPassesOnOrder()`; «пасс уже в другом живом заказе», и частью набора тоже, — `liveOrdersOnPasses()` | `bots/shared/flows/order-passes.ts` |
 | Заморозка и пометки (поверх статуса) | `bots/shared/order-hold.ts`, `buyout-gate.ts` |
 
 ## С чем связан
@@ -57,6 +57,9 @@ PENDING/REJECTED/ERROR; PENDING ↔ IN_PROGRESS ↔ ERROR, любой из ни�
   пишем, только если статус и пасс заказа прежние и ни одна часть не куплена; `false` — заказ успели
   изменить, не записано ничего (админу — `ORDER_CHANGED_TEXT` и номера созданных пассов). Один пасс
   на всю сумму убирает старые части.
+- Заказ больше 1500 R$ получает только набор ([решение](../decisions/2026-12-27-no-pass-over-1500.md)): один
+  пасс не ставят ни бот, ни сайт, ни админ (`singlePassRefusal`), новый заказ с набором пишет и пасс, и
+  строки `WbOrderGamepass` одной транзакцией. Прайс-гард выкупа сверяет цену каждой части.
 - `planOrderMove()` — то же для транзакции: даёт `data` и событие, вызывающий кладёт их в ту же
   транзакцию (подтверждение оплаты, сверка с Т-Банком, отмена клиентом в ВК).
 - `recordOrderMove()` — только событие, когда статус записан другим способом.

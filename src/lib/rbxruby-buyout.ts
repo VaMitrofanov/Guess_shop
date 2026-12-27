@@ -8,6 +8,7 @@ import { assertOrderBuyable } from "@/lib/order-hold";
 import { auditReasonKey, rbxrubySplitOf } from "@/lib/rbxruby-view";
 import { loadFirstInLine } from "@/lib/first-in-line";
 import { firstAgeBasis } from "@/lib/first-in-line-view";
+import { expectedGamepassPrice as expectedPassPrice } from "@/lib/gamepass-plan";
 import { bridgeConfigured, bridgeGamepassById, bridgeSearchGamepasses } from "@/lib/roblox-bridge";
 import { getGamepassDetails, getRobloxUserById, getUniverseGamepasses, getUserGamepasses, getUserGames } from "@/lib/roblox";
 import { buildOrderProfitSnapshot } from "@/lib/order-profit";
@@ -222,7 +223,6 @@ const maxPerTick = () => cfg.perTick;
 /** Потолок робуксов (цена пассов) за сутки — страховка от разгона. */
 const dailyRobuxCap = () => num("RBXRUBY_DAILY_ROBUX", 30_000);
 
-const expectedPassPrice = (amount: number) => Math.ceil(amount / 0.7);
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /** Итог без дела — строкой в суточную ленту; остальное — общим отправителем. */
@@ -1089,7 +1089,7 @@ export async function applyRbxrubyState(orderId: string, info: RbxrubyOrder): Pr
         // Последняя часть: себестоимость — сумма частей, курс — средний по факту.
         const results = await tx.orderEvent.findMany({ where: { orderId, type: RBXRUBY_RESULT }, select: { payload: true } });
         const usdAll = results.reduce((s, e) => s + ((e.payload as { status?: string; price?: number }).status === "Completed" ? Number((e.payload as { price?: number }).price) || 0 : 0), 0);
-        robuxUsed = parts.reduce((s, p) => s + (Number(p.chargedPrice) || Math.ceil(p.amount / 0.7)), 0);
+        robuxUsed = parts.reduce((s, p) => s + (Number(p.chargedPrice) || expectedPassPrice(p.amount)), 0);
         if (robuxUsed > 0 && usdAll > 0) rate = Math.round((usdAll / robuxUsed) * 1000 * 1000) / 1000;
       }
 
@@ -1947,7 +1947,7 @@ export async function rbxrubyBoard(opts: { fresh?: boolean } = {}): Promise<Rbxr
       : !r.gamepassId ? { kind: "manual", why: "нет пасса" }
       : { kind: "manual", why: "RBXRUBY сейчас не возьмёт" };
     cards.set(r.id, {
-      id: r.id, code: r.wbCode, amount: r.amount, pass: Math.ceil(r.amount / 0.7), lane: r.reason, nick: r.robloxUsername,
+      id: r.id, code: r.wbCode, amount: r.amount, pass: expectedPassPrice(r.amount), lane: r.reason, nick: r.robloxUsername,
       ageH: Math.max(0, Math.round((now - new Date(firstAgeBasis(r)).getTime()) / 3600_000)),
       priority: Boolean(r.priorityAt), part: st?.state === "open" ? st.part ?? null : null, parts: null, rush: rushOf(r.id), plan,
     });

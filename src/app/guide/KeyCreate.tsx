@@ -325,7 +325,7 @@ export default function KeyCreate({ targets, nick, code, initialPlatform = "mobi
   const scanLines = [
     <>Проверяем ключ в Roblox</>,
     <>Ищем игры аккаунта <b>{nick}</b>, скрытые тоже</>,
-    <>Создаём {prices.length > 1 ? "пассы" : "пасс"} на {prices.join(" и ")} R$</>,
+    <>Создаём {prices.length > 1 ? "геймпассы" : "геймпасс"} и ставим в продажу</>,
   ];
 
   return (
