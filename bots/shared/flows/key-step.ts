@@ -27,7 +27,6 @@
      создаёт кто-то один (`key-claim.ts`), а готовый заказ ключа уже не просит.
    ───────────────────────────────────────────────────────────────────────── */
 
-import { KEY_FORM_BUTTON, KEY_FORM_URL } from "../key-steps";
 import type { PrismaClient } from "@prisma/client";
 import { ROBLOX_NICK_RE } from "../admin";
 import { sendAdminNotice } from "../admin-notice";
@@ -40,8 +39,6 @@ import {
   recordAutocreateTrace,
 } from "../gamepass-autocreate";
 import {
-  KEY_BUSY_TEXT,
-  KEY_SERVED_TEXT,
   keyCreateSuccessText,
   keyCreateVerdict,
   keyOtherAccountVerdict,
@@ -50,7 +47,6 @@ import {
 } from "../gamepass-create-messages";
 import { createTargetsFor, expectedGamepassPrice, planFromOwned, targetsToCreate, type OwnedPass } from "../gamepass-plan";
 import {
-  guideUrlFor,
   planIsReady,
   questKeyFailScreen,
   questKeyWorkingText,
@@ -61,19 +57,18 @@ import type { HeldApiKeyStore, KeyOwnerSwitchStore } from "../held-api-key";
 import { brokenKeyOf, brokenKeyText, brokenKeyTitle, pastedKeyOrRaw } from "../key-extract";
 import { keyAlreadyServed, withKeyClaim } from "../key-claim";
 import { quietKeyNotice } from "../key-notices";
-import { quietKeyBuyerText } from "../key-quiet";
-import { KEY_WAIT_MAX_MISSES, keyWaitOffersStoredRetry, keyWaitRepromptText, type KeyAskStore } from "../key-wait";
+import { KEY_WAIT_MAX_MISSES, type KeyAskStore } from "../key-wait";
 import { noteProbableNick } from "../nick";
-import { escapeHtml } from "../notify";
 import { parkRobloxKey } from "../parked-key";
 import type { StoredQuestPlan } from "../quest-steps";
 import { keyOwnerName } from "../roblox";
 import { loadRobloxApiKeyForUser } from "../roblox-api-key-store";
 import { parseExperienceRef } from "../roblox-owned-games";
+import { keyBusyScreen, keyGoneScreen, keyOwnerMissingScreen, keyRobloxDownScreen, keyServedScreen, keyToManagerScreen, keyWaitScreen } from "./key-answers";
 import type { NickStep } from "./nick-step";
 import { staleCheckScreen } from "./order-start";
 import type { QuestPlanInput } from "./quest-plan";
-import { FLOW, urlButton, type FlowBubble, type FlowButton, type FlowPlatform, type FlowScreen, type FlowVia } from "./screen";
+import type { FlowBubble, FlowPlatform, FlowScreen, FlowVia } from "./screen";
 import type { KeyPending } from "./stray-key";
 
 export interface KeyStepChannel {
@@ -128,7 +123,6 @@ export interface KeyStepChannel {
 type Created = Array<{ gamePassId: number | string; name?: string | null; priceInRobux: number }>;
 type QuestBase = Pick<StoredQuestPlan, "wbCode" | "denomination" | "nick" | "owned" | "gamesVisibility">;
 
-const FORK_BUTTON: FlowButton = { id: FLOW.questFork, label: "↩️ Другой способ", tone: "secondary" };
 const tagOf = (ch: KeyStepChannel) => `[${ch.platform}/key]`;
 const idField = (ch: KeyStepChannel) => (ch.platform === "TG" ? "tgId" : "vkUserId");
 const orderOf = (step: { wbCode: string; denomination: number }): NickStep => ({ wbCode: step.wbCode, denomination: step.denomination });
@@ -164,7 +158,7 @@ export async function quietKey(
   bubble: Pick<FlowBubble, "say">,
 ): Promise<boolean> {
   if (!(await ch.managerOnLine())) return false;
-  await bubble.say(escapeHtml(quietKeyBuyerText(ch.platform === "TG" ? "tg" : "vk")));
+  await bubble.say(keyToManagerScreen(ch.platform).text);
   void sendAdminNotice(...quietKeyNotice({ ...info, via: ch.via, buyer: ch.buyer }));
   console.log(`${tagOf(ch)} при менеджере: ${info.code ?? "?"} — клиенту «менеджер на связи», причина в беседу (${idField(ch)}=${ch.id})`);
   return true;
@@ -206,25 +200,8 @@ async function showServed(ch: KeyStepChannel, step: { wbCode: string; denominati
   ch.asks.forget(ch.id);
   ch.misses.reset();
   ch.leaveKeyStep(orderOf(step), { done: true });
-  const text = `✅ ${KEY_SERVED_TEXT}`;
-  await (bubble ? bubble.say(text) : ch.show({ text }));
-}
-
-/** Повтор на «не то»: что не так с ключом или о чём просил последний отказ, и запасные пути. */
-function repromptScreen(ch: KeyStepChannel, pending: KeyPending, heldKey: string | null, brokenText: string | null): FlowScreen {
-  const last = ch.asks.get(ch.id);
-  const ask = last?.ask ?? (heldKey ? "game_link" : "key");
-  return {
-    text: brokenText ? escapeHtml(brokenText) : keyWaitRepromptText(ask),
-    rows: [
-      ...(keyWaitOffersStoredRetry(ask, Boolean(last?.saved))
-        ? [[{ id: FLOW.keyRecheck, label: "🔄 Поправил — проверить", tone: "positive" as const }]]
-        : []),
-      [urlButton(KEY_FORM_BUTTON, KEY_FORM_URL)],
-      [urlButton("📸 Шаги с картинками", guideUrlFor(pending.wbCode, pending.nick, "key"))],
-      [FORK_BUTTON],
-    ],
-  };
+  const screen = keyServedScreen();
+  await (bubble ? bubble.say(screen.text) : ch.show(screen));
 }
 
 /** Ключ прислали на шаге ключа. */
@@ -245,9 +222,8 @@ export async function handleKeyInput(db: PrismaClient, ch: KeyStepChannel, raw: 
 
   if (!game && (broken || !looksLikeApiKey(key))) {
     void recordBuyerDeadEnd(db as unknown as BuyerStepClient, { wbCode: pending.wbCode, via: ch.via, reason: broken ? "key_broken" : "key_format", sentLength: key.length, sent: key });
-    const brokenText = broken ? brokenKeyText(broken) : null;
-    if (broken && brokenText) {
-      const info = { wbCode: pending.wbCode, nick: pending.nick, code: null, title: brokenKeyTitle(broken), text: brokenText };
+    if (broken) {
+      const info = { wbCode: pending.wbCode, nick: pending.nick, code: null, title: brokenKeyTitle(broken), text: brokenKeyText(broken) };
       if (await quietKey(ch, info, { say: (text) => ch.show({ text }) })) return;
     } else if (ch.askAi && await ch.askAi(raw)) return;
     // Ожидание ключа не бесконечно (11.09: «это не похоже на ключ» четыре раза
@@ -259,7 +235,8 @@ export async function handleKeyInput(db: PrismaClient, ch: KeyStepChannel, raw: 
     }
     // Повтор — о том, о чём просил последний отказ (RPYW7XB: после «не та
     // строка universe» бот отвечал «жду ссылку на игру»).
-    await ch.show(repromptScreen(ch, pending, heldKey, brokenText));
+    const last = ch.asks.get(ch.id);
+    await ch.show(keyWaitScreen({ ask: last?.ask ?? (heldKey ? "game_link" : "key"), saved: Boolean(last?.saved), broken }));
     return;
   }
   ch.misses.reset();
@@ -269,10 +246,7 @@ export async function handleKeyInput(db: PrismaClient, ch: KeyStepChannel, raw: 
     : [];
   if (targets.length === 0) {
     ch.leaveKeyStep(orderOf(pending));
-    await ch.show({
-      text: "Создавать больше нечего — проверим аккаунт заново.",
-      rows: [[{ id: FLOW.findGpRetry, label: "🔄 Проверить ещё раз", tone: "primary" }]],
-    });
+    await ch.show(staleCheckScreen());
     return;
   }
 
@@ -296,7 +270,7 @@ export async function handleKeyInput(db: PrismaClient, ch: KeyStepChannel, raw: 
     return made;
   });
   if (claimed.kind === "busy") {
-    await bubble.say(`🔑 ${KEY_BUSY_TEXT}`);
+    await bubble.say(keyBusyScreen().text);
     return;
   }
   if (claimed.kind === "served") {
@@ -378,7 +352,7 @@ export async function runStoredKey(db: PrismaClient, ch: KeyStepChannel, opts: {
       wbCode: quest.wbCode,
     }));
   if (claimed.kind === "busy") {
-    await bubble.say(`🔑 ${KEY_BUSY_TEXT}`);
+    await bubble.say(keyBusyScreen().text);
     return;
   }
   if (claimed.kind === "served") {
@@ -389,7 +363,7 @@ export async function runStoredKey(db: PrismaClient, ch: KeyStepChannel, opts: {
 
   if (!outcome) {
     // Ключ успели удалить между показом кнопки и нажатием — обычная развилка.
-    await bubble.say("Сохранённого ключа больше нет — выберите способ ниже.");
+    await bubble.say("🔑 <b>Прошлого ключа у нас уже нет</b>\n\nВыберите ниже, как сделаем геймпасс.");
     await ch.showFork(quest);
     return;
   }
@@ -429,7 +403,7 @@ export async function switchKeyOwner(db: PrismaClient, ch: KeyStepChannel): Prom
   const sw = ch.ownerSwitch.take(ch.id);
   const pending = ch.keyStep();
   if (!sw || !pending) {
-    await ch.show({ text: "Ключ уже не у нас — пришлите его ещё раз.", rows: [[FORK_BUTTON]] });
+    await ch.show(keyGoneScreen());
     return;
   }
   let search: GamepassSearchOutcome;
@@ -437,14 +411,11 @@ export async function switchKeyOwner(db: PrismaClient, ch: KeyStepChannel): Prom
     search = await searchGamepassesByNick(sw.owner, expectedGamepassPrice(pending.denomination));
   } catch {
     ch.ownerSwitch.hold(ch.id, sw);
-    await ch.show({ text: "Roblox не ответил — нажмите кнопку ещё раз через минуту." });
+    await ch.show(keyRobloxDownScreen("button"));
     return;
   }
   if (search.status === "user_not_found") {
-    await ch.show({
-      text: `Аккаунт ${escapeHtml(sw.owner)} сейчас не открывается в Roblox — пришлите ключ ещё раз или выберите другой способ.`,
-      rows: [[FORK_BUTTON]],
-    });
+    await ch.show(keyOwnerMissingScreen(sw.owner));
     return;
   }
   void noteProbableNick({

@@ -1,3 +1,4 @@
+import { KEY_RECHECK_LABEL } from "../gamepass-create-messages";
 import { KEY_FORM_URL, KEY_SHORT_URL } from "../key-steps";
 import { screenHtml, screenPlain } from "../screen-look";
 export {};
@@ -341,13 +342,13 @@ describe("права ключа галочками", () => {
     expect(keyRightsLines(undefined)).toEqual([]);
   });
 
-  test("экран отказа: сверху — новый ключ по форме, галочки — в цитате, «Поправил — проверить» сохранённым ключом", () => {
+  test("экран отказа: сверху — новый ключ по форме, галочки — в цитате, «Готово — проверить» сохранённым ключом", () => {
     const verdict = { ...keyCreateVerdict("scope_wrong_universe"), saved: true };
     const screen = questKeyFailScreen({ verdict, wbCode: "ABC1234", scopes: ["game-pass:write", "legacy-universes:write"] });
     expect(screen.text).toContain("не хватает одной галочки");
     expect(screen.text).not.toContain("<code>");
     expect(whole(screen)).toContain("✗ <code>universe:write</code>");
     expect(screen.rows[0][0].url).toBe(KEY_FORM_URL);
-    expect(screen.rows.flat().map((b) => b.label)).toContain("🔄 Поправил — проверить");
+    expect(screen.rows.flat().map((b) => b.label)).toContain(KEY_RECHECK_LABEL);
   });
 });

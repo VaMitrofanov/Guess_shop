@@ -101,7 +101,7 @@ export async function POST(req: NextRequest) {
 
   if (action === "reject") {
     await prisma.directIntent.update({ where: { id: intentId }, data: { status: "CANCELLED" } });
-    const notified = await notifyIntentRejected(intent.user);
+    const notified = await notifyIntentRejected(intent.user, intent.totalAmount);
     return NextResponse.json({ ok: true, notified });
   }
 

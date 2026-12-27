@@ -39,15 +39,15 @@ const menu = (over: Record<string, unknown> = {}) =>
 describe("«От вас» — что именно нужно от человека", () => {
   it("ждём геймпасс и ник известен — называет точную цену пасса", () => {
     const line = stepFor({ status: "AWAITING_GAMEPASS", robloxUsername: "lox23_limon" });
-    expect(line).toContain("создать геймпасс");
+    expect(line).toContain("геймпасс создадим сами");
     // 1000 чистых → пасс 1429 R$ (ceil(1000 / 0.7)).
     expect(line).toContain("1429 R$");
   });
 
   it("ника нет — сначала просим ник, а не пасс", () => {
     const line = stepFor({ status: "AWAITING_GAMEPASS" });
-    expect(line).toContain("ник Roblox");
-    expect(line).not.toContain("создать геймпасс");
+    expect(line).toContain("ник в Roblox");
+    expect(line).not.toMatch(/геймпасс/);
   });
 
   it("в очереди на выкуп — от человека НИЧЕГО (и это сказано прямо)", () => {
@@ -59,8 +59,8 @@ describe("«От вас» — что именно нужно от человек
     expect(stepFor({ status: "PAYMENT_PENDING" })).toContain("оплатить");
   });
 
-  it("отклонён — просим новый геймпасс", () => {
-    expect(stepFor({ status: "REJECTED" })).toContain("новый геймпасс");
+  it("отклонён — ключ или другой геймпасс", () => {
+    expect(stepFor({ status: "REJECTED" })).toContain("ключ Roblox или другой геймпасс");
   });
 
   function stepFor(over: Record<string, unknown>) {
@@ -71,7 +71,7 @@ describe("«От вас» — что именно нужно от человек
 describe("экран целиком", () => {
   it("показывает статус, возраст и код ВБ заказа", () => {
     const text = menu().text;
-    expect(text).toContain("ВАШ ЗАКАЗ");
+    expect(text).toContain("<b>Ваш заказ</b>");
     expect(text).toContain("1000 R$");
     expect(text).toContain("Ждём геймпасс");
     expect(text).toContain("2 дня назад");
@@ -80,7 +80,7 @@ describe("экран целиком", () => {
 
   it("у прямого заказа кода ВБ нет — не придумываем его", () => {
     const text = menu({ active: [order({ wbCode: "DIR-9D0FAFC0", isDirectOrder: true })] }).text;
-    expect(text).not.toContain("Код ВБ");
+    expect(text).not.toContain("Код с карты");
     expect(text).not.toContain("DIR-");
   });
 
@@ -90,9 +90,8 @@ describe("экран целиком", () => {
         active: [],
         lastCompleted: order({ status: "COMPLETED", completedAt: new Date(NOW.getTime() - ago * DAY) }),
       }).text;
-      expect(text).toContain("ГОТОВО");
-      expect(text).toContain("выкуплен");
-      expect(text).toContain("Робуксы в Pending у Roblox — с нашей стороны всё");
+      expect(text).toContain("<b>Последний выкуп</b>");
+      expect(text).toContain("С нашей стороны всё: робуксы в Pending у Roblox");
       expect(text).not.toMatch(/ориентир|7 дней|Срок заморозки/);
     }
   });
@@ -107,9 +106,9 @@ describe("экран целиком", () => {
   });
 
   it("ключ назван как быстрый путь там, где ждём геймпасс", () => {
-    expect(menu().text).toContain("пришлите ключ Roblox");
+    expect(menu({ active: [order({ robloxUsername: "lox23_limon" })] }).text).toContain("ключ Roblox — геймпасс создадим сами");
     // А в очереди на выкуп это было бы ложью: ключ там уже ничего не меняет.
-    expect(menu({ active: [order({ status: "PENDING" })] }).text).not.toContain("пришлите ключ");
+    expect(menu({ active: [order({ status: "PENDING" })] }).text).not.toContain("ключ Roblox");
   });
 
   it("бонус и скидка стоят в шапке одной строкой", () => {

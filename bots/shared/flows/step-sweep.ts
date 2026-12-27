@@ -16,6 +16,7 @@
 import type { PrismaClient } from "@prisma/client";
 import { escapeHtml } from "../notify";
 import { FLOW, type FlowPlatform, type FlowScreen } from "./screen";
+import { isWbCardCode } from "../order-code";
 import { exactCode } from "../search-keys";
 
 export type StepSweep = "valid" | "cleared" | "replied";
@@ -36,31 +37,23 @@ const STATUS_BUTTON = { id: FLOW.status, label: "📊 Мой заказ", tone: 
 
 /** Что сказать о заказе, который уже не ждёт пасс. */
 export function staleStepScreen(order: { status: string; wbCode: string }): FlowScreen {
-  const code = `<code>${escapeHtml(order.wbCode)}</code>`;
-  if (order.status === "PENDING" || order.status === "IN_PROGRESS") {
-    return {
-      text:
-        `✅ По заказу ${code} всё уже принято — он в очереди на выкуп, ничего присылать не нужно.\n\n` +
-        "Как выкупим — сразу напишу сюда 💛",
-      rows: [[STATUS_BUTTON]],
-    };
+  // Внутренние коды (`DIR-…`) человеку не показываем.
+  const which = isWbCardCode(order.wbCode) ? `Заказ ${escapeHtml(order.wbCode)}` : "Ваш заказ";
+  switch (order.status) {
+    case "PENDING":
+    case "IN_PROGRESS":
+      return { text: `✅ <b>${which} уже в работе</b>\n\nПрисылать ничего не нужно. Как выкупим — сразу напишем.`, rows: [[STATUS_BUTTON]] };
+    case "COMPLETED":
+      return {
+        text: `🎉 <b>${which} уже выкуплен</b>\n\nХотите ещё робуксов? Закажите напрямую — карта Wildberries не нужна.`,
+        rows: [[{ id: FLOW.startDirect, label: "💎 Купить напрямую", tone: "positive" }], [{ ...STATUS_BUTTON, tone: "secondary" }]],
+      };
+    case "AWAITING_PAYMENT":
+    case "PAYMENT_PENDING":
+      return { text: `💳 <b>${which} ждёт оплаты</b>\n\nОплатили? Пришлите сюда скриншот, фотографией.`, rows: [[STATUS_BUTTON]] };
+    default:
+      return { text: `🔄 <b>${which} изменился</b>\n\nНажмите «Мой заказ» — покажем, что с ним сейчас.`, rows: [[STATUS_BUTTON]] };
   }
-  if (order.status === "COMPLETED") {
-    return {
-      text: `🎉 Заказ ${code} уже выполнен!\n\nХотите ещё робуксов? Оформите прямой заказ — без карты WB, быстрее и выгоднее.`,
-      rows: [
-        [{ id: FLOW.startDirect, label: "💎 Купить напрямую", tone: "positive" }],
-        [STATUS_BUTTON],
-      ],
-    };
-  }
-  if (order.status === "AWAITING_PAYMENT" || order.status === "PAYMENT_PENDING") {
-    return {
-      text: `💳 Заказ ${code} ждёт оплату — реквизиты выше в чате. После оплаты пришлите скрин сюда.`,
-      rows: [[STATUS_BUTTON]],
-    };
-  }
-  return { text: `ℹ️ Статус заказа ${code} изменился — проверьте кнопкой ниже.`, rows: [[STATUS_BUTTON]] };
 }
 
 export async function sweepStaleStep(db: PrismaClient, ch: StepSweepChannel, wbCode: string, text: string): Promise<StepSweep> {

@@ -7,10 +7,12 @@ import {
   keyAskOf,
   keyStepForAi,
   keyWaitOffersStoredRetry,
-  keyWaitRepromptText,
   textStepForAi,
 } from "../key-wait";
 import { isBotFlowInput } from "../buyer-step";
+import { brokenKeyScreen, keyWaitScreen } from "../flows/key-answers";
+import { KEY_RECHECK_LABEL } from "../gamepass-create-messages";
+import { KEY_FORM_URL } from "../key-steps";
 import { isConversationalText } from "../support-ai";
 
 /* RPYW7XB, 13.12.2026: после «не та строка universe» клиентка делала новый
@@ -38,28 +40,31 @@ describe("о чём бот ждёт на шаге ключа", () => {
 });
 
 describe("повтор просьбы", () => {
-  it("после universe — про universe, без «жду ссылку на игру»", () => {
-    const text = keyWaitRepromptText("universe");
-    expect(text).toContain("<code>universe:write</code>");
-    expect(text).toContain("новый ключ");
-    expect(text).not.toMatch(/ссылк/i);
+  it("после нехватки права — новый ключ по нашей форме, без «ждём ссылку на игру»", () => {
+    for (const ask of ["universe", "gamepass"] as const) {
+      const screen = keyWaitScreen({ ask, saved: false });
+      expect(screen.text).toContain("Ждём ключ со всеми галочками");
+      expect(screen.text).not.toMatch(/ссылк|universe|game-pass/i);
+      expect(screen.rows?.[0][0].url).toBe(KEY_FORM_URL);
+    }
   });
 
   it("ссылку просит, только когда ждёт ссылку", () => {
-    expect(keyWaitRepromptText("game_link")).toMatch(/Жду ссылку на вашу игру/);
+    expect(keyWaitScreen({ ask: "game_link", saved: true }).text).toMatch(/Ждём ссылку на вашу игру/);
     for (const ask of ["universe", "gamepass", "key"] as const) {
-      expect(keyWaitRepromptText(ask)).not.toMatch(/Жду ссылку/);
+      expect(keyWaitScreen({ ask, saved: true }).text).not.toMatch(/Ждём ссылку/);
     }
   });
 
-  it("в тексте только <b> и <code> — Telegram не отклонит HTML, ВК снимет теги", () => {
-    for (const ask of ["universe", "gamepass", "game_link", "key"] as const) {
-      const bare = keyWaitRepromptText(ask).replace(/<\/?(?:b|code)>/g, "");
-      expect(bare).not.toMatch(/[<>]/);
-    }
+  it("порченый ключ: что с ним не так, а не «это не похоже на ключ»", () => {
+    expect(keyWaitScreen({ ask: "key", saved: false, broken: "cut" }).text).toContain("не целиком");
+    expect(brokenKeyScreen("ocr").text).toContain("перепутались буквы");
   });
 
-  it("«Поправил — проверить» — только у сохранённого ключа, когда просили право", () => {
+  it("«Готово — проверить» — только у сохранённого ключа, когда просили право", () => {
+    const labels = (saved: boolean) => (keyWaitScreen({ ask: "universe", saved }).rows ?? []).flat().map((b) => b.label);
+    expect(labels(true)).toContain(KEY_RECHECK_LABEL);
+    expect(labels(false)).not.toContain(KEY_RECHECK_LABEL);
     expect(keyWaitOffersStoredRetry("universe", true)).toBe(true);
     expect(keyWaitOffersStoredRetry("gamepass", true)).toBe(true);
     expect(keyWaitOffersStoredRetry("universe", false)).toBe(false);

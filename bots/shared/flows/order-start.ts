@@ -162,8 +162,8 @@ export const searchDownScreen = (code: string): QuestScreen => ({
 
 /** Прошлая проверка аккаунта уже не действует: посмотреть его ещё раз. */
 export const staleCheckScreen = (): FlowScreen => ({
-  text: "🔄 <b>Проверим аккаунт ещё раз</b>\n\nС прошлой проверки прошло много времени, всё могло измениться. Пришлите свой ник в Roblox.",
-  rows: [[{ id: QUEST.nick, label: "🔎 Ввести ник Roblox", tone: "positive" }]],
+  text: "🔄 <b>Проверим аккаунт ещё раз</b>\n\nС прошлой проверки прошло много времени, всё могло измениться.",
+  rows: [[{ id: QUEST.recheck, label: "🔎 Проверить", tone: "positive" }]],
 });
 
 /** Заказа, с которым можно работать, нет: с чего начать. */

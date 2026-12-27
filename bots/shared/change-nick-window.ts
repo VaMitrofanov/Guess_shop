@@ -20,13 +20,6 @@ export function nickChangeAllowedFor(status: string): boolean {
   return status === "AWAITING_GAMEPASS" || status === "REJECTED" || status === "PENDING" || status === "ERROR";
 }
 
-/** Покупателю, когда менять уже поздно. */
-export function nickChangeTooLateText(status: string): string {
-  return status === "COMPLETED"
-    ? "Этот заказ уже выкуплен — робуксы отправлены на аккаунт, чей геймпасс был в заказе, и поменять ник уже нельзя. Если тут ошибка — напишите в поддержку, разберёмся."
-    : "Этот заказ уже выкупается прямо сейчас — поменять ник не успеем. Если тут ошибка — напишите в поддержку, менеджер проверит.";
-}
-
 export function createChangeNickWindow(now: () => number = Date.now) {
   const open = new Map<string, { wbCode: string; until: number }>();
   return {

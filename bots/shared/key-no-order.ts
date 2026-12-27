@@ -17,14 +17,11 @@
    13.12.2026 (пост «Игру и геймпасс создаём за вас»): ключ без заказа теперь
    присылают и те, кто пришёл из канала, — у них нет ни заказа, ни кода WB.
    • права проверяем сразу (`noOrderKeyCheck`): не хватает строки — говорим
-     какой, тем же текстом, что и в заказе (`scopeHelp`), а не на заказе;
+     сразу, а не на заказе; слова клиенту — `flows/key-answers.ts`;
    • где взять заказ — код WB или «💎 Купить напрямую» прямо в боте;
    • клиента заводим в базе раньше ключа (бот делает это в обработчике),
      иначе ключ новичка не к кому было сохранить.
    ───────────────────────────────────────────────────────────────────────── */
-
-import { keyCreateVerdict } from "./gamepass-create-messages";
-import { keyFixText } from "./key-steps";
 
 /** Причина отложенного ключа, когда заказа ещё нет. */
 export const NO_ORDER_PARK_REASON = "no_order";
@@ -65,43 +62,4 @@ export async function checkKeyWithoutOrder(
 ): Promise<NoOrderKeyCheck> {
   const result = await verify(nick ? { apiKey: key, username: nick } : { apiKey: key }).catch(() => null);
   return noOrderKeyCheck(result);
-}
-
-/** Где взять заказ: код WB или покупка прямо в боте (кнопка меню TG и ВК). */
-export const NO_ORDER_WAYS =
-  "Заказ с WB — пришлите код с карточки (7 букв и цифр). Купить здесь — кнопка «💎 Купить напрямую» в меню.";
-/** То же для чата поддержки: меню и кнопок в нём нет. */
-export const NO_ORDER_WAYS_SUPPORT =
-  "Заказ с WB — пришлите сюда код с карточки (7 букв и цифр). Купить без WB — в боте @RobloxBankBot, кнопка «💎 Купить напрямую».";
-
-/**
- * Клиенту, когда менеджера нет. `saved` — ключ лёг на клиента, `check` — что
- * сказал Roblox о правах (нет проверки — как раньше, без «права в порядке»),
- * `ways` — где взять заказ в этом канале.
- */
-export function keyNoOrderBuyerText(input: { nick: string | null; saved: boolean; check?: NoOrderKeyCheck; ways?: string }): string {
-  const ways = input.ways ?? NO_ORDER_WAYS;
-  const acc = input.nick ? ` (аккаунт ${input.nick})` : "";
-  const check = input.check ?? { kind: "unknown" as const };
-  if (check.kind === "dead") return `🔑 ${keyCreateVerdict(check.code).text}`;
-  if (!input.saved) {
-    return `🔑 Ключ получили, но заказ к нему пока не нашли.\n\n${ways} Потом пришлите ключ ещё раз.`;
-  }
-  if (check.kind === "scope") {
-    return [
-      `🔑 Ключ сохранили${acc}, но в нём не хватает права.`,
-      "",
-      keyFixText(check.code),
-      "",
-      "Поправите прежний ключ — присылать его заново не нужно: права проверим сами, когда придёт заказ.",
-      ways,
-    ].join("\n");
-  }
-  return [
-    `🔑 Ключ сохранили${acc}${check.kind === "ok" ? " — права в порядке" : ""}.`,
-    "",
-    `Заказ к нему пока не нашли. ${ways}`,
-    "",
-    "Игру и геймпасс создадим этим ключом сами — второй раз ключ присылать не нужно.",
-  ].join("\n");
 }

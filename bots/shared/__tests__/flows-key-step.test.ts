@@ -141,17 +141,17 @@ describe("ввод ключа: не ключ", () => {
     expect(shown).toHaveLength(1);
     expect(shown[0].text).toContain("Это не похоже на ключ");
     const ids = (shown[0].rows ?? []).flat().map((b) => b.id);
-    expect(ids).toEqual(["url", "url", "quest_fork"]);
+    expect(ids).toEqual(["url", "copy", "quest_key_album", "quest_fork"]);
     expect(shown[0].rows?.[0][0]).toMatchObject({ url: KEY_FORM_URL });
     expect(log).not.toContain("handOff:привет, а где ключ взять");
   });
 
-  test("после отказа «нужно право universe» повтор — про universe, с кнопкой проверки сохранённого", async () => {
+  test("после отказа по праву повтор — новый ключ по форме и проверка сохранённого", async () => {
     const { ch, shown } = channel();
     ch.asks.remember(42, { title: "Нет права", placeHelp: "scope_wrong_universe", saved: true });
     await handleKeyInput(DB, ch, "не понял", PENDING);
-    expect(shown[0].text).toContain("universe:write");
-    expect((shown[0].rows ?? [])[0][0].id).toBe("quest_key_saved");
+    expect(shown[0].text).toContain("Ждём ключ со всеми галочками");
+    expect((shown[0].rows ?? []).flat().map((b) => b.id)).toEqual(["url", "copy", "quest_key_album", "quest_key_saved", "quest_fork"]);
   });
 
   test("ИИ ответил — повтора нет", async () => {
@@ -185,7 +185,7 @@ describe("ввод ключа: ключ не целый", () => {
     await handleKeyInput(DB, ch, raw, PENDING);
     expect(shown).toHaveLength(1);
     expect(shown[0].text).toContain(expected);
-    expect((shown[0].rows ?? []).flat().map((b) => b.id)).toEqual(["url", "url", "quest_fork"]);
+    expect((shown[0].rows ?? []).flat().map((b) => b.id)).toEqual(["url", "copy", "quest_key_album", "quest_fork"]);
     expect(deadEndMock).toHaveBeenCalledWith(DB, expect.objectContaining({ reason: "key_broken" }));
     expect(createMock).not.toHaveBeenCalled();
     expect(askAi).not.toHaveBeenCalled();
@@ -221,7 +221,7 @@ describe("ввод ключа: создание", () => {
     const { ch, shown, log } = channel({}, { quest: undefined });
     await handleKeyInput(DB, ch, KEY, PENDING);
     expect(log).toContain("leaveKey");
-    expect(shown[0].text).toContain("Создавать больше нечего");
+    expect(shown[0].text).toContain("Проверим аккаунт ещё раз");
     expect(shown[0].rows?.[0][0].id).toBe("find_gp_retry");
     expect(createMock).not.toHaveBeenCalled();
   });
@@ -291,11 +291,11 @@ describe("ввод ключа: создание", () => {
 });
 
 describe("сохранённый ключ", () => {
-  test("проверка устарела — просим ник", async () => {
+  test("проверка устарела — проверить ещё раз одной кнопкой", async () => {
     const { ch, shown } = channel({}, { quest: undefined });
     await runStoredKey(DB, ch);
     expect(shown[0].text).toContain("Проверим аккаунт ещё раз");
-    expect(shown[0].rows?.[0][0].id).toBe("find_gp");
+    expect(shown[0].rows?.[0][0].id).toBe("find_gp_retry");
   });
 
   test("после ввода ника — «создаём сами» в тот же пузырь", async () => {
@@ -312,7 +312,7 @@ describe("сохранённый ключ", () => {
     storedMock.mockResolvedValue(null);
     const { ch, log, bubbles } = channel();
     await runStoredKey(DB, ch);
-    expect(bubbles[0]).toEqual({ kind: "say", text: "Сохранённого ключа больше нет — выберите способ ниже." });
+    expect(bubbles[0]).toEqual({ kind: "say", text: expect.stringContaining("Прошлого ключа у нас уже нет") });
     expect(log).toContain("fork");
   });
 
@@ -339,7 +339,7 @@ describe("смена владельца ключа", () => {
   test("ключа уже нет — «пришлите ещё раз» и другой способ", async () => {
     const { ch, shown } = channel({}, { keyStep: PENDING });
     await switchKeyOwner(DB, ch);
-    expect(shown[0].text).toContain("Ключ уже не у нас");
+    expect(shown[0].text).toContain("Прошлого ключа у нас уже нет");
     expect(shown[0].rows?.[0][0].id).toBe("quest_fork");
   });
 
@@ -348,7 +348,7 @@ describe("смена владельца ключа", () => {
     const { ch, shown } = channel({}, { keyStep: PENDING });
     ch.ownerSwitch.hold(42, { key: KEY, owner: "Owner2" });
     await switchKeyOwner(DB, ch);
-    expect(shown[0].text).toContain("Roblox не ответил");
+    expect(shown[0].text).toContain("Roblox сейчас не отвечает");
     expect(ch.ownerSwitch.take(42)).toEqual({ key: KEY, owner: "Owner2" });
   });
 
@@ -409,11 +409,11 @@ test("пасс готов, но плана не хватило — показы�
 
 /* 25.12.2026: исправленный ключ раз в минуту ищет воркер (`runFreshKeyWatch`). */
 describe("ключ уже сработал без человека", () => {
-  test("прислал ключ после воркера — «уже создан», шаг снят, второй набор не создаём", async () => {
+  test("прислал ключ после воркера — «всё уже готово», шаг снят, второй набор не создаём", async () => {
     const { ch, shown, log } = channel();
     await handleKeyInput(dbWith({ served: true }), ch, KEY, PENDING);
     expect(createMock).not.toHaveBeenCalled();
-    expect(shown[0].text).toContain("уже создан");
+    expect(shown[0].text).toContain("Всё уже готово");
     expect(log).toContain("leaveKey");
   });
 
@@ -425,11 +425,11 @@ describe("ключ уже сработал без человека", () => {
     expect(shown).toHaveLength(0);
   });
 
-  test("нажал «Поправил — проверить» в ту же секунду — ждём одну попытку", async () => {
+  test("нажал «Готово — проверить» в ту же секунду — ждём одну попытку", async () => {
     loadKeyMock.mockResolvedValue({ id: "k1", key: KEY });
     const { ch, bubbles } = channel();
     await runStoredKey(dbWith({ busy: true }), ch);
     expect(storedMock).not.toHaveBeenCalled();
-    expect(JSON.stringify(bubbles)).toContain("Прямо сейчас создаём");
+    expect(JSON.stringify(bubbles)).toContain("Уже создаём геймпасс");
   });
 });

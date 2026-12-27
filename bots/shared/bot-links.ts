@@ -19,5 +19,8 @@
  */
 export const TG_HELP_START = "wbhelp";
 
+/** Наш канал: туда зовут боты и сайт. */
+export const TG_CHANNEL_URL = "https://t.me/Roblox_Bank_Tg";
+
 /** То же самое для ВКонтакте: `vk.me/club…?ref=WBHELP`. */
 export const VK_HELP_REF = "WBHELP";

@@ -17,7 +17,8 @@ import { classifyBuyerInput } from "../shared/buyer-step";
 import { db } from "../shared/db";
 import { gamepassAutocreateEnabled } from "../shared/gamepass-autocreate-flag";
 import { brokenKeyOf, brokenKeyText, brokenKeyTitle, pastedKeyOrRaw } from "../shared/key-extract";
-import { checkKeyWithoutOrder, keyNoOrderBuyerText, NO_ORDER_PARK_REASON, NO_ORDER_WAYS_SUPPORT } from "../shared/key-no-order";
+import { keyNoOrderChatText } from "../shared/flows/key-answers";
+import { checkKeyWithoutOrder, NO_ORDER_PARK_REASON } from "../shared/key-no-order";
 import { keyNoOrderNotice, quietKeyNotice } from "../shared/key-notices";
 import { quietKeyBuyerText } from "../shared/key-quiet";
 import { isOrderHeld } from "../shared/held-order-notice";
@@ -133,7 +134,7 @@ async function replyToKey(m: SupportKeyMessage, managerOnLine: Promise<boolean>)
   const check = await checkKeyWithoutOrder(key, owner, verifyGamePassKeyBridgeFirst);
   return {
     outcome: `no_order, сохранён=${saved}, права=${check.kind}`,
-    text: keyNoOrderBuyerText({ nick: owner, saved, check, ways: NO_ORDER_WAYS_SUPPORT }),
+    text: keyNoOrderChatText({ nick: owner, saved, check }),
     trouble: keyNoOrderNotice({ via: "tg-pa", buyer: m.fromName, nick: owner, key, saved }),
   };
 }

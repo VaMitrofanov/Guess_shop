@@ -80,6 +80,10 @@ export async function recallTurns(db: Db, channel: AiLogEntry["channel"], peerKe
   }
 }
 
+/** Пароль, который клиент прислал сам, в журнал не пишем: «Пароль: qwerty12» → «Пароль: •••». */
+export const maskPassword = (text: string): string =>
+  text.replace(/((?:парол|пасс?ворд)\p{L}*|password)(\s*[:\-–—]?\s*)(?=[!-~]*\d)[!-~]{4,}/giu, "$1$2•••");
+
 /** Запись решения ИИ в базу — для еженедельного разбора. Сбой — не беда. */
 export async function aiLogRecord(db: Db, e: AiLogEntry): Promise<void> {
   try {
@@ -87,7 +91,7 @@ export async function aiLogRecord(db: Db, e: AiLogEntry): Promise<void> {
       data: {
         channel: e.channel, action: e.action, mode: e.mode, category: e.category.slice(0, 60),
         peerKey: e.peerKey.slice(0, 80), orderCode: e.orderCode?.slice(0, 40) ?? null,
-        question: maskPastedKey(e.question).slice(0, 2000), answer: e.answer?.slice(0, 2000) ?? null,
+        question: maskPassword(maskPastedKey(e.question)).slice(0, 2000), answer: e.answer?.slice(0, 2000) ?? null,
         summary: e.summary?.slice(0, 1000) ?? null,
         tone: e.tone ?? null,
       },

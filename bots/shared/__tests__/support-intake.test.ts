@@ -10,8 +10,6 @@ import {
   __resetIntakeCache,
   cancelIntake,
   clipProblemText,
-  intakeAckText,
-  intakePromptText,
   isIntakeCancel,
   isUsableProblem,
   looksLikeFlowInput,
@@ -21,6 +19,7 @@ import {
   takeIntake,
   type IntakeSweepDb,
 } from "../support-intake";
+import { askProblemScreen, problemSentScreen } from "../flows/support";
 
 /**
  * Поддержка: сначала описание проблемы, потом уведомление в админку.
@@ -200,14 +199,16 @@ describe("нажал и молчит (О2)", () => {
 
 describe("слова бота", () => {
   it("на нажатие бот просит описание, а не обещает менеджера", () => {
-    const prompt = intakePromptText("VK");
+    const prompt = askProblemScreen().text;
     expect(prompt).toContain("Опишите");
-    expect(prompt).not.toContain("Готово");
+    expect(prompt).not.toMatch(/Готово|Передали/);
   });
 
   it("менеджера обещаем только после описания", () => {
-    expect(intakeAckText("VK")).toContain("Передал менеджеру");
-    expect(intakeAckText("TG")).toContain("@RobloxBank_PA");
+    expect(problemSentScreen("VK").text).toContain("Передали менеджеру");
+    expect(problemSentScreen("TG").text).toContain("@RobloxBank_PA");
+    // Два промаха с ключом: человека зовём мы сами — одним сообщением.
+    expect(problemSentScreen("VK", "key-stuck").text).toContain("Не мучайтесь с ключом");
   });
 });
 

@@ -19,11 +19,11 @@ import {
   leaveRow,
 } from "../flows/direct-order";
 import {
-  directClosedScreen, directPayScreen, payByDetailsScreen, payByQrScreen, payNotSeenScreen, paymentFailedScreen, paymentReadyScreen, receiptEmailScreen, unpaidOrderScreen,
+  directClosedScreen, directPayScreen, paidScreen, refundedScreen, payByDetailsScreen, payByQrScreen, payNotSeenScreen, paymentFailedScreen, paymentReadyScreen, receiptEmailScreen, unpaidOrderScreen,
 } from "../flows/direct-pay";
 import {
-  codeUsedScreen, directPassChangedScreen, directRefundedScreen, keyOffScreen, nickFirstScreen, nickMissingScreen, nickSavedScreen, orderClosedScreen,
-  orderHereScreen, photoNotFileScreen, receiptGotScreen, subThanksScreen,
+  botErrorScreen, codeUsedScreen, directInputScreen, directPassChangedScreen, directRefundedScreen, keyOffScreen, nickFirstScreen, nickMissingScreen,
+  nickSavedScreen, nickTooLateScreen, orderClosedScreen, orderHereScreen, orderNotFoundScreen, photoNotFileScreen, receiptGotScreen, requoteFailScreen, subThanksScreen,
 } from "../flows/replies";
 import { FAQ_ITEMS, faqAnswerScreen, faqMenuScreen } from "../flows/faq";
 import {
@@ -38,7 +38,28 @@ import {
   staleCheckScreen, startHello, unclearInputScreen, type OrderStartReason,
 } from "../flows/order-start";
 import { bonusExpiredScreen, bonusReminderScreen, gamepassReminderScreen } from "../flows/reminders";
-import { reviewBonusScreen, reviewRejectedScreen } from "../flows/review";
+import { deliveryFoundScreen, notActivationCodeScreen } from "../flows/delivery-code";
+import {
+  brokenKeyScreen, keyBusyScreen, keyGoneScreen, keyNickFirstScreen, keyNickMissingScreen, keyNoOrderScreen, keyOwnerMissingScreen, keyRobloxDownScreen,
+  keyServedScreen, keyToManagerScreen, keyWaitScreen, keyWhichOrderScreen,
+} from "../flows/key-answers";
+import { preselectedScreen } from "../flows/preselected-pass";
+import {
+  reviewAgainScreen, reviewAnswerScreen, reviewBonusScreen, reviewByHandScreen, reviewEarlyScreen, reviewHadBonusScreen, reviewHintScreen, reviewNothingScreen,
+  reviewPhotoLostScreen, reviewRejectedScreen, reviewUnpaidText, reviewWhoScreen,
+} from "../flows/review";
+import {
+  addedScreen, bindFailedScreen, bindStaleScreen, blockedScreen, claimFailScreen, codeAddedScreen, codeConflictScreen, codeFoundScreen, codeOfferScreen,
+  codeOwnerAskScreen, codeOwnerDoneScreen, codeOwnerNoticeScreen, codeWaitsOwnerScreen, contactFailedScreen, contactRemovedScreen, declinedScreen, offerScreen,
+  offerStaleScreen, ownerNoticeScreen, profileBoundScreen, tgInviteScreen,
+} from "../flows/second-account";
+import { linkAskScreen, loginAskScreen, loginDoneScreen, loginFailedScreen, loginStaleScreen, tooManyTriesScreen } from "../flows/site-login";
+import { subscribeCheckFailedScreen, subscribeFirstScreen, subscribeLaterScreen, subscribeNotYetScreen, telegramChannelScreen } from "../flows/subscribe";
+import {
+  askProblemScreen, botBackScreen, botSilentScreen, managerHereScreen, orderHintScreen, problemAwaitedScreen, problemCancelledScreen, problemSentScreen,
+} from "../flows/support";
+import { buildBuyerMenuText } from "../buyer-menu";
+import type { FoundCodeOrder, FoundOrder } from "../order-contacts";
 import { codeNotFoundScreen, codeRevokedScreen, helpScreen, idleScreen, menuNickScreen, nothingToGuideScreen, passBeforeCodeScreen, welcomeScreen } from "../flows/welcome";
 import { staleStepScreen } from "../flows/step-sweep";
 import { keyCreateVerdict, keyOtherAccountVerdict, keyParkedVerdict, keyStoredVerdict } from "../gamepass-create-messages";
@@ -101,16 +122,21 @@ function quest(): ScreenExample[] {
 }
 
 /** Что пошло не так с ключом: сохранили его или нет, прямой заказ или по карте. */
+/** Что случилось с ключом — словами: подписи примеров читает и владелец на странице с текстами. */
+const KEY_FAULTS: [code: string | null, words: string][] = [
+  ["bad_key", "Roblox его не узнал"], ["key_disabled", "выключен или истёк"], ["bad_scope", "нет обоих прав"],
+  ["bad_scope_write", "права без записи"], ["scope_wrong_universe", "отмечено похожее право"], ["not_authorized", "сделан на другом аккаунте"],
+  ["no_universe", "игры нет, создать её ключ не может"], ["games_hidden", "игры скрыты, создать свою ключ не может"],
+  ["bad_game_link", "прислали не ссылку на игру"], ["nick_not_found", "ника нет в Roblox"], ["bad_price", "не посчитали цену"],
+  ["roblox_error", "Roblox отказал"], ["network", "Roblox не отвечает"], ["rate_limited", "слишком много попыток"], [null, "неизвестная ошибка"],
+];
+
 function keyFails(): ScreenExample[] {
-  const codes = [
-    "bad_key", "key_disabled", "bad_scope", "bad_scope_write", "scope_wrong_universe", "not_authorized", "no_universe", "games_hidden",
-    "bad_game_link", "nick_not_found", "bad_price", "roblox_error", "network", "rate_limited", null,
-  ];
   return [
-    ...codes.flatMap((code) => [
-      { id: `key-fail:${code}`, when: `Ключ: ${code ?? "неизвестная ошибка"}`, screen: questKeyFailScreen({ verdict: keyCreateVerdict(code), wbCode: CODE }) },
-      { id: `key-parked:${code}`, when: `Ключ сохранили: ${code ?? "неизвестная ошибка"}`, screen: questKeyFailScreen({ verdict: keyParkedVerdict(code), wbCode: CODE }) },
-      { id: `key-stored:${code}`, when: `Прежний ключ: ${code ?? "неизвестная ошибка"}`, screen: questKeyFailScreen({ verdict: keyStoredVerdict(code), wbCode: "" }) },
+    ...KEY_FAULTS.flatMap(([code, words]) => [
+      { id: `key-fail:${code}`, when: `Ключ: ${words}`, screen: questKeyFailScreen({ verdict: keyCreateVerdict(code), wbCode: CODE }) },
+      { id: `key-parked:${code}`, when: `Ключ сохранили: ${words}`, screen: questKeyFailScreen({ verdict: keyParkedVerdict(code), wbCode: CODE }) },
+      { id: `key-stored:${code}`, when: `Прежний ключ: ${words}`, screen: questKeyFailScreen({ verdict: keyStoredVerdict(code), wbCode: "" }) },
     ]),
     {
       id: "key-scopes", when: "В ключе отмечено соседнее право",
@@ -261,6 +287,9 @@ function replies(): ScreenExample[] {
     { id: "nick-first", when: "Старая кнопка, аккаунт не смотрели", screen: nickFirstScreen() },
     { id: "nick-missing", when: "Меняют ник, а такого нет", screen: nickMissingScreen("Lissa_2015") },
     { id: "nick-saved", when: "Ник из меню сохранён", screen: nickSavedScreen(LONG_NICK) },
+    { id: "nick-late", when: "Меняют ник, а заказ уже выкупают", screen: nickTooLateScreen({ bought: false }) },
+    { id: "nick-late-bought", when: "Меняют ник, а заказ выкуплен", screen: nickTooLateScreen({ bought: true }) },
+    { id: "bot-error", when: "Бот споткнулся сам", screen: botErrorScreen() },
     { id: "nick-format-menu", when: "Из меню прислали не ник", screen: nickFormatScreen({ rows: [] }) },
     { id: "nick-format-direct", when: "Прямой заказ: прислали не ник", screen: nickFormatScreen({ rows: [leaveRow] }) },
     { id: "key-off", when: "Создание по ключу выключено", screen: keyOffScreen() },
@@ -355,17 +384,18 @@ function status(): ScreenExample[] {
 
 function faq(): ScreenExample[] {
   const base: FaqOrder = { wbCode: CODE, amount: 2000, status: "AWAITING_GAMEPASS", completedAt: null, robloxUsername: NICK };
-  const orders: [string, FaqOrder | null][] = [
-    ["none", null], ["gp", base], ["queue", { ...base, status: "PENDING" }], ["done", { ...base, status: "COMPLETED", completedAt: new Date() }],
+  const orders: [string, string, FaqOrder | null][] = [
+    ["none", "заказа нет", null], ["gp", "ждём геймпасс", base], ["queue", "заказ в очереди", { ...base, status: "PENDING" }],
+    ["done", "заказ выкуплен", { ...base, status: "COMPLETED", completedAt: new Date() }],
   ];
-  return orders.flatMap(([name, order]) => {
+  return orders.flatMap(([name, words, order]) => {
     const stage = faqStage(order);
     return [
       ...(["stage", "all", "more"] as const).flatMap((page) => (["TG", "VK"] as const).map((platform): ScreenExample =>
-        ({ id: `faq:${name}:${page}:${platform}`, when: `Вопросы, этап ${name}`, screen: faqMenuScreen(order, stage, platform, page) }))),
-      ...FAQ_ITEMS.map((item) => item.key).flatMap((key): ScreenExample[] => {
+        ({ id: `faq:${name}:${page}:${platform}`, when: `Список вопросов: ${words}`, screen: faqMenuScreen(order, stage, platform, page) }))),
+      ...FAQ_ITEMS.flatMap(({ key, label }): ScreenExample[] => {
         const screen = faqAnswerScreen(key, order, stage);
-        return screen ? [{ id: `faq:${name}:${key}`, when: `Ответ «${key}», этап ${name}`, screen }] : [];
+        return screen ? [{ id: `faq:${name}:${key}`, when: `${label.replace(/^\P{L}+/u, "")} (${words})`, screen }] : [];
       }),
     ];
   });
@@ -393,6 +423,163 @@ function notices(): ScreenExample[] {
   ];
 }
 
+/** Ключ прислали без заказа, не целиком, раньше ника или он уже не нужен. */
+function keyAnswers(): ScreenExample[] {
+  return [
+    { id: "key-no-order", when: "Ключ прислали, а заказа ещё нет: ключ подходит", screen: keyNoOrderScreen({ nick: LONG_NICK, saved: true, check: { kind: "ok" } }) },
+    { id: "key-no-order-unknown", when: "То же, но права проверить не вышло", screen: keyNoOrderScreen({ nick: NICK, saved: true }) },
+    { id: "key-no-order-scope", when: "Заказа нет, и в ключе не хватает права", screen: keyNoOrderScreen({ nick: NICK, saved: true, check: { kind: "scope", code: "no_universe" } }) },
+    { id: "key-no-order-scopes", when: "Заказа нет, и в ключе нет обоих прав", screen: keyNoOrderScreen({ nick: NICK, saved: true, check: { kind: "scope", code: "bad_scope" } }) },
+    { id: "key-no-order-dead", when: "Заказа нет, и ключ не работает", screen: keyNoOrderScreen({ nick: null, saved: false, check: { kind: "dead", code: "bad_key" } }) },
+    { id: "key-no-order-unsaved", when: "Заказа нет, и ключ не сохранили", screen: keyNoOrderScreen({ nick: null, saved: false }) },
+    ...(["universe", "gamepass", "game_link", "key"] as const).map((ask): ScreenExample => ({
+      id: `key-wait:${ask}`, when: `Ждём ключ, а пришло другое (${{ universe: "просили право на игру", gamepass: "просили право на геймпасс", game_link: "просили ссылку на игру", key: "просили ключ" }[ask]})`,
+      screen: keyWaitScreen({ ask, saved: true }),
+    })),
+    { id: "key-wait-direct", when: "Прямой заказ: ждём ключ, а пришло другое", screen: keyWaitScreen({ ask: "universe", saved: true, direct: { retry: "dir_key_stored", back: "dir_back" } }) },
+    ...(["cut", "ocr"] as const).map((broken): ScreenExample => ({
+      id: `key-broken:${broken}`, when: broken === "cut" ? "Ключ скопировали не целиком" : "Ключ взяли с фото, буквы перепутаны", screen: brokenKeyScreen(broken),
+    })),
+    { id: "key-served", when: "Ключ прислали ещё раз, а всё уже готово", screen: keyServedScreen() },
+    { id: "key-busy", when: "Ключ прислали дважды подряд", screen: keyBusyScreen() },
+    { id: "key-to-manager", when: "Ключ пришёл, пока отвечает менеджер", screen: keyToManagerScreen("TG") },
+    { id: "key-which-order", when: "Ключ пришёл, а заказов несколько", screen: keyWhichOrderScreen() },
+    { id: "key-nick-first", when: "Ключ пришёл раньше ника", screen: keyNickFirstScreen() },
+    { id: "key-nick-missing", when: "Ключ пришёл, а ника из заказа в Roblox нет", screen: keyNickMissingScreen(LONG_NICK) },
+    { id: "key-roblox-down", when: "Ключ пришёл, а Roblox не отвечает", screen: keyRobloxDownScreen("key") },
+    { id: "key-gone", when: "Нажали «прошлый ключ», а его уже нет", screen: keyGoneScreen() },
+    { id: "key-owner-missing", when: "Аккаунт владельца ключа не открылся", screen: keyOwnerMissingScreen(LONG_NICK) },
+  ];
+}
+
+/** Разговор с менеджером. */
+function support(): ScreenExample[] {
+  return [
+    { id: "sup-ask", when: "Нажали «помогите»", screen: askProblemScreen() },
+    { id: "sup-awaited", when: "Ждём описание, а пришло «?»", screen: problemAwaitedScreen() },
+    { id: "sup-cancelled", when: "Передумали писать менеджеру", screen: problemCancelledScreen() },
+    { id: "sup-sent-tg", when: "Описание ушло менеджеру, Telegram", screen: problemSentScreen("TG") },
+    { id: "sup-sent-vk", when: "Описание ушло менеджеру, ВК", screen: problemSentScreen("VK") },
+    { id: "sup-key-tg", when: "Два промаха с ключом: зовём менеджера, Telegram", screen: problemSentScreen("TG", "key-stuck") },
+    { id: "sup-key-vk", when: "Два промаха с ключом: зовём менеджера, ВК", screen: problemSentScreen("VK", "key-stuck-direct") },
+    { id: "sup-hint", when: "Заказ не нашёлся: что прислать", screen: orderHintScreen() },
+    { id: "sup-manager-here", when: "ВК: снова зовут, а менеджер уже отвечает", screen: managerHereScreen() },
+    { id: "sup-bot-silent", when: "ВК: пишут боту, пока отвечает менеджер", screen: botSilentScreen() },
+    { id: "sup-bot-back", when: "ВК: бот вернулся", screen: botBackScreen(false) },
+    { id: "sup-bot-back-nick", when: "ВК: бот вернулся, заказ ждёт ник", screen: botBackScreen(true) },
+  ];
+}
+
+const foundOrder = (over: Partial<FoundOrder> = {}): FoundOrder => ({
+  id: "ord_aaaaaaaaaaaa", wbCode: CODE, amount: 1000, status: "PENDING", createdAt: ago(60 * 24), completedAt: null, heldAt: null,
+  robloxUsername: LONG_NICK, probableNick: null, userId: "u1", user: { id: "u1", tgId: null, vkId: "5", name: "Анна Кравец", username: null },
+  clue: "code", evidence: CODE, ...over,
+});
+const foundPurchase = (over: Partial<FoundCodeOrder> = {}): FoundCodeOrder => ({
+  id: "cod_aaaaaaaaaaaa", publicId: "CODE-TEST", amount: 1000, status: "PAID", createdAt: ago(60 * 24), revealedAt: null, creatorUserId: "u1",
+  user: { id: "u1", tgId: null, vkId: "5", name: "Анна Кравец", username: null }, clue: "code", evidence: "CODE-TEST", ...over,
+} as FoundCodeOrder);
+
+/** Один человек — два аккаунта. */
+function secondAccount(): ScreenExample[] {
+  const two = [foundOrder({ clue: "nick" }), foundOrder({ id: "ord_bbbbbbbbbbbb", amount: 500, clue: "nick" })];
+  return [
+    { id: "xl-found", when: "Код открыт на другой площадке: нашли и открыли здесь", screen: codeFoundScreen({ code: CODE, from: "VK" }) },
+    { id: "xl-waits", when: "Код открыт в другом месте: ждём ответа владельца", screen: codeWaitsOwnerScreen() },
+    { id: "xl-ask", when: "Владельцу: его заказ просят открыть ещё где-то", screen: codeOwnerAskScreen({ code: CODE, claimant: "Анна", from: "TG", yes: "xlink:ABC1234:u" }) },
+    { id: "xl-done", when: "Владелец ответил «Да»", screen: codeOwnerDoneScreen({ code: CODE, opened: "TG" }) },
+    { id: "xl-conflict", when: "Код открыт в другом аккаунте той же площадки", screen: codeConflictScreen() },
+    { id: "xl-fail", when: "ВК: «Да» не сработало", screen: claimFailScreen("failed") },
+    { id: "xl-fail-owner", when: "ВК: «Да» нажали, а код уже не за ним", screen: claimFailScreen("not_owner") },
+    { id: "oc-offer", when: "О заказе пишут с другого аккаунта, прислали код", screen: offerScreen([foundOrder()]) },
+    { id: "oc-offer-nick", when: "То же, но прислали только ник", screen: offerScreen([foundOrder({ clue: "nick" })]) },
+    { id: "oc-offer-many", when: "На ник нашлось несколько заказов", screen: offerScreen(two) },
+    { id: "oc-added-bot", when: "Второй аккаунт подключили, в боте", screen: addedScreen(foundOrder(), "bot") },
+    { id: "oc-added-support", when: "Второй аккаунт подключили, в чате поддержки", screen: addedScreen(foundOrder(), "support") },
+    { id: "oc-declined", when: "Ответили «Это не моё»", screen: declinedScreen() },
+    ...(["held", "ambiguous", "own"] as const).map((reason): ScreenExample => ({
+      id: `oc-blocked:${reason}`, when: `Заказ не открыли сами: ${{ held: "нужен менеджер", ambiguous: "на ник их несколько", own: "он и так его" }[reason]}`, screen: blockedScreen(reason, "bot"),
+    })),
+    { id: "oc-blocked-support", when: "Заказ не открыли сами, в чате поддержки", screen: blockedScreen("held", "support") },
+    { id: "oc-stale", when: "Кнопка из старого вопроса", screen: offerStaleScreen() },
+    { id: "oc-failed", when: "Подключить не получилось", screen: contactFailedScreen("bot") },
+    { id: "oc-owner", when: "Владельцу: заказ открыли ещё в одном аккаунте", screen: ownerNoticeScreen(foundOrder(), { platform: "TG", label: "Вика" }, "con_aaaaaaaaaaaa") },
+    { id: "oc-removed", when: "Аккаунт убрали", screen: contactRemovedScreen() },
+    { id: "occ-offer", when: "О покупке кода Roblox пишут с другого аккаунта", screen: codeOfferScreen([foundPurchase()]) },
+    { id: "occ-added", when: "Второй аккаунт подключили к покупке кода", screen: codeAddedScreen(foundPurchase()) },
+    { id: "occ-owner", when: "Владельцу: покупку кода открыли ещё в одном аккаунте", screen: codeOwnerNoticeScreen(foundPurchase(), { platform: "TG", label: "Вика" }) },
+    { id: "bind-done", when: "Telegram привязали к профилю с сайта", screen: profileBoundScreen("Лиза") },
+    { id: "bind-stale", when: "Ссылка на привязку устарела", screen: bindStaleScreen() },
+    { id: "bind-other", when: "К профилю уже привязан другой Telegram", screen: bindFailedScreen("Provider already linked to another subject") },
+    { id: "bind-both", when: "Telegram связан с другим профилем", screen: bindFailedScreen("Both profiles already have TG identities") },
+    { id: "bind-failed", when: "Привязать не получилось", screen: bindFailedScreen("timeout") },
+    { id: "tg-invite", when: "ВК: зовём в Telegram", screen: tgInviteScreen("https://t.me/RobloxBankBot?start=ln_x") },
+  ];
+}
+
+/** Вход на сайт через бота и подписка. */
+function siteAndChannel(): ScreenExample[] {
+  return [
+    { id: "login-ask", when: "Входят на сайт через Telegram", screen: loginAskScreen({ approve: "wla:x", url: "https://robloxbank.ru/x" }) },
+    { id: "login-done", when: "Вошли", screen: loginDoneScreen() },
+    { id: "login-stale", when: "Вход просрочен", screen: loginStaleScreen() },
+    { id: "login-failed", when: "Вход не подготовился", screen: loginFailedScreen() },
+    { id: "login-link", when: "Привязывают Telegram к кабинету", screen: linkAskScreen("https://robloxbank.ru/x") },
+    { id: "login-too-many", when: "Нажимают «Старт» слишком часто", screen: tooManyTriesScreen() },
+    { id: "sub-first-tg", when: "Без подписки на канал дальше нельзя, Telegram", screen: subscribeFirstScreen("TG", "https://t.me/x") },
+    { id: "sub-first-vk", when: "Без подписки на сообщество дальше нельзя, ВК", screen: subscribeFirstScreen("VK", "https://vk.com/x") },
+    { id: "sub-not-yet", when: "Нажали «Я подписался», а подписки нет", screen: subscribeNotYetScreen() },
+    { id: "sub-failed", when: "Подписку не удалось проверить", screen: subscribeCheckFailedScreen() },
+    { id: "sub-later-tg", when: "После заказа зовём в канал, Telegram", screen: subscribeLaterScreen("TG", "https://t.me/x") },
+    { id: "sub-later-vk", when: "После заказа зовём в сообщество, ВК", screen: subscribeLaterScreen("VK", "https://vk.com/x") },
+    { id: "sub-telegram", when: "ВК: зовём в канал Telegram", screen: telegramChannelScreen("https://t.me/x") },
+  ];
+}
+
+/** Отзывы, деньги и код доставки. */
+function reviewsAndMoney(): ScreenExample[] {
+  return [
+    { id: "rev-early", when: "Скриншот отзыва прислали, а заказ ещё не выкуплен", screen: reviewEarlyScreen() },
+    { id: "rev-had-bonus", when: "Бонус за отзыв уже был", screen: reviewHadBonusScreen({ grantedAt: ago(60 * 24 * 5), expiresAt: ago(-60 * 24 * 25), balance: 100 }) },
+    { id: "rev-had-bonus-spent", when: "Бонус за отзыв уже был и потрачен", screen: reviewHadBonusScreen({ grantedAt: ago(60 * 24 * 5), balance: 0 }) },
+    { id: "rev-nothing", when: "Скриншот есть, а заказа, который ждёт отзыва, нет", screen: reviewNothingScreen() },
+    { id: "rev-hint", when: "Старая кнопка про бонус за отзыв", screen: reviewHintScreen() },
+    { id: "rev-again", when: "Скриншот отзыва нужен ещё раз", screen: reviewAgainScreen() },
+    { id: "rev-photo-lost", when: "ВК не отдал картинку", screen: reviewPhotoLostScreen() },
+    { id: "rev-by-hand", when: "Скриншот посмотрит менеджер", screen: reviewByHandScreen() },
+    { id: "rev-who", when: "Скриншот прислал тот, кого у нас нет", screen: reviewWhoScreen() },
+    ...(["none", "text", "photo", "both"] as const).map((why): ScreenExample => ({
+      id: `rev-unpaid:${why}`, when: `Отзыв сверили с Wildberries: ${{ none: "его там нет", text: "в нём нет текста", photo: "в нём нет фото", both: "в нём нет ни текста, ни фото" }[why]}`,
+      screen: reviewAnswerScreen(reviewUnpaidText(why), false),
+    })),
+    { id: "paid", when: "Банк подтвердил оплату прямого заказа", screen: paidScreen({ checking: false }) },
+    { id: "paid-checking", when: "Оплата есть, скидку сверяет человек", screen: paidScreen({ checking: true }) },
+    { id: "refunded", when: "Банк подтвердил возврат", screen: refundedScreen() },
+    { id: "delivery-code", when: "Прислали код доставки вместо кода активации", screen: notActivationCodeScreen() },
+    { id: "delivery-found", when: "По коду доставки нашли заказ", screen: deliveryFoundScreen(CODE) },
+    { id: "pre-pass", when: "Геймпасс выбрали на сайте", screen: preselectedScreen({ gpId: "123", amount: 1000, passPrice: 1429, guideUrl: GUIDE }) },
+    { id: "pre-pass-big", when: "То же, заказ больше 1500", screen: preselectedScreen({ gpId: "123", amount: 2000, passPrice: null, guideUrl: GUIDE }) },
+    { id: "order-not-found", when: "Кнопка ведёт к чужому или закрытому заказу", screen: orderNotFoundScreen() },
+    { id: "direct-input", when: "Прямой заказ: прислали непонятное", screen: directInputScreen() },
+    { id: "requote-fail", when: "Прямой заказ: под геймпасс сумму не пересчитать", screen: requoteFailScreen() },
+  ];
+}
+
+/** Меню покупателя: кнопки у каждого бота свои. */
+function buyerMenu(): ScreenExample[] {
+  const menu = (over: Partial<Parameters<typeof buildBuyerMenuText>[0]>): ScreenExample["screen"] => ({
+    text: buildBuyerMenuText({ nick: NICK, orderCount: 3, isReturning: true, active: [], now: new Date(at), ...over }).text,
+  });
+  const order = { amount: 1000, status: "AWAITING_GAMEPASS", wbCode: CODE, createdAt: ago(60 * 48), robloxUsername: LONG_NICK };
+  return [
+    { id: "menu-new", when: "Меню: новый клиент", screen: menu({ nick: null, firstName: "Лиза", orderCount: 0, isReturning: false }) },
+    { id: "menu-pass", when: "Меню: заказ ждёт геймпасс", screen: menu({ active: [order], bonus: 150, bonusExpiresAt: ago(-60 * 24 * 20), rubleDiscount: 60 }) },
+    { id: "menu-queue", when: "Меню: заказ в очереди, есть ещё один", screen: menu({ active: [{ ...order, status: "PENDING" }, { ...order, amount: 500 }] }) },
+    { id: "menu-done", when: "Меню: последний заказ выкуплен", screen: menu({ lastCompleted: { ...order, status: "COMPLETED", completedAt: ago(60 * 24) } }) },
+  ];
+}
+
 export const clientScreens = (): ScreenExample[] => [
+  ...keyAnswers(), ...support(), ...secondAccount(), ...siteAndChannel(), ...reviewsAndMoney(), ...buyerMenu(),
   ...quest(), ...keyFails(), ...passAnswers(), ...orderStart(), ...direct(), ...status(), ...faq(), ...notices(), ...welcome(), ...replies(), ...afterBuyout(),
 ];

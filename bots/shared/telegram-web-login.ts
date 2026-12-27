@@ -56,13 +56,6 @@ export function parseWebLoginApprove(data: string | null | undefined): string | 
   return m ? m[1] : null;
 }
 
-export const WEB_LOGIN_ASK_TEXT =
-  "🔐 <b>Это вы входите на сайт RobloxBank?</b>\n\n" +
-  "Нажмите «Да, войти» и вернитесь в браузер — вход выполнится сам.\n\n" +
-  "<i>Если ссылку на этот вход вам прислал кто-то другой — не нажимайте: так он получит доступ к вашему кабинету.</i>";
-export const WEB_LOGIN_DONE_TEXT = "✅ <b>Готово!</b> Вернитесь в браузер — вы уже вошли в кабинет RobloxBank.";
-export const WEB_LOGIN_STALE_TEXT = "Этот вход уже использован или устарел. Нажмите «Telegram» на сайте ещё раз.";
-
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type ChallengeDb = any;
 

@@ -25,6 +25,21 @@ export const nickMissingScreen = (nick: string): FlowScreen => ({
   text: `🤷 <b>Ника ${escapeHtml(nick)} в Roblox нет</b>\n\nПроверьте, как он написан: в профиле под именем, после знака @. И пришлите ещё раз.`,
 });
 
+/** Менять ник поздно: заказ выкупают или уже выкупили. */
+export const nickTooLateScreen = (o: { bought: boolean }): FlowScreen => ({
+  text: o.bought
+    ? "✅ <b>Этот заказ уже выкуплен</b>\n\nРобуксы ушли на аккаунт, чей геймпасс был в заказе: поменять ник уже нельзя. Это ошибка? Напишите нам — разберёмся."
+    : "🛒 <b>Этот заказ уже выкупаем</b>\n\nПоменять ник не успеем. Это ошибка? Напишите нам прямо сейчас — проверим.",
+  rows: [[statusButton]],
+  support: { label: "💬 Это ошибка", reason: "change_nick_late" },
+});
+
+/** Бот споткнулся сам: админам уже ушёл сигнал (`notifyBotError`), человек ни при чём. */
+export const botErrorScreen = (): FlowScreen => ({
+  text: "😕 <b>Что-то пошло не так</b>\n\nЭто у нас, а не у вас. Попробуйте ещё раз через минуту. Не выйдет — напишите нам, разберёмся.",
+  support: { label: "💬 Написать нам", reason: "session_err", hurdle: true },
+});
+
 export const nickSavedScreen = (nick: string): FlowScreen => ({
   text: `✅ <b>Запомнили ник: ${escapeHtml(nick)}</b>\n\nПодставим его в следующий заказ.`,
 });
@@ -64,6 +79,27 @@ export const receiptGotScreen = (): FlowScreen => ({
 export const orderClosedScreen = (): FlowScreen => ({
   text: "📦 <b>Этот заказ уже закрыт</b>\n\nЧто с вашими заказами сейчас — в «Моём заказе».",
   rows: [[statusButton]],
+});
+
+/** Кнопка ведёт к заказу, которого у этого человека нет: чужой или давно закрыт. */
+export const orderNotFoundScreen = (): FlowScreen => ({
+  text: "🔎 <b>Этого заказа у вас не нашли</b>\n\nОн мог закрыться или открыт в другом вашем аккаунте. Уверены, что он ваш? Напишите нам.",
+  rows: [[statusButton]],
+  support: { label: "💬 Разобраться с заказом", reason: "order_lost" },
+});
+
+/** Ищем геймпассы по нику: сообщение потом превратится в ответ. */
+export const searchingText = (nick: string): string => `🔎 Ищем геймпассы у <b>${escapeHtml(nick)}</b>…`;
+
+/** Прямой заказ: ждём геймпасс или ник, а пришло непонятное. */
+export const directInputScreen = (): FlowScreen => ({
+  text: "🤔 <b>Не получилось разобрать</b>\n\nПришлите ссылку на геймпасс, его номер или другой ник в Roblox. Кнопки выше тоже работают.",
+});
+
+/** Прямой заказ: под такой геймпасс сумму не пересчитать. */
+export const requoteFailScreen = (): FlowScreen => ({
+  text: "🤔 <b>Под этот геймпасс заказ не собрать</b>\n\nПришлите другой — или выберите, чтобы создали мы.",
+  rows: [[{ id: FLOW.directBack, label: "↩️ Выбрать другой", tone: "primary" }]],
 });
 
 /** Клиент сам отменил неоплаченный прямой заказ. */

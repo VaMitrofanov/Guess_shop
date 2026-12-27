@@ -130,6 +130,14 @@ it.each(["Пришлите логин и пароль", "Напишите код
     expect(guardDecision(d, "Нет ПК")).toMatchObject({ action: "escalate", guarded: true, reply: "", draft: "" });
   }
 });
+it("совет сменить пароль — не просьба о доступе", () => {
+  for (const text of ["Ник сохранили. Пароль, который вы прислали, лучше сменить в настройках Roblox.", "Смените пароль в настройках Roblox."]) {
+    expect(guardDecision(reply({ reply: text }), "@lisa_2015").action).toBe("reply");
+  }
+  for (const text of ["Скажите пароль, мы сменим его", "Пришлите пароль, потом его можно сменить"]) {
+    expect(guardDecision(reply({ reply: text }), "@lisa_2015").action).toBe("escalate");
+  }
+});
 it("просьбу о помощи нельзя проигнорировать, благодарность можно", () => {
   const d = reply({ action: "ignore", reply: "" });
   expect(guardDecision(d, "не получается").action).toBe("escalate");

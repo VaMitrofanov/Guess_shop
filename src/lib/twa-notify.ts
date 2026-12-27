@@ -11,12 +11,13 @@ import {
 import { notifyOrderWatchers, type WatcherEvent } from "../../bots/shared/order-contacts";
 import { heldOrderScreen } from "../../bots/shared/flows/gamepass-answers";
 import type { ClosingPass } from "../../bots/shared/gamepass-plan";
-import { sendClientScreen, tgText } from "../../bots/shared/client-screen";
+import { sendClientScreen, tgText, vkScreenKeyboard } from "../../bots/shared/client-screen";
 import { orderLinkedScreen, orderRejectedScreen, passCreatedScreen, passNeededAgainScreen } from "../../bots/shared/client-notices";
-import type { FlowScreen } from "../../bots/shared/flows/screen";
+import { vkScreenText, type FlowScreen } from "../../bots/shared/flows/screen";
+import { tgInviteScreen } from "../../bots/shared/flows/second-account";
 import { SCREEN_PICTURE_FILES } from "../../bots/shared/screen-look";
 import { gpWatchPing } from "../../bots/shared/gp-watch-ping";
-import { TG_INVITE_LABEL, TG_INVITE_TEXT, prepareTgInvite } from "../../bots/shared/bot-bind";
+import { prepareTgInvite } from "../../bots/shared/bot-bind";
 import { vkUploadMessagePhoto } from "../../bots/shared/vk-photo";
 import { effectExtra } from "../../bots/shared/tg-flair";
 import { buildCompletedMessages, fmtDateRu } from "../../bots/shared/completed-messages";
@@ -287,10 +288,8 @@ export async function inviteToTelegramVk(user: UserRef): Promise<boolean> {
   // scripts/render-brand-cards.mjs). Не загрузилась — то же приглашение текстом.
   const png = await brandPicture("tg-invite.png");
   const attachment = png ? await vkUploadMessagePhoto(user.vkId, png) : null;
-  return vkSend(user.vkId, TG_INVITE_TEXT, {
-    ...(attachment ? { attachment } : {}),
-    keyboard: JSON.stringify({ inline: true, buttons: [[{ action: { type: "open_link", link: url, label: TG_INVITE_LABEL } }]] }),
-  });
+  const screen = tgInviteScreen(url);
+  return vkSend(user.vkId, vkScreenText(screen), { ...(attachment ? { attachment } : {}), keyboard: vkScreenKeyboard(screen) ?? "" });
 }
 
 /** Короткое сообщение человеку по правилу «Telegram, при отказе — ВК» (склейка профилей и т.п.). */

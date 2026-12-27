@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { applyBonusDeltaTx } from "@/lib/bonus-ledger";
 import { internalNoStore, readSignedJson } from "@/lib/codes/internal-auth";
 import { processReviewClaim } from "../../../../../bots/shared/review-claim";
+import { plainText } from "../../../../../bots/shared/screen-look";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,5 +31,6 @@ export async function POST(req: NextRequest) {
     db: prisma,
     applyBonusDeltaTx: (tx, input) => applyBonusDeltaTx(tx as never, input as never),
   });
-  return NextResponse.json({ ok: true, ...res }, { headers: internalNoStore });
+  // ВК разметки не знает: слова отдаём без тегов.
+  return NextResponse.json({ ok: true, ...res, buyerText: res.buyerText && plainText(res.buyerText) }, { headers: internalNoStore });
 }

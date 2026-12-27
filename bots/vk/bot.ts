@@ -28,11 +28,14 @@ import "dotenv/config";
 import { VK } from "vk-io";
 import { handleMessage, handleOutboxMessage, handleVkGroupJoin, initVkHandlers } from "./handlers";
 import { vkJobs } from "./jobs";
+import { ensureLongPoll } from "./long-poll-settings";
 import { InFlight, PollingLease, lastEventOf, listen, stopListening } from "./polling-lease";
 import { flushVkAi } from "./vk-ai";
 import { backfillVkExamples } from "./vk-ai-learn";
 import { notifyBotError } from "../shared/admin";
 import { startBridgeServer } from "../shared/bridge";
+import { botErrorScreen } from "../shared/flows/replies";
+import { vkScreenText } from "../shared/flows/screen";
 import { syncVkActor } from "../shared/user-profile-sync";
 import { db } from "../shared/db";
 import { JobRunner, prismaJobStore } from "../shared/jobs";
@@ -82,7 +85,7 @@ vk.updates.on("message_new", async (ctx) => {
           : null,
       }).catch(() => {});
       try {
-        await ctx.reply("⚠️ Произошла ошибка. Попробуйте ещё раз или напишите нам: https://t.me/RobloxBank_PA");
+        await ctx.reply(vkScreenText(botErrorScreen()));
       } catch {}
     }
   }
@@ -101,7 +104,7 @@ vk.updates.on("message_reply", async (ctx) => {
 });
 
 // group_join — бесшовный гейт подписки (PLAN +5.D): юзер вступил в сообщество
-// сам, без кнопки «Я вступил» — продолжаем его флоу сразу.
+// сам, без кнопки «Я подписался» — продолжаем его флоу сразу.
 vk.updates.on("group_join" as any, async (ctx: any) => {
   try {
     const uid = ctx.userId ?? ctx.user_id ?? ctx?.wrapped?.user_id;
@@ -123,24 +126,10 @@ if (!bridge) {
 }
 
 // ── Start long polling ───────────────────────────────────────────────────────
-// Явно фиксируем события Bots Long Poll (идемпотентно): на проде
-// getLongPollSettings показывал is_enabled=false при живом message_new — не
-// полагаемся на магию. message_reply нужен support-pause (пауза от живого
-// менеджера, «+бот»), group_join — бесшовному гейту подписки (PLAN +5.D).
-// vk-io сам настройки НЕ включает (только groups.getLongPollServer).
-vk.api.groups
-  .setLongPollSettings({
-    group_id: groupId,
-    enabled: true,
-    api_version: "5.131",
-    message_new: true,
-    message_reply: true,
-    group_join: true,
-  })
-  .then(() => console.log("[VK] LongPoll settings ensured (message_new, message_reply, group_join)"))
-  .catch((err: any) =>
-    console.warn("[VK] setLongPollSettings failed (нужны manage-права токена):", err?.message ?? err)
-  );
+// vk-io сам настройки Long Poll не включает (только `groups.getLongPollServer`).
+ensureLongPoll(vk.api.groups, groupId)
+  .then((state) => console.log(`[VK] Long Poll: ${state}`))
+  .catch((err: any) => console.warn("[VK] Long Poll: настройки не проверить (нужны manage-права токена):", err?.message ?? err));
 
 // Слушает ВК одна копия бота: новая ждёт, пока старая закончит (`polling-lease.ts`).
 const lease = new PollingLease(db as never);

@@ -1,16 +1,14 @@
 import { db } from "./db";
 import { tally } from "./jobs";
-import { vkSend, stripHtml } from "./notify";
+import { sendClientScreen } from "./client-screen";
+import { paidScreen, refundedScreen } from "./flows/direct-pay";
+import type { FlowScreen } from "./flows/screen";
 import { touchPaymentOutboxHeartbeat } from "./worker-heartbeat";
 import { sendAdminOrderCard } from "./admin";
 import { sendAdminNotice } from "./admin-notice";
 import { adminTargets } from "./admin-route";
 import { orderRef, type AdminNotice } from "./notify-format";
 import { vkDialogLink } from "./vk-links";
-
-type TelegramSender = {
-  telegram: { sendMessage(chatId: string, text: string, extra: { parse_mode: "HTML" }): Promise<unknown> };
-};
 
 type OutboxMessageLike = {
   id?: string;
@@ -72,15 +70,12 @@ function escapeHtml(value: string) {
   return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-async function notifyCustomer(user: { tgId?: string | null; vkId?: string | null }, text: string, bot: TelegramSender) {
-  if (user.tgId) {
-    await bot.telegram.sendMessage(user.tgId, text, { parse_mode: "HTML" }).catch(() => undefined);
-  } else if (user.vkId) {
-    await vkSend(user.vkId, stripHtml(text));
-  }
+/** Клиенту — в Telegram, не дошло — во ВКонтакте. Деньги на месте и без письма, поэтому сбой очередь не держит. */
+async function notifyCustomer(user: { tgId?: string | null; vkId?: string | null }, screen: FlowScreen) {
+  await sendClientScreen(user, screen).catch(() => null);
 }
 
-export async function dispatch(message: OutboxMessageLike, bot: TelegramSender) {
+export async function dispatch(message: OutboxMessageLike) {
   // Проверяем топик ДО обращения к БД: неизвестный топик не должен выглядеть
   // как «заказ не найден» и тратить попытки.
   if (!HANDLED_TOPICS.has(message.topic)) throw new UnsupportedTopicError(String(message.topic));
@@ -171,13 +166,7 @@ export async function dispatch(message: OutboxMessageLike, bot: TelegramSender) 
         lines: [orderRef({ code: ref, denomination: order.amount }, [escapeHtml(order.robloxUsername ?? "—")]), paidLine],
       }, true);
     }
-    await notifyCustomer(
-      order.user,
-      needsReconciliation
-        ? "✅ <b>Оплата подтверждена.</b> Мы вручную сверяем детали заказа; поддержка сообщит, когда он перейдёт в работу."
-        : "✅ <b>Оплата подтверждена.</b> Заказ появился в работе — статус можно смотреть в личном кабинете.",
-      bot,
-    );
+    await notifyCustomer(order.user, paidScreen({ checking: needsReconciliation }));
     return;
   }
 
@@ -191,7 +180,7 @@ export async function dispatch(message: OutboxMessageLike, bot: TelegramSender) 
         `↩️ Возвращено: <b>${rub(payment?.refundedAmountKopecks)}</b> · платёж ${escapeHtml(payment?.status ?? "—")}`,
       ],
     }, true);
-    await notifyCustomer(order.user, "↩️ <b>Возврат подтверждён банком.</b> Срок зачисления зависит от банка вашей карты.", bot);
+    await notifyCustomer(order.user, refundedScreen());
     return;
   }
 
@@ -239,7 +228,7 @@ async function claimOne() {
   return db.outboxMessage.findUnique({ where: { id: candidate.id } });
 }
 
-async function processBatch(bot: TelegramSender): Promise<{ delivered: number; failed: number }> {
+async function processBatch(): Promise<{ delivered: number; failed: number }> {
   const done = { delivered: 0, failed: 0 };
   await db.outboxMessage.updateMany({
     where: {
@@ -253,7 +242,7 @@ async function processBatch(bot: TelegramSender): Promise<{ delivered: number; f
     const message = await claimOne();
     if (!message) break;
     try {
-      await dispatch(message, bot);
+      await dispatch(message);
       await db.outboxMessage.updateMany({
         where: { id: message.id, status: "PROCESSING" },
         data: { status: "DELIVERED", deliveredAt: new Date(), lockedAt: null, lastError: null },
@@ -280,9 +269,9 @@ async function processBatch(bot: TelegramSender): Promise<{ delivered: number; f
 }
 
 /** Один проход очереди: отметка «воркер жив» и до десяти сообщений. */
-export async function runPaymentOutbox(bot: TelegramSender): Promise<string | null> {
+export async function runPaymentOutbox(): Promise<string | null> {
   await touchPaymentOutboxHeartbeat();
-  const { delivered, failed } = await processBatch(bot);
+  const { delivered, failed } = await processBatch();
   await touchPaymentOutboxHeartbeat();
   return tally({ "доставлено": delivered, "не вышло": failed });
 }

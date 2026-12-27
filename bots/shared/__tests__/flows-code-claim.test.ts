@@ -14,12 +14,12 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 jest.mock("../notify", () => ({
-  tgSend: jest.fn(async () => ({ ok: true })),
   vkSend: jest.fn(async () => true),
   vkCanReceive: jest.fn(async () => true),
   escapeHtml: (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"),
   stripHtml: (s: string) => s.replace(/<[^>]+>/g, ""),
 }));
+jest.mock("../telegram-api", () => ({ telegramDelivers: jest.fn(async () => true) }));
 jest.mock("../admin-notice", () => ({ sendAdminNotice: jest.fn(async () => 1) }));
 jest.mock("../cross-platform-claim", () => {
   const actual = jest.requireActual("../cross-platform-claim");
@@ -29,10 +29,11 @@ jest.mock("../cross-platform-claim", () => {
 import { settleForeignCodeClaim, type CodeClaimChannel, type CodeClaimDb } from "../flows/code-claim";
 import { linkClaimantToCodeOwner } from "../cross-platform-claim";
 import { sendAdminNotice } from "../admin-notice";
-import { tgSend, vkCanReceive, vkSend } from "../notify";
+import { vkCanReceive, vkSend } from "../notify";
+import { telegramDelivers } from "../telegram-api";
 import type { FlowScreen } from "../flows/screen";
 
-const tgSendMock = tgSend as jest.Mock;
+const tgSendMock = telegramDelivers as jest.Mock;
 const adminMock = sendAdminNotice as jest.Mock;
 const vkSendMock = vkSend as jest.Mock;
 const vkCanReceiveMock = vkCanReceive as jest.Mock;
@@ -101,14 +102,14 @@ describe("чужой код — один сценарий", () => {
     expect(tgSendMock).not.toHaveBeenCalled();
   });
 
-  it("второй аккаунт без предложения — «код другого аккаунта», кнопка «Оспорить» и один алерт в час", async () => {
+  it("второй аккаунт без предложения — «код открыт в другом аккаунте», кнопка «Это мой код» и один алерт в час", async () => {
     const { db } = fakeDb({ codeOwnerId: "own-tg", owner: TG_OWNER, claimant: { id: "me" } });
     const remembered: string[] = [];
     const { ch, shown } = channel({ rememberClaimedCode: (code) => remembered.push(code) });
     await settleForeignCodeClaim(db, ch, { code: "CONF002", denomination: 500 });
     await settleForeignCodeClaim(db, ch, { code: "CONF002", denomination: 500 });
     await new Promise((r) => setImmediate(r));
-    expect(shown[0].support).toEqual({ label: "💬 Оспорить — написать нам", reason: "code_claimed", hurdle: true });
+    expect(shown[0].support).toEqual({ label: "💬 Это мой код", reason: "code_claimed", hurdle: true });
     expect(remembered).toEqual(["CONF002", "CONF002"]);
     expect(tgSendMock).not.toHaveBeenCalled();
     expect(adminMock).toHaveBeenCalledTimes(1);
@@ -121,11 +122,11 @@ describe("чужой код — один сценарий", () => {
     await expect(settleForeignCodeClaim(db, ch, { code: "ASK0001", denomination: 1000 })).resolves.toBe("handled");
     expect(created).toEqual([{ vkId: "555", name: "Петя" }]);
     expect(tgSendMock).toHaveBeenCalledTimes(1);
-    expect(tgSendMock.mock.calls[0][0]).toBe("444");
-    const markup = tgSendMock.mock.calls[0][2].reply_markup.inline_keyboard[0][0];
+    expect(tgSendMock.mock.calls[0][1].chat_id).toBe("444");
+    const markup = tgSendMock.mock.calls[0][1].reply_markup.inline_keyboard[0][0];
     expect(markup.callback_data).toContain("ASK0001");
     expect(markup.callback_data).toContain("new-claimant");
-    expect(shown[0].support?.label).toBe("💬 Это мой заказ");
+    expect(shown[0].support?.label).toBe("💬 Не вижу вопроса");
   });
 
   it("владелец только в ВК — вопрос уходит в ВК с payload-кнопкой", async () => {

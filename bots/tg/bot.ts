@@ -26,11 +26,14 @@
 import "dotenv/config";
 import { Telegraf } from "telegraf";
 import { startBridgeServer } from "../shared/bridge";
+import { tgScreenMarkup } from "../shared/client-screen";
 import { db } from "../shared/db";
 import { JobRunner, prismaJobStore } from "../shared/jobs";
 import { recordKeyOutcomesIn } from "../shared/key-outcome-sink";
 import { flushNoticeStats } from "../shared/notice-stats";
 import { prismaCreatedUniverseStore, setCreatedUniverseStore } from "../shared/roblox";
+import { botErrorScreen } from "../shared/flows/replies";
+import { screenHtml } from "../shared/screen-look";
 import { flushServiceStats } from "../shared/service-stats";
 import { onShutdown, settle } from "../shared/shutdown";
 import { restoreSteps, saveSteps, syncSteps } from "./session";
@@ -80,9 +83,8 @@ bot.catch((err: any, ctx: any) => {
   // ветку, на которой упало, не воспроизвести.
   const input = ctx?.message?.text ?? ctx?.callbackQuery?.data ?? null;
   if (uid) notifyBotError({ platform: "TG", userId: uid, err, input }).catch(() => {});
-  try {
-    ctx?.reply?.("⚠️ Произошла ошибка. Попробуйте ещё раз или напишите /start");
-  } catch {}
+  const screen = botErrorScreen();
+  void Promise.resolve(ctx?.reply?.(screenHtml(screen), { parse_mode: "HTML", ...tgScreenMarkup(screen) })).catch(() => {});
 });
 
 // Порядок важен: команды → кнопки → текст → фото.

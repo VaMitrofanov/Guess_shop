@@ -22,15 +22,11 @@ import {
   type CodeOwner,
   type ConflictReason,
 } from "../cross-platform-claim";
-import {
-  xlinkConflictNotice,
-  xlinkConflictText,
-  xlinkLinkedText,
-  xlinkOwnerAskText,
-  xlinkWaitingText,
-} from "../cross-platform-notify";
-import { escapeHtml, stripHtml, tgSend, vkSend } from "../notify";
+import { sendClientScreen } from "../client-screen";
+import { xlinkConflictNotice } from "../cross-platform-notify";
+import { escapeHtml } from "../notify";
 import type { FlowPlatform, FlowScreen } from "./screen";
+import { codeConflictScreen, codeFoundScreen, codeOwnerAskScreen, codeWaitsOwnerScreen } from "./second-account";
 
 export type CodeClaimDb = Pick<PrismaClient, "user" | "wbOrder" | "wbCode" | "userIdentity" | "$transaction">;
 
@@ -52,35 +48,15 @@ export interface CodeClaimChannel {
   rememberClaimedCode?(code: string, denomination: number | null): void;
 }
 
-const BUTTON = "✅ Да, это я";
-
-/** Спросить владельца кода там, где он есть: в TG или в ВК. */
+/** Спросить владельца кода там, где он есть: в TG, не дошло — в ВК. */
 export async function askCodeOwner(
   owner: CodeOwner,
   input: { code: string; claimantUserId: string; claimantLabel: string; from: FlowPlatform },
 ): Promise<void> {
-  const text = xlinkOwnerAskText(input.code, escapeHtml(input.claimantLabel), input.from);
-  const payload = buildXlinkPayload(input.code, input.claimantUserId);
-  if (owner.tgId) {
-    await tgSend(owner.tgId, text, {
-      parse_mode: "HTML",
-      reply_markup: { inline_keyboard: [[{ text: BUTTON, callback_data: payload }]] },
-    });
-    return;
-  }
-  if (owner.vkId) {
-    await vkSend(owner.vkId, stripHtml(text), {
-      keyboard: JSON.stringify({
-        inline: true,
-        buttons: [[{ action: { type: "text", label: BUTTON, payload: JSON.stringify({ command: payload }) }, color: "positive" }]],
-      }),
-    });
-  }
-}
-
-/** Экран «это код другого аккаунта» — с поводом «Оспорить». */
-function conflictScreen(): FlowScreen {
-  return { text: xlinkConflictText(), support: { label: "💬 Оспорить — написать нам", reason: "code_claimed", hurdle: true } };
+  await sendClientScreen(owner, codeOwnerAskScreen({
+    code: input.code, claimant: input.claimantLabel, from: input.from,
+    yes: buildXlinkPayload(input.code, input.claimantUserId),
+  }));
 }
 
 /**
@@ -132,7 +108,7 @@ export async function settleForeignCodeClaim(
       return false;
     });
     if (offered) return "handled";
-    await ch.show(conflictScreen());
+    await ch.show(codeConflictScreen());
     conflict(verdict.reason);
     return "handled";
   }
@@ -152,7 +128,7 @@ export async function settleForeignCodeClaim(
       claimantLabel: ch.label,
       from: ch.platform,
     }).catch((error: unknown) => console.warn(`${tag}: владельцу не ушло:`, error instanceof Error ? error.message : error));
-    await ch.show({ text: xlinkWaitingText(), support: { label: "💬 Это мой заказ", reason: "code_claimed", hurdle: true } });
+    await ch.show(codeWaitsOwnerScreen());
     return "handled";
   }
 
@@ -167,7 +143,7 @@ export async function settleForeignCodeClaim(
     });
   } catch (error) {
     console.error(`${tag}: слияние не прошло:`, error instanceof Error ? error.message : error);
-    await ch.show(conflictScreen());
+    await ch.show(codeConflictScreen());
     conflict("claimant_has_own_orders");
     return "handled";
   }
@@ -176,6 +152,6 @@ export async function settleForeignCodeClaim(
   }
   // Владелец был на другой площадке — так и пишем: «заказ из ВК/TG подключён».
   const ownerElsewhere = ch.platform === "TG" ? (verdict.owner.vkId ? "VK" : null) : (verdict.owner.tgId ? "TG" : null);
-  await ch.show({ text: xlinkLinkedText(code, ownerElsewhere) });
+  await ch.show(codeFoundScreen({ code, from: ownerElsewhere }));
   return "proceed";
 }

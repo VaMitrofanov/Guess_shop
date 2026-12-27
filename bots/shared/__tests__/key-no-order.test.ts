@@ -3,7 +3,9 @@ import { QUEST, keyManualScreen, keyStartScreen } from "../gamepass-quest";
 import { KEY_FORM_URL } from "../key-steps";
 import { join } from "path";
 import { createHash } from "crypto";
-import { checkKeyWithoutOrder, keyNoOrderBuyerText, noOrderKeyCheck, NO_ORDER_PARK_REASON } from "../key-no-order";
+import { checkKeyWithoutOrder, noOrderKeyCheck, NO_ORDER_PARK_REASON } from "../key-no-order";
+import { keyNoOrderChatText, keyNoOrderScreen, type NoOrderKey } from "../flows/key-answers";
+import { FLOW } from "../flows/screen";
 import { keyNoOrderNotice } from "../key-notices";
 import { noticeText } from "../testing/notice";
 import { KEY_ALBUM_DIR, KEY_ALBUM_FRAMES, keyAlbumBuffers } from "../key-album";
@@ -15,31 +17,35 @@ describe("ключ без заказа", () => {
     expect(keyWorthParking(NO_ORDER_PARK_REASON)).toBe(true);
   });
 
-  test("клиенту: код WB или «Купить напрямую», ключ второй раз не нужен; без «удалите»", () => {
-    const t = keyNoOrderBuyerText({ nick: "kid123", saved: true });
-    expect(t).toContain("kid123");
-    expect(t).toContain("пришлите код с карточки");
-    expect(t).toContain("«💎 Купить напрямую»");
-    expect(t).toContain("второй раз ключ присылать не нужно");
-    expect(t).not.toContain("права в порядке");
-    expect(t).not.toMatch(/удалите|нет заказа, который ждёт/i);
-    expect(keyNoOrderBuyerText({ nick: null, saved: false })).toContain("Потом пришлите ключ ещё раз");
+  /** Один смысл на оба места: у бота кнопки, в чате поддержки — слова. */
+  const both = (o: NoOrderKey) => [keyNoOrderScreen(o).text, keyNoOrderChatText(o)];
+
+  test("клиенту: код WB или покупка напрямую, ключ у нас; без «удалите»", () => {
+    for (const t of both({ nick: "kid123", saved: true })) {
+      expect(t).toContain("kid123");
+      expect(t).toMatch(/код с карты Wildberries/);
+      expect(t).toMatch(/сохранили/i);
+      expect(t).not.toMatch(/подходит/);
+      expect(t).not.toMatch(/удалите|нет заказа, который ждёт/i);
+    }
+    expect(keyNoOrderScreen({ nick: "kid123", saved: true }).rows?.flat().map((b) => b.id)).toEqual([FLOW.startDirect]);
+    expect(keyNoOrderChatText({ nick: "kid123", saved: true })).toContain("второй раз ключ присылать не нужно");
+    for (const t of both({ nick: null, saved: false })) expect(t).toMatch(/ключ ещё раз/);
   });
 
   /** Пост 13.12.2026: «2 действия в ключе — дальше бот всё делает сам». */
-  test("права проверены: в порядке — так и пишем; не хватает — какую строку добавить", () => {
-    expect(keyNoOrderBuyerText({ nick: "kid", saved: true, check: { kind: "ok" } })).toContain("права в порядке");
-    const noUniverse = keyNoOrderBuyerText({ nick: "kid", saved: true, check: { kind: "scope", code: "no_universe" } });
-    expect(noUniverse).toContain("universe:write");
-    expect(noUniverse).toMatch(/\n1\. .*\n2\. .*\n3\. /);
-    expect(noUniverse).toContain("присылать его заново не нужно");
-    expect(noUniverse).toContain("«💎 Купить напрямую»");
-    const wrongRight = keyNoOrderBuyerText({ nick: "kid", saved: true, check: { kind: "scope", code: "scope_wrong_universe" } });
-    expect(wrongRight).toContain("соседнее право, с точкой");
-    // Нет права на пассы — сразу называем оба, а не по одному за раз.
-    const noGamepass = keyNoOrderBuyerText({ nick: "kid", saved: true, check: { kind: "scope", code: "bad_scope" } });
-    expect(noGamepass).toContain("Не хватает двух прав: game-pass:write и universe:write");
-    expect(keyNoOrderBuyerText({ nick: "kid", saved: true, check: { kind: "dead", code: "bad_key" } })).toContain("Copy Key To Clipboard");
+  test("права проверены: в порядке — так и пишем; не хватает — новый ключ по нашей форме", () => {
+    for (const t of both({ nick: "kid", saved: true, check: { kind: "ok" } })) expect(t).toMatch(/Ключ.* подходит/);
+    // В боте — без названий прав: форма по кнопке отмечает их сама.
+    const one = keyNoOrderScreen({ nick: "kid", saved: true, check: { kind: "scope", code: "no_universe" } });
+    expect(one.text).toContain("Ключу не хватает одной галочки");
+    expect(one.text).not.toMatch(/universe|game-pass/);
+    expect(one.rows?.[0][0].url).toBe(KEY_FORM_URL);
+    expect(one.rows?.flat().map((b) => b.id)).toContain(FLOW.startDirect);
+    expect(keyNoOrderScreen({ nick: "kid", saved: true, check: { kind: "scope", code: "bad_scope" } }).text).toContain("двух галочек");
+    // В чате поддержки кнопок нет: там говорим словами, чего не хватает.
+    expect(keyNoOrderChatText({ nick: "kid", saved: true, check: { kind: "scope", code: "no_universe" } })).toMatch(/нужен заказ/);
+    for (const t of both({ nick: "kid", saved: true, check: { kind: "dead", code: "bad_key" } })) expect(t).toContain("Copy Key To Clipboard");
   });
 
   test("вердикт проверки ключа → что сказать", () => {
@@ -57,9 +63,10 @@ describe("ключ без заказа", () => {
     const dead = await checkKeyWithoutOrder("обрезанный", null, async (p) => { calls.push(p); return { ok: false, error: "bad_key" }; });
     expect(calls).toEqual([{ apiKey: "обрезанный" }]);
     expect(dead).toEqual({ kind: "dead", code: "bad_key" });
-    const text = keyNoOrderBuyerText({ nick: null, saved: false, check: dead });
-    expect(text).toContain("Copy Key To Clipboard");
-    expect(text).not.toContain("пришлите ключ ещё раз");
+    for (const text of both({ nick: null, saved: false, check: dead })) {
+      expect(text).toContain("Copy Key To Clipboard");
+      expect(text).not.toMatch(/потом ключ ещё раз|Потом пришлите ключ/);
+    }
     // С ником — проверяем как раньше, с владельцем.
     await checkKeyWithoutOrder("k", "kid", async (p) => { calls.push(p); return { ok: true }; });
     expect(calls[1]).toEqual({ apiKey: "k", username: "kid" });
@@ -101,9 +108,9 @@ describe("ключ без заказа", () => {
     expect(body).toContain("ch.ensureBuyer()");
     expect(body).toContain("checkKeyWithoutOrder(key, nick, verifyGamePassKeyBridgeFirst)");
     expect(body).toContain("NO_ORDER_PARK_REASON");
-    expect(flow).toContain("quietKeyBuyerText(");
+    expect(flow).toContain("keyToManagerScreen(");
     expect(body).toContain("tellManager(ch, keyNoOrderNotice(");
-    expect(body).toContain("keyNoOrderBuyerText(");
+    expect(body).toContain("keyNoOrderScreen(");
     for (const [file, ensure] of [["../../tg/handlers.ts", "ensureTgBuyer(ctx)"], ["../../vk/handlers.ts", "ensureVkBuyer(vkUserId)"]] as const) {
       const src = readFileSync(join(__dirname, file), "utf8");
       expect(src).toContain(`ensureBuyer: () => ${ensure}`);

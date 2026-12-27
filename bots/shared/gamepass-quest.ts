@@ -31,7 +31,7 @@ import {
   KEY_FORM_BUTTON, KEY_FORM_COPY, KEY_FORM_URL, KEY_PICTURES_BUTTON, KEY_SAFE_LINE, KEY_SHORT_URL,
   keyCreateShortSteps, keyDoLine, keyHelpFold, keyHtml, keyNumbered, keyRights, KEY_RIGHTS_FOLD, scopeHelp,
 } from "./key-steps";
-import { GAME_LINK_HOWTO } from "./gamepass-create-messages";
+import { GAME_LINK_HOWTO, KEY_RECHECK_LABEL } from "./gamepass-create-messages";
 import { isWbCardCode } from "./order-code";
 import { nf, plainText, stepLines, type ScreenFold, type ScreenLook, type ScreenTone } from "./screen-look";
 
@@ -214,7 +214,7 @@ const keyDoLines = (opts: { retry?: boolean } = {}): string[] => [keyHtml(keyDoL
 /** Кадры приложения Roblox — прямо в чат (`key-album.ts`): форма не открылась или забыт пароль. */
 const albumButton: QuestButton = { id: QUEST.keyAlbum, label: KEY_PICTURES_BUTTON, tone: "secondary" };
 /** Открыть форму; забрать ссылку в браузер, где вход в Roblox уже выполнен; сделать руками. */
-const keyFormRows = (): QuestButton[][] => [
+export const keyFormRows = (): QuestButton[][] => [
   [{ id: "url", label: KEY_FORM_BUTTON, url: KEY_FORM_URL, tone: "positive" }],
   [{ id: "copy", label: KEY_FORM_COPY, copy: KEY_FORM_URL }, albumButton],
 ];
@@ -558,8 +558,8 @@ export function questKeyFailScreen(opts: {
     const help = scopeHelp(fix, "вы", scopes);
     const after = !canRetry ? "Сохранили — пришлите ключ сюда ещё раз."
       // Прямой заказ ещё не оформлен: воркеру нечего к нему привязать.
-      : direct ? "Сохранили — жмите «🔄 Поправил — проверить»."
-      : "Сохранили — жмите «🔄 Поправил — проверить» или подождите пару минут: увидим сами и напишем.";
+      : direct ? `Сохранили — жмите «${KEY_RECHECK_LABEL}».`
+      : `Сохранили — жмите «${KEY_RECHECK_LABEL}» или подождите пару минут: увидим сами и напишем.`;
     const folds: ScreenFold[] = [{
       title: "🛠 Или поправьте этот же ключ",
       lines: [...keyRightsLines(scopes), ...keyNumbered(help.short, keyHtml), after],
@@ -573,7 +573,7 @@ export function questKeyFailScreen(opts: {
       });
     }
     rows.push(...keyFormRows());
-    rows.push([...(canRetry ? [{ id: storedId, label: "🔄 Поправил — проверить", tone: "secondary" as const }] : []), back]);
+    rows.push([...(canRetry ? [{ id: storedId, label: KEY_RECHECK_LABEL, tone: "secondary" as const }] : []), back]);
     return {
       text: [
         `🔧 <b>${help.count > 1 ? "Ключу не хватает двух галочек" : "Ключ почти готов — не хватает одной галочки"}</b>`,

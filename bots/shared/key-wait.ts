@@ -17,11 +17,10 @@
      поддержки (видит картинку и знает, о чём просили), не вышло — менеджер;
    • вопрос своими словами на шаге ключа — тоже ИИ, а не «это не похоже на ключ».
 
-   Один модуль на TG и ВК: тексты и решения здесь, боты только рисуют.
+   Один модуль на TG и ВК: решения здесь, слова — `flows/key-answers.ts`.
    ───────────────────────────────────────────────────────────────────────── */
 
 import { DurableMap, parseUserIdKey } from "./durable-map";
-import { GAME_LINK_HOWTO } from "./gamepass-create-messages";
 import { GAMEPASS_WRITE, UNIVERSE_WRITE } from "./key-scopes";
 
 /** О чём бот попросил последним отказом по ключу. */
@@ -39,25 +38,7 @@ export function keyAskOf(verdict: { placeHelp?: string | null; fixScope?: string
   return "key";
 }
 
-const waitRight = (right: string): string =>
-  `⏳ Жду ключ с правом <code>${right}</code>. Добавьте его тому же ключу — шаги в сообщении выше. Сделали новый ключ — пришлите его сюда.`;
-
-/** Повтор просьбы на сообщение «не то» (HTML: `<b>`; ВК снимает теги). */
-export function keyWaitRepromptText(ask: KeyAsk): string {
-  switch (ask) {
-    case "universe":
-      return waitRight(UNIVERSE_WRITE);
-    case "gamepass":
-      return waitRight(GAMEPASS_WRITE);
-    case "game_link":
-      return `Жду ссылку на вашу игру: ${GAME_LINK_HOWTO}\n\nИли пришлите новый ключ.`;
-    case "key":
-    default:
-      return "Это не похоже на ключ. Ключ — одна длинная строка без пробелов; скопируйте её целиком кнопкой <b>Copy Key To Clipboard</b>.";
-  }
-}
-
-/** Кнопка «🔄 Поправил — проверить» к повтору — только там, где ключ сохранён и просили право. */
+/** Кнопка «🔄 Готово — проверить» к повтору — только там, где ключ сохранён и просили право. */
 export function keyWaitOffersStoredRetry(ask: KeyAsk, saved: boolean): boolean {
   return saved && (ask === "universe" || ask === "gamepass");
 }

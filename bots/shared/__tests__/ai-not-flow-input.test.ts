@@ -41,6 +41,17 @@ describe("ИИ не перехватывает ввод автомата бот�
     expect(isBotFlowInput("как активировать код на робуксы?")).toBe(false);
   });
 
+  /** 27.12.2026: ИИ сам попросил ник, принял «@…» за ответ себе и позвал менеджера. */
+  test("ник на шаге заказа — боту, даже если о нём спрашивал ИИ", () => {
+    const read = (f: string) => readFileSync(join(__dirname, f), "utf8");
+    const vk = read("../../vk/handlers.ts");
+    const ai = vk.slice(vk.indexOf("vkStateAllowsAi(getState(vkUserId)?.type) &&"));
+    expect(ai.slice(0, 200)).toContain("!(await nickIsForBot(vkUserId, text)) &&");
+    const tg = read("../../tg/handlers.ts");
+    const step = tg.slice(tg.indexOf("route it straight into"));
+    expect(step.indexOf("handleRobloxNickInput(")).toBeLessThan(step.indexOf("aiTakes("));
+  });
+
   test("оба бота берут сообщение через общий вход, а он отсекает ввод бота до ИИ", () => {
     const read = (f: string) => readFileSync(join(__dirname, f), "utf8");
     const src = read("../support-ai-bots.ts");

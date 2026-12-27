@@ -1,5 +1,6 @@
+import { codeAddedScreen, codeOfferScreen, codeOwnerNoticeScreen } from "../flows/second-account";
 import {
-  addCodeOrderContact, codeAddedText, codeOfferText, codeOrderContextLine, codeOwnerNoticeText, cluesFromOcr, extractCodeOrderIds,
+  addCodeOrderContact, codeOrderContextLine, cluesFromOcr, extractCodeOrderIds,
   extractOrderClues, findCodeOrders, nameKey, planCodeContact, rememberOffer, takeOffer, offerKey, type FoundCodeOrder,
 } from "../order-contacts";
 
@@ -118,11 +119,12 @@ describe("слова", () => {
     creatorUserId: "vkUser", user: { id: "vkUser", tgId: null, vkId: "1", name: "Екатерина Никитина", username: null }, clue: "name", evidence: "",
   };
   it("клиенту не называем ни номер заказа, ни сам код; имя — инициалами", () => {
-    for (const t of [codeOfferText([o], "TG"), codeAddedText(o), codeOwnerNoticeText(o, { platform: "TG", label: "Катя" }), codeOrderContextLine(o)]) {
+    const offer = codeOfferScreen([o]).text;
+    for (const t of [offer, codeAddedScreen(o).text, codeOwnerNoticeScreen(o, { platform: "TG", label: "Катя" }).text, codeOrderContextLine(o)]) {
       expect(t).not.toMatch(/CODE-|H2U9TA58/);
     }
-    expect(codeOfferText([o], "TG")).toContain("Е*** Н.");
-    expect(codeOfferText([o], "TG")).toContain("800 R$");
+    expect(offer).toContain("Е*** Н.");
+    expect(offer).toContain("800 R$");
   });
   it("ИИ знает, что геймпасс тут не нужен", () => {
     expect(codeOrderContextLine(o)).toMatch(/геймпасс не нужен/);

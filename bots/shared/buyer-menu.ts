@@ -120,8 +120,8 @@ export function nextStepLine(order: BuyerMenuOrder): string {
     case "AWAITING_GAMEPASS": {
       const prices = passPricesFor(order.amount);
       return nick
-        ? `👉 <b>От вас:</b> создать ${passesText(prices, (price) => `<b>${price}</b>`)} и прислать ${prices.length > 1 ? "ссылки" : "ссылку"}`
-        : `👉 <b>От вас:</b> прислать ник Roblox — найдём ваши геймпассы и скажем, что создать`;
+        ? `👉 <b>От вас:</b> ключ Roblox — геймпасс создадим сами. Или ${prices.length > 1 ? "ссылки" : "ссылка"} на ${passesText(prices, (price) => `<b>${price}</b>`)}`
+        : "👉 <b>От вас:</b> ник в Roblox — проверим аккаунт и подскажем, что дальше";
     }
     case "PAYMENT_PENDING":
       return "👉 <b>От вас:</b> оплатить заказ по реквизитам из чата";
@@ -133,7 +133,7 @@ export function nextStepLine(order: BuyerMenuOrder): string {
     case "ERROR":
       return "✅ <b>От вас:</b> ничего — разбираемся сами, напишем";
     case "REJECTED":
-      return "👉 <b>От вас:</b> прислать новый геймпасс — заказ ждёт";
+      return "👉 <b>От вас:</b> ключ Roblox или другой геймпасс — заказ ждёт";
     default:
       return "✅ <b>От вас:</b> ничего";
   }
@@ -143,7 +143,7 @@ export function nextStepLine(order: BuyerMenuOrder): string {
 function codeLine(order: BuyerMenuOrder): string | null {
   const code = order.wbCode ?? "";
   if (!code || code.startsWith("DIR-") || order.isDirectOrder) return null;
-  return `🔑 Код ВБ: <code>${code}</code>`;
+  return `🎟 Код с карты: <code>${code}</code>`;
 }
 
 export function buildBuyerMenuText(input: BuyerMenuInput): BuyerMenuText {
@@ -173,17 +173,12 @@ export function buildBuyerMenuText(input: BuyerMenuInput): BuyerMenuText {
   const othersCount = Math.max(0, input.active.length - 1);
   if (focus) {
     lines.push("");
-    lines.push("━━ <b>ВАШ ЗАКАЗ</b> ━━");
+    lines.push("<b>Ваш заказ</b>");
     lines.push(`📦 <b>${focus.amount} R$</b> · ${STATUS_WORD[focus.status] ?? focus.status} · создан ${humanAge(focus.createdAt, now)}`);
     const code = codeLine(focus);
     if (code) lines.push(code);
     if (focus.status === "REJECTED" && focus.rejectionReason) lines.push(`💬 Причина: ${focus.rejectionReason}`);
     lines.push(nextStepLine(focus));
-    // Ключ — самый быстрый путь, и именно его люди не знают: он закрывает
-    // заказ без ручной возни с ценой пасса.
-    if (focus.status === "AWAITING_GAMEPASS") {
-      lines.push("💡 Не хотите возиться — пришлите ключ Roblox, создадим пасс сами");
-    }
     if (othersCount > 0) {
       lines.push("");
       lines.push(`📦 Ещё ${othersCount} ${plural(othersCount, ["заказ", "заказа", "заказов"])} — кнопка «Другие заказы» ниже`);
@@ -194,20 +189,18 @@ export function buildBuyerMenuText(input: BuyerMenuInput): BuyerMenuText {
   const done = input.lastCompleted;
   if (done) {
     lines.push("");
-    lines.push("━━ <b>ГОТОВО</b> ━━");
+    lines.push("<b>Последний выкуп</b>");
     const when = done.completedAt ?? done.createdAt;
-    lines.push(`✅ ${fmtDateRu(new Date(when))} · <b>${done.amount} R$</b> — выкуплен`);
-    if (done.completedAt) {
-      lines.push(`💎 Робуксы в Pending у Roblox — с нашей стороны всё, дальше решает Roblox`);
-    }
+    lines.push(`✅ <b>${done.amount} R$</b> · ${fmtDateRu(new Date(when))}`);
+    if (done.completedAt) lines.push("💎 С нашей стороны всё: робуксы в Pending у Roblox");
   }
 
   // 15.11.2026: коды — самый быстрый путь к Robux, им — отдельная строка.
   lines.push("");
   lines.push(CODES_MENU_LINE);
   lines.push(nick && !focus
-    ? `💎 Ещё робуксы <b>напрямую</b> на <b>${nick}</b> — без карты WB, быстрее и выгоднее 👇`
-    : `💎 Робуксы <b>напрямую</b> — без карты WB, быстрее и выгоднее 👇`);
+    ? `💎 Робуксы <b>напрямую</b> на <b>${nick}</b> — без карты Wildberries`
+    : "💎 Робуксы <b>напрямую</b> — без карты Wildberries");
 
   return { text: lines.join("\n"), othersCount, focus };
 }

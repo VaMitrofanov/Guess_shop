@@ -129,7 +129,7 @@ export async function tryVkCodesShop(ctx: MessageContext, vkUserId: number, rawR
     const view = await botCodesView("VK", String(vkUserId), true).catch(() => null);
     if (!view?.ok) { await sorry(ctx); return true; }
     if (!view.subscribed) {
-      await ctx.reply(`Пока не вижу подписки на группу — вступи и нажмите «✅ Я подписался» ещё раз: ${view.channelUrl}`);
+      await ctx.reply(`🙈 Подписки пока не видно. Подпишитесь на сообщество и нажмите «✅ Я подписался» ещё раз: ${view.channelUrl}`);
       return true;
     }
     await ctx.reply("✅ Подписка есть — скидка 1% уже в ценах.");

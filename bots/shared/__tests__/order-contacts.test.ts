@@ -1,6 +1,7 @@
+import { addedScreen, blockedScreen, declinedScreen, offerScreen, offerStaleScreen, ownerNoticeScreen } from "../flows/second-account";
 import {
-  addedText, blockedText, declinedText, STALE_OFFER_TEXT, cluesFromOcr, contactEventText, extractOrderClues, ocrLooksUseful, maskName, offerText, parseContactCallback,
-  planContactOffer, rememberOffer, takeOffer, offerKey, offerButtonLabel, cutChars, wellFormed, type FoundOrder,
+  cluesFromOcr, contactEventText, extractOrderClues, isBareNick, ocrLooksUseful, maskName, parseContactCallback,
+  planContactOffer, rememberOffer, takeOffer, offerKey, cutChars, wellFormed, type FoundOrder,
 } from "../order-contacts";
 
 const base = (over: Partial<FoundOrder> = {}): FoundOrder => ({
@@ -45,6 +46,10 @@ describe("extractOrderClues", () => {
     expect(extractOrderClues("hello").nicks).toEqual([]);
     expect(extractOrderClues("где мои робуксы уже три дня").nicks).toEqual([]);
     expect(extractOrderClues("ok спасибо").nicks).toEqual([]);
+  });
+  it("голый ник отличаем от ответа на вопрос", () => {
+    for (const nick of ["@Gazan67k67", "lisa_2015", " Vika_Play "]) expect([nick, isBareNick(nick)]).toEqual([nick, true]);
+    for (const other of ["ok", "yes", "500", "Лиза", "мой ник lisa", "https://roblox.com", ""]) expect([other, isBareNick(other)]).toEqual([other, false]);
   });
   it("код из семи букв без цифр — не код", () => {
     expect(extractOrderClues("ROBLOXX").codes).toEqual([]);
@@ -92,17 +97,17 @@ describe("planContactOffer", () => {
 
 describe("слова", () => {
   it("по коду называем код, по нику — никогда", () => {
-    expect(offerText([base()], "TG")).toContain("9SQJ2WP");
-    expect(offerText([base({ clue: "nick" })], "TG")).not.toContain("9SQJ2WP");
-    expect(addedText(base({ clue: "nick" }), { inBot: false })).not.toContain("9SQJ2WP");
-    expect(addedText(base(), { inBot: true })).toContain("9SQJ2WP");
+    expect(offerScreen([base()]).text).toContain("9SQJ2WP");
+    expect(offerScreen([base({ clue: "nick" })]).text).not.toContain("9SQJ2WP");
+    expect(addedScreen(base({ clue: "nick" }), "support").text).not.toContain("9SQJ2WP");
+    expect(addedScreen(base(), "bot").text).toContain("9SQJ2WP");
   });
   it("имя владельца — только инициалы", () => {
     expect(maskName("Анна Кравец")).toBe("А*** К.");
     expect(maskName("💗Ви💗чка")).toBe("В***");
     expect(maskName(null)).toBeNull();
-    expect(offerText([base()], "TG")).toContain("во ВКонтакте (А*** К.)");
-    expect(offerText([base()], "TG")).not.toContain("Анна");
+    expect(offerScreen([base()]).text).toContain("во ВКонтакте (А*** К.)");
+    expect(offerScreen([base()]).text).not.toContain("Анна");
   });
   // 26.11.2026: «𝕬𝖓𝖉𝖗𝖊𝖎†» → `slice(0, 1)` давал половинку суррогатной пары, и
   // Telegram отклонял вопрос «это ваш заказ?» целиком («must be encoded in UTF-8»).
@@ -111,11 +116,13 @@ describe("слова", () => {
     expect(maskName("𝓻𝓲𝓷𝓪 🚬")).toBe("𝓻***");
     expect(maskName("𝙎𝙝𝙖𝙙𝙤𝙬 𝙩𝙝𝙚")).toBe("𝙎*** 𝙩.");
     const owner = { ...base().user!, name: "𝕬𝖓𝖉𝖗𝖊𝖎†" };
-    const text = offerText([{ ...base(), user: owner }], "TG");
+    const text = offerScreen([{ ...base(), user: owner }]).text;
     expect(wellFormed(text)).toBe(text);
-    const label = offerButtonLabel({ ...base(), robloxUsername: "x".repeat(30) + "🎀🎀🎀🎀🎀" }, true);
-    expect(wellFormed(label)).toBe(label);
-    expect(Array.from(label).length).toBeLessThanOrEqual(40);
+    const long = base({ id: "ord_bbbbbbbbbbbb", robloxUsername: "x".repeat(30) + "🎀🎀🎀🎀🎀" });
+    for (const { label } of (offerScreen([base(), long]).rows ?? []).flat()) {
+      expect(wellFormed(label)).toBe(label);
+      expect(Array.from(label).length).toBeLessThanOrEqual(40);
+    }
   });
   it("cutChars и wellFormed", () => {
     expect(cutChars("ab🎀cd", 3)).toBe("ab🎀");
@@ -130,6 +137,14 @@ describe("слова", () => {
 });
 
 describe("кнопки", () => {
+  it("кнопки вопроса и уведомления понимает тот же разбор", () => {
+    const id = "cmh1abcdef0001";
+    const [yes, no] = (offerScreen([base({ id })]).rows ?? []).flat();
+    expect(parseContactCallback(yes.id)).toEqual({ action: "add", id });
+    expect(parseContactCallback(no.id)?.action).toBe("no");
+    const [remove] = (ownerNoticeScreen(base(), { platform: "TG", label: "Вика" }, id).rows ?? []).flat();
+    expect(parseContactCallback(remove.id)).toEqual({ action: "rm", id });
+  });
   it("разбор callback", () => {
     expect(parseContactCallback("oc_add:cmh1abcdef0001")).toEqual({ action: "add", id: "cmh1abcdef0001" });
     expect(parseContactCallback("oc_rm:x")).toBeNull();
@@ -164,7 +179,7 @@ describe("скриншот (OCR)", () => {
 
 describe("голос поддержки", () => {
   it("тексты для клиента — от команды, без рода", () => {
-    const all = [offerText([base()], "TG"), offerText([base(), base({ id: "ord_bbbbbbbbbbbb" })], "TG"), declinedText(), blockedText("held"), blockedText("ambiguous"), STALE_OFFER_TEXT];
-    for (const t of all) expect(t).not.toMatch(/(нашла|поняла|передала|проверила|сама|найду|добавлю)\b/i);
+    const all = [offerScreen([base()]), offerScreen([base(), base({ id: "ord_bbbbbbbbbbbb" })]), declinedScreen(), blockedScreen("held", "support"), blockedScreen("ambiguous", "support"), offerStaleScreen()];
+    for (const { text } of all) expect(text).not.toMatch(/(нашла|поняла|передала|проверила|сама|найду|добавлю)\b/i);
   });
 });

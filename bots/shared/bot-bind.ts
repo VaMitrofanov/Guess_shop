@@ -65,20 +65,6 @@ export async function consumeBindToken(db: Db, state: string, now = new Date()):
   return taken.count === 1 ? row.targetUserId : null;
 }
 
-/** Что ответить в боте, если склейка не прошла (`linkOrMergeVerifiedIdentity` бросает текстом). */
-export function bindFailureText(message: string): string {
-  if (/already linked to another subject/i.test(message)) {
-    return "К этому профилю уже привязан другой Telegram. Если это тоже вы — напишите нам @RobloxBank_PA, объединим вручную.";
-  }
-  if (/Both profiles already have/i.test(message)) {
-    return "Этот Telegram уже связан с другим профилем. Напишите нам @RobloxBank_PA — проверим и объединим вручную.";
-  }
-  return "Не получилось привязать автоматически — напишите нам @RobloxBank_PA, сделаем вручную.";
-}
-
-export const BIND_STALE_TEXT =
-  "Эта ссылка уже использована или устарела. Откройте кабинет на сайте и нажмите «Получать статус в Telegram» ещё раз.";
-
 /* ── Приглашение из ВК в Telegram (Э6) ─────────────────────────────────────
    Аккуратно: не чаще раза в 14 дней одному человеку, только тому, у кого
    Telegram ещё не привязан, и с понятной выгодой. Отметка — `User.tgInviteAt`.
@@ -91,11 +77,6 @@ export function tgInviteDue(user: { tgId?: string | null; vkId?: string | null; 
   if (!user.tgInviteAt) return true;
   return now - new Date(user.tgInviteAt).getTime() >= TG_INVITE_QUIET_MS;
 }
-
-export const TG_INVITE_TEXT =
-  "Кстати, в Telegram с нами удобнее: статус заказа приходит сразу, поддержка отвечает быстрее, а все заказы — в одном месте.\n\n" +
-  "Подключить можно в одно нажатие — ВКонтакте тоже останется.";
-export const TG_INVITE_LABEL = "Подключить Telegram";
 
 /** Выпустить токен и отметить приглашение. null — звать рано или некого. */
 export async function prepareTgInvite(db: Db, userId: string, now = new Date()): Promise<string | null> {

@@ -19,21 +19,23 @@ import { sendAdminNotice } from "../shared/admin-notice";
 import { heldLabel, orderRef } from "../shared/notify-format";
 import { notifyContactOwner } from "../shared/order-contacts-notify";
 import {
-  CONTACT_CB, DECLINE_LABEL, STALE_OFFER_TEXT,
-  addOrderContact, addedText, blockedText, cluesFromOcr, declinedText, extractOrderClues, findOrdersByClues, hasClues, ocrLooksUseful,
-  offerButtonLabel, offerKey, offerText, parseContactCallback, planContactOffer,
+  addOrderContact, cluesFromOcr, extractOrderClues, findOrdersByClues, hasClues, ocrLooksUseful,
+  offerKey, parseContactCallback, planContactOffer,
   recordContactDeclined, rememberOffer, removeOrderContact, supportVia, takeOffer, dropOffer,
-  addCodeOrderContact, codeAddedText, codeOfferButtonLabel, codeOfferText, codeOwnerNoticeText, findCodeOrders, planCodeContact,
+  addCodeOrderContact, findCodeOrders, planCodeContact,
   recordCodeContactDeclined,
   wellFormed,
-  type FoundCodeOrder, type FoundOrder,
 } from "../shared/order-contacts";
-import { tgSend, vkSend } from "../shared/notify";
+import { sendClientScreen, tgScreenMarkup } from "../shared/client-screen";
+import type { FlowScreen } from "../shared/flows/screen";
+import {
+  addedScreen, blockedScreen, codeAddedScreen, codeOfferScreen, codeOwnerNoticeScreen, contactFailedScreen, contactRemovedScreen,
+  declinedScreen, offerScreen, offerStaleScreen,
+} from "../shared/flows/second-account";
+import { screenHtml } from "../shared/screen-look";
 import { effectExtra, withoutEffectOnError } from "../shared/tg-flair";
 import { ocrImageText } from "../shared/pending-ocr";
 import { paRecentCustomerText, pinPaOrdersNow } from "./pa-desk-worker";
-
-const BOT_URL = "https://t.me/RobloxBankBot?start=order";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Api = (method: string, payload: Record<string, unknown>) => Promise<any>;
@@ -43,22 +45,6 @@ interface Who { id: number; first_name?: string; last_name?: string; username?: 
 function tgLabel(from: Who): string {
   const name = [from.first_name, from.last_name].filter(Boolean).join(" ").trim();
   return (name || (from.username ? `@${from.username}` : `id ${from.id}`)) + (name && from.username ? ` (@${from.username})` : "");
-}
-
-function offerKeyboard(orders: FoundOrder[]) {
-  const many = orders.length > 1;
-  return [
-    ...orders.map((o) => [{ text: offerButtonLabel(o, many), callback_data: `${CONTACT_CB.add}:${o.id}` }]),
-    [{ text: DECLINE_LABEL, callback_data: `${CONTACT_CB.no}:${orders[0].id}` }],
-  ];
-}
-
-function codeOfferKeyboard(orders: FoundCodeOrder[]) {
-  const many = orders.length > 1;
-  return [
-    ...orders.map((o) => [{ text: codeOfferButtonLabel(o, many), callback_data: `${CONTACT_CB.add}:${o.id}` }]),
-    [{ text: DECLINE_LABEL, callback_data: `${CONTACT_CB.no}:${orders[0].id}` }],
-  ];
 }
 
 /** Совпадение по имени спрашиваем один раз в неделю на пару «аккаунт — заказ». */
@@ -106,10 +92,9 @@ export async function offerFromSupport(bot: Telegraf, api: Api, m: {
 
   // `wellFormed` — страховка: любая половинка суррогатной пары (обрезанный
   // эмодзи в имени, нике) роняет весь ответ Telegram'а «must be encoded in UTF-8».
-  const send = (text: string, keyboard?: unknown[][]) => api("sendMessage", {
-    business_connection_id: m.connId, chat_id: m.chatId, text: wellFormed(text), parse_mode: "HTML",
-    link_preview_options: { is_disabled: true },
-    ...(keyboard ? { reply_markup: { inline_keyboard: keyboard } } : {}),
+  const send = (screen: FlowScreen) => api("sendMessage", {
+    business_connection_id: m.connId, chat_id: m.chatId, text: wellFormed(screenHtml(screen)), parse_mode: "HTML",
+    link_preview_options: { is_disabled: true }, ...tgScreenMarkup(screen),
   });
   const read = () => api("readBusinessMessage", { business_connection_id: m.connId, chat_id: m.chatId, message_id: m.messageId }).catch(() => undefined);
 
@@ -142,7 +127,7 @@ export async function offerFromSupport(bot: Telegraf, api: Api, m: {
       plan.orders = fresh;
     }
     rememberOffer(offerKey("TG", m.from.id), plan.orders, "code");
-    await send(codeOfferText(plan.orders, "TG"), codeOfferKeyboard(plan.orders));
+    await send(codeOfferScreen(plan.orders));
     await read();
     console.log(`[order-contacts] поддержка: предложили заказ кода по «${plan.orders[0].clue}»`);
     return true;
@@ -165,7 +150,7 @@ export async function offerFromSupport(bot: Telegraf, api: Api, m: {
   if (plan.kind === "old") return miss(`заказ ${orders[0].wbCode} выкуплен больше месяца назад — подключать незачем`);
 
   if (plan.kind === "blocked") {
-    await send(blockedText(plan.reason));
+    await send(blockedScreen(plan.reason, "support"));
     await read();
     if (plan.reason !== "ambiguous") {
       const o = plan.orders[0];
@@ -185,7 +170,7 @@ export async function offerFromSupport(bot: Telegraf, api: Api, m: {
   }
 
   rememberOffer(offerKey("TG", m.from.id), plan.orders);
-  await send(offerText(plan.orders, "TG"), offerKeyboard(plan.orders));
+  await send(offerScreen(plan.orders));
   await read();
   console.log(`[order-contacts] поддержка: предложили ${plan.orders.length} заказ(а) по «${plan.orders[0].clue}»`);
   return true;
@@ -204,13 +189,14 @@ export async function offerInBot(ctx: any, code: string): Promise<boolean> {
   if (!orders.length) return false;
   const sender = await db.user.findUnique({ where: { tgId }, select: { id: true } });
   const plan = await planContactOffer(db, { senderUserId: sender?.id ?? null, orders });
+  const show = (screen: FlowScreen) => ctx.reply(wellFormed(screenHtml(screen)), { parse_mode: "HTML", link_preview_options: { is_disabled: true }, ...tgScreenMarkup(screen) });
   if (plan.kind === "blocked") {
-    await ctx.reply(blockedText(plan.reason));
+    await show(blockedScreen(plan.reason, "bot"));
     return true;
   }
   if (plan.kind !== "offer") return false;
   rememberOffer(offerKey("TG", tgId), plan.orders);
-  await ctx.reply(offerText(plan.orders, "TG"), { parse_mode: "HTML", reply_markup: { inline_keyboard: offerKeyboard(plan.orders) } });
+  await show(offerScreen(plan.orders));
   return true;
 }
 
@@ -232,19 +218,17 @@ export function registerOrderContactActions(bot: Telegraf): void {
     const chatId = msg?.chat?.id;
 
     // Ответ туда же, откуда нажали: чат поддержки (через Business) или бот.
-    const sendOnce = (html: string, keyboard?: unknown[][], extra: Record<string, unknown> = {}) => connId
-      ? api("sendMessage", {
-          business_connection_id: connId, chat_id: chatId, text: html, parse_mode: "HTML",
-          link_preview_options: { is_disabled: true },
-          ...(keyboard ? { reply_markup: { inline_keyboard: keyboard } } : {}),
-          ...extra,
-        })
-      : ctx.reply(html, { parse_mode: "HTML", link_preview_options: { is_disabled: true }, ...(keyboard ? { reply_markup: { inline_keyboard: keyboard } } : {}), ...extra } as never);
+    const place = connId ? "support" as const : "bot" as const;
+    const sendOnce = (screen: FlowScreen, extra: Record<string, unknown> = {}) => {
+      const html = wellFormed(screenHtml(screen));
+      const fields = { parse_mode: "HTML", link_preview_options: { is_disabled: true }, ...tgScreenMarkup(screen), ...extra };
+      return connId ? api("sendMessage", { business_connection_id: connId, chat_id: chatId, text: html, ...fields }) : ctx.reply(html, fields as never);
+    };
     // ✨ З7: «нашли ваш заказ, подключили» — с конфетти 🎉; Telegram не принял эффект
     // (бизнес-чат) — то же сообщение без него.
-    const reply = (html: string, keyboard?: unknown[][], celebrate = false) => celebrate
-      ? withoutEffectOnError(effectExtra("party"), (x) => sendOnce(html, keyboard, x)).catch(() => sendOnce(html, keyboard))
-      : sendOnce(html, keyboard);
+    const reply = (screen: FlowScreen, celebrate = false) => celebrate
+      ? withoutEffectOnError(effectExtra("party"), (x) => sendOnce(screen, x)).catch(() => sendOnce(screen))
+      : sendOnce(screen);
     // Кнопки вопроса убираем, чтобы не нажали дважды.
     const dropKeyboard = () => msg?.message_id
       ? api("editMessageReplyMarkup", {
@@ -261,8 +245,7 @@ export function registerOrderContactActions(bot: Telegraf): void {
           ? await removeOrderContact(db, { contactId: parsed.id, pressedByUserId: presser?.id ?? null, by: "self" })
           : res;
         await dropKeyboard();
-        if (self.ok) await reply("Готово, этот аккаунт больше не получает уведомления о заказе.");
-        else if (self.reason === "already") await reply("Этот аккаунт уже убран.");
+        if (self.ok || self.reason === "already") await reply(contactRemovedScreen());
         return;
       }
 
@@ -270,7 +253,7 @@ export function registerOrderContactActions(bot: Telegraf): void {
       const offer = takeOffer(key, parsed.id);
       if (!offer) {
         await dropKeyboard();
-        await reply(STALE_OFFER_TEXT);
+        await reply(offerStaleScreen());
         return;
       }
 
@@ -279,7 +262,7 @@ export function registerOrderContactActions(bot: Telegraf): void {
         await dropKeyboard();
         if (offer.kind === "code") await recordCodeContactDeclined(db, parsed.id, { platform: "TG", label: tgLabel(from), clue: offer.clue });
         else await recordContactDeclined(db, parsed.id, { platform: "TG", label: tgLabel(from), clue: offer.clue });
-        await reply(declinedText());
+        await reply(declinedScreen());
         return;
       }
 
@@ -301,15 +284,12 @@ export function registerOrderContactActions(bot: Telegraf): void {
         dropOffer(key);
         await dropKeyboard();
         if (!res.ok) {
-          await reply(res.reason === "own" ? blockedText("own") : "Не получилось добавить автоматически — менеджер посмотрит и ответит здесь.");
+          await reply(res.reason === "own" ? blockedScreen("own", place) : contactFailedScreen(place));
           return;
         }
-        await reply(codeAddedText(res.order), undefined, true);
+        await reply(codeAddedScreen(res.order), true);
         if (res.created) {
-          const owner = res.order.user;
-          const notice = codeOwnerNoticeText(res.order, { platform: "TG", label: from.first_name || label });
-          if (owner?.tgId) await tgSend(owner.tgId, notice, { link_preview_options: { is_disabled: true } }).catch(() => undefined);
-          else if (owner?.vkId) await vkSend(owner.vkId, notice).catch(() => undefined);
+          if (res.order.user) await sendClientScreen(res.order.user, codeOwnerNoticeScreen(res.order, { platform: "TG", label: from.first_name || label })).catch(() => undefined);
           await sendAdminNotice({
             marker: "progress",
             zone: "ПРЯМОЙ",
@@ -329,11 +309,10 @@ export function registerOrderContactActions(bot: Telegraf): void {
       dropOffer(key);
       await dropKeyboard();
       if (!res.ok) {
-        await reply(blockedText(res.reason));
+        await reply(blockedScreen(res.reason, place));
         return;
       }
-      const inBot = !connId;
-      await reply(addedText(res.order, { inBot }), inBot ? undefined : [[{ text: "🔔 Получать уведомления", url: BOT_URL }]], true);
+      await reply(addedScreen(res.order, place), true);
       if (res.created) {
         await notifyContactOwner(res.order.user, res.order, res.contactId, { platform: "TG", label: from.first_name || label });
       }
@@ -345,7 +324,7 @@ export function registerOrderContactActions(bot: Telegraf): void {
       console.log(`[order-contacts] подключён TG-аккаунт к заказу ${res.order.wbCode} (${connId ? "поддержка" : "бот"}, ${offer.clue})`);
     } catch (err) {
       console.warn("[order-contacts] кнопка упала:", err instanceof Error ? err.message : err);
-      await reply("Не получилось — менеджер посмотрит и ответит здесь.").catch(() => undefined);
+      await reply(contactFailedScreen(place)).catch(() => undefined);
     }
   });
 }

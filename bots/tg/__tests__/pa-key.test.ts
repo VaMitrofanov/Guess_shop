@@ -93,7 +93,7 @@ describe("ключ не сработал", () => {
 it("заказа нет — ключ сохранён на клиента, просим код", async () => {
   const text = await send(KEY);
   expect(mockPark.mock.calls[0][1]).toMatchObject({ key: KEY, nick: "kid", userId: "u1" });
-  expect(text).toMatch(/Ключ сохранили \(аккаунт kid\) — права в порядке[\s\S]*пришлите сюда код с карточки/);
+  expect(text).toMatch(/Ключ для аккаунта kid подходит, сохранили его[\s\S]*Пришлите сюда код с карты Wildberries/);
   expect(text).not.toContain("в меню");
 });
 

@@ -25,7 +25,7 @@ import { noticeText, telegramHtmlErrors } from "../testing/notice";
 
 const run = async (message: Record<string, unknown>) => {
   mockQueue.push({ id: "msg1", payload: { orderId: "o1" }, attempts: 1, ...message });
-  await runPaymentOutbox({ telegram: { sendMessage: jest.fn() } } as never);
+  await runPaymentOutbox();
 };
 const notice = () => noticeText(mockNotice.mock.calls[0] as unknown as NoticeArgs);
 

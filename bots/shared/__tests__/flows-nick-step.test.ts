@@ -180,18 +180,18 @@ describe("сверка шага с базой", () => {
     expect(await sweepStaleStep(sweepDb({ status: "PENDING", wbCode: "ABC1234" }), ch, "ABC1234", "Nick")).toBe("valid");
   });
 
-  test("заказ в очереди — шаги сняты, «ничего присылать не нужно»", async () => {
+  test("заказ в очереди — шаги сняты, «уже в работе»", async () => {
     const { ch, log, shown } = sweepChannel();
     expect(await sweepStaleStep(sweepDb({ status: "PENDING", wbCode: "ABC1234" }), ch, "ABC1234", "Nick")).toBe("replied");
     expect(log).toEqual(["clear"]);
-    expect(shown[0].text).toContain("<code>ABC1234</code> всё уже принято");
+    expect(shown[0].text).toContain("Заказ ABC1234 уже в работе");
     expect(shown[0].rows?.[0][0].id).toBe("refresh_status");
   });
 
   test("выкуплен — предложить прямой заказ", async () => {
     const { ch, shown } = sweepChannel();
     await sweepStaleStep(sweepDb({ status: "COMPLETED", wbCode: "ABC1234" }), ch, "ABC1234", "Nick");
-    expect(shown[0].text).toContain("уже выполнен");
+    expect(shown[0].text).toContain("уже выкуплен");
     expect(shown[0].rows?.map((r) => r[0].id)).toEqual(["start_direct", "refresh_status"]);
   });
 

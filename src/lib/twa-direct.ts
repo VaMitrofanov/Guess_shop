@@ -1,12 +1,12 @@
 /* ─────────────────────────────────────────────────────────────────────────────
    twa-direct.ts — обработка заявок прямых заказов (DirectIntent) из TWA.
 
-   Зеркало TG-хендлеров sqi:/spi:/cai: (bots/tg/handlers.ts) — тексты клиенту и
-   переходы статусов идентичны, чтобы для покупателя не было разницы, откуда
-   менеджер нажал кнопку: из TG-карточки или из TWA.
+   Зеркало TG-хендлеров sqi:/spi:/cai: (bots/tg/handlers.ts): переходы статусов
+   те же, а слова клиенту — одни и те же экраны (`bots/shared/flows/direct-pay.ts`),
+   чтобы для покупателя не было разницы, откуда менеджер нажал кнопку.
 
-   Отправка — общая с ботами (`telegram-api.ts`, `notify.ts`). QR в Telegram
-   уходит ссылкой /api/sbp-qr?t=<HMAC>: Telegram скачивает его сам.
+   Отправка — общая с ботами (`client-screen.ts`): Telegram первым, ВК запасным.
+   QR в Telegram уходит ссылкой /api/sbp-qr?t=<HMAC>: Telegram скачивает его сам.
 
    Приём скриншота оплаты после этого работает без участия ботовской памяти:
    TG-бот имеет DB-fallback (userId + PAYMENT_PENDING), VK-роутинг целиком
@@ -14,7 +14,11 @@
    ───────────────────────────────────────────────────────────────────────── */
 import { prisma } from "@/lib/prisma";
 import { createHmac } from "crypto";
-import { vkSend, vkSendPhoto } from "../../bots/shared/notify";
+import { sendClientScreen, tgScreenMarkup } from "../../bots/shared/client-screen";
+import { directClosedScreen, payByDetailsScreen, payByQrScreen } from "../../bots/shared/flows/direct-pay";
+import { vkScreenText } from "../../bots/shared/flows/screen";
+import { vkSendPhoto } from "../../bots/shared/notify";
+import { screenHtml } from "../../bots/shared/screen-look";
 import { telegramDelivers } from "../../bots/shared/telegram-api";
 
 interface IntentUserRef {
@@ -51,90 +55,26 @@ export async function getSbpQrBuffer(): Promise<Buffer | null> {
   }
 }
 
-/* ── Клиентские сообщения (тексты = ботовским, sqi:/spi:/cai:) ──────────── */
+/* ── Сообщения клиенту: экраны бота (`flows/direct-pay.ts`), те же слова и кнопки ── */
 
-const statusKb = { inline_keyboard: [[{ text: "📊 Проверить статус", callback_data: "refresh_status" }]] };
-
-/** СБП-QR + сумма. Возвращает канал реальной доставки. */
-export async function sendSbpQrToUser(
-  user: IntentUserRef,
-  totalAmount: number,
-  rublePrice: number,
-): Promise<"tg" | "vk" | null> {
-  if (user.tgId) {
-    const ok = await telegramDelivers("sendPhoto", {
-      chat_id: user.tgId,
-      photo: sbpQrUrl(),
-      caption:
-        `💳 <b>Оплата заказа на ${totalAmount} R$</b>\n\n` +
-        `Сумма к оплате: <b>${rublePrice} ₽</b>\n` +
-        `Отсканируйте QR в приложении банка (по СБП) и переведите <b>точную сумму</b>.\n\n` +
-        `После перевода пришлите сюда <b>скриншот или чек об оплате</b> (фотографией, не файлом) 👇`,
-      reply_markup: statusKb,
-    });
-    return ok ? "tg" : null;
-  }
-  if (user.vkId) {
-    const qr = await getSbpQrBuffer();
-    if (!qr) return null;
-    const ok = await vkSendPhoto(
-      user.vkId, qr,
-      `💳 Оплата заказа на ${totalAmount} R$\n\n` +
-      `Сумма к оплате: ${rublePrice} ₽\n` +
-      `Отсканируйте QR в приложении банка (по СБП) и переведите точную сумму.\n\n` +
-      `После перевода пришлите сюда скриншот или чек об оплате (фотографией, не файлом) 👇`,
-    );
-    return ok ? "vk" : null;
-  }
-  return null;
+/** СБП-QR и сумма. Без картинки письмо бессмысленно, поэтому текстом его не шлём. */
+export async function sendSbpQrToUser(user: IntentUserRef, amount: number, rublePrice: number): Promise<"tg" | "vk" | null> {
+  const screen = payByQrScreen({ amount, rublePrice });
+  if (user.tgId && await telegramDelivers("sendPhoto", {
+    chat_id: user.tgId, photo: sbpQrUrl(), caption: screenHtml(screen), ...tgScreenMarkup(screen),
+  })) return "tg";
+  if (!user.vkId) return null;
+  const qr = await getSbpQrBuffer();
+  return qr && await vkSendPhoto(user.vkId, qr, vkScreenText(screen)) ? "vk" : null;
 }
 
-/** Реквизиты текстом. Возвращает канал реальной доставки. */
-export async function sendPaymentDetailsToUser(
-  user: IntentUserRef,
-  amount: number,
-  details: string,
-): Promise<"tg" | "vk" | null> {
-  if (user.tgId) {
-    const esc = details.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-    const ok = await telegramDelivers("sendMessage", {
-      chat_id: user.tgId,
-      text:
-        `💳 <b>Реквизиты для оплаты заказа на ${amount} R$:</b>\n\n` +
-        `<code>${esc}</code>\n\n` +
-        `Переведите деньги и пришлите скриншот подтверждения сюда (фотографией, не файлом) 👇`,
-      reply_markup: statusKb,
-    });
-    return ok ? "tg" : null;
-  }
-  if (user.vkId) {
-    const ok = await vkSend(
-      user.vkId,
-      `💳 Реквизиты для оплаты заказа на ${amount} R$:\n\n` +
-      `${details}\n\n` +
-      `Переведите деньги и пришлите скриншот подтверждения сюда (фотографией, не файлом) 👇`,
-    );
-    return ok ? "vk" : null;
-  }
-  return null;
-}
+/** Реквизиты текстом. */
+export const sendPaymentDetailsToUser = (user: IntentUserRef, amount: number, details: string): Promise<"tg" | "vk" | null> =>
+  sendClientScreen(user, payByDetailsScreen({ amount, details }));
 
-/** «Заявка отклонена» (текст = TG cai:). */
-export async function notifyIntentRejected(user: IntentUserRef): Promise<"tg" | "vk" | null> {
-  if (user.tgId) {
-    const ok = await telegramDelivers("sendMessage", {
-      chat_id: user.tgId,
-      text: `❌ <b>Заявка отклонена</b>\n\nМенеджер отклонил вашу заявку. Попробуйте оформить новую.`,
-      reply_markup: { inline_keyboard: [[{ text: "💎 Заказать снова", callback_data: "start_direct" }]] },
-    });
-    return ok ? "tg" : null;
-  }
-  if (user.vkId) {
-    const ok = await vkSend(user.vkId, `❌ Заявка отклонена. Попробуйте оформить новую.`);
-    return ok ? "vk" : null;
-  }
-  return null;
-}
+/** Заявку закрыл менеджер. */
+export const notifyIntentRejected = (user: IntentUserRef, amount: number): Promise<"tg" | "vk" | null> =>
+  sendClientScreen(user, directClosedScreen({ amount }));
 
 /* ── Утилиты ────────────────────────────────────────────────────────────── */
 

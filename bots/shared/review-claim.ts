@@ -23,7 +23,7 @@
 import { fetchGateFeedbacks } from "./wb-delivery-api";
 import { attributeFeedbacks, normalizeName, reviewOrderTime, REVIEW_ORDER_WINDOW_MS, type WbFeedback } from "./buyout-gate";
 import { REVIEW_BONUS_AMOUNT } from "./review-bonus-const";
-import { reviewBonusScreen } from "./flows/review";
+import { reviewBonusScreen, reviewHadBonusScreen, reviewUnpaidText } from "./flows/review";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = any;
@@ -111,17 +111,11 @@ export function reviewCheckLine(c: WbReviewCheck): string {
   return `WB: ${c.exact ? "✅ отзыв этого заказа" : "≈ отзыв по имени (тёзка возможен)"} — ${what}${c.text ? ` «${c.text.slice(0, 80)}»` : ""}`;
 }
 
-/** Что сказать покупателю, когда сами не начислили. */
+/** Что сказать покупателю, когда сами не начислили (HTML). */
 export function reviewBuyerText(c: WbReviewCheck): string {
-  const tail = "Если это не отзыв, а вопрос — напишите его текстом, ответим здесь.";
-  if (c.kind === "none") {
-    return `📸 Скриншот получили, но на Wildberries пока не видим вашего отзыва по этому заказу. Если вы его уже оставили — WB иногда публикует отзывы с задержкой, менеджер проверит.\n\n${tail}`;
-  }
-  if (c.kind === "found" && (!c.hasText || c.photos === 0)) {
-    const miss = [!c.hasText ? "текст" : null, c.photos === 0 ? "фото" : null].filter(Boolean).join(" и ");
-    return `📸 Нашли ваш отзыв на Wildberries, но не нашли ${miss}. Заявку проверит менеджер.`;
-  }
-  return `✅ Скриншот получили — менеджер проверит заявку.`;
+  if (c.kind === "none") return reviewUnpaidText("none");
+  if (c.kind === "found" && (!c.hasText || c.photos === 0)) return reviewUnpaidText(c.hasText ? "photo" : c.photos === 0 ? "both" : "text");
+  return reviewUnpaidText("other");
 }
 
 /**
@@ -166,8 +160,6 @@ export async function grantReviewBonusTx(
 
 export const reviewBonusMessageHtml = (expiry: Date): string => reviewBonusScreen(expiry).text;
 
-export const stripReviewHtml = (s: string) => s.replace(/<[^>]+>/g, "");
-
 /**
  * Скрин отзыва пришёл: сверить с WB и либо начислить сами, либо отдать админу
  * с вердиктом. Возвращает, что сказать покупателю (null — уже сказано сообщением о бонусе)
@@ -189,11 +181,11 @@ export async function processReviewClaim(input: {
     if (g.paid && g.expiry) {
       return {
         check, granted: true, buyerText: null,
-        bonusHtml: `✅ Нашли ваш отзыв на Wildberries.\n\n${reviewBonusMessageHtml(g.expiry)}`,
+        bonusHtml: reviewBonusMessageHtml(g.expiry),
         adminLine: `${line}\n🤖 Бонус +${REVIEW_BONUS_AMOUNT} R$ начислен автоматически`,
       };
     }
-    return { check, granted: false, buyerText: "🎁 Бонус за этот отзыв уже начислен ранее.", bonusHtml: null, adminLine: `${line}\n(бонус уже был начислен)` };
+    return { check, granted: false, buyerText: reviewHadBonusScreen().text, bonusHtml: null, adminLine: `${line}\n(бонус уже был начислен)` };
   }
   return { check, granted: false, buyerText: reviewBuyerText(check), bonusHtml: null, adminLine: line };
 }

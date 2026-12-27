@@ -139,7 +139,7 @@ export function registerCodesShop(bot: Telegraf): void {
       await ctx.answerCbQuery("Не получилось проверить — попробуйте через минуту").catch(() => undefined);
       return;
     }
-    await ctx.answerCbQuery(view.subscribed ? "✅ Подписка есть — скидка 1% уже в ценах" : "Пока не вижу подписки — подпишитесь и нажмите ещё раз", { show_alert: !view.subscribed }).catch(() => undefined);
+    await ctx.answerCbQuery(view.subscribed ? "✅ Подписка есть — скидка 1% уже в ценах" : "Подписки пока не видно — подпишитесь и нажмите ещё раз", { show_alert: !view.subscribed }).catch(() => undefined);
     if (view.subscribed) {
       const { unavailable: ru, ...rv } = view;
       await show(ctx, codesStoreScreen({ ...rv, unavailable: ru?.length ? new Set(ru) : undefined }, siteUrl()), true);
@@ -171,7 +171,7 @@ export function registerCodesShop(bot: Telegraf): void {
       await ctx.answerCbQuery("Этого номинала сейчас нет в наличии", { show_alert: true }).catch(() => undefined);
       return;
     }
-    await ctx.answerCbQuery("Собираю заказ…").catch(() => undefined);
+    await ctx.answerCbQuery("Собираем заказ…").catch(() => undefined);
     await pick(ctx, denomination);
   });
 

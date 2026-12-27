@@ -59,7 +59,7 @@ const ANTHROPIC = Boolean(process.env.ANTHROPIC_API_KEY?.trim());
 
 /** Деньги и заказы: очередь оплат, доставка WB, заморозки, карточки. */
 const orderJobs = (bot: Telegraf): JobSpec[] => [
-  { name: "payment-outbox", title: "Очередь оплат и новых заказов", everyMs: 15 * SECOND, firstMs: 5 * SECOND, run: () => runPaymentOutbox(bot) },
+  { name: "payment-outbox", title: "Очередь оплат и новых заказов", everyMs: 15 * SECOND, firstMs: 5 * SECOND, run: runPaymentOutbox },
   ...(process.env.WB_DBS_SYNC_ENABLED === "true"
     ? [{ name: "wb-delivery", title: "Доставка WB: заказы, чат, коды, возвраты", everyMs: 5 * SECOND, firstMs: 10 * SECOND, run: () => wbDeliveryPass(db) }]
     : []),

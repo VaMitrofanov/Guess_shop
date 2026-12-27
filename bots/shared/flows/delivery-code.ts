@@ -38,48 +38,25 @@ export interface DeliveryCodeChannel {
   show(screen: FlowScreen): Promise<void>;
 }
 
-const SUPPORT_LINE =
-  "🔑 Нам нужен семизначный код — он пришёл вам в чат заказа на WB. " +
-  "Пришлите его сюда, и заказ откроется сразу.\n\n" +
-  "Не находите код — напишите менеджеру, он поможет.";
+/** Один ответ на все исходы без привязки: по разнице ответов можно перебирать код. */
+export const notActivationCodeScreen = (): FlowScreen => ({
+  text: [
+    "🔢 <b>Это код доставки, а нужен код активации</b>",
+    "",
+    "В нём 7 букв и цифр, он пришёл вам в чат заказа на Wildberries. Пришлите его сюда — и заказ откроется сразу.",
+  ].join("\n"),
+  rows: [[urlButton("📖 Где взять код", "https://robloxbank.ru/guide?source=wb")]],
+  support: { label: "💬 Кода нет — помогите", reason: "delivery-code" },
+});
 
-function askSupportScreen(platform: FlowPlatform): FlowScreen {
-  const text =
-    "Похоже, это код доставки Wildberries, а не код для активации.\n\n" +
-    SUPPORT_LINE;
-
-  if (platform === "TG") {
-    return {
-      text,
-      rows: [[urlButton("💬 Написать менеджеру", "https://t.me/RobloxBank_PA")]],
-    };
-  }
-  return {
-    text,
-    support: { label: "💬 Написать менеджеру", reason: "delivery-code" },
-  };
-}
-
-function successScreen(activationCode: string, platform: FlowPlatform): FlowScreen {
-  const url = wbGateUrl(activationCode, "https://robloxbank.ru");
-  const code = platform === "TG" ? `<code>${escapeHtml(activationCode)}</code>` : activationCode;
-  const text =
-    `✅ Нашёл ваш заказ по коду доставки!\n\n` +
-    `🔑 Ваш код активации: ${code}\n\n` +
-    `Отправьте его мне сообщением — и я открою вашу персональную инструкцию.` +
-    (platform === "VK" ? `\n${url}` : "");
-
-  if (platform === "TG") {
-    return {
-      text,
-      rows: [
-        [urlButton("📖 ОТКРЫТЬ ИНСТРУКЦИЮ", url)],
-        [{ id: FLOW.status, label: "📊 Мой заказ" }],
-      ],
-    };
-  }
-  return { text };
-}
+/** Заказ нашёлся по коду доставки: называем код активации, он понадобится на сайте. */
+export const deliveryFoundScreen = (activationCode: string): FlowScreen => ({
+  text: `✅ <b>Нашли ваш заказ</b>\n\nКод активации — <code>${escapeHtml(activationCode)}</code>. Пришлите его сюда, и начнём.`,
+  rows: [
+    [{ id: "copy", label: "📋 Скопировать код", copy: activationCode }],
+    [{ ...urlButton("📖 Инструкция", wbGateUrl(activationCode, "https://robloxbank.ru")), tone: "secondary" }, { id: FLOW.status, label: "📊 Мой заказ", tone: "secondary" }],
+  ],
+});
 
 /**
  * Покупатель прислал код доставки WB вместо нашего кода.
@@ -96,7 +73,7 @@ export async function handleDeliveryCode(
   const match = await findDbsOrderByDeliveryCode(db, code);
 
   // Ответ ОДИН на все исходы — по разнице ответов можно перебирать код.
-  const askSupport = () => ch.show(askSupportScreen(ch.platform));
+  const askSupport = () => ch.show(notActivationCodeScreen());
 
   if (!match) {
     await askSupport();
@@ -125,6 +102,6 @@ export async function handleDeliveryCode(
     await askSupport();
     return true;
   }
-  await ch.show(successScreen(match.activationCode, ch.platform));
+  await ch.show(deliveryFoundScreen(match.activationCode));
   return true;
 }

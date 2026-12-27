@@ -1,4 +1,5 @@
-import { BIND_TTL_MS, TG_INVITE_QUIET_MS, bindFailureText, consumeBindToken, issueBindToken, parseBindStart, prepareTgInvite, tgInviteDue } from "../bot-bind";
+import { bindFailedScreen } from "../flows/second-account";
+import { BIND_TTL_MS, TG_INVITE_QUIET_MS, consumeBindToken, issueBindToken, parseBindStart, prepareTgInvite, tgInviteDue } from "../bot-bind";
 import { buildMergePairs, mergeable, pairKey, type CandidateUser } from "../merge-candidates";
 import { codeOrderStage, codeOrdersCardText } from "../customer-orders";
 
@@ -48,8 +49,11 @@ describe("Э1: ссылка привязки Telegram", () => {
     expect(await consumeBindToken(db, old.state)).toBeNull();
   });
   it("отказ склейки — понятный текст и путь в поддержку", () => {
-    expect(bindFailureText("Provider already linked to another subject")).toMatch(/другой Telegram/);
-    expect(bindFailureText("Both profiles already have VK identities")).toMatch(/@RobloxBank_PA/);
+    expect(bindFailedScreen("Provider already linked to another subject").text).toMatch(/другой Telegram/);
+    const both = bindFailedScreen("Both profiles already have VK identities");
+    expect(both.text).toMatch(/с другим профилем/);
+    expect(both.text).not.toMatch(/Both profiles/);
+    expect(both.support).toEqual({ label: "💬 Привязать вручную", reason: "bind" });
   });
 });
 

@@ -52,7 +52,7 @@ describe("пасс выбран на сайте", () => {
   it("заказ больше 1500 — один пасс его не закроет: не обещаем выкупить, а проверяем набор", async () => {
     const { ch, shown } = channel();
     expect(await offerPreselectedPass(fakeDb("123456", null), ch, { ...INPUT, amount: 2000 })).toBe(true);
-    expect(plainText(shown[0].text)).toContain("Собрать из него заказ на 2000 R$?");
+    expect(plainText(shown[0].text).replace(/\u00a0/g, " ")).toContain("Проверим, хватит ли его на заказ в 2 000 R$?");
     expect(plainText(shown[0].text)).not.toContain("2858");
     expect(shown[0].rows?.[0][0].label).toBe("✅ Да, проверить");
   });

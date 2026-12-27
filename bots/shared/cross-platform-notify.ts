@@ -1,58 +1,10 @@
 import { orderRef, type AdminNotice } from "./notify-format";
 import type { ConflictReason } from "./cross-platform-claim";
 
-/* ─────────────────────────────────────────────────────────────────────────────
-   Тексты кросс-платформенной привязки — один на все площадки.
-
-   Сайт, TG-бот и VK-бот показывают человеку одно и то же событие; расхождение
-   в словах читается как «системы не знают друг о друге» — ровно то ощущение,
-   от которого эта работа и затевалась.
-   ───────────────────────────────────────────────────────────────────────── */
+/* Увед админам о коде, который открывают вторым аккаунтом. Слова клиенту — `flows/second-account.ts`. */
 
 const PLATFORM_WORD = { TG: "Telegram", VK: "ВКонтакте" } as const;
 type PlatformKey = keyof typeof PLATFORM_WORD;
-
-
-/** Заказ нашёлся и площадки связаны. `from` — где заказ был оформлен. */
-export function xlinkLinkedText(code: string, from: PlatformKey | null): string {
-  const origin = from ? ` — он был оформлен через ${PLATFORM_WORD[from]}` : "";
-  return (
-    `✅ Нашли ваш заказ по коду ${code}${origin}.\n\n` +
-    `Теперь он и здесь: статус и бонусы будут приходить в оба места, заново оформлять ничего не нужно.`
-  );
-}
-
-/** Код чужой, но владельцу можно написать — ждём его ответа. */
-export function xlinkWaitingText(): string {
-  return (
-    `🔒 Этот код уже активирован на другой площадке.\n\n` +
-    `Если это ваш заказ — ответьте «Да» там, где его оформляли: вопрос уже пришёл туда. ` +
-    `После этого откроем заказ и здесь.`
-  );
-}
-
-/** Владельцу: у него просят доступ к его же заказу с другой площадки. */
-export function xlinkOwnerAskText(code: string, claimant: string, platform: PlatformKey): string {
-  return (
-    `🔑 Доступ к заказу <code>${code}</code>\n\n` +
-    `Из ${PLATFORM_WORD[platform]} просят открыть этот заказ: <b>${claimant}</b>.\n\n` +
-    `Это вы перешёли на другую площадку? Нажмите «Да» — заказ откроется и там, ` +
-    `а статус и бонусы будут приходить в оба места.\n\n` +
-    `Если это не вы — просто не отвечайте, ничего не изменится.`
-  );
-}
-
-export function xlinkOwnerConfirmedText(code: string, platform: PlatformKey): string {
-  return `✅ Готово: заказ ${code} теперь открыт и в ${PLATFORM_WORD[platform]}.`;
-}
-
-/** Настоящий тупик: второй аккаунт на той же площадке. */
-export function xlinkConflictText(): string {
-  return (
-    `⚠️ Этот код уже активирован в другом аккаунте на этой же площадке.\n\n` +
-    `Если код ваш — напишите нам, разберёмся вручную.`
-  );
-}
 
 const CONFLICT_WHY: Record<ConflictReason, string> = {
   owner_has_same_platform: "у владельца кода уже есть аккаунт на этой же площадке — это две разные учётки, а не переход",

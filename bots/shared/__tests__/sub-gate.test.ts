@@ -17,7 +17,7 @@ describe("экран подписки", () => {
       expect(t).not.toMatch(/точнее находит/);
     }
     expect(vk).toContain("https://vk.com/club1");
-    expect(vk).toContain("«✅ Я вступил»");
+    expect(vk).toContain("«✅ Я подписался»");
   });
 
   it("пока проверяем — строка «Проверяем аккаунт», потом итог", () => {

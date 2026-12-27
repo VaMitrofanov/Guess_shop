@@ -23,6 +23,14 @@ jest.mock("../notify", () => ({
   escapeHtml: (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"),
 }));
 
+// Клиенту пишет общая отправка экранов (`client-screen.ts`), а она — прямо в Bot API.
+jest.mock("../telegram-api", () => ({
+  telegramDelivers: jest.fn(async (_method: string, body: { text?: string; caption?: string }) => {
+    customerMessages.push(body.text ?? body.caption ?? "");
+    return true;
+  }),
+}));
+
 const cards: Record<string, unknown>[] = [];
 jest.mock("../admin-route", () => ({
   ...jest.requireActual("../admin-route"),
@@ -44,14 +52,6 @@ jest.mock("../db", () => ({
 }));
 
 import { dispatch, HANDLED_TOPICS, UnsupportedTopicError } from "../payment-outbox";
-
-const bot = {
-  telegram: {
-    sendMessage: jest.fn(async (_chatId: string, text: string) => {
-      customerMessages.push(text);
-    }),
-  },
-};
 
 const ORDER_ID = "order-1";
 
@@ -80,14 +80,13 @@ beforeEach(() => {
   sent.length = 0;
   cards.length = 0;
   customerMessages.length = 0;
-  bot.telegram.sendMessage.mockClear();
   process.env.ADMIN_IDS = "111,222";
   state.order = baseOrder();
 });
 
 describe("web.order.created", () => {
   it("шлёт админам карточку нового заказа и НЕ пишет клиенту", async () => {
-    await dispatch({ topic: "web.order.created", payload: { orderId: ORDER_ID } }, bot);
+    await dispatch({ topic: "web.order.created", payload: { orderId: ORDER_ID } });
 
     expect(sent.map((s) => s.chatId)).toEqual(["111", "222"]);
     expect(sent[0].text).toContain("ПРЯМОЙ · заказ с сайта — ждёт оплаты");
@@ -104,7 +103,7 @@ describe("web.order.created", () => {
     state.order = baseOrder({ status: "PENDING" });
 
     await expect(
-      dispatch({ topic: "web.order.created", payload: { orderId: ORDER_ID } }, bot),
+      dispatch({ topic: "web.order.created", payload: { orderId: ORDER_ID } }),
     ).resolves.toBeUndefined();
 
     expect(sent).toHaveLength(0);
@@ -114,7 +113,7 @@ describe("web.order.created", () => {
   it("экранирует HTML в нике, чтобы карточка не разваливалась", async () => {
     state.order = baseOrder({ robloxUsername: "<b>hax</b>" });
 
-    await dispatch({ topic: "web.order.created", payload: { orderId: ORDER_ID } }, bot);
+    await dispatch({ topic: "web.order.created", payload: { orderId: ORDER_ID } });
 
     expect(sent[0].text).toContain("&lt;b&gt;hax&lt;/b&gt;");
   });
@@ -123,7 +122,7 @@ describe("web.order.created", () => {
 describe("неизвестный топик", () => {
   it("бросает UnsupportedTopicError до обращения к БД", async () => {
     await expect(
-      dispatch({ topic: "totally.unknown", payload: { orderId: ORDER_ID } }, bot),
+      dispatch({ topic: "totally.unknown", payload: { orderId: ORDER_ID } }),
     ).rejects.toBeInstanceOf(UnsupportedTopicError);
     expect(sent).toHaveLength(0);
   });
@@ -137,7 +136,7 @@ describe("payment.confirmed reconciliation", () => {
       paymentAttempts: [{ provider: "MANUAL_TRANSFER", amountKopecks: 160_00, refundedAmountKopecks: 0, status: "CONFIRMED" }],
     });
 
-    await dispatch({ topic: "payment.confirmed", payload: { orderId: ORDER_ID } }, bot);
+    await dispatch({ topic: "payment.confirmed", payload: { orderId: ORDER_ID } });
 
     expect(sent[0].text).toContain("оплачен — ждём геймпасс");
     expect(sent[0].text).toContain("Оплачено переводом");
@@ -150,11 +149,11 @@ describe("payment.confirmed reconciliation", () => {
     await dispatch({
       topic: "payment.confirmed",
       payload: { orderId: ORDER_ID, needsReconciliation: true },
-    }, bot);
+    });
 
     expect(sent[0].text).toContain("нужна сверка льгот");
     expect(sent[0].text).toContain("не выкупать");
-    expect(customerMessages[0]).toContain("вручную сверяем");
+    expect(customerMessages[0]).toContain("Сверим детали");
     expect(customerMessages[0]).not.toContain("появился в работе");
   });
 });
@@ -171,7 +170,7 @@ describe("payment.confirmed → карточка выкупа в «Прямые 
       paymentAttempts: [{ provider: "TBANK", amountKopecks: 870_00, refundedAmountKopecks: 0, status: "CONFIRMED" }],
     });
 
-    await dispatch({ topic: "payment.confirmed", payload: { orderId: ORDER_ID } }, bot);
+    await dispatch({ topic: "payment.confirmed", payload: { orderId: ORDER_ID } });
 
     expect(cards).toHaveLength(1);
     expect(cards[0]).toMatchObject({

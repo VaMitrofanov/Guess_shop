@@ -14,8 +14,9 @@
 import type { WbOrderStatus } from "@prisma/client";
 import { db } from "./db";
 
-import { REVIEW_BONUS_AMOUNT } from "./review-bonus-const";
-export { REVIEW_BONUS_AMOUNT };
+import { reviewEarlyScreen, reviewHadBonusScreen } from "./flows/review";
+import type { FlowScreen } from "./flows/screen";
+export { REVIEW_BONUS_AMOUNT } from "./review-bonus-const";
 export const REVIEW_BONUS_EXPIRY_DAYS = 30;
 
 export const REVIEW_BONUS_FAQ = {
@@ -23,9 +24,6 @@ export const REVIEW_BONUS_FAQ = {
   label: "🎁 Как использовать бонус?",
   answer: `Если бонус уже на балансе, его можно использовать при прямой покупке в боте или на robloxbank.ru в течение ${REVIEW_BONUS_EXPIRY_DAYS} дней после начисления. К заказу на Wildberries он не добавляется.`,
 };
-
-/** Старые кнопки остаются в чатах. Новое приглашение открывает WB напрямую. */
-export const REVIEW_PROOF_HINT = "Если вы обращаетесь по ранее обещанному бонусу, пришлите скриншот отзыва фотографией. Для обычного отзыва ничего присылать не нужно.";
 
 const ACTIVE_ORDER_STATUSES: WbOrderStatus[] = [
   "AWAITING_PAYMENT",
@@ -102,35 +100,6 @@ export async function resolveReviewEligibility(user: {
   return { kind: "none" };
 }
 
-function fmtDate(d: Date): string {
-  return d.toLocaleDateString("ru-RU", { day: "numeric", month: "long", timeZone: "Europe/Moscow" });
-}
-
-/**
- * Текст ответа для не-eligible исходов already_granted / active_order.
- * `html: true` — TG (жирный через <b>), `html: false` — VK (plain).
- * Исход none каждый бот отвечает своим существующим текстом.
- */
-export function reviewIneligibleMessage(
-  elig: Extract<ReviewEligibility, { kind: "already_granted" | "active_order" }>,
-  opts: { html: boolean }
-): string {
-  const b = (s: string) => (opts.html ? `<b>${s}</b>` : s);
-
-  if (elig.kind === "active_order") {
-    return "⏳ Ваш заказ ещё в работе. Как только выкупим, пришлю уведомление.";
-  }
-
-  if (elig.grantedAt && elig.expiresAt) {
-    const balanceLine = elig.balance > 0
-      ? `💰 На балансе: ${b(`${elig.balance} R$`)} — действует до ${b(fmtDate(elig.expiresAt))}.\n\n`
-      : "";
-    return (
-      `✅ Бонус ${b(`+${REVIEW_BONUS_AMOUNT} R$`)} за отзыв уже начислен ${fmtDate(elig.grantedAt)}!\n\n` +
-      balanceLine +
-      `Он автоматически добавится к следующей прямой покупке — просто оформите заказ в боте или на robloxbank.ru. К покупке на WB бонус не применяется.`
-    );
-  }
-
-  return "✅ Бонус за отзыв по этому заказу уже был начислен.";
-}
+/** Ответ там, где бонус не начислить: заказ ещё в работе или бонус уже был. `none` каждый шаг отвечает сам. */
+export const reviewIneligibleScreen = (elig: Extract<ReviewEligibility, { kind: "already_granted" | "active_order" }>): FlowScreen =>
+  elig.kind === "active_order" ? reviewEarlyScreen() : reviewHadBonusScreen(elig);

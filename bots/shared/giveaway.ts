@@ -88,7 +88,7 @@ export function giveawayResultText(g: Giveaway): string {
     winner ? `Победитель — <b>${escapeHtmlLite(winner.name)}</b>! Поздравляем 🥳 Код пришлём в @RobloxBankBot.` : "Участников не набралось — разыграем приз в следующий раз.",
     `Участвовали: ${g.participants.length} ${participantsWord(g.participants.length)}.`,
     "",
-    "Следующий розыгрыш — скоро. Не отписывайся 💜",
+    "Следующий розыгрыш — скоро. Не отписывайтесь 💜",
   ].join("\n");
 }
 

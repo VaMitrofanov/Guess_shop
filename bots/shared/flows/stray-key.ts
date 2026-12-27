@@ -22,16 +22,17 @@ import { sendAdminNotice, type NoticeArgs } from "../admin-notice";
 import { gamepassAutocreateEnabled } from "../gamepass-autocreate-flag";
 import { expectedGamepassPrice, planFromOwned, targetsToCreate, type OwnedPass } from "../gamepass-plan";
 import { ownedFromSearch, searchGamepassesByNick } from "../gamepass-search";
-import { checkKeyWithoutOrder, keyNoOrderBuyerText, NO_ORDER_PARK_REASON } from "../key-no-order";
+import { checkKeyWithoutOrder, NO_ORDER_PARK_REASON } from "../key-no-order";
 import { keyNoOrderNotice, quietKeyNotice } from "../key-notices";
 import { brokenKeyOf, brokenKeyText, brokenKeyTitle, pastedKeyOrRaw } from "../key-extract";
-import { quietKeyBuyerText } from "../key-quiet";
 import { escapeHtml } from "../notify";
 import { isMoneyBackHold } from "../order-hold";
 import { parkRobloxKey } from "../parked-key";
 import type { StoredQuestPlan } from "../quest-steps";
 import { keyOwnerName, verifyGamePassKeyBridgeFirst } from "../roblox";
 import { errText, recordBuyerDeadEnd, STRAY_KEY_STATUSES, type BuyerStepClient, type StrayKeyDb } from "../buyer-step";
+import { brokenKeyScreen, keyNickFirstScreen, keyNickMissingScreen, keyNoOrderScreen, keyRobloxDownScreen, keyToManagerScreen, keyWhichOrderScreen } from "./key-answers";
+import { keyOffScreen } from "./replies";
 import type { FlowPlatform, FlowScreen, FlowVia } from "./screen";
 
 /** Заказ, которому бот примет ключ вне шага. */
@@ -51,15 +52,13 @@ export interface StrayKeyChannel {
   id: number;
   /** Подпись человека в карточке админам. */
   buyer: string;
-  /** Кнопка «мой заказ» в меню канала — на неё ссылается ответ «способ выключен». */
-  orderButton: string;
   show(screen: FlowScreen): Promise<void>;
   /** Заказ, на шаге которого человек сейчас (ник, ссылка), если есть. */
   pinnedWbCode(): string | undefined;
   showOrderPicker(orders: StrayKeyOrder[]): Promise<void>;
   /** Шаг «ждём ник» по заказу; ключ — потом. */
   awaitNick(order: { wbCode: string; denomination: number }): void;
-  /** Пока ищем аккаунт: TG — пузырь «Смотрю аккаунт…» (возвращает «убрать»), ВК — ничего. */
+  /** Пока ищем аккаунт: TG — пузырь «Смотрим аккаунт…» (возвращает «убрать»), ВК — ничего. */
   progress?(html: string): Promise<() => Promise<void>>;
   rememberPlan(plan: StoredQuestPlan): void;
   showPlan(input: { wbCode: string; denomination: number; nick: string; owned: OwnedPass[] }): Promise<void>;
@@ -76,7 +75,7 @@ const idField = (ch: StrayKeyChannel) => (ch.platform === "TG" ? "tgId" : "vkUse
 
 /** Менеджер на связи: клиенту «ключ получили», подробности — менеджеру в «Действия». */
 async function tellManager(ch: StrayKeyChannel, notice: NoticeArgs): Promise<void> {
-  await ch.show({ text: escapeHtml(quietKeyBuyerText(ch.platform === "TG" ? "tg" : "vk")) });
+  await ch.show(keyToManagerScreen(ch.platform));
   void sendAdminNotice(...notice);
 }
 
@@ -103,7 +102,7 @@ export async function keyWithoutOrder(db: PrismaClient, ch: StrayKeyChannel, key
   // Ника нет — проверяем всё равно: битый ключ получит понятный ответ, а не круг.
   const check = await checkKeyWithoutOrder(key, nick, verifyGamePassKeyBridgeFirst);
   console.log(`${tagOf(ch)} без заказа: сохранён=${saved}, права=${check.kind}${"code" in check ? `:${check.code}` : ""} (${idField(ch)}=${ch.id})`);
-  await ch.show({ text: escapeHtml(keyNoOrderBuyerText({ nick, saved, check })), menu: true });
+  await ch.show(keyNoOrderScreen({ nick, saved, check }));
 }
 
 /**
@@ -112,22 +111,18 @@ export async function keyWithoutOrder(db: PrismaClient, ch: StrayKeyChannel, key
  */
 export async function handleStrayKey(db: PrismaClient, ch: StrayKeyChannel, raw: string): Promise<void> {
   if (!gamepassAutocreateEnabled()) {
-    await ch.show({
-      text: `Ключ получили, но этот способ сейчас выключен. Создайте геймпасс по инструкции — кнопка «${ch.orderButton}».`,
-      menu: true,
-    });
+    await ch.show(keyOffScreen());
     return;
   }
 
   const broken = brokenKeyOf(raw);
   if (broken) {
     console.log(`${tagOf(ch)} ключ не целый: ${broken} (${idField(ch)}=${ch.id})`);
-    const text = brokenKeyText(broken);
     if (await ch.managerOnLine()) {
-      await tellManager(ch, quietKeyNotice({ via: ch.via, buyer: ch.buyer, title: brokenKeyTitle(broken), text }));
+      await tellManager(ch, quietKeyNotice({ via: ch.via, buyer: ch.buyer, title: brokenKeyTitle(broken), text: brokenKeyText(broken) }));
       return;
     }
-    await ch.show({ text: escapeHtml(`🔑 ${text}`), menu: true });
+    await ch.show(brokenKeyScreen(broken));
     return;
   }
   const key = pastedKeyOrRaw(raw);
@@ -149,7 +144,7 @@ export async function handleStrayKey(db: PrismaClient, ch: StrayKeyChannel, raw:
   const order = orders.find((o) => o.wbCode === pinned) ?? (orders.length === 1 ? orders[0] : null);
   if (!order) {
     if (orders.length > 1) {
-      await ch.show({ text: "🔑 Ключ получили. У вас несколько заказов — выберите, для какого он, и пришлите ключ ещё раз." });
+      await ch.show(keyWhichOrderScreen());
       await ch.showOrderPicker(orders);
       return;
     }
@@ -165,23 +160,23 @@ export async function handleStrayKey(db: PrismaClient, ch: StrayKeyChannel, raw:
   if (!nick) {
     void recordBuyerDeadEnd(db as unknown as BuyerStepClient, { orderId: order.id, via: ch.via, reason: "key_no_nick" });
     ch.awaitNick(state);
-    await ch.show({ text: "🔑 Ключ получили. Чтобы создать пасс на нужный аккаунт, сначала пришлите свой <b>ник в Roblox</b> — а потом ключ ещё раз." });
+    await ch.show(keyNickFirstScreen());
     return;
   }
 
-  const done = ch.progress ? await ch.progress(`🔑 Ключ получили. Смотрю аккаунт <b>${escapeHtml(nick)}</b>…`) : null;
+  const done = ch.progress ? await ch.progress(`🔑 Ключ получили. Смотрим аккаунт <b>${escapeHtml(nick)}</b>…`) : null;
   let owned: OwnedPass[] = [];
   try {
     const outcome = await searchGamepassesByNick(nick, expectedGamepassPrice(order.amount));
     if (outcome.status === "user_not_found") {
       ch.awaitNick(state);
-      await ch.show({ text: `Аккаунта <b>${escapeHtml(nick)}</b> нет на Roblox. Пришлите свой ник ещё раз — потом ключ.` });
+      await ch.show(keyNickMissingScreen(nick));
       return;
     }
     owned = outcome.status === "no_gamepasses" ? [] : ownedFromSearch(outcome.all);
   } catch (err: unknown) {
     console.error(`${tagOf(ch)} поиск по нику упал:`, errText(err));
-    await ch.show({ text: "⚠️ Roblox сейчас не отвечает. Пришлите ключ ещё раз через минуту." });
+    await ch.show(keyRobloxDownScreen("key"));
     return;
   } finally {
     await done?.().catch(() => undefined);

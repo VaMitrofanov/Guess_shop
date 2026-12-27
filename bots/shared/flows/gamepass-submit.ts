@@ -47,6 +47,7 @@ import type { BuyerStepClient } from "../buyer-step";
 import {
   commitResultScreen, gamepassAcceptedScreen, notForSaleScreen, offlineAcceptedScreen, offlineRetryScreen, passNotFoundScreen, splitScreen, wrongPriceScreen,
 } from "./gamepass-answers";
+import { botErrorScreen } from "./replies";
 import { FLOW, urlButton, type FlowPlatform, type FlowScreen, type FlowVia } from "./screen";
 import { exactCode } from "../search-keys";
 import { nf } from "../screen-look";
@@ -505,10 +506,7 @@ export async function submitGamepass(db: PrismaClient, ch: GamepassSubmitChannel
   const user = await db.user.findUnique({ where: ch.platform === "TG" ? { tgId: String(ch.id) } : { vkId: String(ch.id) } });
   if (!user) {
     ch.clearStep();
-    await show({
-      text: "😕 <b>Что-то пошло не так</b>\n\nНапишите нам — разберёмся вместе.",
-      support: { label: "💬 Написать нам", reason: "session_err", hurdle: true },
-    });
+    await show(botErrorScreen());
     return;
   }
 

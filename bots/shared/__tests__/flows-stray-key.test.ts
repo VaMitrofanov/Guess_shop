@@ -47,6 +47,7 @@ import { sendAdminNotice } from "../admin-notice";
 import { recordPlaceHelp } from "../no-place-notice";
 import { fakeKey, seenFromPhoto } from "../testing/fake-key";
 import { noticeText } from "../testing/notice";
+import { KEY_FORM_URL } from "../key-steps";
 import type { FlowScreen } from "../flows/screen";
 
 const searchMock = searchGamepassesByNick as jest.Mock;
@@ -83,7 +84,6 @@ function channel(over: Partial<StrayKeyChannel> = {}) {
     via: "tg-bot",
     id: 42,
     buyer: "@p (ID: 42)",
-    orderButton: "📦 Мой заказ",
     show: async (s) => { shown.push(s); },
     pinnedWbCode: () => undefined,
     showOrderPicker: async (orders) => { log.push(`picker:${orders.length}`); },
@@ -134,7 +134,7 @@ describe("ключ вне шага", () => {
     const { ch, log, shown } = channel();
     await handleStrayKey(db, ch, KEY);
     expect(log).toEqual(["picker:2"]);
-    expect(shown[0].text).toContain("несколько заказов");
+    expect(shown[0].text).toContain("Для какого заказа этот ключ?");
   });
 
   it("несколько заказов, но человек на шаге одного — берём его", async () => {
@@ -169,7 +169,7 @@ describe("ключ вне шага", () => {
     const first = channel();
     await handleStrayKey(fakeDb({ orders: [order()] }).db, first.ch, KEY);
     expect(first.log).toEqual(["progress", "nick:ABC1234", "progress-done"]);
-    expect(first.shown[0].text).toContain("нет на Roblox");
+    expect(first.shown[0].text).toContain("Ника Nick1 в Roblox нет");
 
     searchMock.mockRejectedValueOnce(new Error("timeout"));
     const second = channel();
@@ -178,15 +178,15 @@ describe("ключ вне шага", () => {
     expect(second.log).toEqual(["progress", "progress-done"]);
   });
 
-  it("заказа нет — ключ ложится на клиента, права проверены, под ответом меню", async () => {
+  it("заказа нет — ключ ложится на клиента, права проверены, под ответом «купить напрямую»", async () => {
     ownerMock.mockResolvedValue("KeyOwner");
     const { db } = fakeDb({ user: null });
     const { ch, log, shown } = channel({ platform: "VK", via: "vk-bot", id: 7 });
     await handleStrayKey(db, ch, KEY);
     expect(log).toEqual(["ensure"]);
     expect(parkMock).toHaveBeenCalledWith(db, expect.objectContaining({ nick: "KeyOwner", vkId: 7 }));
-    expect(shown[0].menu).toBe(true);
-    expect(shown[0].text).toContain("Ключ сохранили");
+    expect(shown[0].rows?.flat().map((b) => b.id)).toEqual(["start_direct"]);
+    expect(shown[0].text).toContain("Ключ подходит");
   });
 
   it("заказа нет, менеджер на связи — клиенту «ключ получили», разбор — менеджеру", async () => {
@@ -221,7 +221,7 @@ describe("ключ, присланный как попало", () => {
     expect(shown).toHaveLength(1);
     expect(shown[0].text).toContain(expected);
     expect(shown[0].text).toContain("Copy Key To Clipboard");
-    expect(shown[0].menu).toBe(true);
+    expect(shown[0].rows?.[0][0].url).toBe(KEY_FORM_URL);
     expect(log).toEqual([]);
     expect(ownerMock).not.toHaveBeenCalled();
     expect(parkMock).not.toHaveBeenCalled();
@@ -245,7 +245,7 @@ describe("ключ, присланный как попало", () => {
     await handleStrayKey(fakeDb({ orders: [refunded] }).db, ch, REAL);
     expect(log).toEqual(["ensure"]);
     expect(parkMock).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ key: REAL, error: "no_order" }));
-    expect(shown[0].text).toContain("Ключ сохранили");
+    expect(shown[0].text).toContain("Остался заказ");
   });
 });
 

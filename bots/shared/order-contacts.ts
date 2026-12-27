@@ -88,7 +88,14 @@ const PASS_TOKEN = /^\d{8,15}$/;
 const NOT_A_NICK = new Set([
   "hello", "hi", "privet", "ok", "okay", "thanks", "help", "roblox", "robux", "robloxbank",
   "pending", "gamepass", "admin", "support", "test", "start", "menu", "order", "stop",
+  "yes", "yep", "nope", "done", "gotovo", "spasibo", "bot", "operator", "manager",
 ]);
+
+/** В сообщении только ник («@lisa_2015»). Голое число и слова вроде «ok» не в счёт: это ответ на вопрос, а не ник. */
+export function isBareNick(raw: string): boolean {
+  const word = raw.trim().replace(/^@/, "");
+  return NICK_TOKEN.test(word) && !/^\d+$/.test(word) && !NOT_A_NICK.has(word.toLowerCase());
+}
 
 /** Всё, по чему может узнаться заказ. Ничего не ищет в базе. */
 export function extractOrderClues(raw: string): OrderClues {
@@ -412,9 +419,7 @@ export async function listOrderContacts(db: Db, orderId: string) {
   }).catch(() => []);
 }
 
-/* ── 5. Слова ───────────────────────────────────────────────────────────── */
-
-const PLATFORM_WORD = { TG: "Telegram", VK: "ВКонтакте" } as const;
+/* ── 5. Слова — `flows/second-account.ts`; здесь общее для них и админки ──── */
 
 /** «Анна Кравец» → «А*** К.» — узнаёт себя, но не раскрывает чужого. */
 export function maskName(name: string | null | undefined): string | null {
@@ -439,22 +444,7 @@ export function cutChars(s: string, max: number): string {
   return chars.length > max ? chars.slice(0, max).join("") : s;
 }
 
-function ownerWhere(o: FoundOrder): string {
-  const u = o.user;
-  const where = u?.vkId && !u?.tgId ? "во ВКонтакте" : u?.tgId && !u?.vkId ? "в Telegram" : u?.tgId ? "в Telegram" : "на сайте";
-  const masked = maskName(u?.name ?? u?.username);
-  return masked ? `${where} (${masked})` : where;
-}
-
-const fmtDay = (d: Date | string) => new Date(d).toLocaleDateString("ru-RU", { day: "numeric", month: "long", timeZone: "Europe/Moscow" });
-
-/** Как назвать заказ человеку: код — только если он сам его прислал. */
-export function orderTitle(o: Pick<FoundOrder, "wbCode" | "amount" | "robloxUsername" | "probableNick" | "createdAt"> & { clue?: ClueKind }, html = true): string {
-  const nick = o.robloxUsername ?? o.probableNick;
-  const b = (s: string) => (html ? `<b>${escapeLite(s)}</b>` : s);
-  const head = o.clue === "code" ? `заказ ${b(o.wbCode)} — ${o.amount} R$` : `заказ на ${o.amount} R$ от ${fmtDay(o.createdAt)}`;
-  return nick ? `${head} на ник ${b(nick)}` : head;
-}
+export const fmtDay = (d: Date | string) => new Date(d).toLocaleDateString("ru-RU", { day: "numeric", month: "long", timeZone: "Europe/Moscow" });
 
 const STATUS_WORD: Record<string, string> = {
   AWAITING_PAYMENT: "ждёт оплату",
@@ -467,73 +457,6 @@ const STATUS_WORD: Record<string, string> = {
   ERROR: "менеджер разбирается",
 };
 export const statusWord = (s: string) => STATUS_WORD[s] ?? "в работе";
-
-/** Вопрос «добавить этот аккаунт к заказу?» (HTML для TG, `html=false` — для VK). */
-export function offerText(orders: FoundOrder[], platform: "TG" | "VK", html = true): string {
-  const here = PLATFORM_WORD[platform];
-  if (orders.length === 1) {
-    const o = orders[0];
-    return (
-      `Нашли ${orderTitle(o, html)}.\n\n` +
-      `Он оформлен ${ownerWhere(o)}, а вы пишете из ${here === "Telegram" ? "Telegram" : "ВКонтакте"}. ` +
-      `Добавить этот аккаунт к заказу? Тогда статус и уведомления будут приходить и сюда.`
-    );
-  }
-  return (
-    `Нашли несколько заказов:\n` + orders.map((o) => `• ${orderTitle(o, html)}`).join("\n") +
-    `\n\nОни оформлены с другого аккаунта. Какой из них ваш? Добавим этот аккаунт к нему — статус и уведомления будут приходить и сюда.`
-  );
-}
-
-/** Подпись кнопки заказа в вопросе с несколькими заказами (≤ 40 символов для VK). */
-export function offerButtonLabel(o: FoundOrder, many: boolean): string {
-  if (!many) return "✅ Да, добавить этот аккаунт";
-  const nick = o.robloxUsername ?? o.probableNick;
-  return cutChars(`✅ ${o.amount} R$${nick ? ` · ${nick}` : ` · ${fmtDay(o.createdAt)}`}`, 40);
-}
-
-export const DECLINE_LABEL = "Это не мой заказ";
-
-/** После «да»: что сейчас с заказом и где получать уведомления. */
-export function addedText(o: FoundOrder, opts: { inBot: boolean; html?: boolean }): string {
-  const html = opts.html ?? true;
-  const nick = o.robloxUsername ?? o.probableNick;
-  const tail = opts.inBot
-    ? "Уведомления о заказе будут приходить сюда."
-    : "Чтобы мы сами написали, когда выкупим, откройте нашего бота и нажмите «Старт» — один раз.";
-  return (
-    `Готово, аккаунт добавлен к заказу${o.clue === "code" ? ` ${html ? `<b>${o.wbCode}</b>` : o.wbCode}` : ""}.\n\n` +
-    `Сейчас: ${statusWord(o.status)}.` +
-    (nick ? ` Робуксы придут на ${html ? `<b>${escapeLite(nick)}</b>` : nick}.` : "") +
-    `\n\n${tail}`
-  );
-}
-
-export function declinedText(): string {
-  return (
-    "Поняли, к этому заказу ничего не добавляем.\n\n" +
-    "Проверьте код в чате WB — там 7 латинских букв и цифр. Если заказ на ваш ник, пришлите ссылку из чата или скрин — менеджер посмотрит."
-  );
-}
-
-/** Почему не подключили — человеку (без внутренних причин). */
-export function blockedText(reason: "held" | "revoked" | "limit" | "ambiguous" | "own" | "no_order"): string {
-  if (reason === "ambiguous") return "На этот ник есть несколько разных заказов. Пришлите, пожалуйста, код из чата WB (7 букв и цифр) или ссылку из чата — так найдём точно ваш.";
-  if (reason === "own") return "Этот заказ уже привязан к вашему аккаунту.";
-  return "Нашли заказ, но подключить к нему этот аккаунт автоматически не получилось — передали менеджеру, он ответит здесь.";
-}
-
-/** Владельцу: к его заказу подключили ещё один аккаунт. */
-export function ownerNoticeText(o: Pick<FoundOrder, "wbCode" | "robloxUsername" | "probableNick" | "amount">, who: { platform: "TG" | "VK"; label: string }, html = true): string {
-  const nick = o.robloxUsername ?? o.probableNick;
-  const ref = html ? `<b>${o.wbCode}</b>` : o.wbCode;
-  return (
-    `К вашему заказу ${ref}${nick ? ` (${html ? escapeLite(nick) : nick})` : ""} добавлен ещё один аккаунт: ` +
-    `${PLATFORM_WORD[who.platform]} «${html ? escapeLite(who.label) : who.label}».\n\n` +
-    `Теперь уведомления о заказе приходят и туда. Если вы этот аккаунт не знаете — уберите его.`
-  );
-}
-export const OWNER_REMOVE_LABEL = "Убрать этот аккаунт";
 
 /* ── 6. Копии уведомлений подключённым ──────────────────────────────────── */
 
@@ -551,21 +474,23 @@ export interface ContactSend {
   vk: (userId: string, text: string, extra?: Record<string, string>) => Promise<boolean>;
 }
 
-function watcherText(o: { amount: number; robloxUsername: string | null; probableNick: string | null }, ev: WatcherEvent): string {
+/** Копия уведомления (HTML; ВК снимает теги). Код карты не называем: подключённого могли узнать по нику. */
+export function watcherText(o: { amount: number; robloxUsername: string | null; probableNick: string | null }, ev: WatcherEvent): string {
   const nick = o.robloxUsername ?? o.probableNick;
-  const ref = `заказ на ${o.amount} R$${nick ? ` (ник <b>${escapeLite(nick)}</b>)` : ""}`;
-  const support = "Если геймпасс делаете вы — пришлите ссылку на него менеджеру: @RobloxBank_PA";
+  const sum = `${o.amount.toLocaleString("ru-RU")} R$`;
+  const make = "Геймпасс делаете вы? Пришлите ссылку на него менеджеру: @RobloxBank_PA";
+  const told = "Что сделать, написали в аккаунт, где оформлен заказ.";
   switch (ev.kind) {
     case "completed":
-      return `✅ ${cap(ref)} выкуплен.\n\nРобуксы уже в Roblox, в статусе Pending. Когда перевести их на баланс, решает Roblox — с нашей стороны всё сделано.`;
+      return `🎉 <b>Выкупили заказ на ${sum}</b>${nick ? `\n\nРобуксы для <b>${escapeLite(nick)}</b>` : "\n\nРобуксы"} уже в Roblox, в статусе Pending. Когда они станут доступны, решает Roblox — с нашей стороны всё сделано.`;
     case "rejected":
-      return `❌ По заказу на ${o.amount} R$ нужен новый геймпасс${ev.reason ? `: <i>${escapeLite(ev.reason)}</i>` : "."}\n\nПодробную инструкцию отправили в аккаунт, где оформлен заказ. ${support}`;
+      return `🔄 <b>По заказу на ${sum} нужен новый геймпасс</b>${ev.reason ? `\n\nПричина: ${escapeLite(ev.reason)}` : ""}\n\n${told}\n\n${make}`;
     case "new_pass_needed":
-      return `⚠️ По заказу на ${o.amount} R$ нужен новый геймпасс за <b>${ev.price} R$</b> без региональных цен.\n\nИнструкцию отправили в аккаунт, где оформлен заказ. ${support}`;
+      return `🔄 <b>По заказу на ${sum} нужен новый геймпасс</b>\n\nЦена — <b>${ev.price.toLocaleString("ru-RU")} R$</b>, региональные цены выключены.\n\n${told}\n\n${make}`;
     case "pass_accepted":
-      return `🎉 Геймпасс по заказу на ${o.amount} R$ принят — заказ в очереди на выкуп. Напишем, когда выкупим.`;
+      return `✅ <b>Геймпасс по заказу на ${sum} принят</b>\n\nЗаказ в очереди на выкуп. Как выкупим — сразу напишем.`;
     case "buyer_step":
-      return `📨 По заказу на ${o.amount} R$ нужен шаг от покупателя — что сделать, отправили в аккаунт, где оформлен заказ. ${support}`;
+      return `👋 <b>По заказу на ${sum} нужен один шаг</b>\n\n${told}\n\n${make}`;
   }
 }
 
@@ -643,7 +568,6 @@ export const VIA_WORD: Record<string, string> = {
   admin: "админом",
 };
 
-function cap(s: string): string { return s.charAt(0).toUpperCase() + s.slice(1); }
 function escapeLite(s: string): string { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }
 function stripLite(s: string): string { return s.replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&"); }
 
@@ -676,7 +600,6 @@ export function dropOffer(subjectKey: string): void {
 }
 
 export const offerKey = (platform: "TG" | "VK", subject: string | number) => `${platform}:${subject}`;
-export const STALE_OFFER_TEXT = "Этот вопрос устарел. Пришлите, пожалуйста, код из чата WB ещё раз — найдём заказ заново.";
 
 
 /* ── 9. Заказы кодов Robux (18.11.2026) ──────────────────────────────────────
@@ -823,46 +746,8 @@ async function recordCodeContactEvent(db: Db, orderId: string, type: string, key
   }
 }
 
-/** Заказ кода по-человечески: номер клиенту не называем — номинал и дата. */
-export function codeOrderTitle(o: Pick<FoundCodeOrder, "amount" | "createdAt">, html = true): string {
-  const b = (s: string) => (html ? `<b>${s}</b>` : s);
-  return `покупку кода Robux на ${b(`${o.amount} R$`)} от ${fmtDay(o.createdAt)}`;
-}
-
-const codeStatusWord = (o: Pick<FoundCodeOrder, "status">) =>
+export const codeStatusWord = (o: Pick<FoundCodeOrder, "status">) =>
   o.status === "ISSUED" ? "код выдан — он в кабинете на сайте и в письме, если указывали почту" : "оплачен, код готовим — пришлём, как только будет готов";
-
-/** Вопрос «это ваш заказ кода?». */
-export function codeOfferText(orders: FoundCodeOrder[], platform: "TG" | "VK", html = true): string {
-  const here = PLATFORM_WORD[platform];
-  if (orders.length === 1) {
-    const o = orders[0];
-    const owner = maskName(o.user?.name ?? o.user?.username);
-    const where = o.user?.vkId ? "на сайте через ВКонтакте" : "на сайте";
-    return (
-      `${o.clue === "name" ? "Похоже, это вы оформили" : "Нашли"} ${codeOrderTitle(o, html)}.\n\n` +
-      `Заказ оформлен ${where}${owner ? ` (${owner})` : ""}, а вы пишете из ${here}. ` +
-      `Добавить этот аккаунт к заказу? Тогда статус будет виден и здесь.`
-    );
-  }
-  return `Нашли покупки кодов Robux:\n${orders.map((o) => `• ${codeOrderTitle(o, html)}`).join("\n")}\n\nКакая из них ваша? Добавим этот аккаунт к ней — статус будет виден и здесь.`;
-}
-
-export function codeOfferButtonLabel(o: FoundCodeOrder, many: boolean): string {
-  return many ? cutChars(`✅ ${o.amount} R$ · ${fmtDay(o.createdAt)}`, 40) : "✅ Да, это мой заказ";
-}
-
-export function codeAddedText(o: FoundCodeOrder, html = true): string {
-  return `Готово, аккаунт добавлен к заказу — ${codeOrderTitle(o, html)}.\n\nСейчас: ${codeStatusWord(o)}.`;
-}
-
-/** Владельцу — без кнопки: убрать подключённого к коду может поддержка. */
-export function codeOwnerNoticeText(o: Pick<FoundCodeOrder, "amount" | "createdAt">, who: { platform: "TG" | "VK"; label: string }): string {
-  return (
-    `К вашей покупке кода Robux на ${o.amount} R$ от ${fmtDay(o.createdAt)} добавлен ещё один аккаунт: ${PLATFORM_WORD[who.platform]} «${who.label}». ` +
-    `Он видит только статус заказа, сам код — нет.\n\nЕсли это не вы — напишите нам: https://t.me/RobloxBank_PA`
-  );
-}
 
 /** Строка контекста для ИИ-поддержки (`customerContext`). Код и номер не называем. */
 export function codeOrderContextLine(o: { amount: number; status: string; createdAt: Date; issuedAt: Date | null }): string {

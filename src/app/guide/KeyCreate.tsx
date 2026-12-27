@@ -29,7 +29,7 @@ import {
   type GuidePlatform,
 } from "@/lib/device-platform";
 import type { CreateTarget, OwnedPass } from "@/lib/gamepass-plan";
-import { keyCreateSuccessText, keyCreateVerdict, keyOtherAccountVerdict, keyParkedVerdict } from "@/lib/gamepass-create-messages";
+import { keyCreateSuccessText, keyCreateVerdict, keyOtherAccountVerdict, keyParkedVerdict, KEY_RECHECK_LABEL } from "@/lib/gamepass-create-messages";
 import { showsPlaceHelp, showsScopeFix } from "../../../bots/shared/no-place";
 import { GAMEPASS_WRITE, UNIVERSE_WRITE } from "../../../bots/shared/key-scopes";
 import { KEY_FORM_STAGE } from "../../../bots/shared/key-origin";
@@ -153,7 +153,7 @@ function KeyFix({ error, scopes, platform, onRetry, canRetry, onForm }: {
         Ключ уже в поле. Сохранил права — жми кнопку ниже. Сделал вместо этого новый ключ — вставь его в поле выше.
       </div>
       <button className="wbi-bigcheck" style={{ marginTop: 12 }} onClick={onRetry} disabled={!canRetry}>
-        {"🔄 Поправил — проверить"}
+        {KEY_RECHECK_LABEL}
       </button>
     </>
   );

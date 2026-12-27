@@ -20,7 +20,6 @@ export const ROBLOX_TRANSACTIONS_URL = "https://www.roblox.com/transactions";
 export const PENDING_INFO_URL = "https://robloxbank.ru/pending";
 /** В русской локализации Roblox строка называется иначе — называем обе (13.11.2026). */
 export const PENDING_ROW = "Pending Robux (Ожидание робуксов)";
-const BROWSER_ONLY_SENTENCE = "Страница открывается только в браузере (Safari, Chrome) — в приложении Roblox её нет.";
 
 export function fmtDateRu(d: Date): string {
   return d.toLocaleDateString("ru-RU", { day: "numeric", month: "long", timeZone: "Europe/Moscow" });
@@ -274,10 +273,8 @@ export function robuxSurveyText(fmt: RobuxEtaFormat, amount: number): string {
   const link = fmt === "html" ? `<a href="${ROBLOX_TRANSACTIONS_URL}">roblox.com/transactions</a>` : ROBLOX_TRANSACTIONS_URL;
   return (
     `💎 ${b(fmt, `Пришли ли робуксы за заказ на ${amount} R$?`)}\n\n` +
-    `Roblox сейчас держит робуксы за геймпассы в статусе Pending дольше обычного — так у всех продавцов, не только у нас.\n\n` +
-    `❗️ ${b(fmt, "Важно: робуксы должны быть в одном из двух мест — в Pending или уже на балансе.")} ` +
-    `Если они в Pending — всё в порядке: с нашей стороны всё сделано, на баланс их переведёт сам Roblox.\n\n` +
-    `🔍 Проверьте: ${link} → строка ${b(fmt, PENDING_ROW)} (там должно быть ${amount} или больше) и баланс робуксов. ${BROWSER_ONLY_SENTENCE}\n\n` +
+    `Они могут быть в двух местах: ${b(fmt, "в Pending или уже на балансе")}. И там и там всё в порядке — на баланс их переведёт сам Roblox.\n\n` +
+    `🔍 Где смотреть: ${link} в браузере → строка ${b(fmt, PENDING_ROW)}. Там должно быть ${amount} или больше.\n\n` +
     `Нажмите, что видите 👇`
   );
 }
@@ -312,10 +309,8 @@ export const ROBUX_CONFIRM = { command: SURVEY_CMD.got, label: "✅ Робукс
 export function robuxConfirmText(fmt: RobuxEtaFormat, amount: number): string {
   return (
     `💎 ${b(fmt, `Робуксы за заказ на ${amount} R$ уже на балансе?`)}\n\n` +
-    `Нажмите ${b(fmt, `«${ROBUX_CONFIRM.label}»`)}, как только они появятся на балансе Roblox — или прямо сейчас, если уже появились. ` +
-    `Это очень важно для нас 🙏\n\n` +
-    `Пока робуксы в ${b(fmt, "Pending")} — всё в порядке: с нашей стороны всё сделано, на баланс их переведёт сам Roblox. ` +
-    `Кнопка никуда не денется — нажмите её, когда они придут.`
+    `Увидели их на балансе Roblox — нажмите ${b(fmt, `«${ROBUX_CONFIRM.label}»`)}. Это очень важно для нас 🙏\n\n` +
+    `Пока робуксы в ${b(fmt, "Pending")} — всё в порядке: на баланс их переведёт сам Roblox. Нажмёте, когда придут.`
   );
 }
 

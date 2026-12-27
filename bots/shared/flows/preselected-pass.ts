@@ -13,9 +13,21 @@ import { errText } from "../buyer-step";
 import { expectedGamepassPrice, needsSplit } from "../gamepass-plan";
 import { placedOrderScreen } from "./order-start";
 import { FLOW, urlButton, type FlowPlatform, type FlowScreen } from "./screen";
+import { nf } from "../screen-look";
 import { exactCode } from "../search-keys";
 
 export type PreselectedPassDb = Pick<PrismaClient, "wbCode" | "wbOrder">;
+
+/** `passPrice` — `null`, когда заказ больше 1500 R$ и одним геймпассом не закрывается. */
+export const preselectedScreen = (o: { gpId: string; amount: number; passPrice: number | null; guideUrl: string }): FlowScreen => ({
+  text: `🎯 <b>Геймпасс вы уже выбрали на сайте</b>\n\n${o.passPrice === null
+    ? `Проверим, хватит ли его на заказ в <b>${nf(o.amount)} R$</b>?`
+    : `Выкупаем его за <b>${o.passPrice} R$</b>?`}`,
+  rows: [
+    [{ id: FLOW.gpPick(o.gpId), label: o.passPrice === null ? "✅ Да, проверить" : `✅ Да, за ${o.passPrice} R$`, tone: "positive" }],
+    [{ id: FLOW.findGp, label: "🔎 Другой", tone: "secondary" }, { ...urlButton("📖 Инструкция", o.guideUrl), tone: "secondary" }],
+  ],
+});
 
 export async function offerPreselectedPass(
   db: PreselectedPassDb,
@@ -45,17 +57,7 @@ export async function offerPreselectedPass(
     // Иначе — выкупить выбранный одной кнопкой. Больше 1500 на руки один пасс не
     // закроет: тот же приём проверит его и доберёт набор.
     const passPrice = needsSplit(amount) ? null : expectedGamepassPrice(amount);
-    await ch.show({
-      text:
-        `🎯 <b>Геймпасс вы уже выбрали на сайте</b>\n\n` +
-        (passPrice === null
-          ? `Собрать из него заказ на <b>${amount} R$</b>? Проверим его и скажем, хватает ли одного.`
-          : `Выкупаем его за <b>${passPrice} R$</b>? Останется только проверить и оформить заказ.`),
-      rows: [
-        [{ id: FLOW.gpPick(gpId), label: passPrice === null ? "✅ Да, проверить" : `✅ Да, выкупаем (${passPrice} R$)`, tone: "positive" }],
-        [{ id: FLOW.findGp, label: "🔎 Другой геймпасс", tone: "secondary" }, urlButton("📖 Инструкция", guideUrl)],
-      ],
-    });
+    await ch.show(preselectedScreen({ gpId, amount, passPrice, guideUrl }));
     return true;
   } catch (err: unknown) {
     console.error(`[${ch.platform}] offerPreselectedGamepass:`, errText(err));
