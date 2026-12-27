@@ -77,12 +77,12 @@ async function assertIntentGamepassStillValid(intentId: string, platform: BotPla
     onUnreachable: "accept",
   });
   if (!accepted.ok) {
-    throw new BotPaymentError("GAMEPASS_CHANGED", `${accepted.message}. Поправь и оформи заказ заново`);
+    throw new BotPaymentError("GAMEPASS_CHANGED", `${accepted.message}. Поправьте и оформите заказ заново`);
   }
   // Получатель зафиксирован в заявке: пасс, ушедший к другому аккаунту после
   // оформления, — уже не тот заказ, за который человек собирается платить.
   if (accepted.ownerSwitchedFrom) {
-    throw new BotPaymentError("GAMEPASS_CHANGED", "Геймпасс принадлежит другому аккаунту Roblox — оформи заказ заново со своим");
+    throw new BotPaymentError("GAMEPASS_CHANGED", "Геймпасс принадлежит другому аккаунту Roblox — оформите заказ заново со своим");
   }
 
   /* Повтор пасса из ЗАКРЫТОГО заказа — не отказ (11.11.2026).
@@ -131,7 +131,7 @@ export async function createCanonicalBotOrder(input: {
     if (intent.status !== "PENDING") throw new BotPaymentError("ALREADY_PROCESSED", "Заявка уже обработана");
     if (now.getTime() - intent.createdAt.getTime() > DIRECT_INTENT_TTL_MS) {
       await tx.directIntent.update({ where: { id: intent.id }, data: { status: "EXPIRED" } });
-      throw new BotPaymentError("EXPIRED", "Заявка просрочена — оформи новую");
+      throw new BotPaymentError("EXPIRED", "Заявка просрочена — оформите новую");
     }
 
     const consumed = await tx.directIntent.updateMany({
@@ -186,7 +186,7 @@ export async function createCanonicalBotOrder(input: {
         metadata: { intentId: intent.id, platform: input.platform },
       });
       if (!bonus.applied && bonus.reason === "insufficient") {
-        throw new BotPaymentError("BENEFITS_CHANGED", "Бонус изменился — оформи заявку заново");
+        throw new BotPaymentError("BENEFITS_CHANGED", "Бонус изменился — оформите заявку заново");
       }
       await tx.user.update({
         where: { id: intent.userId },
@@ -198,7 +198,7 @@ export async function createCanonicalBotOrder(input: {
         where: { id: intent.userId, rubleDiscount: { gte: intent.rubleDiscount } },
         data: { rubleDiscount: { decrement: intent.rubleDiscount } },
       });
-      if (discount.count !== 1) throw new BotPaymentError("BENEFITS_CHANGED", "Скидка изменилась — оформи заявку заново");
+      if (discount.count !== 1) throw new BotPaymentError("BENEFITS_CHANGED", "Скидка изменилась — оформите заявку заново");
     }
 
     const provider = input.method === "MANUAL_TRANSFER" ? "MANUAL_TRANSFER" : "TBANK";

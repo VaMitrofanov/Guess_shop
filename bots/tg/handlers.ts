@@ -260,7 +260,7 @@ async function completeTelegramBotPayment(ctx: any, intentId: string, method: Bo
       `Получатель: <b>${escapeHtml(result.manual.recipient)}</b>\n` +
       `Телефон: <code>${escapeHtml(result.manual.phone)}</code>\n` +
       `Сумма: <b>${amount}</b>\n\n` +
-      `Переведи точную сумму и пришлите сюда скриншот чека фотографией. Менеджер подтвердит оплату вручную.`,
+      `Переведите точную сумму и пришлите сюда скриншот чека фотографией. Менеджер подтвердит оплату вручную.`,
       { parse_mode: "HTML", ...Markup.inlineKeyboard([[Markup.button.url("📊 Статус заказа", result.statusUrl)]]) },
     );
   } else if (method === "SITE") {
@@ -410,7 +410,7 @@ const FAQ_ITEMS: { key: string; label: string; answer: string; buttons?: { label
   { key: "when_buy",  label: "⏳ Когда выкупят?",           answer: "Сейчас у Roblox задержки, поэтому выкуп может занять до нескольких суток — часто получается быстрее. Заказ стоит в очереди и никуда не пропадёт.\nКак только выкупим — бот пришлёт уведомление прямо сюда. Ничего делать не нужно, просто ждите 👌" },
   { key: "when_rbx",  label: "💎 Когда придут робуксы?",    answer: robuxWaitText("vy") + "\n\nПроверить в браузере: https://www.roblox.com/transactions → Pending Robux (Ожидание робуксов).\n\n" + codesRecommendation(true) },
   { ...REVIEW_BONUS_FAQ, buttons: [[{ label: "💎 Купить напрямую", cb: "start_direct" }]] },
-  { key: "what_now",  label: "🤔 Что мне делать сейчас?",   answer: "Если заказ <b>оформлен</b> — просто ждите. Бот сам пришлёт уведомление, когда геймпасс будет выкуплен.\n\nЕсли ещё <b>не создал геймпасс</b> — откройте 📖 Инструкцию и пройди все шаги." },
+  { key: "what_now",  label: "🤔 Что мне делать сейчас?",   answer: "Если заказ <b>оформлен</b> — просто ждите. Бот сам пришлёт уведомление, когда геймпасс будет выкуплен.\n\nЕсли <b>геймпасса ещё нет</b> — откройте 📖 Инструкцию и пройдите все шаги." },
   { key: "wrong_gp",  label: "✏️ Не тот геймпасс/ник",     answer: "Нажмите кнопку <b>«✏️ Сменить ник Roblox»</b> в карточке заказа — можно перевыбрать ник и геймпасс в любой момент до выкупа." },
   // 🧭 15.11.2026: ответ строится под заказ (`personalFaqAnswer`).
   { key: GP_HIDDEN_ITEM.key, label: GP_HIDDEN_ITEM.label, answer: personalFaqAnswer(GP_HIDDEN_ITEM.key, null, "none", "html", "tg") ?? "" },
@@ -1532,7 +1532,7 @@ async function handleDirectNickResolved(bot: Telegraf, ctx: any, nick: string): 
     flow.step = "nick_input";
     await showResult(
       `❌ Пользователь <b>${escapeHtml(nick)}</b> не найден на Roblox.\n\n` +
-      `Проверьте написание и отправьте ещё раз — или пришли <b>ссылку на геймпасс</b>, этого тоже достаточно:`,
+      `Проверьте написание и отправьте ещё раз — или пришлите <b>ссылку на геймпасс</b>, этого тоже достаточно:`,
       { parse_mode: "HTML", ...Markup.inlineKeyboard([
         [Markup.button.callback("◀️ Назад", CB.directBack), Markup.button.callback("❌ Отменить", CB.directCancel)],
       ]) }
@@ -1781,7 +1781,7 @@ async function handleDirectGamepassLink(ctx: DirectLinkCtx, passId: string): Pro
   if (!owner) {
     await showResult(
       "⚠️ Геймпасс найден, но не удалось определить его владельца.\n\n" +
-      "Пришли, пожалуйста, свой <b>ник Roblox</b> — на него придут робуксы:",
+      "Пришлите, пожалуйста, свой <b>ник Roblox</b> — на него придут робуксы:",
       { parse_mode: "HTML", ...backKb }
     );
     return;
@@ -2853,7 +2853,7 @@ export function registerText(bot: Telegraf): void {
             payUser.tgId,
             `💳 <b>Реквизиты для оплаты заказа на ${dirOrder.amount} R$:</b>\n\n` +
             `<code>${text}</code>\n\n` +
-            `Переведи деньги и пришлите скриншот подтверждения сюда (фотографией, не файлом) 👇`,
+            `Переведите деньги и пришлите скриншот подтверждения сюда (фотографией, не файлом) 👇`,
             {
               parse_mode: "HTML",
               reply_markup: {
@@ -2868,7 +2868,7 @@ export function registerText(bot: Telegraf): void {
           await vkSend(payUser.vkId,
             `💳 Реквизиты для оплаты заказа на ${dirOrder.amount} R$:\n\n` +
             `${text}\n\n` +
-            `Переведи деньги и пришлите скриншот подтверждения сюда (фотографией, не файлом) 👇`
+            `Переведите деньги и пришлите скриншот подтверждения сюда (фотографией, не файлом) 👇`
           );
         } catch { }
       }
@@ -5429,7 +5429,7 @@ export function registerCallbacks(bot: Telegraf): void {
       await openIntake(intakeDb, { tgId }, {
         platform: "TG", contextKey: ctxKey, wbCode, denomination,
       });
-      await ctx.answerCbQuery("Опиши проблему 👇").catch(() => {});
+      await ctx.answerCbQuery("Опишите проблему 👇").catch(() => {});
       await ctx.reply(intakePromptText("TG"), { parse_mode: "HTML" });
       return;
     }
@@ -6433,7 +6433,7 @@ export function registerCallbacks(bot: Telegraf): void {
               caption:
                 `💳 <b>Оплата заказа на ${sqrOrder.amount} R$</b>\n\n` +
                 `Сумма к оплате: <b>${rublePrice} ₽</b>\n` +
-                `Отсканируй QR в приложении банка (по СБП) и переведи <b>точную сумму</b>.\n\n` +
+                `Отсканируйте QR в приложении банка (по СБП) и переведите <b>точную сумму</b>.\n\n` +
                 `После перевода пришлите сюда <b>скриншот или чек об оплате</b> (фотографией, не файлом) 👇`,
               parse_mode: "HTML",
               reply_markup: {
@@ -6453,7 +6453,7 @@ export function registerCallbacks(bot: Telegraf): void {
           qr,
           `💳 Оплата заказа на ${sqrOrder.amount} R$\n\n` +
           `Сумма к оплате: ${rublePrice} ₽\n` +
-          `Отсканируй QR в приложении банка (по СБП) и переведи точную сумму.\n\n` +
+          `Отсканируйте QR в приложении банка (по СБП) и переведите точную сумму.\n\n` +
           `После перевода пришлите сюда скриншот или чек об оплате (фотографией, не файлом) 👇`
         );
       }
@@ -6605,7 +6605,7 @@ export function registerCallbacks(bot: Telegraf): void {
               caption:
                 `💳 <b>Оплата заказа на ${intent.totalAmount} R$</b>\n\n` +
                 `Сумма к оплате: <b>${sqiRublePrice} ₽</b>\n` +
-                `Отсканируй QR в приложении банка (по СБП) и переведи <b>точную сумму</b>.\n\n` +
+                `Отсканируйте QR в приложении банка (по СБП) и переведите <b>точную сумму</b>.\n\n` +
                 `После перевода пришлите сюда <b>скриншот или чек об оплате</b> (фотографией, не файлом) 👇`,
               parse_mode: "HTML",
               reply_markup: { inline_keyboard: [[{ text: "📊 Проверить статус", callback_data: CB.refreshStatus }]] },
@@ -6617,7 +6617,7 @@ export function registerCallbacks(bot: Telegraf): void {
       } else if (intent.user.vkId) {
         delivered = await vkSendPhoto(
           intent.user.vkId, qr,
-          `💳 Оплата заказа на ${intent.totalAmount} R$\n\nСумма к оплате: ${sqiRublePrice} ₽\nОтсканируй QR в приложении банка (по СБП) и переведи точную сумму.\n\nПосле перевода пришлите скриншот (фотографией, не файлом) 👇`
+          `💳 Оплата заказа на ${intent.totalAmount} R$\n\nСумма к оплате: ${sqiRublePrice} ₽\nОтсканируйте QR в приложении банка (по СБП) и переведите точную сумму.\n\nПосле перевода пришлите скриншот (фотографией, не файлом) 👇`
         );
       }
       const outcome = delivered ? "✅ QR отправлен" : "⚠️ QR не дошёл, напишите клиенту";

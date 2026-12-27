@@ -81,7 +81,7 @@ bot.catch((err: any, ctx: any) => {
   const input = ctx?.message?.text ?? ctx?.callbackQuery?.data ?? null;
   if (uid) notifyBotError({ platform: "TG", userId: uid, err, input }).catch(() => {});
   try {
-    ctx?.reply?.("⚠️ Произошла ошибка. Попробуй ещё раз или напиши /start");
+    ctx?.reply?.("⚠️ Произошла ошибка. Попробуйте ещё раз или напишите /start");
   } catch {}
 });
 

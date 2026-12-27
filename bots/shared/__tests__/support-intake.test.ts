@@ -201,7 +201,7 @@ describe("нажал и молчит (О2)", () => {
 describe("слова бота", () => {
   it("на нажатие бот просит описание, а не обещает менеджера", () => {
     const prompt = intakePromptText("VK");
-    expect(prompt).toContain("Опиши");
+    expect(prompt).toContain("Опишите");
     expect(prompt).not.toContain("Готово");
   });
 

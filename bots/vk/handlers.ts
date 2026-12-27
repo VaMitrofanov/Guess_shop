@@ -480,7 +480,7 @@ async function completeVkBotPayment(ctx: MessageContext, vkUserId: number, inten
         `💳 Перевод по реквизитам\n\n` +
         `Банк: ${result.manual.bank}\nПолучатель: ${result.manual.recipient}\n` +
         `Телефон: ${result.manual.phone}\nСумма: ${amount}\n\n` +
-        `Переведи точную сумму и пришлите сюда скриншот чека фотографией. Менеджер подтвердит оплату вручную.`,
+        `Переведите точную сумму и пришлите сюда скриншот чека фотографией. Менеджер подтвердит оплату вручную.`,
       keyboard: kb.inline(),
     });
   } else if (method === "SITE") {
@@ -882,7 +882,7 @@ const VK_FAQ_ITEMS: { key: string; label: string; answer: string }[] = [
   { key: "when_buy",  label: "⏳ Когда выкупят?",           answer: "Сейчас у Roblox задержки, поэтому выкуп может занять до нескольких суток — часто получается быстрее. Заказ стоит в очереди и никуда не пропадёт.\nКак только выкупим — бот пришлёт уведомление прямо сюда. Ничего делать не нужно, просто ждите 👌" },
   { key: "when_rbx",  label: "💎 Когда придут робуксы?",    answer: robuxWaitText("vy") + "\n\nПроверить в браузере: https://www.roblox.com/transactions → Pending Robux (Ожидание робуксов).\n\n" + codesRecommendation() },
   REVIEW_BONUS_FAQ,
-  { key: "what_now",  label: "🤔 Что мне делать сейчас?",   answer: "Если заказ оформлен — просто ждите. Бот сам пришлёт уведомление, когда геймпасс будет выкуплен.\n\nЕсли ещё не создал геймпасс — откройте 📖 Инструкцию и пройди все шаги." },
+  { key: "what_now",  label: "🤔 Что мне делать сейчас?",   answer: "Если заказ оформлен — просто ждите. Бот сам пришлёт уведомление, когда геймпасс будет выкуплен.\n\nЕсли геймпасса ещё нет — откройте 📖 Инструкцию и пройдите все шаги." },
   { key: "wrong_gp",  label: "✏️ Не тот геймпасс/ник",     answer: "Напишите «сменить ник» — можно перевыбрать ник и геймпасс в любой момент до выкупа." },
   // 🧭 15.11.2026: ответ строится под заказ (`personalFaqAnswer`).
   { key: GP_HIDDEN_ITEM.key, label: GP_HIDDEN_ITEM.label, answer: personalFaqAnswer(GP_HIDDEN_ITEM.key, null, "none", "plain", "vk") ?? "" },
@@ -1369,7 +1369,7 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
     for (const item of VK_FAQ_ITEMS) {
       lines.push(`${item.label}\n${item.answer}${item.key === "when_rbx" ? whenRbxExtra : ""}\n`);
     }
-    lines.push("💬 Не нашёл ответ? Напишите прямо сюда — ответим здесь, или в Telegram: https://t.me/RobloxBank_PA");
+    lines.push("💬 Не нашли ответ? Напишите прямо сюда — ответим здесь, или в Telegram: https://t.me/RobloxBank_PA");
     await ctx.reply({
       message: lines.join("\n"),
       keyboard: Keyboard.builder()
@@ -1634,7 +1634,7 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
       // сообщение — человек писал менеджеру, а получал бота. Теперь напоминаем
       // про живого человека один раз за окно паузы и молчим.
       if (shouldHintSupportPause(vkUserId)) {
-        await ctx.reply("С вами на связи живой человек (не бот) — менеджер ответит прямо здесь 👇 Опиши, пожалуйста, свой вопрос одним сообщением.");
+        await ctx.reply("С вами на связи живой человек (не бот) — менеджер ответит прямо здесь 👇 Опишите, пожалуйста, свой вопрос одним сообщением.");
       }
     } else {
       // Человек уже описал проблему своими словами — спрашивать второй раз
@@ -2287,7 +2287,7 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
       await handleVkDirectNickResolved(ctx, vkUserId, nick);
       return;
     }
-    await ctx.reply("Пришли Pass ID геймпасса, ссылку на него или другой ник — или выберите кнопку выше ☝️");
+    await ctx.reply("Пришлите Pass ID геймпасса, ссылку на него или другой ник — или выберите кнопку выше ☝️");
     return;
   }
   // AWAITING_DIRECT_NICK / AWAITING_DIRECT_SUMMARY: use buttons
@@ -3943,7 +3943,7 @@ async function handleVkDirectGamepassLink(ctx: MessageContext, vkUserId: number,
   }
   if (!gp.creatorName) {
     await showResult({
-      message: "⚠️ Геймпасс найден, но не удалось определить его владельца.\n\nПришли, пожалуйста, свой ник Roblox — на него придут робуксы:",
+      message: "⚠️ Геймпасс найден, но не удалось определить его владельца.\n\nПришлите, пожалуйста, свой ник Roblox — на него придут робуксы:",
       keyboard: backKb(),
     });
     return;

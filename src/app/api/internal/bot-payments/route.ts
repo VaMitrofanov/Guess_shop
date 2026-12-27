@@ -248,6 +248,6 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: error.message, code: error.code }, { status });
     }
     console.error("[bot-payments] create failed", error);
-    return NextResponse.json({ error: "Не удалось подготовить оплату. Попробуй ещё раз." }, { status: 502 });
+    return NextResponse.json({ error: "Не удалось подготовить оплату. Попробуйте ещё раз." }, { status: 502 });
   }
 }

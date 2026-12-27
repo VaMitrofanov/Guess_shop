@@ -70,7 +70,7 @@ export function corridorHoldText(order: UnfinishedCorridorOrder): string {
     `📦 У вас есть оплаченный заказ <b>${order.wbCode}</b> на <b>${order.amount} R$</b> — ` +
     `он ждёт только геймпасс.\n\n` +
     `За него вы уже заплатили на Wildberries, второй раз платить не нужно. ` +
-    `Давай закончим его — это пара минут, я всё покажу.`
+    `Давайте закончим его — это пара минут, я всё покажу.`
   );
 }
 

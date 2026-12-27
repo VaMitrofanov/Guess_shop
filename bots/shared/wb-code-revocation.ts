@@ -62,7 +62,7 @@ export function revocationHoldReason(wbOrderId: string): string {
  * это сделал тот, кто дарил карту), а отмену на WB он мог не связать с кодом. */
 export const REVOKED_CODE_REFUSAL =
   "Этот код больше не действует: заказ на Wildberries был отменён и деньги вернулись покупателю. " +
-  "Если это ошибка — напиши нам, разберёмся.";
+  "Если это ошибка, поддержка разберётся.";
 
 interface RevocableCode {
   status?: string | null;

@@ -208,7 +208,7 @@ export function robuxSelfCheckText(fmt: RobuxEtaFormat, c: SelfCheckContext = {}
     : `${b(fmt, "тот аккаунт")}, на который делали заказ — частая причина «робуксов нет» в том, что смотрят другой аккаунт`;
   const link = fmt === "html" ? `<a href="${ROBLOX_TRANSACTIONS_URL}">roblox.com/transactions</a>` : ROBLOX_TRANSACTIONS_URL;
   return (
-    `🔍 ${b(fmt, "Давай проверим за минуту")}\n\n` +
+    `🔍 ${b(fmt, "Давайте проверим за минуту")}\n\n` +
     `1. Зайдите в Roblox в ${account}.\n` +
     `2. Откройте ${link} и найдите строку ${b(fmt, PENDING_ROW)}. ${BROWSER_ONLY_SENTENCE}\n\n` +
     `⚠️ Строка Pending Robux есть у всех — важно ${b(fmt, "число")} в ней. ` +
@@ -247,7 +247,7 @@ export function robuxPendingWhereText(fmt: RobuxEtaFormat, c: SelfCheckContext =
     `• Войдите в аккаунт ${c.robloxUsername ? b(fmt, c.robloxUsername) : "заказа"}.\n` +
     `• Вкладка ${b(fmt, "Summary")} → в таблице строка ${b(fmt, PENDING_ROW)}, справа число.\n\n` +
     `Скриншот с подсказкой — на странице: ${PENDING_INFO_URL}\n\n` +
-    `Нашёл? Какое там число?`
+    `Нашли? Какое там число?`
   );
 }
 
@@ -276,7 +276,7 @@ export function robuxScreenshotRequestText(fmt: RobuxEtaFormat, c: SelfCheckCont
     `• ник аккаунта${c.robloxUsername ? ` (${c.robloxUsername})` : ""} в правом верхнем углу.\n\n` +
     `По скрину менеджер сразу проверит выкуп и ответит по делу. Без скриншота обращение не передаётся — ` +
     `проверить «на слово» мы не можем.\n\n` +
-    `Передумал — напишите «отмена».`
+    `Передумали — напишите «отмена».`
   );
 }
 

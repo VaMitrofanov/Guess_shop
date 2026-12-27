@@ -100,6 +100,6 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false, code: error.code, error: error.message }, { status: error.status, headers: internalNoStore });
     }
     console.error("[bot-codes] failed", { action: input.action, error: (error as Error)?.message });
-    return NextResponse.json({ ok: false, error: "Не получилось. Попробуй ещё раз через минуту." }, { status: 500, headers: internalNoStore });
+    return NextResponse.json({ ok: false, error: "Не получилось. Попробуйте ещё раз через минуту." }, { status: 500, headers: internalNoStore });
   }
 }
