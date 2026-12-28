@@ -1,0 +1,17 @@
+{
+  "commit": "f4eedff0a5846de6fe9dba02574622dd7085839b",
+  "services": {
+    "web": {
+      "digest": "sha256:9828790b94b1063310f56f59002475a9d3daf08c64fbf787fed8fa395aef4ee5",
+      "source": "56a42940200f7578070c"
+    },
+    "tg": {
+      "digest": "sha256:9b58c8a9d5851a4c6cbcf1c529097d6644b3f2f53b5b01d8b6a2f153bb29c37c",
+      "source": "6e7d3af0e5a3f8644279"
+    },
+    "vk": {
+      "digest": "sha256:0234be49f784c5287bd61d068c4ab023cc6720347f5abf98a7f98d52a02323f5",
+      "source": "9ef01386c2a1de11043d"
+    }
+  }
+}
