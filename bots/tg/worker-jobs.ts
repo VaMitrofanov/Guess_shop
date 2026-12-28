@@ -47,6 +47,7 @@ import { cleanupStaleReminders, processAwaitingReminders, processReviewReminders
 import { runGpWatch } from "./gp-watch";
 import { parkedKeyDeps } from "./key-sweep-deps";
 import { sendNoticeStats } from "./notice-stats-report";
+import { watchSite } from "./site-watch";
 import { probeAnthropic } from "./support-ai-direct";
 import { dailySupport } from "./support-daily";
 import { sendWbMorningDigest } from "./wb-morning-digest";
@@ -190,6 +191,7 @@ const adminJobs = (): JobSpec[] => [
   { name: "wb-morning", title: "Утренняя сводка WB", everyMs: 10 * MINUTE, firstMs: 2 * MINUTE, run: () => sendWbMorningDigest() },
   { name: "notice-report", title: "Отчёт об уведомлениях", everyMs: 10 * MINUTE, firstMs: 3 * MINUTE, run: () => sendNoticeStats() },
   { name: "server-check", title: "Оплата хостинга и размер базы", everyMs: 30 * MINUTE, firstMs: MINUTE, run: () => runServerCheck() },
+  { name: "site-watch", title: "Отвечает ли сайт", everyMs: MINUTE, firstMs: 25 * SECOND, run: () => watchSite() },
   // Баланс ИИ пуст — пробуем копеечным вызовом, пополнили — скажем сами.
   ...(ANTHROPIC ? [{ name: "ai-money", title: "Баланс ИИ, пока он пуст", everyMs: 20 * MINUTE, firstMs: 90 * SECOND, run: () => probeAiMoney(probeAnthropic) }] : []),
 ];

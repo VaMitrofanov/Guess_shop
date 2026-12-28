@@ -1,6 +1,10 @@
 import { readFileSync } from "fs";
 import { join } from "path";
 import {
+  HOST_PAID_CB,
+  amsAlertPlan,
+  amsBillingView,
+  amsDue,
   daysUntilForecast,
   fetchVdsinaForecast,
   hostingAlertPlan,
@@ -111,6 +115,30 @@ describe("оплата хостинга РФ (VDSina)", () => {
 
     expect(hostingBillingView(sent, now)).toMatchObject({ provider: "vdsina", balance: 950, daysLeft: 5, forecast: "2026-12-18" });
     expect(hostingBillingView(null, now)).toBeNull();
+  });
+
+  test("счёт за Амстердам: с 21-го числа раз в сутки, пока не нажали «Оплачено»", () => {
+    const plan = (iso: string, state = {}) => amsAlertPlan(state, at(iso));
+    expect(plan("2026-12-28T09:00:00Z")).toBeNull();
+    expect(plan("2027-01-20T09:00:00Z")).toBeNull();
+    expect(plan("2027-01-21T05:00:00Z")).toBeNull(); // до 10:00 МСК не зовём
+    const first = plan("2027-01-21T07:00:00Z")!;
+    expect(formatAdminNotice(first.notice)).toMatch(/оплатить сервер в Амстердаме[\s\S]*срок 26\.01, осталось 5 дн\./);
+    expect(first.notice.marker).toBe("action");
+    expect(plan("2027-01-21T12:00:00Z", { amsAlertDay: "2027-01-21" })).toBeNull();
+    expect(plan("2027-01-25T07:00:00Z")!.notice.marker).toBe("urgent");
+    expect(formatAdminNotice(plan("2027-01-27T07:00:00Z")!.notice)).toContain("срок был 26.01");
+
+    const button = (first.opts.rows![0][0] as { callback_data: string }).callback_data;
+    const due = HOST_PAID_CB.exec(button)![1];
+    expect(due).toBe("2027-01-26");
+    expect(plan("2027-01-27T07:00:00Z", { amsPaid: due })).toBeNull();
+    expect(amsBillingView({ amsPaid: due }, at("2027-01-27T07:00:00Z"))).toEqual({ provider: "ams", forecast: "2027-02-26", daysLeft: 30 });
+  });
+
+  test("кнопку не нажали, а бот работает — счёт оплатили: переходим к следующему месяцу", () => {
+    expect(amsDue({}, at("2027-02-05T09:00:00Z"))).toBe("2027-01-26");
+    expect(amsDue({}, at("2027-02-06T09:00:00Z"))).toBe("2027-02-26");
   });
 
   test("монитор TG-бота не ходит в мёртвые API (Hetzner 401, старый вход VDSina 403)", () => {

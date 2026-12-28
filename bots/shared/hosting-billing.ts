@@ -1,5 +1,6 @@
 /* ─────────────────────────────────────────────────────────────────────────────
-   Оплата хостинга РФ (VDSina) — увед, пока не поздно (13.12.2026).
+   Оплата серверов — увед, пока не поздно (13.12.2026). Их два: в Москве (VDSina,
+   остаток спрашиваем по API) и в Амстердаме (счёт раз в месяц, сторожим дату).
 
    Владелец: «надо сделать увед». На сервере VDSina в РФ живут сайт и ВК-бот:
    кончатся деньги — сервер выключат, и всё ляжет. Публичный API VDSina сам
@@ -22,8 +23,9 @@
    ───────────────────────────────────────────────────────────────────────── */
 
 import type { NoticeOptions } from "./admin-notice";
-import type { AdminNotice } from "./notify-format";
 import { http } from "./http";
+import { goButton } from "./notice-buttons";
+import type { AdminNotice } from "./notify-format";
 
 export const VDSINA_API = "https://userapi.vdsina.ru";
 export const HOSTING_BILLING_STREAM = "hosting-billing";
@@ -120,6 +122,10 @@ export interface HostingBillingState {
   lastAlertDay?: string;
   /** День (МСК), когда уже сказали «не смог проверить», — раз в сутки. */
   lastFailDay?: string;
+  /** Срок последнего оплаченного счёта за сервер в Амстердаме, YYYY-MM-DD. */
+  amsPaid?: string;
+  /** День (МСК), когда уже напоминали об этом счёте, — раз в сутки. */
+  amsAlertDay?: string;
 }
 
 const fmtDay = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}`;
@@ -207,6 +213,57 @@ export function nextHostingState(
   if (alert?.kind === "fail") next.lastFailDay = moscowDay(now);
   return next;
 }
+
+/* ── Сервер в Амстердаме: база и бот Telegram ─────────────────────────────────
+   Счёт приходит раз в месяц, остатка узнать неоткуда — сторожим дату. 27.12.2026
+   счёт просрочили на день: сервер отключили, и магазин встал на два часа. */
+
+/** Напоминаем с этого дня до срока — раз в сутки, пока не нажмут «✅ Оплачено». */
+const AMS_REMIND_DAYS = 5;
+/** Сервер куплен 26.11.2026, счёт за декабрь оплачен 27.12 — отсчёт отсюда. */
+const AMS_PAID_FIRST = "2026-12-26";
+
+/** Тот же день следующего месяца (26-е есть в любом). */
+function nextMonth(day: string): string {
+  const date = new Date(`${day}T00:00:00Z`);
+  date.setUTCMonth(date.getUTCMonth() + 1);
+  return date.toISOString().slice(0, 10);
+}
+
+/** Срок ближайшего неоплаченного счёта. */
+export function amsDue(state: HostingBillingState | null | undefined, now: Date): string {
+  let due = nextMonth(state?.amsPaid ?? AMS_PAID_FIRST);
+  // Срок прошёл полторы недели назад, а бот работает — счёт оплатили, просто не нажали кнопку.
+  while (daysUntilForecast(due, now) < -10) due = nextMonth(due);
+  return due;
+}
+
+export const HOST_PAID_CB = /^host:paid:(\d{4}-\d{2}-\d{2})$/;
+
+/** Пора ли напомнить о счёте: раз в сутки с 10:00 МСК. */
+export function amsAlertPlan(state: HostingBillingState, now: Date): HostingAlert | null {
+  if (moscowHour(now) < 10 || state.amsAlertDay === moscowDay(now)) return null;
+  const due = amsDue(state, now);
+  const days = daysUntilForecast(due, now);
+  if (days > AMS_REMIND_DAYS) return null;
+  const when = days < 0 ? `срок был ${fmtDay(due)}` : days === 0 ? "срок сегодня" : days === 1 ? `срок завтра, ${fmtDay(due)}` : `срок ${fmtDay(due)}, осталось ${days} дн.`;
+  return {
+    kind: "pay",
+    notice: {
+      marker: days <= 1 ? "urgent" : "action",
+      zone: "СИСТЕМА",
+      title: "оплатить сервер в Амстердаме",
+      lines: [`💳 <b>${when}</b>`, "Там база и бот Telegram. 27 декабря счёт просрочили на день — сервер отключили, и магазин стоял два часа"],
+    },
+    opts: { topic: "action", rows: [[goButton({ text: "✅ Оплачено", callback_data: `host:paid:${due}` })]] },
+  };
+}
+
+/** Для экрана «Система»: к какому дню платить за Амстердам. */
+export const amsBillingView = (state: HostingBillingState | null | undefined, now: Date) => {
+  const forecast = amsDue(state, now);
+  return { provider: "ams" as const, forecast, daysLeft: daysUntilForecast(forecast, now) };
+};
 
 /** Для экрана «Система»: баланс и сколько дней осталось — из последнего ответа. */
 export function hostingBillingView(

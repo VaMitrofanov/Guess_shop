@@ -14,7 +14,7 @@ import { buyoutDigestLine, buyoutNotice } from "../buyout-notice";
 import { stockNotice } from "../code-stock-alert";
 import { xlinkConflictNotice } from "../cross-platform-notify";
 import { gamepassStuckNotice } from "../gamepass-stuck-notice";
-import { vdsinaFailNotice, vdsinaPayNotice } from "../hosting-billing";
+import { amsAlertPlan, vdsinaFailNotice, vdsinaPayNotice } from "../hosting-billing";
 import * as key from "../key-notices";
 import { keyRefusalNotice } from "../key-refusal-notice";
 import { placeHelpNotice } from "../no-place-notice";
@@ -62,7 +62,7 @@ const BUILDERS: Record<string, NoticeArgs | NoticeArgs[]> = {
   "застрял на пассе": one(gamepassStuckNotice({ via: "vk-bot", wbCode: BAD, denomination: 1000, buyerHtml: BUYER, attempts: [{ reason: "pass_price", detail: BAD, passId: BAD, at: 1 }] })),
   "застрял на плейсе": one(placeHelpNotice({ via: "tg-bot", verdict: "no_universe", wbCode: BAD, denomination: 1000, buyer: BAD, nick: BAD })),
   "кончаются карточки": one(stockNotice([{ denomination: 300, left: 2 }, { denomination: 1000, left: 0 }])),
-  "хостинг": [one(vdsinaPayNotice({ forecast: "2026-12-28", real: 100, bonus: 5 }, 2)), one(vdsinaFailNotice("auth"))],
+  "хостинг": [one(vdsinaPayNotice({ forecast: "2026-12-28", real: 100, bonus: 5 }, 2)), one(vdsinaFailNotice("auth")), one(amsAlertPlan({}, new Date("2027-01-25T09:00:00Z"))!.notice)],
   "токен WB": [30, 3, 0].map((level) => one(wbTokenNotice("WB_API_TOKEN", at, level))),
   "очередь оплат": [paymentWorkerNotice.missing(), paymentWorkerNotice.stale(12), paymentWorkerNotice.recovered(), paymentWorkerNotice.backlog(3), paymentWorkerNotice.backlogCleared()].map(one),
 };

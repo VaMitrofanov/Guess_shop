@@ -105,6 +105,8 @@ export interface JobRunnerOptions {
   now?: () => number;
   /** Проход завис. Рабочий процесс после этого перезапускается начисто. */
   onHang?: (job: JobSpec) => void;
+  /** Раз в полминуты: сколько молчит база. Без неё задачи не идут, и сказать об этом больше некому (`outage-alarm.ts`). */
+  onStore?: (silentMs: number) => void;
 }
 
 interface Active {
@@ -120,10 +122,14 @@ export class JobRunner {
   /** Обычная длительность и последняя записанная ошибка каждой задачи. */
   private readonly stats = new Map<string, { avgMs: number | null; journaled: { error: string; at: number } | null }>();
   private stopping = false;
+  /** Когда база ответила в последний раз. */
+  private storeOkAt: number;
+  private storeWatch: ReturnType<typeof setInterval> | undefined;
   private readonly now: () => number;
 
   constructor(private readonly store: JobStore, private readonly opts: JobRunnerOptions) {
     this.now = opts.now ?? Date.now;
+    this.storeOkAt = this.now();
   }
 
   add(jobs: JobSpec[]): this {
@@ -138,6 +144,8 @@ export class JobRunner {
     const names = [...this.jobs.keys()];
     void this.store.retire(this.opts.host, names).catch((error) => console.warn("[jobs] старые строки не убраны:", errorText(error)));
     for (const job of this.jobs.values()) this.schedule(job, job.firstMs);
+    const { onStore } = this.opts;
+    if (onStore) this.storeWatch = setInterval(() => onStore(this.now() - this.storeOkAt), RETRY_MS);
     console.log(`[jobs] ${this.opts.host}: задач ${names.length} — ${names.join(", ")}`);
   }
 
@@ -149,6 +157,7 @@ export class JobRunner {
     this.stopping = true;
     for (const timer of this.timers.values()) clearTimeout(timer);
     this.timers.clear();
+    clearInterval(this.storeWatch);
     const waiting = [...this.active.values()];
     for (const run of waiting) run.abort.abort();
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -187,6 +196,7 @@ export class JobRunner {
     const leaseId = randomUUID();
     const now = this.now();
     const claim = await this.store.claim(job.name, { id: leaseId, host: this.opts.host, now: new Date(now), until: new Date(now + LEASE_MS) });
+    this.storeOkAt = this.now();
     if (!claim.taken) {
       if ("missing" in claim) {
         await this.register(job);

@@ -8,7 +8,7 @@ import { spanShort } from "../../../../../bots/shared/span";
 
 interface ServiceCheck { name: string; icon: string; ok: boolean; ms: number }
 
-/** Хостинг РФ (VDSina): прогноз отключения кладёт TG-бот (`hosting-billing`). */
+/** Сервер в Москве (VDSina) и в Амстердаме: до какого дня оплачен (`bots/shared/hosting-billing.ts`). */
 interface ServerProvider {
   provider: string;
   balance?: number; currency?: string;
@@ -118,15 +118,21 @@ function ExternalCard({ rows }: { rows: SystemLists["external"] }) {
   );
 }
 
-function VdsinaCard({ provider }: { provider: ServerProvider }) {
+const SERVER: Record<string, { flag: string; name: string; until: string }> = {
+  vdsina: { flag: "🇷🇺", name: "Москва · VDSina", until: "хватит до" },
+  ams: { flag: "🇳🇱", name: "Амстердам", until: "счёт до" },
+};
+
+function ServerCard({ provider }: { provider: ServerProvider }) {
+  const { flag, name, until: untilText } = SERVER[provider.provider] ?? { flag: "🖥", name: provider.provider, until: "до" };
   const warn = (provider.daysLeft ?? 99) <= 5;
   const until = provider.forecast ? `${provider.forecast.slice(8, 10)}.${provider.forecast.slice(5, 7)}` : null;
   return (
     <div style={{ background: C.card, borderRadius: 14, padding: "14px 16px" }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <span style={{ fontSize: 15 }}>🇷🇺</span>
-          <span style={{ fontSize: 15, fontWeight: 600, color: "#e5e5ea" }}>VDSina</span>
+          <span style={{ fontSize: 15 }}>{flag}</span>
+          <span style={{ fontSize: 15, fontWeight: 600, color: "#e5e5ea" }}>{name}</span>
         </div>
         <div style={{ textAlign: "right" }}>
           {provider.balance != null && (
@@ -136,7 +142,7 @@ function VdsinaCard({ provider }: { provider: ServerProvider }) {
           )}
           {until != null && provider.daysLeft != null && (
             <div style={{ fontSize: 14, color: warn ? C.orange : C.textSecondary }}>
-              хватит до {until} · {provider.daysLeft} дн.{warn ? " ⚠️" : ""}
+              {untilText} {until} · {provider.daysLeft} дн.{warn ? " ⚠️" : ""}
             </div>
           )}
           {provider.error && (
@@ -271,7 +277,7 @@ export default function SystemScreen({ token }: { token: string }) {
         <section>
           <SectionHeader title="Серверы" />
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            {data.providers.map(p => <VdsinaCard key={p.provider} provider={p} />)}
+            {data.providers.map(p => <ServerCard key={p.provider} provider={p} />)}
           </div>
         </section>
       )}

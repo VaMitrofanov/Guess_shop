@@ -28,6 +28,7 @@ import "dotenv/config";
 import { VK } from "vk-io";
 import { handleMessage, handleOutboxMessage, handleVkGroupJoin, initVkHandlers } from "./handlers";
 import { vkJobs } from "./jobs";
+import { vkOutageAlarm } from "./outage-vk";
 import { ensureLongPoll } from "./long-poll-settings";
 import { InFlight, PollingLease, lastEventOf, listen, stopListening } from "./polling-lease";
 import { flushVkAi } from "./vk-ai";
@@ -133,7 +134,8 @@ ensureLongPoll(vk.api.groups, groupId)
 
 // Слушает ВК одна копия бота: новая ждёт, пока старая закончит (`polling-lease.ts`).
 const lease = new PollingLease(db as never);
-const jobs = new JobRunner(prismaJobStore(db), { host: "vk" });
+const outage = vkOutageAlarm(vk, groupId!);
+const jobs = new JobRunner(prismaJobStore(db), { host: "vk", onStore: (silentMs) => void outage.tick(silentMs) });
 const leaving = new AbortController();
 let listening = false;
 

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { extractTwaUser } from "@/lib/twa-auth";
 import { prisma } from "@/lib/prisma";
 import { loadSystemLists } from "@/lib/system-lists";
-import { hostingBillingView, HOSTING_BILLING_STREAM, type HostingBillingState } from "../../../../../bots/shared/hosting-billing";
+import { amsBillingView, hostingBillingView, HOSTING_BILLING_STREAM, type HostingBillingState } from "../../../../../bots/shared/hosting-billing";
 import { http } from "../../../../../bots/shared/http";
 
 interface ServiceCheck {
@@ -32,13 +32,14 @@ async function checkService(name: string, url: string, icon: string): Promise<Se
 }
 
 /**
- * Хостинг РФ (13.12.2026): прогноз отключения VDSina кладёт TG-бот
- * (`bots/tg/admin/hub-system.ts`, токен только у него) в поток `hosting-billing`.
- * Hetzner убран: токен отозван, серверов там нет.
+ * Оплата серверов: прогноз отключения VDSina и последний оплаченный счёт за
+ * Амстердам кладёт TG-бот (`bots/tg/admin/hub-system.ts`) в поток `hosting-billing`.
  */
 async function fetchHosting() {
   const row = await prisma.wbSyncCursor.findUnique({ where: { stream: HOSTING_BILLING_STREAM }, select: { metadata: true } }).catch(() => null);
-  return hostingBillingView(row?.metadata as HostingBillingState | null, new Date());
+  const state = row?.metadata as HostingBillingState | null;
+  const now = new Date();
+  return [hostingBillingView(state, now), amsBillingView(state, now)].filter((provider) => provider !== null);
 }
 
 /** Своя база (с 26.11.2026 — Postgres на AMS, не Neon): размер и счётчики. */
@@ -90,7 +91,7 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     services: serviceResults,
-    providers: hosting ? [hosting] : [],
+    providers: hosting,
     db: dbStats,
     lastOrderMinAgo: lastOrderAgo,
     ...lists,

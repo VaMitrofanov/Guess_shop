@@ -28,6 +28,7 @@ import { ignoreNeedsSecondLook } from "../shared/pa-ai-support";
 import { Bursts } from "../shared/support-ai";
 import { managerWroteAt, noteManagerWrote } from "./manager-on-line";
 import { closeHandoff } from "../shared/handoff";
+import { registerHostingActions } from "./admin/hub-system";
 import { registerHandoffActions } from "./handoff-tg";
 import { handleWithAi, handledDuringHandoff, operatorReplied, paAiMode, registerPaAiAdmin, rememberOperatorTurn, rememberTurn, takeAccountEcho, type PaIncoming } from "./pa-ai";
 import { acceptKeyFromSupport } from "./pa-key";
@@ -125,6 +126,7 @@ export function registerPaBusiness(bot: Telegraf): void {
   // Команды беседы админов и кнопки карточек ИИ-поддержки — раньше общих обработчиков.
   registerPaAiAdmin(bot);
   registerHandoffActions(bot);
+  registerHostingActions(bot);
   registerAiTeacher(bot);
   registerNickProposals(bot);
   registerAiJudge(bot);
