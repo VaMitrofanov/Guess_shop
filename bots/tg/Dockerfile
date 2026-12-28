@@ -100,36 +100,31 @@ RUN groupadd --system --gid 1001 nodejs \
     && useradd --system --create-home --home-dir /home/botuser \
        --shell /usr/sbin/nologin --uid 1001 --gid nodejs botuser
 
-# Bring over installed deps + generated client. Per-COPY --chown removed in
-# favour of a single explicit `chown -R` after all COPYs (deterministic
-# across multi-stage caching).
-COPY --from=deps /app/node_modules ./node_modules
-COPY --from=deps /app/prisma       ./prisma
-COPY --from=deps /app/package.json ./package.json
+# Владелец файлов — пользователь бота: папки сразу, остальное флагом `--chown` у каждой копии.
+# Раньше владельца меняли одной командой после всех копий, и библиотеки записывались в образ
+# второй раз (1,04 ГБ): сервер скачивал бы их заново при каждой правке кода (28.12.2026).
+RUN mkdir -p /app/bots/tg /app/bots/shared && chown -R botuser:nodejs /app /home/botuser
 
-# ⚠️ Sources are copied file-by-file: a new .ts file in bots/tg/ MUST be added
-# here, or the container crash-loops at startup with MODULE_NOT_FOUND while the
-# image still builds green (tsx resolves imports only at runtime).
-COPY bots/shared              ./bots/shared
+# Bring over installed deps + generated client.
+COPY --from=deps --chown=botuser:nodejs /app/node_modules ./node_modules
+COPY --from=deps --chown=botuser:nodejs /app/prisma       ./prisma
+COPY --from=deps --chown=botuser:nodejs /app/package.json ./package.json
+
+COPY --chown=botuser:nodejs bots/shared         ./bots/shared
 # Весь верхний уровень `bots/tg`, а не файлы поимённо.
 #
 # 15.09.2026 у VK-бота этот список разошёлся с репозиторием: новый
 # `support-pause.ts` в образ не попал, контейнер падал на старте
 # `Cannot find module`, Coolify откатывался на прошлый образ — и «деплой
 # прошёл» две недели означало «бот остался на старом коде». Сборка при этом
-# зелёная: ломается запуск, а не build. Здесь список пока полон, но следующий
-# новый файл повторил бы историю.
+# зелёная: ломается запуск, а не build. С 28.12.2026 это ловит проба образа
+# на GitHub (`scripts/release/images.mjs`): бот обязан загрузить весь свой код.
 #
 # `*.ts` берёт только верхний уровень: `__tests__` и `*.test.ts` отрезаны в
 # `.dockerignore`, манифесты под маску не попадают, `admin/` идёт отдельно.
-COPY bots/tg/*.ts             ./bots/tg/
-COPY bots/tg/admin            ./bots/tg/admin
-COPY bots/tsconfig.json       ./bots/tsconfig.json
-
-# Explicit ownership transfer for the entire app tree AFTER all COPYs.
-# /home/botuser is also handed over so HOME-rooted writes (npm cache, prisma
-# engine extraction, dotfiles created by node libs) succeed at runtime.
-RUN chown -R botuser:nodejs /app /home/botuser
+COPY --chown=botuser:nodejs bots/tg/*.ts        ./bots/tg/
+COPY --chown=botuser:nodejs bots/tg/admin       ./bots/tg/admin
+COPY --chown=botuser:nodejs bots/tsconfig.json  ./bots/tsconfig.json
 
 USER botuser
 

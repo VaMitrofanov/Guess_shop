@@ -71,7 +71,7 @@ RUN npx prisma generate --schema ./prisma/schema.prisma
 
 
 # ────────────────────────────────────────────────────────────────────────────
-# Stage 2 — runner: minimal runtime image. Final size ≈ 220 MB.
+# Stage 2 — runner: minimal runtime image.
 # Carries node_modules (with generated Prisma engines), the schema, the
 # shared helpers, the VK bot source, and tsx for on-the-fly TS execution.
 # ────────────────────────────────────────────────────────────────────────────
@@ -115,36 +115,31 @@ RUN groupadd --system --gid 1001 nodejs \
     && useradd --system --create-home --home-dir /home/botuser \
        --shell /usr/sbin/nologin --uid 1001 --gid nodejs botuser
 
-# Bring over installed deps + generated client. We intentionally drop the
-# per-COPY --chown flags here: a single explicit `chown -R` after all COPYs
-# is deterministic across multi-stage caching and harder to accidentally skip.
-COPY --from=deps /app/node_modules ./node_modules
-COPY --from=deps /app/prisma       ./prisma
-COPY --from=deps /app/package.json ./package.json
+# Владелец файлов — пользователь бота: папки сразу, остальное флагом `--chown` у каждой копии.
+# Раньше владельца меняли одной командой после всех копий, и библиотеки записывались в образ
+# второй раз (1,04 ГБ): сервер скачивал бы их заново при каждой правке кода (28.12.2026).
+RUN mkdir -p /app/bots/vk /app/bots/shared && chown -R botuser:nodejs /app /home/botuser
+
+# Bring over installed deps + generated client.
+COPY --from=deps --chown=botuser:nodejs /app/node_modules ./node_modules
+COPY --from=deps --chown=botuser:nodejs /app/prisma       ./prisma
+COPY --from=deps --chown=botuser:nodejs /app/package.json ./package.json
 
 # Bot source, preserving the on-disk repo layout. Order: shared first
 # (most stable), bot-specific last (changes most often).
-COPY bots/shared            ./bots/shared
+COPY --chown=botuser:nodejs bots/shared         ./bots/shared
 # Весь верхний уровень `bots/vk`, а не три файла поимённо.
 #
 # 15.09.2026: `support-pause.ts` появился 13.09 и в образ не попал — контейнер
 # падал на старте `Cannot find module './support-pause'`, Coolify откатывался на
 # прошлый образ, и «деплой прошёл» означал «VK-бот остался на старом коде».
-# Молча, потому что сборка-то зелёная: ломается запуск, а не build.
+# Молча, потому что сборка-то зелёная: ломается запуск, а не build. С 28.12.2026
+# это ловит проба образа на GitHub (`scripts/release/images.mjs`).
 #
 # `*.ts` берёт только верхний уровень: `__tests__` и `*.test.ts` и так отрезаны
 # в `.dockerignore`, `package.json`/`Dockerfile` под маску не попадают.
-COPY bots/vk/*.ts           ./bots/vk/
-COPY bots/tsconfig.json     ./bots/tsconfig.json
-
-# Explicit ownership transfer for the entire app tree AFTER all COPYs.
-# Required because:
-#   • Default COPY ownership is root:root and `USER botuser` cannot write
-#     into root-owned directories (Prisma engines extract on first DB call,
-#     tsx caches transpiled files, etc.).
-#   • /home/botuser also handed over so HOME-rooted writes (npm cache,
-#     dotfiles created by node libs) don't fail.
-RUN chown -R botuser:nodejs /app /home/botuser
+COPY --chown=botuser:nodejs bots/vk/*.ts        ./bots/vk/
+COPY --chown=botuser:nodejs bots/tsconfig.json  ./bots/tsconfig.json
 
 USER botuser
 

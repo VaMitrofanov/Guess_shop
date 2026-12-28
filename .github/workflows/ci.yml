@@ -1,7 +1,9 @@
 name: CI
 
 on:
+  # Только запросы на слияние в main: старый открытый PR из main запускал каждую проверку дважды.
   pull_request:
+    branches: [main]
   push:
     branches: [main]
 
@@ -13,7 +15,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Свой код: типы, линтер, тесты, сборка. Красное здесь — регрессия, чинить до выкатки.
+  # Свой код: типы, линтер, тесты, сборка. Красное здесь — регрессия: выкатки не будет, пока не починим.
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -52,3 +54,42 @@ jobs:
             npm audit --omit=dev --prefix "$dir" || { echo "::warning::npm audit: $dir"; failed=1; }
           done
           exit $failed
+
+  # Образ каждого сервиса: собрать, запустить на пробу, положить в реестр. Идёт рядом с проверками,
+  # чтобы не ждать их. Секретов здесь нет: сборке они не нужны, их даёт сервер при запуске.
+  images:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [web, tg, vk]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Вход в реестр образов
+        run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: docker buildx create --use --driver docker-container
+      - run: node scripts/release/images.mjs build ${{ matrix.service }}
+
+  # Отсюда начинается сервер: он следит за веткой release. Без зелёных проверок сюда не дойти.
+  release:
+    if: github.event_name == 'push'
+    needs: [verify, images]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Вход в реестр образов
+        run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: node scripts/release/images.mjs publish

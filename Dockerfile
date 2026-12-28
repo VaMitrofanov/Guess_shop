@@ -106,6 +106,13 @@ COPY . .
 # tree we're bundling. Cheap — single-digit seconds.
 RUN npx prisma generate
 
+# Три значения попадают в код страниц и видны в браузере каждому. На GitHub их даёт
+# scripts/release/plan.mjs, при запасной сборке на сервере — Coolify. Больше сборке ничего
+# не нужно: с секретами и без них получаются одинаковые файлы (проверено 28.12.2026).
+ARG NEXT_PUBLIC_APP_URL
+ARG NEXT_PUBLIC_VK_APP_ID
+ARG NEXT_PUBLIC_VK_AUTH_ENABLED
+
 RUN npm run build
 
 
