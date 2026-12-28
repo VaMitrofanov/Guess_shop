@@ -63,11 +63,12 @@ function fingerprint(service, dockerfile, tree) {
 /** `HEALTHCHECK` из Dockerfile: Coolify ищет его в тексте файла, в готовый образ он не заглядывает. */
 const healthcheckOf = (dockerfile) => dockerfile.match(/^HEALTHCHECK\s(?:.*\\\n)*.*$/m)?.[0] ?? null;
 
-/** Всё, что собирает сервер: скачать готовый образ по точному номеру. */
+/** Всё, что собирает сервер: скачать готовый образ по точному номеру. Сайт ещё называет свою версию: её ждёт `scripts/deploy-web.sh`. */
 const releaseDockerfile = ({ service, digest, source, healthcheck }) => [
   `# ${SERVICES[service].title}: образ собран и проверен на GitHub, отпечаток ${source}.`,
   "# Файл пишет scripts/release/images.mjs. Руками не править: следующая выкатка перезапишет.",
   `FROM ${REGISTRY}/${service}@${digest}`,
+  ...(service === "web" ? [`ENV RELEASE_SOURCE=${source}`] : []),
   ...(healthcheck ? [healthcheck] : []),
   "",
 ].join("\n");

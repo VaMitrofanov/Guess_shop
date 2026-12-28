@@ -33,7 +33,7 @@
 
 ## Эксплуатация
 
-- [ops/deploy.md](ops/deploy.md) — выкатка одной волной, Coolify, webhook.
+- [ops/deploy.md](ops/deploy.md) — выкатка: образы с GitHub, порядок, откат, запасной путь.
 - [ops/security.md](ops/security.md) — риски и защита; новый риск — сюда.
 - [ops/database.md](ops/database.md) — база, бэкапы, схема, миграции, триггеры.
 

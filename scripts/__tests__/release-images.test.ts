@@ -81,6 +81,12 @@ describe("ветка выкатки", () => {
     expect(files["vk/Dockerfile"]).not.toMatch(/RUN|COPY|ARG/);
   });
 
+  it("сайт называет свою версию: её ждёт scripts/deploy-web.sh", () => {
+    expect(files["web/Dockerfile"]).toMatch(/^ENV RELEASE_SOURCE=aaa$/m);
+    expect(read("src/app/api/health/route.ts")).toContain('"x-release": process.env.RELEASE_SOURCE');
+    expect(read("scripts/deploy-web.sh")).toContain('"x-release:"');
+  });
+
   it("проверка здоровья сайта едет вместе с образом: Coolify ищет её в тексте файла", () => {
     expect(files["web/Dockerfile"]).toContain("/api/health");
     expect(files["web/Dockerfile"]).toMatch(/^HEALTHCHECK [\s\S]*\n {4}CMD wget/m);

@@ -143,7 +143,9 @@
   тесте `admin-notice-style`. Имя и текст клиента — только через `escapeHtml` (тест `notice-html`).
 - С клиентом все на «вы»: боты и сайт (сторож `formal-address.test.ts`). «Ты» — только там, где пишет друг: открытка
   и приглашение.
-- `NEXT_PUBLIC_*` вшиваются при сборке; env — в Coolify до пуша (`docs/ops/deploy.md`).
+- `NEXT_PUBLIC_*` вшиваются при сборке, их значения — в `scripts/release/plan.js`; остальные env — в Coolify до пуша
+  (`docs/ops/deploy.md`).
+- Новый файл или папка для бота — проверить `COPY` в его Dockerfile; что входит в образ, считает `scripts/release/plan.js`.
 - `prisma/migrations/*` применённых миграций не править — сломается сверка миграций.
 
 ## Проверки
