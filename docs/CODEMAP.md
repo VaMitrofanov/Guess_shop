@@ -77,7 +77,7 @@
 | Фоновые задачи | исполнитель `bots/shared/jobs.ts`, списки `bots/tg/worker-jobs.ts`, `bots/tg/bot-jobs.ts`, `bots/vk/jobs.ts`; процесс задач `bots/tg/worker.ts`, остановка `bots/shared/shutdown.ts` ([блок](blocks/platform.md)) |
 | Платежи и таблицы | Т-Банк, ККТ, Google Sheets |
 | Anthropic | ИИ поддержки, судья, учитель ([блок](blocks/support-ai.md)) |
-| Хостинг РФ (VDSina) | прогноз отключения и увед «пора пополнить» — `bots/shared/hosting-billing.ts`, монитор `bots/tg/admin/hub-system.ts` (токен только у TG-бота), экран «Система» в TWA читает поток `hosting-billing` |
+| Серверы: Москва (VDSina) и Амстердам | когда платить — `bots/shared/hosting-billing.ts`, монитор `bots/tg/admin/hub-system.ts` (токен только у TG-бота), экран «Система» в TWA читает поток `hosting-billing`; площадка молчит — `bots/shared/outage-alarm.ts` ([блок](blocks/platform.md)) |
 
 **Надстройки** (читают ядро, правил не задают): ИИ поддержки, аналитика сайта, B2B-партнёры,
 апдейты и посты (`bots/shared/release-notes.ts`), розыгрыши и лояльность, сводки.
@@ -100,6 +100,8 @@
 | **E** | Ник и аккаунт клиента | `WbOrder.robloxUsername`, `probableNick`, `WbCode.robloxNick`, `UserRobloxAccount`, `RobloxApiKey.robloxUsername`, события `AUDIT_NICK_ENTERED`; одно чтение всего этого — `bots/shared/buyer-snapshot.ts` («У клиента сейчас», `/api/twa/order-snapshot`, `BuyerSnapshotPanel`; строка «у клиента» в лентах — `loadSnapshotFocusMany`, три запроса на страницу) | все чтения ника: карточки, уведы (строка 🧾), ИИ, выкуп, ЛК | ✓ чтение одно с 13.12; хранение — в пяти местах, как было |
 | **F** | Платформа: фоновые задачи, остановка, запросы наружу | `bots/shared/{jobs,shutdown,http,service-stats}.ts`, списки задач в `bots/tg` и `bots/vk` ([блок](blocks/platform.md)) | оба бота: шаги клиентов, ответы ИИ в работе; экран «Система» — TWA и `/admin`, подписи `src/lib/system-view.ts` | ✓ |
 | — | Возраст заказа | `bots/shared/order-age.ts` (сайт — реэкспорт) | — | ✓ (сведено 12.12) |
+| — | Сколько прошло и сколько ждать | `bots/shared/span.ts`: `spanRu` — «2 ч 14 мин», `spanShort` — «47 ч» | внутри колец — своя короткая запись (`order-presentation.ts`) | ✓ (сведено 28.12) |
+| **B** | Деньги очереди выкупа | `src/lib/queue-money.ts`: «спишется N R$ · клиентам M R$» и та же сумма в SQL | главная, «Заказы», «Выкуп», «Приоритет», RBXRUBY — в TWA и `/admin` | ✓ (сведено 28.12) |
 | — | Ссылки на инструкцию | `wb-gate-link.ts`, `guideUrlFor`, `bot-links` ×2 | вторая копия | один файл |
 
 ## Копии, о которых надо знать

@@ -62,7 +62,8 @@
         "bots/shared/notify-format",
         "bots/shared/order-thread",
         "bots/shared/wb-dbs-thread",
-        "src/components/wait-ring"
+        "src/components/wait-ring",
+        "src/lib/queue-money"
       ]
     },
     "C": {
@@ -128,6 +129,10 @@
         "bots/shared/service-stats",
         "bots/shared/telegram-api",
         "bots/shared/vk-api",
+        "bots/shared/outage-",
+        "bots/shared/hosting-billing",
+        "bots/tg/site-watch",
+        "bots/vk/outage-vk",
         "bots/tg/worker",
         "bots/tg/bot-jobs",
         "bots/tg/bot.ts",
