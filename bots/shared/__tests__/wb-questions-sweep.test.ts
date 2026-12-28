@@ -9,19 +9,21 @@ const q = (id: string, text: string, userName = "Анна"): WbQuestion => ({ id
 
 function fakeDb(opts: { known?: string[]; orders?: unknown[] } = {}) {
   const recorded: unknown[] = [];
+  const updates: Array<{ where: Record<string, unknown>; data: Record<string, unknown> }> = [];
   const db = {
     riskEvent: {
       findMany: async () => (opts.known ?? []).map((dedupeKey) => ({ dedupeKey })),
       createMany: async ({ data }: { data: unknown[] }) => { recorded.push(...data); return { count: data.length }; },
+      updateMany: async (u: { where: Record<string, unknown>; data: Record<string, unknown> }) => { updates.push(u); return { count: 2 }; },
     },
     wbMarketplaceOrder: { findMany: async () => opts.orders ?? [] },
     wbOrder: { findMany: async () => [] },
   };
-  return { db, recorded };
+  return { db, recorded, updates };
 }
 
 function run(questions: WbQuestion[], dbOpts: Parameters<typeof fakeDb>[0] = {}, failReply = false) {
-  const { db, recorded } = fakeDb(dbOpts);
+  const { db, recorded, updates } = fakeDb(dbOpts);
   const replies: Array<{ id: string; mode: string; text: string }> = [];
   const notices: Array<{ kind: string }> = [];
   return runWbQuestionsSweep(db, {
@@ -32,7 +34,7 @@ function run(questions: WbQuestion[], dbOpts: Parameters<typeof fakeDb>[0] = {},
     },
     notify: (n) => { notices.push(n); },
     pauseMs: 0,
-  }).then((res) => ({ res, replies, notices, recorded }));
+  }).then((res) => ({ res, replies, notices, recorded, updates }));
 }
 
 describe("wb-questions-sweep", () => {
@@ -80,6 +82,29 @@ describe("wb-questions-sweep", () => {
     expect(res.failed).toBe(1);
     expect(notices[0]).toMatchObject({ kind: "complaint", answered: false });
     expect(recorded[0]).toMatchObject({ action: "none" });
+  });
+
+  it("вопрос пропал из неотвеченных — запись в «Рисках» закрыта; вернулся — снова открыта", async () => {
+    const { res, updates } = await run([q("4", "Когда вергвься жерьги?")], { known: ["question:4"] });
+    expect(res.closed).toBe(2);
+    expect(updates[0]).toMatchObject({
+      where: { kind: "BUYER_QUESTION", resolvedAt: null, dedupeKey: { notIn: ["question:4"] } },
+      data: { resolvedBy: "авто: вопрос закрыт на WB" },
+    });
+    // Жалоба с ответом шаблоном остаётся на виду сутки.
+    expect(updates[0].where.OR).toEqual([{ action: "none" }, { occurredAt: { lt: expect.any(Date) } }]);
+    expect(updates[1]).toMatchObject({ where: { dedupeKey: { in: ["question:4"] } }, data: { resolvedAt: null } });
+  });
+
+  it("WB отдал полную страницу — остальных не видно, ничего не закрываем", async () => {
+    const { res, updates } = await run(Array.from({ length: 100 }, (_, i) => q(`p${i}`, "через сколько придут робуксы?")));
+    expect(res.closed).toBe(0);
+    expect(updates).toHaveLength(0);
+  });
+
+  it("ответ на жалобу ушёл со второго раза — дальше она «отвечена»", async () => {
+    const { updates } = await run([q("5", "робуксы не пришли")], { known: ["question:5"] });
+    expect(updates[updates.length - 1]).toEqual({ where: { dedupeKey: "question:5" }, data: { action: "answered" } });
   });
 
   it("код получения достаётся из текста в любом виде", () => {

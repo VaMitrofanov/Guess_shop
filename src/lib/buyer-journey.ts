@@ -18,6 +18,7 @@
 import { BUYER_STEP_OPTIONS, BUYER_STEP_EVENT, DEAD_END_REASONS, type BuyerStepKind } from "../../bots/shared/buyer-step";
 import { priceVerified } from "./order-presentation";
 import { PLACE_HELP_EVENT } from "../../bots/shared/no-place";
+import { spanShort } from "../../bots/shared/span";
 import { AWAITING_CRON_EVERY_H, nextBuyerReminder } from "../../bots/shared/buyer-reminders";
 import { BUYOUT_QUEUE_STATUSES } from "../../bots/shared/order-status";
 import { expectedGamepassPrice } from "../../bots/shared/gamepass-plan";
@@ -233,13 +234,7 @@ function journeyItem(event: JourneyEventRow): JourneyItem | null {
   }
 }
 
-function fmtWait(fromMs: number, nowMs: number): string {
-  const min = Math.max(0, Math.round((nowMs - fromMs) / 60_000));
-  if (min < 60) return `${Math.max(1, min)} мин`;
-  const h = Math.floor(min / 60);
-  if (h < 24) return `${h} ч`;
-  return `${Math.floor(h / 24)} д`;
-}
+const fmtWait = (fromMs: number, nowMs: number): string => spanShort(Math.max(60_000, nowMs - fromMs));
 
 
 export function buyerJourney(

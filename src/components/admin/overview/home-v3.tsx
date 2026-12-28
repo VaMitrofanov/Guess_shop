@@ -25,6 +25,7 @@ import type { FirstFilter } from "@/lib/first-in-line-view";
 import { cn } from "@/lib/utils";
 import styles from "./home-v3.module.css";
 import { SpecRing, SplitChip } from "@/components/wait-ring";
+import { queueMoney } from "@/lib/queue-money";
 
 /* ─────────────────────────────────────────────────────────────────────────────
    Обзор смены: поиск → сводка очереди → автовыкуп с
@@ -298,7 +299,7 @@ function RbxHero({ rbx, onSaved, onToast }: { rbx: RbxrubyOverviewView | null; o
           </span>
           <span className={styles.heroBig}><b style={{ color: c.accent }}>{ready ? ready.count : "—"}</b><span>из {rbx.audit?.total ?? "—"} можно выкупить</span></span>
           <span className={styles.heroSub}>
-            {ready ? `${num(ready.robux)} R$ клиентам · пассов на ${num(ready.pass)} R$` : "проверка очереди ещё не прошла"}
+            {ready ? queueMoney(ready.pass, ready.robux) : "проверка очереди ещё не прошла"}
             {" · "}{live ? "вкл" : rbx.mode === "dry" ? "тест" : "пауза"}
           </span>
         </Link>

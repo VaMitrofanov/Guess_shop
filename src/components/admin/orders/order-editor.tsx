@@ -358,7 +358,7 @@ export default function OrderEditor({
 
           {!amountLocked && (
             <label style={{ display: "grid", gap: 5 }}>
-              <span className={styles.kvKey}>Номинал, R$ чистыми клиенту</span>
+              <span className={styles.kvKey}>Номинал — сколько R$ получит клиент</span>
               <input value={amount} onChange={event => setAmount(event.target.value.replace(/\D/g, ""))} inputMode="numeric" />
             </label>
           )}

@@ -52,6 +52,7 @@ import { OrderTimes, WaitRelay, WaitRing } from "@/components/wait-ring";
 import { HOLD_KINDS, HOLD_KIND_META, type HoldKind } from "@/lib/hold-kinds-meta";
 import { READY_STATUSES } from "@/lib/order-presentation";
 import { gpLiveKey } from "@/lib/gp-live-key";
+import { clientsText, spendText } from "@/lib/queue-money";
 
 const PAGE_SIZE = 50;
 /** Закрытый заказ: у него нет места в очереди — ни ⚡, ни кнопки поднять. */
@@ -644,7 +645,7 @@ export default function OrdersWorkspace({
     const flagged = completableSelected.filter(o => flagsConfirmText(o));
     const confirmed = await askFor({
       title: `Отметить выкупленными: ${completableSelected.length}`,
-      message: `На ${num(gross)} R$ грязными. Каждому клиенту уйдёт сообщение о зачислении — отменить это нельзя.`
+      message: `Пассы на ${num(gross)} R$. Каждому клиенту уйдёт сообщение о зачислении — отменить это нельзя.`
         + (flagged.length ? `\n\n🏷 С пометками: ${flagged.map(o => o.wbCode).join(", ")} — пометки погасятся как «договорились».` : ""),
       confirmLabel: `Отметить ${completableSelected.length}`,
       input: false,
@@ -714,7 +715,7 @@ export default function OrdersWorkspace({
       if (items.length === 0) { showToast({ text: "В этом срезе нечего выгружать", error: true }); return; }
       const text = items.map(item => `${item.gamepassId} · ${item.expectedPrice} R$ · ${item.wbCode}${item.robloxUsername ? ` · ${item.robloxUsername}` : ""}`).join("\n");
       copyText(text);
-      showToast({ text: `↓ ${items.length} ID в буфере · ${num(data.totalGrossRobux ?? 0)} R$ грязными${data.rbxHidden ? ` · без ${data.rbxHidden}, их выкупит RBXRUBY` : ""}` });
+      showToast({ text: `↓ ${items.length} ID в буфере · ${spendText(data.totalGrossRobux ?? 0)}${data.rbxHidden ? ` · без ${data.rbxHidden}, их выкупит RBXRUBY` : ""}` });
     } catch (error) {
       showToast({ text: (error as Error).message, error: true });
     }
@@ -1169,7 +1170,7 @@ export default function OrdersWorkspace({
       {selected.size > 0 && (
         <div className={styles.bulk} role="region" aria-label="Действия над выделенными заказами">
           <span className={styles.bulkCount}>Выбрано {selected.size}</span>
-          <span className={styles.bulkSum}>{num(selectedGross)} R$ грязными · готовы к выкупу {completableSelected.length}</span>
+          <span className={styles.bulkSum}>{spendText(selectedGross)} · готовы к выкупу {completableSelected.length}</span>
           <span className={styles.spacer} />
           <button type="button" className={styles.mini} onClick={copySelectedIds}>⧉ ID пассов</button>
           <button type="button" className={styles.mini} onClick={() => void bulkHold()}>❄ Заморозить</button>
@@ -1386,8 +1387,8 @@ function SliceStrip({
             {loadedAt ? `обновлено ${new Date(loadedAt).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })} ⟳` : "⟳"}
           </button>
         </div>
-        <div className={styles.cellBig}>{num(slice.gross)}<small>R$ грязными</small></div>
-        <div className={styles.cellSub}><b>{num(slice.clean)} R$</b> чистыми клиенту · {num(slice.orders)} заказов</div>
+        <div className={styles.cellBig}>{num(slice.gross)}<small>R$ спишется</small></div>
+        <div className={styles.cellSub}>{clientsText(slice.clean)} · {num(slice.orders)} заказов</div>
       </div>
 
       <div className={styles.cell}>

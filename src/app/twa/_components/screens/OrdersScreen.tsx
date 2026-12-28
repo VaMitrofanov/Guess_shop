@@ -85,6 +85,7 @@ import { vkCommunityDialogUrl } from "../../../../../bots/shared/vk-links";
 import { useOrderPrice } from "@/lib/use-order-price";
 import { READY_STATUSES } from "@/lib/order-presentation";
 import { gpLiveKey } from "@/lib/gp-live-key";
+import { clientsText, queueMoney, spendText } from "@/lib/queue-money";
 
 // «Ждут ссылку»: сервер отдаёт первые N — самые свежие, дальше хвост от самых
 // старых (см. fetchAwaitingLinkHybrid в api/twa/orders). Здесь — для разделителя.
@@ -427,7 +428,7 @@ interface GamepassExportItem {
   status: string; orderSource: string; robloxUsername: string | null; waitingHours: number;
 }
 interface GamepassExportData {
-  tab: string; total: number; totalRobux: number;
+  tab: string; total: number; totalRobux: number; totalGrossRobux: number;
   skippedUnpaid: number; skippedNoGamepass: number; truncated: boolean;
   items: GamepassExportItem[];
   /** ✋ Не вошли: их выкупит RBXRUBY сам (30.11.2026). */
@@ -480,7 +481,7 @@ function GamepassExportSheet({ token, tab, tabLabel, onClose, rbx }: {
           <div style={{ fontSize: 20, fontWeight: 700 }}>ID геймпассов · {tabLabel}</div>
           <div style={{ fontSize: 14, color: C.textSecondary, marginTop: 4 }}>
             {loading ? "Собираю очередь…" : data
-              ? <>{data.total} шт · {data.totalRobux.toLocaleString("ru-RU")} R$ к выкупу{data.rbxHidden ? ` · без ${data.rbxHidden}, их выкупит RBXRUBY` : ""}</>
+              ? <>{data.total} шт · {queueMoney(data.totalGrossRobux, data.totalRobux)}{data.rbxHidden ? ` · без ${data.rbxHidden}, их выкупит RBXRUBY` : ""}</>
               : "Не удалось загрузить"}
           </div>
         </div>
@@ -4190,19 +4191,18 @@ export default function OrdersScreen({
   /* ⚠ «Разобрать» (19.11.2026): бывший раздел «Риски», карточка = заказ.
      Не FilterTab — данные из ленты RiskEvent, а не из очереди заказов. */
   const [signalsOn, setSignalsOn] = useState(!initialQuery && initialTab === "SIGNALS");
-  const [signalsCount, setSignalsCount] = useState<number | null>(null);
+  const [signalsFresh, setSignalsFresh] = useState(0);
   // «Разобрать» из меню «Ещё», когда «Заказы» уже открыты (экран не монтируется заново).
   useEffect(() => {
     if (initialTab === "SIGNALS" && !initialQuery) { setSignalsOn(true); onInitialQueryConsumed?.(); }
   }, [initialTab, initialQuery, onInitialQueryConsumed]);
-  useEffect(() => {
-    let alive = true;
+  const loadSignals = useCallback(() => {
     fetch("/api/twa/risks?count=1", { headers: { Authorization: `Bearer ${token}` } })
       .then(r => (r.ok ? r.json() : null))
-      .then(d => { if (alive && d && typeof d.orders === "number") setSignalsCount(d.orders); })
+      .then(d => { if (d) setSignalsFresh(Number(d.fresh) || 0); })
       .catch(() => {});
-    return () => { alive = false; };
   }, [token]);
+  useEffect(loadSignals, [loadSignals]);
   const [query, setQuery] = useState(initialQuery ?? "");
   const [fullList, setFullList] = useState(false);
   const [initialCode] = useState(initialQuery?.trim().toUpperCase());
@@ -5117,7 +5117,7 @@ export default function OrdersScreen({
                 </button>
               );
             })}
-            {(signalsOn || (signalsCount ?? 0) > 0) && (
+            {(signalsOn || signalsFresh > 0) && (
               <button
                 type="button"
                 className={`twa-slice-tab twa-press-sm${signalsOn ? " is-on" : ""}`}
@@ -5126,7 +5126,7 @@ export default function OrdersScreen({
               >
                 <i style={{ background: C.orange }} />
                 Разобрать
-                <b>{signalsCount ?? 0}</b>
+                {signalsFresh > 0 && <b>{signalsFresh}</b>}
               </button>
             )}
             </div>
@@ -5184,7 +5184,7 @@ export default function OrdersScreen({
         {signalsOn && !query ? (
           <SignalsBoard
             token={token}
-            onCount={setSignalsCount}
+            onResolved={loadSignals}
             onOpenOrder={code => { setSignalsOn(false); setQuery(code); }}
             onOpenBuyer={name => setDossierName(name)}
           />
@@ -5945,7 +5945,7 @@ function SliceTill({
           {collapsed
             ? <em>{isLink
                 ? `${slice.stale} ${plural(slice.stale, "молчит", "молчат", "молчат")}${slice.unreached > 0 ? ` · ${slice.unreached} не дошло` : ""} `
-                : slice.key !== "DONE" && slice.gross > 0 ? `${slice.gross.toLocaleString("ru-RU")} R$ · ` : ""}{!isLink && slice.age.oldestAt ? `старейший ${fmtAge(slice.age.oldestAt)} ` : ""}▾</em>
+                : slice.key !== "DONE" && slice.gross > 0 ? `${spendText(slice.gross)} · ` : ""}{!isLink && slice.age.oldestAt ? `старейший ${fmtAge(slice.age.oldestAt)} ` : ""}▾</em>
             : updatedAt && <em>обновлено {new Date(updatedAt).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })} ▴</em>}
         </button>
         <button
@@ -5961,11 +5961,11 @@ function SliceTill({
 
       {collapsed ? null : (
         <>
-          {/* 1. Деньги. Крупно — грязные: столько спишется с донора. */}
+          {/* 1. Деньги. Крупно — сколько спишется со счёта выкупа. */}
           {isDone ? (
             <div className="twa-slice-figure">
               <strong>{today.done}<small>выкуплено</small></strong>
-              <span>сегодня на <b>{today.doneSum.toLocaleString("ru-RU")} R$</b> чистыми</span>
+              <span>сегодня, {clientsText(today.doneSum)}</span>
             </div>
           ) : isLink ? (
             /* Число «молчат» — вход в работу: тап оставляет в ленте только их
@@ -5988,7 +5988,7 @@ function SliceTill({
           ) : (
             <div className="twa-slice-figure">
               <strong>{slice.gross.toLocaleString("ru-RU")}<small>R$</small></strong>
-              <span>грязными · <b>{slice.clean.toLocaleString("ru-RU")} R$</b> чистыми клиенту</span>
+              <span>спишется · {clientsText(slice.clean)}</span>
             </div>
           )}
 

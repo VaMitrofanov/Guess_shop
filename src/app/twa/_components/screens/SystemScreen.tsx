@@ -4,6 +4,7 @@ import { C } from "../theme";
 import { useEffect, useState, useCallback } from "react";
 import { haptic } from "../haptics";
 import { firstJobs, fmtMs, jobNote, serviceNote, type SystemLists } from "@/lib/system-view";
+import { spanShort } from "../../../../../bots/shared/span";
 
 interface ServiceCheck { name: string; icon: string; ok: boolean; ms: number }
 
@@ -224,7 +225,7 @@ export default function SystemScreen({ token }: { token: string }) {
             </div>
             {data.lastOrderMinAgo != null && (
               <div style={{ fontSize: 14, color: C.textSecondary, marginTop: 2 }}>
-                Последний заказ: {data.lastOrderMinAgo < 60 ? `${data.lastOrderMinAgo} мин назад` : `${Math.floor(data.lastOrderMinAgo / 60)}ч назад`}
+                Последний заказ: {spanShort(data.lastOrderMinAgo * 60_000)} назад
               </div>
             )}
           </div>

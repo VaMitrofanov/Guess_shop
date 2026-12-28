@@ -8,10 +8,7 @@ const findMany = jest.fn();
 const create = jest.fn();
 const notify = jest.fn();
 jest.mock("@/lib/prisma", () => ({ prisma: { codeOrder: { findMany: (a: unknown) => findMany(a) }, codeOrderEvent: { create: (a: unknown) => create(a) } } }));
-jest.mock("@/lib/codes/admin-notify", () => ({
-  elapsedRu: jest.requireActual("@/lib/codes/admin-notify").elapsedRu,
-  notifyCodeAdmins: (a: unknown) => notify(a),
-}));
+jest.mock("@/lib/codes/admin-notify", () => ({ notifyCodeAdmins: (a: unknown) => notify(a) }));
 
 import { remindWaitingCodes, waitingStep, waitingTitle } from "@/lib/codes/waiting";
 
@@ -54,7 +51,7 @@ describe("когда напоминать", () => {
 describe("что пишем", () => {
   it("сколько ждут и к какому часу обещали", () => {
     expect(waitingTitle(own, msk("2026-12-28T13:05"))).toBe("покупатель ждёт 3 ч 5 мин");
-    expect(waitingTitle(gift, msk("2026-12-31T17:55"))).toMatch(/^открытка — 31 декабря (в|,) ?23:55, осталось 6 ч 0 мин, а кода нет$/);
+    expect(waitingTitle(gift, msk("2026-12-31T17:55"))).toMatch(/^открытка — 31 декабря (в|,) ?23:55, осталось 6 ч, а кода нет$/);
     expect(waitingTitle(gift, msk("2027-01-01T09:00"))).toMatch(/^открытку ждали 31 декабря (в|,) ?23:55, а кода нет$/);
   });
 });
@@ -66,7 +63,7 @@ describe("тик", () => {
   it("напоминает один раз на ступень — ответом на первый алерт и с кнопкой", async () => {
     expect(await remindWaitingCodes(msk("2026-12-28T13:00"))).toBe(1);
     expect(create.mock.calls[0][0].data).toMatchObject({ orderId: "o1", idempotencyKey: "code-wait:o1:3" });
-    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ orderPublicId: "CODE-TEST0001", issueButton: true, again: true, title: "покупатель ждёт 3 ч 0 мин" }));
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ orderPublicId: "CODE-TEST0001", issueButton: true, again: true, title: "покупатель ждёт 3 ч" }));
     create.mockRejectedValue(new Prisma.PrismaClientKnownRequestError("dup", { code: "P2002", clientVersion: "t" }));
     expect(await remindWaitingCodes(msk("2026-12-28T13:01"))).toBe(0);
     expect(notify).toHaveBeenCalledTimes(1);

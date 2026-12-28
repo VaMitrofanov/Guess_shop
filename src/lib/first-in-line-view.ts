@@ -10,6 +10,7 @@
 import type { Tone } from "@/lib/order-presentation";
 import type { FirstInLineOrder } from "@/types/first-in-line";
 import { nagLine } from "../../bots/shared/buyer-nag";
+import { spanShort } from "../../bots/shared/span";
 
 /** Сколько секунд «Выкуплено» можно отменить, прежде чем клиенту уйдёт сообщение. */
 export const FIRST_UNDO_MS = 5_000;
@@ -84,8 +85,7 @@ const CHANNEL_LABEL: Record<string, string> = { TG: "TG", VK: "VK", WB: "чат 
 
 /** Строка «торопят»: «📣 3× · TG, чат WB · 2 ч назад». */
 export function firstRushLine(rush: NonNullable<FirstInLineOrder["rush"]>, now = Date.now()): string {
-  const mins = Math.max(0, Math.round((now - Date.parse(rush.lastAt)) / 60_000));
-  const ago = mins < 60 ? `${mins} мин назад` : mins < 48 * 60 ? `${Math.round(mins / 60)} ч назад` : `${Math.round(mins / 1440)} дн назад`;
+  const ago = `${spanShort(now - Date.parse(rush.lastAt))} назад`;
   return [nagLine({ count: rush.count, tone: rush.tone }), rush.channels.map(c => CHANNEL_LABEL[c] ?? c).join(", "), ago].join(" · ");
 }
 

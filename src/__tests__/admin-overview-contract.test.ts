@@ -21,12 +21,12 @@ const schema = readFileSync(path.join(root, "..", "prisma", "schema.prisma"), "u
 describe("«Обзор» — начало смены", () => {
   it("ведёт робуксами к выкупу, а не оборотом эквайринга", () => {
     // С 29.11.2026 наверху — главная «Сейчас» (HomeV3: что сделать первым делом),
-    // герой «К выкупу всего» снят; робуксы к выкупу — грязными — в дорожке «Выкуп».
+    // герой «К выкупу всего» снят; сколько спишется — в дорожке «Выкуп».
     const homeAt = screen.indexOf("<HomeV3");
     const showcaseAt = screen.indexOf("<Showcase");
     expect(homeAt).toBeGreaterThan(-1);
     expect(showcaseAt).toBeGreaterThan(homeAt);
-    expect(screen).toMatch(/num\(buyout\.gross\)/);
+    expect(screen).toMatch(/queueMoney\(buyout\.gross, buyout\.clean\)/);
     // «Чистый оборот» больше не подпись на экране (в комментарии — можно).
     expect(screen).not.toMatch(/>\s*Чистый оборот/);
     // Эквайринг остался, но в витрине и в одну строку.

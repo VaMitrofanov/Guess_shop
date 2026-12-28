@@ -59,7 +59,9 @@ describe("risk-events", () => {
     }), NOW);
     expect(evs.map((e) => e.kind)).toEqual(["CLAIM_OPENED", "CLAIM_RESOLVED"]);
     expect(evs[1].text).toMatch(/в пользу покупателя/);
-    expect(evs[1].resolvedAt).toEqual(NOW);
+    expect(evs.map((e) => e.resolvedAt)).toEqual([NOW, NOW]);
+    // Пока WB не решил — ждёт человека.
+    expect(claimEvents(order({ claimOpenedAt: NOW }), NOW)[0].resolvedAt).toBeUndefined();
   });
 
   it("отзыв тёзки через два месяца после заказа — не в ленту", () => {

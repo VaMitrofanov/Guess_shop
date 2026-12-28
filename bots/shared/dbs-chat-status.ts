@@ -22,6 +22,7 @@ import { WB_REPLY_CB, type WbReplyKind } from "./wb-reply-buttons";
 import { vkCommunityDialogUrl } from "./vk-links";
 import { twaButton, type NoticeButton } from "./notice-buttons";
 import { heldLabel } from "./notify-format";
+import { spanShort } from "./span";
 
 export type DbsChatStage = "before_code" | "gate_sent" | "activated" | "closed";
 
@@ -56,14 +57,6 @@ function moscowDay(at: Date): string {
   return at.toLocaleDateString("ru-RU", { timeZone: "Europe/Moscow", day: "2-digit", month: "2-digit" });
 }
 
-/** «40 мин», «23 ч», «3 сут». */
-export function ageText(from: Date, now: Date): string {
-  const min = Math.max(0, Math.round((now.getTime() - from.getTime()) / 60_000));
-  if (min < 60) return `${min} мин`;
-  const h = Math.round(min / 60);
-  return h < 48 ? `${h} ч` : `${Math.round(h / 24)} сут`;
-}
-
 const GATE_SENT = new Set(["GATE_LINK_SENT", "AUTO_GATE_ISSUED_AND_SENT", "GATE_MANUALLY_MARKED_SENT", "GATE_SERVED_EXTERNALLY"]);
 
 type Internal = {
@@ -92,7 +85,7 @@ function internalState(i: Internal, now: Date): { tone: DbsChatTone; state: stri
   switch (i.status) {
     case "COMPLETED": return { tone: "done", state: i.completedAt ? `выкуплено ${moscowDay(i.completedAt)}` : "выкуплено" };
     case "IN_PROGRESS": return { tone: "work", state: "выкупается" };
-    case "PENDING": return { tone: "work", state: i.pendingAt ? `ждёт выкупа <b>${ageText(i.pendingAt, now)}</b>` : "ждёт выкупа" };
+    case "PENDING": return { tone: "work", state: i.pendingAt ? `ждёт выкупа <b>${spanShort(+now - +i.pendingAt)}</b>` : "ждёт выкупа" };
     case "ERROR": return { tone: "stop", state: withWhy("ошибка выкупа", i.buyoutErrorCode) };
     case "REJECTED": return { tone: "closed", state: withWhy("отклонён", i.rejectionReason) };
   }

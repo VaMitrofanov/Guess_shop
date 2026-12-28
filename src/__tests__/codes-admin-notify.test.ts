@@ -33,7 +33,7 @@ jest.mock("../../bots/shared/admin-route", () => ({
   adminTargets: async () => [{ key: "g#5", chatId: "-100", extra: { message_thread_id: 5 }, group: true }],
 }));
 
-import { buyerLines, deliveryLine, elapsedRu, notifyCodeAdmins, notifyCodeOpened, plainForTelegram } from "@/lib/codes/admin-notify";
+import { buyerLines, deliveryLine, notifyCodeAdmins, notifyCodeOpened, plainForTelegram } from "@/lib/codes/admin-notify";
 
 describe("алерт заказа кода", () => {
   beforeEach(() => { send.mockReset(); process.env.TG_TOKEN = "t"; });
@@ -141,12 +141,6 @@ describe("покупатель открыл код (21.11.2026)", () => {
     expect(text).toContain("@buyer_1");
     // Значения кода в уведе не бывает.
     expect(text).not.toMatch(/[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}/);
-  });
-
-  it("elapsedRu", () => {
-    expect(elapsedRu(5 * 60_000)).toBe("5 мин");
-    expect(elapsedRu(134 * 60_000)).toBe("2 ч 14 мин");
-    expect(elapsedRu((3 * 24 + 4) * 3_600_000)).toBe("3 дн 4 ч");
   });
 
   it("кабинет и подарок зовут увед только при ПЕРВОМ показе, через защёлку", () => {

@@ -21,7 +21,8 @@
 .main {
   min-width: 0;
   flex: 1;
-  overflow: auto;
+  /* Не auto: прокручивается окно, а не эта область, и внутри неё ничего не прилипало. */
+  overflow-x: clip;
 }
 
 .shell :where(a, button, input, textarea, summary):focus-visible {
@@ -327,6 +328,7 @@
 .detailRow strong { max-width: 65%; font-size: 13.5px; text-align: right; overflow-wrap: anywhere; }
 .widePanel { grid-column: 1 / -1; }
 .empty { padding: 50px 20px; color: var(--admin-muted); text-align: center; font-size: 14px; }
+.empty > button { display: flex; width: fit-content; margin: 14px auto 0; }
 
 .insightGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 15px; margin-top: 15px; align-items: start; }
 .sourceList { display: grid; gap: 12px; padding: 16px; }
@@ -584,7 +586,16 @@
 .buyButton:disabled { opacity: .45; cursor: default; box-shadow: none; }
 .buyButton svg { width: 15px; height: 15px; }
 
-.buyPanel { border-color: rgba(157, 132, 255, .3); }
+.buyPanel { position: sticky; top: 16px; z-index: 2; border-color: rgba(157, 132, 255, .3); }
+/* «Выкуп»: справа — только пачка, она появляется с выбором. Уже 1400 px таблица
+   с ней рядом не помещается («Действия» уходили за край) — пачка прилипает снизу. */
+.buyoutGrid { display: flex; flex-direction: column; gap: 15px; min-width: 0; }
+.buyoutGrid > section { min-width: 0; }
+@media (min-width: 1401px) { .buyoutGridSplit { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(290px, .72fr); align-items: start; } .buyoutBatch { align-self: stretch; } }
+@media (min-width: 768px) and (max-width: 1400px) {
+  .buyoutBatch { position: sticky; bottom: 16px; z-index: 2; align-self: flex-end; width: min(440px, 100%); }
+  .buyoutBatch .buyPanel { position: static; background: #1d1e2a; box-shadow: 0 18px 60px rgba(0,0,0,.55); }
+}
 
 .spin { animation: adminSpin 1s linear infinite; }
 @keyframes adminSpin { to { transform: rotate(360deg); } }
@@ -826,7 +837,7 @@
   .ghostButton { justify-content: center; }
   .buyButton { min-height: 44px; }
   .buyPanel {
-    position: fixed; right: 12px; bottom: calc(82px + env(safe-area-inset-bottom) + var(--rbx-dock, 0px)); left: 12px; z-index: 55;
+    position: fixed; top: auto; right: 12px; bottom: calc(82px + env(safe-area-inset-bottom) + var(--rbx-dock, 0px)); left: 12px; z-index: 55;
     max-height: min(54dvh, 490px); overflow-y: auto; box-shadow: 0 20px 70px rgba(0,0,0,.58);
     background: rgba(24,24,29,.98);
   }

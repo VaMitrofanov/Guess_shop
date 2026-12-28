@@ -10,6 +10,9 @@
    • непонятный вопрос — не отвечаем, запись в «Риски» + пуш: отвечает человек
      в кабинете WB.
 
+   Вопрос пропал из неотвеченных — запись в «Рисках» закрываем сами (27.12.2026):
+   руками их не закрывал никто, за полтора месяца набралось 69.
+
    Ответ, который не ушёл (сеть, лимит WB), уйдёт на следующем проходе: вопрос
    остаётся в неотвеченных. Пуш — один на вопрос, по `RiskEvent.dedupeKey`, и
    приходит, даже если WB ответ не принял.
@@ -19,7 +22,7 @@
 import { classifyQuestion, type QuestionReply } from "./wb-question-templates";
 import { fetchUnansweredQuestions, replyToQuestion, type WbQuestion } from "./wb-delivery-api";
 import { notifyWbQuestion } from "./wb-delivery-admin-notify";
-import { buyerKeyOf, recordRiskEvents, type RiskEventInput } from "./risk-events";
+import { RISK_AUTO_ACTOR, buyerKeyOf, recordRiskEvents, type RiskEventInput } from "./risk-events";
 import { exactName } from "./search-keys";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -27,6 +30,11 @@ type Db = any;
 
 /** Сколько вопросов разбираем за проход (лимит WB — 3 запроса в секунду). */
 const SWEEP_CAP = 30;
+/** Столько вопросов WB отдаёт за раз: пришло меньше — видим все неотвеченные. */
+const QUESTIONS_PAGE = 100;
+/** Жалобу, на которую ответили шаблоном, держим на виду сутки: по ней человек смотрит заказ. */
+const COMPLAINT_ON_VIEW_MS = 24 * 3600_000;
+const QUESTION_CLOSED = `${RISK_AUTO_ACTOR}: вопрос закрыт на WB`;
 /** Окно поиска заказа по имени покупателя. */
 const CANDIDATE_WINDOW_DAYS = 60;
 
@@ -45,6 +53,8 @@ export interface QuestionsSweepResult {
   complaints: number;
   unknown: number;
   failed: number;
+  /** Пропали из неотвеченных — записи в «Рисках» закрыты. */
+  closed: number;
 }
 
 export function questionsAutoreplyEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -116,6 +126,25 @@ function riskEventOf(q: WbQuestion, reply: QuestionReply | null, answered: boole
   };
 }
 
+/** Вопроса больше нет в неотвеченных — закрываем; вернулся — снова открыт. */
+async function closeAnsweredQuestions(db: Db, unanswered: WbQuestion[], now: Date): Promise<number> {
+  const keys = unanswered.map((q) => `question:${q.id}`);
+  const closed = await db.riskEvent.updateMany({
+    where: {
+      kind: "BUYER_QUESTION", resolvedAt: null, dedupeKey: { notIn: keys },
+      OR: [{ action: "none" }, { occurredAt: { lt: new Date(+now - COMPLAINT_ON_VIEW_MS) } }],
+    },
+    data: { resolvedAt: now, resolvedBy: QUESTION_CLOSED },
+  });
+  if (keys.length) {
+    await db.riskEvent.updateMany({
+      where: { dedupeKey: { in: keys }, resolvedBy: QUESTION_CLOSED },
+      data: { resolvedAt: null, resolvedBy: null },
+    });
+  }
+  return Number(closed?.count ?? 0);
+}
+
 export async function runWbQuestionsSweep(db: Db, deps: Partial<QuestionsSweepDeps> = {}): Promise<QuestionsSweepResult> {
   const d: QuestionsSweepDeps = {
     fetchQuestions: () => fetchUnansweredQuestions(),
@@ -125,8 +154,10 @@ export async function runWbQuestionsSweep(db: Db, deps: Partial<QuestionsSweepDe
     ...deps,
   };
   const now = d.now ?? new Date();
-  const out: QuestionsSweepResult = { seen: 0, answered: 0, rejected: 0, complaints: 0, unknown: 0, failed: 0 };
-  const questions = (await d.fetchQuestions()).slice(0, SWEEP_CAP);
+  const out: QuestionsSweepResult = { seen: 0, answered: 0, rejected: 0, complaints: 0, unknown: 0, failed: 0, closed: 0 };
+  const unanswered = await d.fetchQuestions();
+  if (unanswered.length < QUESTIONS_PAGE) out.closed = await closeAnsweredQuestions(db, unanswered, now).catch(() => 0);
+  const questions = unanswered.slice(0, SWEEP_CAP);
   out.seen = questions.length;
   if (questions.length === 0) return out;
 
@@ -174,7 +205,11 @@ export async function runWbQuestionsSweep(db: Db, deps: Partial<QuestionsSweepDe
     const answered = complaint ? await send(reply.text, "answer") : false;
     if (complaint) out.complaints++;
     else out.unknown++;
-    if (known.has(`question:${q.id}`)) continue;
+    if (known.has(`question:${q.id}`)) {
+      // Ответ ушёл не с первого раза — дальше это обычная отвеченная жалоба.
+      if (answered) await db.riskEvent.updateMany({ where: { dedupeKey: `question:${q.id}` }, data: { action: "answered" } }).catch(() => null);
+      continue;
+    }
     const candidates = await likelyOrders(db, q, now);
     await recordRiskEvents(db, [riskEventOf(q, reply, answered, candidates[0], now)]).catch(() => 0);
     d.notify({

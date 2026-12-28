@@ -43,20 +43,16 @@ import { toast } from "../Toast";
 import { copyText } from "../clipboard";
 import css from "./WbDeliveryScreen.module.css";
 import { CountdownRing } from "@/components/wait-ring";
+import { spanShort } from "../../../../../bots/shared/span";
 
 export type WbDeliveryFocus = "waitingCode" | "readyReceive" | "attention" | "inBot" | "notActivated";
 
-/** Срок WB словами: «истёк 2 д назад» / «через 54 мин». Это обещание, данное
+/** Срок WB словами: «истёк 2 дн назад» / «через 54 мин». Это обещание, данное
  *  покупателю Wildberries, а не возраст заказа — по нему WB отменяет заказ. */
 function dueLabel(iso: string | null): { text: string; overdue: boolean } | null {
   if (!iso) return null;
   const diff = Date.parse(iso) - Date.now();
-  const mins = Math.round(Math.abs(diff) / 60_000);
-  const body = mins < 60
-    ? `${mins} мин`
-    : mins < 1440
-      ? `${Math.floor(mins / 60)} ч`
-      : `${Math.floor(mins / 1440)} д`;
+  const body = spanShort(Math.abs(diff));
   return { text: diff >= 0 ? `срок WB через ${body}` : `срок WB истёк ${body} назад`, overdue: diff < 0 };
 }
 

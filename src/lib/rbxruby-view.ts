@@ -3,6 +3,7 @@ import type { FirstInLineOrder } from "@/types/first-in-line";
 import type { RateBucket, RateSummary } from "@/lib/rbxruby-rate-stats";
 import { firstAgeBasis } from "@/lib/first-in-line-view";
 import { expectedGamepassPrice } from "@/lib/gamepass-plan";
+import { spanRu, spanShort } from "../../bots/shared/span";
 
 /** Метка RBXRUBY в строке заказа — одна для сайта и TWA (28.11.2026). */
 export function rbxrubyBadge(r: FirstInLineOrder["rbxruby"]): { text: string; tone: Tone; title: string } | null {
@@ -131,10 +132,7 @@ export function timesLabel(n: number): string {
 
 /** «12 мин», «3 ч», «2 дн» назад — от ISO. */
 export function agoLabel(iso: string, now = Date.now()): string {
-  const min = Math.max(0, Math.round((now - new Date(iso).getTime()) / 60_000));
-  if (min < 60) return `${min} мин`;
-  const h = Math.round(min / 60);
-  return h < 48 ? `${h} ч` : `${Math.round(h / 24)} дн`;
+  return spanShort(now - new Date(iso).getTime());
 }
 
 /** Самый крупный номинал, чей пасс целиком берёт продавец с ёмкостью `maxOne`. */
@@ -193,7 +191,7 @@ export function auditReasonKey(why: string): string {
 
 /** «3 ч» / «2 дн» — возраст заказа в строке проверки. */
 export function ageLabel(h: number): string {
-  return h < 48 ? `${h} ч` : `${Math.round(h / 24)} дн`;
+  return spanShort(h * 3_600_000);
 }
 
 export type RbxrubyPlanView = {
@@ -261,9 +259,7 @@ export function nextLine(line: string): string {
 
 /** «45 мин» / «2 ч 10 мин» — сколько минут курс был ниже порога. */
 export function minutesLabel(m: number): string {
-  if (m < 60) return `${m} мин`;
-  const h = Math.floor(m / 60), rest = m % 60;
-  return rest ? `${h} ч ${rest} мин` : `${h} ч`;
+  return spanRu(m * 60_000);
 }
 
 /** «30.11 14:05–14:20» — эпизод курса ниже порога, по времени браузера. */

@@ -1,6 +1,7 @@
 "use client";
 
 import { fmtSpan, waitSplit } from "@/lib/order-presentation";
+import { spanRu } from "../../../../../bots/shared/span";
 import { SpanChip, SpanRing, WaitChip, WaitRing } from "@/components/wait-ring";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -25,6 +26,7 @@ import BuyoutFocus from "../BuyoutFocus";
 import type { OverviewDiff, OverviewFeedRow } from "@/types/admin-overview";
 import type { WbDeliveryQueueSnapshot } from "@/types/wb-delivery";
 import type { WbDeliveryFocus } from "./WbDeliveryScreen";
+import { clientsText } from "@/lib/queue-money";
 
 /* ─────────────────────────────────────────────────────────────────────────────
    Главная = касса выкупа.
@@ -374,9 +376,9 @@ export default function Dashboard({
         <div className="twa-ori-till">
           <button type="button" className="twa-ori-till-main twa-press-sm" onClick={() => openOrders("BUYOUT")}>
             <span className="twa-ori-l">К выкупу{buyout.orders > 0 && <> · старейший <SpanChip since={buyout.oldestAt} /></>}</span>
-            <strong>{robux(buyout.gross)}<small> R$</small> <em>· {buyout.orders} {plural(buyout.orders, "заказ", "заказа", "заказов")}</em></strong>
+            <strong>{robux(buyout.gross)}<small> R$ спишется</small> <em>· {buyout.orders} {plural(buyout.orders, "заказ", "заказа", "заказов")}</em></strong>
             <span className="twa-ori-s">
-              клиентам {robux(buyout.clean)}
+              {clientsText(buyout.clean)}
               {buyout.lanes.filter(lane => lane.orders > 0).map(lane => ` · ${lane.id === "WB" ? "WB" : lane.id === "WB_DBS" ? "DBS" : "прямых"} ${lane.orders}`).join("")}
             </span>
           </button>
@@ -520,14 +522,7 @@ export default function Dashboard({
 }
 
 /** «13 ч 51 мин» — сколько админа не было. */
-function awayLabel(sinceIso: string): string {
-  const mins = Math.max(0, Math.round((Date.now() - new Date(sinceIso).getTime()) / 60_000));
-  if (mins < 60) return `${mins} мин`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return mins % 60 === 0 ? `${hours} ч` : `${hours} ч ${mins % 60} мин`;
-  const days = Math.floor(hours / 24);
-  return `${days} ${plural(days, "день", "дня", "дней")}`;
-}
+const awayLabel = (sinceIso: string): string => spanRu(Date.now() - new Date(sinceIso).getTime());
 
 function hhmm(iso: string) {
   return new Intl.DateTimeFormat("ru-RU", { timeZone: "Europe/Moscow", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
@@ -543,7 +538,7 @@ const ACTOR: Record<OverviewFeedRow["actor"], { mark: string; color: string }> =
 
 /* Рутина воронки: покупатель сам довёл заказ до очереди — смотреть не на что.
    Важное — слова покупателя, события WB (отмены, отзывы) и прямые заказы. */
-const ROUTINE_FEED_RE = /(прислал геймпасс|назвал ник|ввёл ник|ввёл код|signed in|^заказ создан|выкуплен|выкуплено|статус →)/i;
+const ROUTINE_FEED_RE = /(прислал геймпасс|назвал ник|ввёл ник|ввёл код|вошёл на сайт|прислал ключ|^бот (?!не понял)|^ии (?!передал|не смог)|^ответ ии|^гейт отправлен|^заказ создан|выкуплен|выкуплено|статус →)/i;
 function isImportantFeedRow(row: OverviewFeedRow): boolean {
   if (row.group) return false;
   if (/прямой заказ/i.test(row.text)) return true;

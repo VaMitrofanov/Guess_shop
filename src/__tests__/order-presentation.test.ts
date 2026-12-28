@@ -45,7 +45,8 @@ describe("возраст", () => {
 
   it("формат компактный и без склонений", () => {
     expect(fmtAge(new Date(Date.now() - 40 * 60_000).toISOString())).toBe("40 мин");
-    expect(fmtAge(new Date(Date.now() - 3 * 3600_000).toISOString())).toBe("3ч");
+    expect(fmtAge(new Date(Date.now() - 3 * 3600_000).toISOString())).toBe("3 ч");
+    expect(fmtAge(new Date(Date.now() - 74 * 3600_000).toISOString())).toBe("3 дн");
     expect(fmtAge(null)).toBe("—");
   });
 });

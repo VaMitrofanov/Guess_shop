@@ -31,6 +31,7 @@ import rbxStyles from "@/components/admin/rbxruby/rbxruby.module.css";
 import styles from "./first-in-line.module.css";
 import { SECTION_COLORS } from "@/lib/section-colors";
 import { gpLiveKey } from "@/lib/gp-live-key";
+import { queueMoney, spendText } from "@/lib/queue-money";
 
 /* ─────────────────────────────────────────────────────────────────────────────
    ⚡ «Первым делом» на сайте — один компонент на «Обзор» и на «Выкупить».
@@ -275,7 +276,7 @@ export default function FirstInLinePanel({
           })}
         </span>
         <span className={styles.spacer} />
-        <span className={styles.sum}><b>{num(gross)}</b> R$ грязными</span>
+        <span className={styles.sum}>{spendText(gross)}</span>
         <button type="button" className={styles.copyAll} disabled={allIds === 0}
           onClick={() => copyIds(pack, "приоритет")} title="Скопировать ID геймпассов всей пачки (кроме снятых с продажи)">
           ⧉ ID · {allIds}
@@ -420,7 +421,7 @@ export default function FirstInLinePanel({
                     {noteSaving === order.id ? "сохраняю…" : note.text}
                   </button>
                 )}
-                <span className={styles.amount} title={`${num(order.gross)} грязными → ${num(order.amount)} R$ клиенту`}>{num(order.gross)} R$</span>
+                <span className={styles.amount} title={queueMoney(order.gross, order.amount)}>{num(order.gross)} R$</span>
                 {/* ⏱ Кольцо вместо «1д 3ч» текстом (01.12.2026, «кольца везде»). */}
                 <span className={styles.age}><WaitRing split={wait} size={44} fontSize={12} /></span>
                 <span className={styles.rbx}>

@@ -14,6 +14,7 @@
 
 import { expectedGamepassPrice } from "@/lib/purchase-guard";
 import { AWAITING_SCHEDULE } from "../../bots/shared/buyer-reminders";
+import { spanShort } from "../../bots/shared/span";
 
 /** Напоминаний в расписании — 4 с 12.09.2026 (`bots/shared/buyer-reminders.ts`);
  * дожимать руками зовём после третьего, как и раньше. */
@@ -83,14 +84,8 @@ export function fmtUnlockDate(d: Date): string {
 
 export function fmtAge(iso: string | null | undefined): string {
   if (!iso) return "—";
-  const mins = (Date.now() - new Date(iso).getTime()) / 60_000;
-  if (mins < 1) return "< 1 мин";
-  if (mins < 60) return `${Math.round(mins)} мин`;
-  const hours = Math.floor(mins / 60);
-  const days = Math.floor(hours / 24);
-  if (days === 0) return `${hours}ч`;
-  const rest = hours % 24;
-  return rest > 0 ? `${days}д ${rest}ч` : `${days}д`;
+  const ms = Date.now() - new Date(iso).getTime();
+  return ms < 60_000 ? "< 1 мин" : spanShort(ms);
 }
 
 export function ageTone(iso: string | null | undefined): Tone {

@@ -3,6 +3,7 @@ import { adminTargets } from "../../../bots/shared/admin-route";
 import { goButton } from "../../../bots/shared/notice-buttons";
 import { vkDialogLink } from "../../../bots/shared/vk-links";
 import { formatAdminNotice, mskTime } from "../../../bots/shared/notify-format";
+import { spanRu } from "../../../bots/shared/span";
 import { codeComponents, formatRubKopecks } from "@/lib/codes-pricing";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
@@ -89,15 +90,6 @@ export async function notifyCodeAdmins(input: {
   }
 }
 
-/** «2 ч 14 мин», «5 мин», «3 дн 4 ч» — сколько прошло от выдачи до открытия. */
-export function elapsedRu(ms: number): string {
-  const min = Math.max(0, Math.round(ms / 60_000));
-  if (min < 60) return `${min} мин`;
-  const h = Math.floor(min / 60);
-  if (h < 24) return `${h} ч ${min % 60} мин`;
-  return `${Math.floor(h / 24)} дн ${h % 24} ч`;
-}
-
 const esc = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /**
@@ -130,7 +122,7 @@ export async function notifyCodeOpened(orderId: string, via: "cabinet" | "gift" 
       : "в кабинете";
     // В чат с 21.11.2026 уходит «конверт» без кода — доставка туда не значит, что код видели.
     const sealed = await prisma.codeOrderEvent.findFirst({ where: { orderId, type: "CHAT_SEALED_SENT" }, select: { id: true } }).catch(() => null);
-    const after = order.issuedAt ? `, через ${elapsedRu(now.getTime() - order.issuedAt.getTime())} после выдачи` : "";
+    const after = order.issuedAt ? `, через ${spanRu(now.getTime() - order.issuedAt.getTime())} после выдачи` : "";
     const earlier = [
       order.chatDeliveredAt && !sealed ? `в чат бота ${order.channel === "VK" ? "ВК" : "TG"} ${mskTime(order.chatDeliveredAt)}` : null,
       order.emailSentAt ? `письмом ${mskTime(order.emailSentAt)}` : null,

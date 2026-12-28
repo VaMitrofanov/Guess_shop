@@ -1,4 +1,4 @@
-import { buildBuyoutSummary, buyoutFactsFromEvents, parseNotice, fmtSpan, robuxView } from "@/lib/buyout-summary";
+import { buildBuyoutSummary, buyoutFactsFromEvents, parseNotice, robuxView } from "@/lib/buyout-summary";
 
 // YS3NU3X: выкуп 24.10.2026 17:30 UTC (20:30 МСК), две части по 500 за 715.
 const base = {
@@ -31,7 +31,7 @@ describe("блок «Выкуплен»", () => {
     expect(row(s, "who")?.value).toBe("Demid · вручную");
     expect(row(s, "charged")?.value).toBe("1 430 R$ · 2 части");
     expect(row(s, "charged")?.sub?.[0]).toMatch(/^✓ часть 1 · 500 R\$ за 715 · 24 окт 20:20$/);
-    expect(row(s, "queue")?.value).toBe("1 д 10 ч от пасса до выкупа · всего 1 д 10 ч");
+    expect(row(s, "queue")?.value).toBe("1 дн 10 ч от пасса до выкупа · всего 1 дн 10 ч");
     expect(row(s, "notice")).toMatchObject({ value: "📨 извещён в TG · 24 окт 20:30", tone: "green" });
     expect(row(s, "survey")?.value).toContain("«в Pending»");
     expect(row(s, "confirm")).toMatchObject({ tone: "muted" });
@@ -96,10 +96,6 @@ describe("мелочи", () => {
   it("уведомление в чат WB и частичное", () => {
     expect(parseNotice("[УВЕД 2026-10-24 17:30] чат WB: о выкупе сказали там (TG не принял)").state).toBe("wb");
     expect(parseNotice("[УВЕД 2026-10-24 17:30] VK: о выкупе сказали, второе сообщение (бонус/отзыв) не дошло")).toMatchObject({ state: "partial", via: "VK" });
-  });
-  it("длительности", () => {
-    expect(fmtSpan(12 * 60_000)).toBe("12 мин");
-    expect(fmtSpan(5 * 3_600_000 + 20 * 60_000)).toBe("5 ч 20 мин");
   });
 });
 

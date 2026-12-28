@@ -13,6 +13,8 @@
  * Журнал читает `/api/twa/orders` через `buyoutFactsFromEvents`.
  */
 
+import { spanRu } from "../../bots/shared/span";
+
 /* = ORDER_STATUS_EVENT из `order-status-event.ts`. Не импортируем: тот модуль
    серверный (server-only + prisma), а этот рисуют клиентские экраны. */
 const ORDER_STATUS_EVENT = "ORDER_STATUS_CHANGED";
@@ -162,19 +164,7 @@ function fmtShort(d: Date): string {
   return `${day} ${time}`;
 }
 
-/** «1 д 13 ч», «5 ч 20 мин», «12 мин» */
-export function fmtSpan(ms: number): string {
-  if (ms < MIN) return "меньше минуты";
-  if (ms < HOUR) return `${Math.round(ms / MIN)} мин`;
-  if (ms < DAY) {
-    const h = Math.floor(ms / HOUR);
-    const m = Math.round((ms % HOUR) / MIN);
-    return m ? `${h} ч ${m} мин` : `${h} ч`;
-  }
-  const d = Math.floor(ms / DAY);
-  const h = Math.round((ms % DAY) / HOUR);
-  return h ? `${d} д ${h} ч` : `${d} д`;
-}
+const fmtSpan = (ms: number): string => (ms < MIN ? "меньше минуты" : spanRu(ms));
 
 /** «только что», «3 ч назад», «2 дня назад» */
 function fmtAgo(ms: number): string {

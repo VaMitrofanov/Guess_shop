@@ -11,18 +11,7 @@
 
 import { C } from "./theme";
 
-/** «6 ч 40 м», «3д 2ч» — компактно и без склонений, которые не влезают в строку. */
-export function fmtAge(iso: string | null | undefined): string {
-  if (!iso) return "—";
-  const mins = (Date.now() - new Date(iso).getTime()) / 60_000;
-  if (mins < 1) return "< 1 мин";
-  if (mins < 60) return `${Math.round(mins)} мин`;
-  const hours = Math.floor(mins / 60);
-  const days = Math.floor(hours / 24);
-  if (days === 0) return `${hours}ч`;
-  const rest = hours % 24;
-  return rest > 0 ? `${days}д ${rest}ч` : `${days}д`;
-}
+export { fmtAge } from "@/lib/order-presentation";
 
 export function ageColor(iso: string | null | undefined): string {
   if (!iso) return C.textTertiary;

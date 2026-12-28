@@ -34,6 +34,6 @@ describe("время ответа поддержки", () => {
     ]);
     expect(s).toMatchObject({ turns: 5, byHuman: 3, byBot: 1, unanswered: 1, medianMin: 15, p90Min: 120, overHour: 1 });
     expect(formatResponseStats(s, "за вчера")).toContain("медиана 15 мин");
-    expect(formatResponseStats(s, "за вчера")).toContain("до 2 ч 0 мин");
+    expect(formatResponseStats(s, "за вчера")).toContain("до 2 ч");
   });
 });

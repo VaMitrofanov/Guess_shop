@@ -57,7 +57,7 @@ export function RiskItem({
         {stars && <span className={css.stars}>{stars}</span>}
         {item.text && <div className={css.quote}>«{item.text}»</div>}
         <div className={css.pills}>
-          {action && <span className={`${css.pill} ${item.action === "frozen" ? css.pillIce : css.pillGreen}`}>{action}</span>}
+          {action && <span className={`${css.pill} ${item.action === "frozen" ? css.pillIce : item.action === "none" ? css.pillAmber : css.pillGreen}`}>{action}</span>}
           {item.order?.held && item.action !== "frozen" && <span className={`${css.pill} ${css.pillIce}`}>❄️ заморожен</span>}
           {resolved && <span className={css.pill}>разобрано · {item.resolvedBy ?? "—"}</span>}
         </div>

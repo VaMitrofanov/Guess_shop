@@ -39,6 +39,7 @@ import { alertStuckDeliveries, backfillDeliveryCodes, purgeExpiredDeliverySecret
 import { alertManualOrderChats, syncChatDirectory, syncChatEvents } from "./wb-sync/chats";
 import { syncBuyoutGate } from "./wb-sync/reviews";
 import { syncBuyerClaims } from "./wb-sync/claims";
+import { syncClaimEvents } from "./risk-events";
 import { remindUnopenedGates, sendPendingCheckins } from "./wb-sync/reminders";
 
 /** Один цикл синхронизации.
@@ -168,6 +169,9 @@ export async function runWbDeliverySync(db: Db, options: { force?: boolean } = {
       if (flagged && (flagged.added || flagged.acked || flagged.reopened)) {
         console.log(`[WbDbsSync] пометки «Возврат открыт»: +${flagged.added}, снято ${flagged.acked}, снова открыто ${flagged.reopened}`);
       }
+      await syncClaimEvents(db).catch((error) => {
+        console.error(`[WbDbsSync] claim events skipped: ${safeErrorCode(error)}`);
+      });
       await touchCursor(db, CLAIMS_STREAM, { lastAttemptAt: new Date(), lastSuccessAt: new Date() });
     }
     /* ⏳ «Робуксы в Pending» в чат WB через сутки после выкупа (01.12.2026).

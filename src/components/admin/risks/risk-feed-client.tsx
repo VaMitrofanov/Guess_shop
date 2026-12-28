@@ -5,12 +5,16 @@ import type { RiskFeed, RiskFeedItem, RiskState } from "@/lib/risk-feed-types";
 import { RiskItem } from "./risk-item";
 import css from "./risks.module.css";
 
+/** Сколько событий на экране сразу: вся лента занимала 13 экранов. */
+const PAGE = 15;
+
 /** Раздел «Риски» на сайте: сводка, «Открытые / Все», лента с «Разобрано». */
 export default function RiskFeedClient() {
   const [state, setState] = useState<RiskState>("open");
   const [feed, setFeed] = useState<RiskFeed | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [shown, setShown] = useState(PAGE);
 
   const load = useCallback(async (next: RiskState) => {
     setError(null);
@@ -44,7 +48,9 @@ export default function RiskFeedClient() {
     }
   }
 
+  const show = (next: RiskState) => { setState(next); setShown(PAGE); };
   const s = feed?.summary;
+  const rest = (feed?.items.length ?? 0) - shown;
   return (
     <div className={css.root}>
       <div className={css.summary}>
@@ -56,10 +62,10 @@ export default function RiskFeedClient() {
 
       <div className={css.toolbar}>
         <div className={css.seg} role="group" aria-label="Какие события показать">
-          <button type="button" aria-pressed={state === "open"} onClick={() => setState("open")}>
+          <button type="button" aria-pressed={state === "open"} onClick={() => show("open")}>
             Открытые{s ? ` · ${s.open}` : ""}
           </button>
-          <button type="button" aria-pressed={state === "all"} onClick={() => setState("all")}>Все</button>
+          <button type="button" aria-pressed={state === "all"} onClick={() => show("all")}>Все</button>
         </div>
         <button type="button" className={css.refresh} onClick={() => void load(state)}>Обновить</button>
       </div>
@@ -70,10 +76,13 @@ export default function RiskFeedClient() {
         <div className={css.empty}>{state === "open" ? "Открытых рисков нет — всё разобрано." : "Событий пока не было."}</div>
       )}
       <div className={css.list}>
-        {feed?.items.map((item) => (
+        {feed?.items.slice(0, shown).map((item) => (
           <RiskItem key={item.id} item={item} busy={busyId === item.id} onToggle={toggle} />
         ))}
       </div>
+      {rest > 0 && (
+        <button type="button" className={css.more} onClick={() => setShown((n) => n + PAGE)}>Показать ещё {Math.min(PAGE, rest)} из {rest}</button>
+      )}
     </div>
   );
 }

@@ -63,13 +63,13 @@ export default function AdminSidebar({ user }: { user: { name?: string | null; v
   const pathname = usePathname();
   const [extra, setExtra] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
-  /* Открытые события «Рисков» (30.10.2026) — счётчик у пункта меню. */
+  /* Свежие единицы и открытые возвраты — счётчик у пункта «Риски» (`countFreshSignals`). */
   const [risksOpen, setRisksOpen] = useState(0);
   useEffect(() => {
     let alive = true;
     const load = () => fetch("/api/admin/risks?count=1", { cache: "no-store" })
       .then(r => (r.ok ? r.json() : null))
-      .then(d => { if (alive && d) setRisksOpen(Number(d.open) || 0); })
+      .then(d => { if (alive && d) setRisksOpen(Number(d.fresh) || 0); })
       .catch(() => {});
     void load();
     const timer = window.setInterval(load, 60_000);
@@ -127,12 +127,12 @@ export default function AdminSidebar({ user }: { user: { name?: string | null; v
                 <Icon aria-hidden="true" style={"color" in rest && rest.color ? { color: rest.color as string } : undefined} />
                 {label}
                 {href === "/admin/risks" && risksOpen > 0 && (
-                  <span className={styles.navBadge} aria-label={`${risksOpen} открыто`}>{risksOpen > 99 ? "99+" : risksOpen}</span>
+                  <span className={styles.navBadge} aria-label={`новых: ${risksOpen}`}>{risksOpen > 99 ? "99+" : risksOpen}</span>
                 )}
               </Link>
             );
           })}
-          <button type="button" className={styles.navLink} aria-expanded={extra} onClick={()=>setExtra(v=>!v)}><Ellipsis size={17}/>{extra ? "Свернуть" : "Ещё разделы"}{!extra && risksOpen>0 && <span className={styles.navBadge}>{risksOpen}</span>}</button>
+          <button type="button" className={styles.navLink} aria-expanded={extra} onClick={()=>setExtra(v=>!v)}><Ellipsis size={17}/>{extra ? "Свернуть" : "Ещё разделы"}{!extra && risksOpen>0 && pathname !== "/admin/risks" && <span className={styles.navBadge}>{risksOpen}</span>}</button>
         </nav>
         <div className={styles.navSpacer} />
         <section className={styles.ecosystem}>

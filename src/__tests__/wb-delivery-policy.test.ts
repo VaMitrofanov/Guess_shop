@@ -1,3 +1,6 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import {
   canCaptureDeliveryCode,
   canIssueWbGate,
@@ -24,6 +27,8 @@ import {
   WB_URGENT_STAGES,
   wbAuditLabel,
 } from "@/lib/wb-delivery-labels";
+
+const ROOT = path.resolve(__dirname, "../..");
 
 function order(overrides: Partial<WbDeliveryPolicyOrder> = {}): WbDeliveryPolicyOrder {
   return {
@@ -398,6 +403,22 @@ describe("WB DBS console vocabulary", () => {
   it("never shows a raw enum in the timeline", () => {
     expect(wbAuditLabel("GATE_CODE_ISSUED")).toBe("Выпущен код гейта");
     expect(wbAuditLabel("SOMETHING_NEW_ENTIRELY")).not.toMatch(/_/);
+  });
+
+  /** «buyer signed in» смена читала в ленте 1 687 раз: событие писали, а подпись забыли. */
+  it("у каждого события доставки, которое пишет код, есть русская подпись", () => {
+    const files = execFileSync("git", ["grep", "-lE", "wbMarketplaceEvent|\\b(audit|noteEvent)\\(", "--", "bots", "src"], { cwd: ROOT, encoding: "utf8" })
+      .trim().split("\n").filter((f) => /\.ts$/.test(f) && !f.includes("__tests__"));
+    const types = new Set<string>();
+    for (const file of files) {
+      const text = readFileSync(path.join(ROOT, file), "utf8");
+      if (/wb-|\/wb\//.test(file)) for (const m of text.matchAll(/\b(?:audit|noteEvent|note|mark)\([^"`;]*?"([A-Z]+(?:_[A-Z]+)+)"/g)) types.add(m[1]);
+      for (const m of text.matchAll(/wbMarketplaceEvent\.(?:create|upsert)\(/g)) {
+        for (const t of text.slice(m.index, m.index + 500).matchAll(/\btype: ([^\n]+)/g)) for (const name of t[1].matchAll(/"([A-Z]+(?:_[A-Z]+)+)"/g)) types.add(name[1]);
+      }
+    }
+    expect(types.size).toBeGreaterThan(40);
+    expect([...types].filter((t) => !/[а-я]/i.test(wbAuditLabel(t))).sort()).toEqual([]);
   });
 
   /** A stage missing from the grouping would disappear from «В работе»

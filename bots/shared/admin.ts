@@ -64,6 +64,8 @@ export function generateDirectCode(): string {
 
 export { SUPPORT_CONTEXT_LABELS } from "./support-context-labels";
 import { SUPPORT_CONTEXT_LABELS } from "./support-context-labels";
+import { orderAgeMark } from "./order-age";
+import { spanShort } from "./span";
 import { AWAITING_SCHEDULE } from "./buyer-reminders";
 
 export interface SupportAlertPayload {
@@ -120,13 +122,7 @@ function heldLine(held: { reason: string; codes: string[] } | null, headCode: st
 /** Возраст коротко для справки: «12 мин», «5 ч», «🔴 47 дн». Полный формат
  *  (`formatOrderAge`, «🔴 47 дней 3 ч · старше 2 недель») растягивал увед на две строки. */
 function shortAge(from: Date | string, now = Date.now()): string {
-  const diff = Math.max(0, now - new Date(from).getTime());
-  const min = Math.floor(diff / 60_000);
-  if (min < 60) return `${min} мин`;
-  const h = Math.floor(min / 60);
-  if (h < 24) return `${h} ч`;
-  const d = Math.floor(h / 24);
-  return `${d >= 7 ? "🔴 " : d >= 3 ? "🟠 " : ""}${d} дн`;
+  return orderAgeMark(from, now) + spanShort(now - new Date(from).getTime());
 }
 
 /* ── Что за заказ у человека, который зовёт поддержку ────────────────────────

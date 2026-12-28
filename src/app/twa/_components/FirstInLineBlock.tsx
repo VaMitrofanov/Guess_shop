@@ -30,6 +30,7 @@ import {
 } from "@/lib/first-in-line-view";
 import { SECTION_COLORS } from "@/lib/section-colors";
 import { gpLiveKey } from "@/lib/gp-live-key";
+import { spendText } from "@/lib/queue-money";
 
 /* ─────────────────────────────────────────────────────────────────────────────
    ⚡ «Первым делом» в TWA — один компонент на Главную и на «Выкупы».
@@ -277,7 +278,7 @@ export default function FirstInLineBlock({
     <section className="twa-first">
       <div className="twa-first-head">
         <span>Приоритет</span>
-        <em>{robux(gross)} R$ грязными</em>
+        <em>{spendText(gross)}</em>
         <button
           type="button"
           className="twa-first-copy-all twa-press-sm"

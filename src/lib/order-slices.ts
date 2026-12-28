@@ -5,6 +5,7 @@ import { holdKindWhere, isHoldKind, type HoldKind } from "@/lib/hold-kinds";
 import { expectedGamepassPrice as grossOf } from "@/lib/gamepass-plan";
 import { BUYOUT_ERROR_REGIONAL_PRICE, BUYOUT_ERROR_ROBLOX_PLUS_FLOW } from "@/lib/purchase-guard";
 import { BUYOUT_LANE_SQL, BUYOUT_QUEUE_SQL, NEW_CUTOFF_HOURS, SILENT_REMINDERS, type FilterTab } from "@/lib/order-queue";
+import { spendSql } from "@/lib/queue-money";
 
 /* ─────────────────────────────────────────────────────────────────────────────
    Срез = работа, а не статус. Шапка среза отвечает на четыре вопроса подряд:
@@ -21,8 +22,8 @@ import { BUYOUT_LANE_SQL, BUYOUT_QUEUE_SQL, NEW_CUTOFF_HOURS, SILENT_REMINDERS, 
 
    Рублей здесь нет намеренно (решение владельца, 02.09): курс закупки плавает
    чаще, чем на шапку смотрят, и рублёвая цифра успевала устареть между двумя
-   взглядами на один и тот же экран. Деньги названы в робуксах — грязными и
-   чистыми, — потому что тратятся и зачисляются именно они.
+   взглядами на один и тот же экран. Деньги названы в робуксах — сколько спишется
+   и сколько получат клиенты, — потому что тратятся и зачисляются именно они.
    ───────────────────────────────────────────────────────────────────────── */
 
 /** Срезы ряда навигации. Всё остальное живёт в шторке фильтров. */
@@ -57,9 +58,9 @@ interface SliceBlockers {
 export interface OrderSlice {
   key: SliceKey;
   orders: number;
-  /** Чистые робуксы — то, что получит клиент (в БД лежит именно это). */
+  /** Сколько получат клиенты (в базе лежит именно это). */
   clean: number;
-  /** Грязные робуксы — цена пассов, что спишется с донора. */
+  /** Сколько спишется со счёта выкупа — цены пассов с комиссией Roblox. */
   gross: number;
   lanes: SliceLane[];
   blocked: SliceBlockers;
@@ -210,16 +211,14 @@ export async function loadOrderSlices(): Promise<OrderSlicesPayload> {
     const where = SLICE_SQL[key];
     parts.push(`COUNT(*) FILTER (WHERE ${where})::int AS "${key}_N"`);
     parts.push(`COALESCE(SUM(amount) FILTER (WHERE ${where}), 0)::int AS "${key}_CLEAN"`);
-    // Грязные — по каждому заказу отдельно: Roblox берёт цену за каждый пасс, и
-    // округление общей суммы давало 32 001 против 32 013 на главной TWA и в «Выкупе».
-    parts.push(`COALESCE(SUM(CEIL(amount / 0.7)) FILTER (WHERE ${where}), 0)::int AS "${key}_GROSS"`);
+    parts.push(`${spendSql(where)} AS "${key}_GROSS"`);
     parts.push(`COUNT(*) FILTER (WHERE ${where} AND "gamepassUrl" IS NOT NULL)::int AS "${key}_GP"`);
     parts.push(`COUNT(*) FILTER (WHERE ${where} AND "buyoutErrorCode" = '${BUYOUT_ERROR_REGIONAL_PRICE}')::int AS "${key}_REGIONAL"`);
     parts.push(`MIN(${ageExpr(key)}) FILTER (WHERE ${where}) AS "${key}_OLDEST"`);
     parts.push(`(array_agg("wbCode" ORDER BY ${ageExpr(key)} ASC) FILTER (WHERE ${where}))[1] AS "${key}_OLDEST_CODE"`);
     for (const lane of ["WB", "WB_DBS", "DIRECT"] as const) {
       parts.push(`COUNT(*) FILTER (WHERE ${where} AND ${BUYOUT_LANE_SQL} = '${lane}')::int AS "${key}_LANE_${lane}_N"`);
-      parts.push(`COALESCE(SUM(CEIL(amount / 0.7)) FILTER (WHERE ${where} AND ${BUYOUT_LANE_SQL} = '${lane}'), 0)::int AS "${key}_LANE_${lane}_G"`);
+      parts.push(`${spendSql(`${where} AND ${BUYOUT_LANE_SQL} = '${lane}'`)} AS "${key}_LANE_${lane}_G"`);
     }
     for (const bucket of ageBucketsFor(key as FilterTab)) {
       parts.push(`COUNT(*) FILTER (WHERE ${where} AND ${bucketSql(key, bucket)})::int AS "${key}_AGE_${bucket.id}"`);

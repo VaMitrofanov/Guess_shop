@@ -12,6 +12,7 @@ import {
   Zap,
 } from "lucide-react";
 import { fmtAge, waitSplit } from "@/lib/order-presentation";
+import { spanRu } from "../../../../bots/shared/span";
 import { CountdownChip, SpanChip, SpanRing, WaitChip, WaitRing } from "@/components/wait-ring";
 import type { AdminOverview, OverviewFeedRow, OverviewQueueOrder } from "@/types/admin-overview";
 import FirstInLinePanel from "@/components/admin/first-in-line/first-in-line-panel";
@@ -20,6 +21,7 @@ import { RaiseIcon } from "@/components/icons/order-marks";
 import { WbWidget, RbxDirectAction } from "./home-widgets";
 import HomeV3 from "./home-v3";
 import { cn } from "@/lib/utils";
+import { queueMoney } from "@/lib/queue-money";
 
 /* ─────────────────────────────────────────────────────────────────────────────
    «Обзор» = начало смены (этап Г2).
@@ -67,14 +69,7 @@ function plural(count: number, one: string, few: string, many: string) {
 }
 
 /** «13 ч 51 мин» — сколько админа не было. */
-function awayLabel(sinceIso: string): string {
-  const mins = Math.max(0, Math.round((Date.now() - new Date(sinceIso).getTime()) / 60_000));
-  if (mins < 60) return `${mins} мин`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return mins % 60 === 0 ? `${hours} ч` : `${hours} ч ${mins % 60} мин`;
-  const days = Math.floor(hours / 24);
-  return `${days} ${plural(days, "день", "дня", "дней")}`;
-}
+const awayLabel = (sinceIso: string): string => spanRu(Date.now() - new Date(sinceIso).getTime());
 
 async function post(payload: Record<string, unknown>): Promise<{ ok: boolean; error?: string }> {
   try {
@@ -357,7 +352,7 @@ export default function OverviewScreen({
             <b>{buyout.orders}</b>
           </header>
           <div className={styles.laneMeta}>
-            <span><b>{num(buyout.gross)}</b> R$ грязными</span>
+            <span>{queueMoney(buyout.gross, buyout.clean)}</span>
             {buyout.age.overdue > 0 && (
               <span className={styles.toneRed}><b>{buyout.age.overdue}</b> старше порога</span>
             )}
@@ -391,7 +386,7 @@ export default function OverviewScreen({
                   <span className={styles.nick} title={order.robloxUsername ?? undefined}>
                     {order.robloxUsername ?? "Ник не указан"}
                   </span>
-                  <span className={styles.amount} title={`${num(order.gross)} грязными → ${num(order.amount)} R$ клиенту`}>
+                  <span className={styles.amount} title={queueMoney(order.gross, order.amount)}>
                     {num(order.amount)}
                   </span>
                   <span className={styles.age}><SpanRing since={order.since} size={36} fontSize={11} /></span>
@@ -667,12 +662,7 @@ function hhmm(iso: string) {
 }
 
 /** «42 мин» / «1 ч 11 мин» — длительность нити. */
-function spanLabel(fromIso: string, toIso: string) {
-  const mins = Math.max(0, Math.round((Date.parse(toIso) - Date.parse(fromIso)) / 60_000));
-  if (mins < 60) return `${mins} мин`;
-  const hours = Math.floor(mins / 60);
-  return mins % 60 === 0 ? `${hours} ч` : `${hours} ч ${mins % 60} мин`;
-}
+const spanLabel = (fromIso: string, toIso: string) => spanRu(Date.parse(toIso) - Date.parse(fromIso));
 
 /* ── Пока вас не было ─────────────────────────────────────────────────────
    Блок отвечал на «что случилось» пятью строками 13-м кеглем. Смена начинается
@@ -772,7 +762,7 @@ function DiffPanel({
                 )}
               </strong>
               <small>
-                осталось <b>{num(data.slices.slices.BUYOUT.gross)} R$</b> грязными
+                осталось: {queueMoney(data.slices.slices.BUYOUT.gross, data.slices.slices.BUYOUT.clean)}
                 {data.slices.slices.BUYOUT.age.oldestAt && <> · старейшему <SpanChip since={data.slices.slices.BUYOUT.age.oldestAt} /></>}
               </small>
             </div>

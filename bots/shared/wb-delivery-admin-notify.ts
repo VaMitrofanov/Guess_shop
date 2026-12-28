@@ -16,6 +16,7 @@ import { goButton, noticeMarkup, type NoticeButton } from "./notice-buttons";
 import { rememberWbReplyMessage, wbReplyMarkup } from "./wb-reply-buttons";
 import { dbsChatMarkup, loadDbsChatStatus, type DbsChatStatus, type DbsChatTone } from "./dbs-chat-status";
 import { passesText } from "./gamepass-plan";
+import { spanShort } from "./span";
 
 /**
  * Всё, что нужно сообщению, чтобы выглядеть частью того же заказа, что и живая
@@ -479,11 +480,6 @@ const SKIP_REASON: Partial<Record<Exclude<AutoReceiveSkip, null>, { marker: "act
  * значит терять то самое время, ради которого уведомление и существует. */
 type HeldDeliveryCode = { deliveryCode: string; ageHours: number };
 
-/** «121 ч» заставляет оператора делить в уме под часовым окном WB. */
-function ageLabel(hours: number): string {
-  return hours < 48 ? `${hours} ч` : `${Math.round(hours / 24)} сут`;
-}
-
 export function notifyDbsCodeCaptured(
   ref: DbsRef,
   skip: Exclude<AutoReceiveSkip, null>,
@@ -497,7 +493,7 @@ export function notifyDbsCodeCaptured(
       // и куда идти закрывать админы знают — осталось только то, что меняется.
       title: "код доставки — закрыть вручную",
       lines: [
-        refLine(ref, [`заказу ${ageLabel(held.ageHours)}`]),
+        refLine(ref, [`заказу ${spanShort(held.ageHours * 3_600_000)}`]),
         // С 21.11.2026 сюда попадает только заказ с тревожным сигналом.
         "⚠️ есть заявка WB или покупатель просил отмену",
         `🔑 <code>${escapeHtml(held.deliveryCode)}</code>`,
@@ -618,7 +614,7 @@ export function notifyDbsDeliveryStuck(ref: DbsRef, supplierStatus: string, code
     marker: "urgent",
     zone: "DBS",
     // Сколько на самом деле: до 26.12.2026 здесь стояло «двадцать минут», а зовём через два часа.
-    title: `доставка не закрыта ${ageLabel(Math.max(1, Math.floor((Date.now() - codeReceivedAt.getTime()) / 3_600_000)))}`,
+    title: `доставка не закрыта ${spanShort(Date.now() - codeReceivedAt.getTime())}`,
     lines: [
       refLine(ref, [`WB держит статус «${escapeHtml(supplierStatus)}»`]),
       // Про «окно примерно до +1 ч» здесь больше не пишем: 22.08 заказ

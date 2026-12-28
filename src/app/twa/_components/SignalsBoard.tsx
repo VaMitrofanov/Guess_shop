@@ -102,12 +102,12 @@ function statusPill(g: SignalGroup): { text: string; fg: string } {
 }
 
 export default function SignalsBoard({
-  token, onOpenOrder, onOpenBuyer, onCount,
+  token, onOpenOrder, onOpenBuyer, onResolved,
 }: {
   token: string;
   onOpenOrder: (code: string) => void;
   onOpenBuyer: (name: string) => void;
-  onCount?: (n: number) => void;
+  onResolved?: () => void;
 }) {
   const [feed, setFeed] = useState<RiskFeed | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -128,7 +128,6 @@ export default function SignalsBoard({
   useEffect(() => { void load(); }, [load]);
 
   const groups = useMemo(() => groupSignals(feed?.items ?? []), [feed]);
-  useEffect(() => { if (feed) onCount?.(groups.length); }, [feed, groups.length, onCount]);
   const counts = useMemo(() => {
     const c: Record<SignalLane, number> = { now: 0, buyer: 0, watch: 0 };
     for (const g of groups) c[g.lane] += 1;
@@ -148,6 +147,7 @@ export default function SignalsBoard({
         if (!res.ok) throw new Error("Не сохранилось");
       }
       haptic.notify("success");
+      onResolved?.();
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Не сохранилось");

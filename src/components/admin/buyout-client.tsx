@@ -21,6 +21,8 @@ import styles from "./admin-shell.module.css";
 import { BALANCE_PRESETS, fitToBalance } from "@/lib/buyout-packing";
 import { cn } from "@/lib/utils";
 import { bulkPause, shouldStopBatch, sleep, type BatchItem } from "@/lib/buyout-batch";
+import { spanShort } from "../../../bots/shared/span";
+import { queueMoney } from "@/lib/queue-money";
 
 /* ─────────────────────────────────────────────────────────────────────────────
    Рабочее место закупщика (docs/archive/admin-console-plan.md §7 A4).
@@ -112,11 +114,7 @@ function plural(count: number, one: string, few: string, many: string) {
   return many;
 }
 
-function waitLabel(hours: number) {
-  if (hours < 1) return "только что";
-  if (hours < 24) return `${hours} ч`;
-  return `${Math.floor(hours / 24)} д`;
-}
+const waitLabel = (hours: number) => (hours < 1 ? "меньше часа" : spanShort(hours * 3_600_000));
 
 /** Часы ожидания, после которых заказ подсвечивается как просроченный. */
 const OVERDUE_HOURS = 12;
@@ -251,6 +249,7 @@ export default function AdminBuyoutClient({ initialData }: { initialData: Buyout
   const items = useMemo(() => allItems.filter((i) => !liveBad[i.orderId]), [allItems, liveBad]);
   const fixItems = useMemo(() => allItems.filter((i) => liveBad[i.orderId]), [allItems, liveBad]);
   const buyable = BUYABLE_TABS.includes(tab);
+  const batchOpen = buyable && (selected.size > 0 || running);
 
   const idList = useMemo(() => items.map((i) => i.gamepassId).join("\n"), [items]);
   const csv = useMemo(() => {
@@ -600,13 +599,13 @@ export default function AdminBuyoutClient({ initialData }: { initialData: Buyout
         </div>
       )}
 
-      <div className={styles.splitGrid}>
+      <div className={cn(styles.buyoutGrid, batchOpen && styles.buyoutGridSplit)}>
         {/* ── Очередь ── */}
         <section className={styles.panel}>
           <div className={styles.panelHeader}>
             <strong>Выгрузка ID геймпассов</strong>
             <span>
-              {loading ? "загружаем…" : `${data?.export.total ?? 0} шт · ${rbx(data?.export.totalRobux ?? 0)} клиентам`}
+              {loading ? "загружаем…" : `${data?.export.total ?? 0} шт · ${queueMoney(data?.export.totalGrossRobux ?? 0, data?.export.totalRobux ?? 0)}`}
             </span>
           </div>
           {tab === "BUYOUT" && (rbxAll || (data?.export.rbxHidden ?? 0) > 0) && (
@@ -860,12 +859,10 @@ export default function AdminBuyoutClient({ initialData }: { initialData: Buyout
           )}
         </section>
 
-        {/* ── Правая колонка ── */}
-        <div className={styles.stack}>
-
-          {/* Пачка: основное действие — закрыть заказы, выкупленные вручную */}
-          {buyable && (selected.size > 0 || running) && (
-            <section className={cn(styles.panel, styles.buyPanel)} style={{ position: "sticky", top: 16, zIndex: 2 }}>
+        {/* ── Пачка: закрыть заказы, выкупленные вручную. Ничего не выбрано — таблица на всю ширину ── */}
+        {batchOpen && (
+          <div className={styles.buyoutBatch}>
+            <section className={cn(styles.panel, styles.buyPanel)}>
               <div className={styles.panelHeader}>
                 <strong>Выбрано: {selected.size || progress?.total}</strong>
                 <span>{running ? "идёт прогон" : rbx(selectedGross)}</span>
@@ -933,10 +930,8 @@ export default function AdminBuyoutClient({ initialData }: { initialData: Buyout
                 )}
               </div>
             </section>
-          )}
-
-
-        </div>
+          </div>
+        )}
       </div>
     </div>
   );

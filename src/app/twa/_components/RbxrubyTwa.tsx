@@ -17,6 +17,7 @@ import { rbxrubyIdle,
   type RbxrubyBoardCardView, type RbxrubyBoardView, type RbxrubyOverviewView, type RbxrubyOrderView, type RbxrubySettingsView,
 } from "@/lib/rbxruby-view";
 import { useRbxrubyPoll } from "@/lib/use-rbxruby-poll";
+import { queueMoney } from "@/lib/queue-money";
 
 /* 🤖 RBXRUBY в TWA (28.11.2026): раздел «Автовыкуп» (29.11 — «Выкупить сейчас», очередь, рынок,
    лента; правила шторкой), пульт над меню, блок в карточке заказа.
@@ -567,7 +568,7 @@ function CalcTwa({ d }: { d: RbxrubyOverviewView }) {
     <div style={{ padding: 14, borderRadius: 18, background: "rgba(255,255,255,0.05)", display: "flex", flexDirection: "column", gap: 10 }}>
       <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
         <b style={{ fontSize: 17 }}>Расчёт: через RBXRUBY можно {t.count} из {t.total}</b>
-        <span style={{ fontSize: 13, color: C.textSecondary }}>{num(t.robux)} R$ клиентам · пассов на {num(t.pass)} R$ · проверка {hhmm(t.at)}</span>
+        <span style={{ fontSize: 13, color: C.textSecondary }}>{queueMoney(t.pass, t.robux)} · проверка {hhmm(t.at)}</span>
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 6 }}>
         {t.rates.map((r) => (

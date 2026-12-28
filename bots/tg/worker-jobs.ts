@@ -151,7 +151,7 @@ const buyerJobs = (bot: Telegraf): JobSpec[] => [
     name: "wb-questions", title: "Вопросы к карточкам WB", everyMs: 10 * MINUTE, firstMs: 5 * MINUTE,
     run: async () => {
       const r = await runWbQuestionsSweep(db);
-      return tally({ "ответили": r.answered, "скрыто": r.rejected, "жалоб": r.complaints, "без шаблона": r.unknown, "не ушло": r.failed });
+      return tally({ "ответили": r.answered, "скрыто": r.rejected, "жалоб": r.complaints, "без шаблона": r.unknown, "не ушло": r.failed, "закрыто": r.closed });
     },
   }] : []),
   // Чаты WB и выгрузка @RobloxBank_PA; примеры из ВК собирает ВК-бот.

@@ -91,19 +91,20 @@ export async function loadRiskFeed(state: RiskState, limit = 80): Promise<RiskFe
   };
 }
 
-/** Заказов с открытыми сигналами — для среза «Разобрать» в «Заказах»
- *  (событие без кода считается отдельным «заказом», как и в карточках). */
-export async function countOpenSignalOrders(): Promise<number> {
+/**
+ * Значок «Риски» и «Разобрать» (27.12.2026): только то, что ждёт решения сейчас, —
+ * открытые заявки на возврат и плохие отзывы с возвратами за неделю. Считаем заказы,
+ * а не события; событие без кода — отдельный «заказ». Раньше значок держал всё
+ * неразобранное с августа и стоял на «99+», новое на нём было не заметить.
+ */
+export async function countFreshSignals(): Promise<number> {
   const rows = await db.$queryRawUnsafe(
-    `SELECT COUNT(DISTINCT COALESCE("wbCode", id))::int AS n FROM "RiskEvent"
-     WHERE "resolvedAt" IS NULL AND kind IN (${RISK_FEED_KINDS_SQL})`,
+    `SELECT COUNT(DISTINCT COALESCE(e."wbCode", e.id))::int AS n FROM "RiskEvent" e
+     WHERE e."resolvedAt" IS NULL AND (
+       e.kind = 'CLAIM_OPENED'
+       OR (e.kind IN ('BAD_REVIEW', 'REFUND_OPEN', 'REFUND_AFTER_DELIVERY') AND e."occurredAt" > NOW() - INTERVAL '7 days'))`,
   ) as Array<{ n: number }>;
   return rows[0]?.n ?? 0;
-}
-
-/** Число открытых событий — для значка в навигации. */
-export async function countOpenRisks(): Promise<number> {
-  return db.riskEvent.count({ where: { resolvedAt: null, kind: { in: [...RISK_FEED_KINDS] } } });
 }
 
 export async function setRiskResolved(id: string, resolved: boolean, actor: string) {

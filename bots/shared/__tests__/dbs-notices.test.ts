@@ -93,7 +93,7 @@ describe("код доставки получен, а доставка не за�
 
   it("придержанный заказ приходит с самим кодом", () => {
     dbs.notifyDbsCodeCaptured(ref, "order_too_old", { deliveryCode: "123456", ageHours: 121 });
-    expect(texts()[0]).toContain("заказу 5 сут");
+    expect(texts()[0]).toContain("заказу 5 дн");
     expect(texts()[0]).toContain("🔑 <code>123456</code>");
   });
 });
@@ -119,7 +119,7 @@ describe("повторы с кодом доставки", () => {
 });
 
 describe("доставка стоит", () => {
-  it.each([[2.2, "2 ч"], [30, "30 ч"], [121, "5 сут"]])("код у нас %s ч — так и пишем", (hours, words) => {
+  it.each([[2.2, "2 ч"], [30, "30 ч"], [121, "5 дн"]])("код у нас %s ч — так и пишем", (hours, words) => {
     dbs.notifyDbsDeliveryStuck(ref, "confirm", new Date(Date.now() - hours * 3_600_000));
     expect(texts()[0]).toContain(`🔴 <b>DBS · доставка не закрыта ${words}</b>`);
   });

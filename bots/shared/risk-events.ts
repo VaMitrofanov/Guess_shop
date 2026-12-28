@@ -38,6 +38,7 @@ export type RiskKind =
 type RiskAction = "frozen" | "released" | "none" | "answered";
 
 export const RISK_AUTO_ACTOR = "авто";
+const CLAIM_DECIDED = `${RISK_AUTO_ACTOR}: решение WB`;
 
 export interface RiskEventInput {
   kind: RiskKind;
@@ -182,6 +183,7 @@ export function claimEvents(order: RiskOrder, now: Date): RiskEventInput[] {
       text: order.claimReason?.slice(0, 1000) ?? null,
       occurredAt: order.claimOpenedAt,
       ...autoResolved(order, now, order.refunded ? "деньги вернули" : "заказ закрыт"),
+      ...(order.claimResolvedAt ? { resolvedAt: now, resolvedBy: CLAIM_DECIDED } : {}),
     });
   }
   if (order.claimResolvedAt) {
@@ -192,7 +194,7 @@ export function claimEvents(order: RiskOrder, now: Date): RiskEventInput[] {
       text: order.refunded ? "решена в пользу покупателя — деньги вернули" : "решена в пользу продавца",
       occurredAt: order.claimResolvedAt,
       resolvedAt: now,
-      resolvedBy: `${RISK_AUTO_ACTOR}: решение WB`,
+      resolvedBy: CLAIM_DECIDED,
     });
   }
   return out;
@@ -222,6 +224,25 @@ export async function recordRiskEvents(db: Db, events: RiskEventInput[]): Promis
   if (events.length === 0) return 0;
   const res = await db.riskEvent.createMany({ data: events, skipDuplicates: true });
   return Number(res?.count ?? 0);
+}
+
+/**
+ * Заявку WB решил (или её больше нет) — «Возврат открыт» уже неправда; подали
+ * заново — снова открыт. До 27.12.2026 событие ждало закрытия заказа: в проде
+ * «открытыми» значились 28 заявок, и все 28 WB давно решил.
+ */
+export async function syncClaimEvents(db: Db, now = new Date()): Promise<number> {
+  const closed = await db.$executeRaw`
+    UPDATE "RiskEvent" e SET "resolvedAt" = ${now}, "resolvedBy" = ${CLAIM_DECIDED}
+    FROM "WbMarketplaceOrder" m
+    WHERE e.kind = 'CLAIM_OPENED' AND e."resolvedAt" IS NULL
+      AND m.id = substr(e."dedupeKey", 7) AND m."claimResolvedAt" IS NOT NULL`;
+  await db.$executeRaw`
+    UPDATE "RiskEvent" e SET "resolvedAt" = NULL, "resolvedBy" = NULL
+    FROM "WbMarketplaceOrder" m
+    WHERE e.kind = 'CLAIM_OPENED' AND e."resolvedBy" = ${CLAIM_DECIDED}
+      AND m.id = substr(e."dedupeKey", 7) AND m."claimResolvedAt" IS NULL AND m."cancelledAt" IS NULL`;
+  return Number(closed ?? 0);
 }
 
 /**

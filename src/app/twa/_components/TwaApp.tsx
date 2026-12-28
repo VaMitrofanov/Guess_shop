@@ -349,7 +349,7 @@ export default function TwaApp() {
       .catch(() => {});
     fetch("/api/twa/risks?count=1", { headers: { Authorization: `Bearer ${token}` } })
       .then(r => r.ok ? r.json() : null)
-      .then(d => { if (d) setRisksBadge(d.orders ?? d.open ?? 0); })
+      .then(d => { if (d) setRisksBadge(d.fresh ?? 0); })
       .catch(() => {});
   }, [token]);
 

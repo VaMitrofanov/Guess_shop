@@ -14,6 +14,7 @@ import { loadOverviewDiff } from "@/lib/admin-overview";
 import { loadOverviewFeed } from "@/lib/overview-feed";
 import { touchAdminPresence } from "@/lib/admin-presence";
 import { loadVkNeedsHuman } from "@/lib/vk-needs-human";
+import { spendSql } from "@/lib/queue-money";
 
 /* ─────────────────────────────────────────────────────────────────────────────
    Главная TWA отвечает на один вопрос: что выкупать сейчас и сколько это стоит.
@@ -106,7 +107,7 @@ async function loadCore() {
         ${BUYOUT_LANE_SQL} AS "lane",
         COUNT(*)::int AS "orders",
         COALESCE(SUM(amount), 0)::int AS "clean",
-        COALESCE(SUM(CEIL(amount / 0.7)), 0)::int AS "gross",
+        ${spendSql()} AS "gross",
         COUNT(*) FILTER (
           WHERE COALESCE("readyAt", "pendingAt", "createdAt") <= NOW() - INTERVAL '${ATTENTION_BUYOUT_HOURS} hours'
         )::int AS "overdue",

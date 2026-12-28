@@ -53,7 +53,7 @@ export default function HomeV3Twa({
   token, queue, balance, done, onAuto, onQueue, onEdit, first, codes, wbClaims, awaitingPass, onSearch, onOpenWbClaims, onOpenAwaiting, onOpenFavorites, onChanged, renderSection,
 }: {
   token: string;
-  queue: { orders: number; gross: number };
+  queue: { orders: number; gross: number; clean: number };
   balance: Balance | null;
   done?: number | null;
   onAuto: () => void;

@@ -70,10 +70,15 @@ const STATUS_TEXT: Record<string, string> = {
 /** События DBS, которые смене ничего не говорят. */
 const DBS_SKIP = new Set(["ORDER_SYNCED", "CHAT_MIRROR_FAILED"]);
 
+/** Отвечает и напоминает бот сам, хотя по имени события этого не видно. */
+const DBS_BOT = new Set([
+  "GATE_REMINDER_SENT", "GATE_RESENT", "WB_TO_BOT", "ROBUX_ETA_ANSWERED", "COURIER_QUESTION_ANSWERED", "PENDING_CHECKIN", "DELIVERY_CODE_ACKED",
+]);
+
 function actorOfDbs(type: string): OverviewFeedRow["actor"] {
+  if (DBS_BOT.has(type) || type.startsWith("AUTO_") || type.startsWith("AI_CHAT_")) return "bot";
   if (type.startsWith("WB_")) return "wb";
-  if (type.startsWith("AUTO_") || type === "GATE_REMINDER_SENT") return "bot";
-  if (type === "BUYER_SIGNED_IN" || type === "DELIVERY_CODE_CAPTURED") return "buyer";
+  if (type === "BUYER_SIGNED_IN" || type === "DELIVERY_CODE_CAPTURED" || type === "CHAT_API_KEY") return "buyer";
   return "us";
 }
 

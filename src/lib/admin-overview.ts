@@ -16,6 +16,7 @@ import type {
   OverviewHealth,
   OverviewQueueOrder,
 } from "@/types/admin-overview";
+import { spendSql } from "@/lib/queue-money";
 
 export type * from "@/types/admin-overview";
 
@@ -262,9 +263,7 @@ export async function loadOverviewDiff(since: Date): Promise<OverviewDiff> {
         COUNT(*) FILTER (WHERE "createdAt" >= ${at} AND "isDirectOrder" = true)::int AS "arrivedDirect",
         COUNT(*) FILTER (WHERE "completedAt" >= ${at})::int AS "done",
         COALESCE(SUM(amount) FILTER (WHERE "completedAt" >= ${at}), 0)::int AS "doneClean",
-        -- Грязные считаются по КАЖДОМУ заказу: ceil(amount / 0.7) у каждого
-        -- своё, и делить общую сумму значило бы записать в расход не то число.
-        COALESCE(SUM(CEIL(amount / 0.7)) FILTER (WHERE "completedAt" >= ${at}), 0)::int AS "doneGross",
+        ${spendSql(`"completedAt" >= ${at}`)} AS "doneGross",
         MIN("completedAt") FILTER (WHERE "completedAt" >= ${at}) AS "doneFirstAt",
         MAX("completedAt") FILTER (WHERE "completedAt" >= ${at}) AS "doneLastAt",
         COUNT(*) FILTER (WHERE status = 'ERROR' AND "updatedAt" >= ${at})::int AS "errors",

@@ -13,6 +13,7 @@ import { RbxrubySettingsForm } from "./rbxruby-panel";
 import { rbxrubyTheory } from "@/lib/home-sections";
 import { RaiseIcon } from "@/components/icons/order-marks";
 import st from "./rbxruby-board.module.css";
+import { queueMoney } from "@/lib/queue-money";
 
 /*
  * 🤖 Раздел «Автовыкуп» на сайте (29.11.2026, мокап утверждён владельцем).
@@ -479,7 +480,7 @@ function Theory({ d }: { d: RbxrubyOverviewView }) {
       <div className={st.cardHead}>
         <div>
           <h2>Расчёт: через RBXRUBY можно {t.count} из {t.total}</h2>
-          <span className={st.muted}>{num(t.robux)} R$ клиентам · пассов на {num(t.pass)} R$ · сколько нужно по каждому курсу · проверка очереди {hhmm(t.at)}</span>
+          <span className={st.muted}>{queueMoney(t.pass, t.robux)} · сколько нужно по каждому курсу · проверка очереди {hhmm(t.at)}</span>
         </div>
       </div>
       <div className={st.theoryRates}>

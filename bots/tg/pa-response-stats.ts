@@ -7,6 +7,8 @@
    `viaBusinessBotId`) — считаем отдельно, это и есть «сколько закрыл бот».
    ───────────────────────────────────────────────────────────────────────── */
 
+import { spanRu } from "../shared/span";
+
 export interface ChatMsg {
   /** Секунды Unix. */
   date: number;
@@ -78,7 +80,7 @@ export function summarizeTurns(turns: Array<{ delaySec: number | null; viaBot: b
   return s;
 }
 
-const fmtMin = (m: number | null) => m === null ? "—" : m < 60 ? `${m} мин` : `${Math.floor(m / 60)} ч ${m % 60} мин`;
+const fmtMin = (m: number | null) => m === null ? "—" : spanRu(m * 60_000);
 
 /** Строки для сводки/команды — без HTML. */
 export function formatResponseStats(s: ResponseStats, label: string): string {

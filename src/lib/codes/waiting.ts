@@ -1,7 +1,8 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { elapsedRu, notifyCodeAdmins } from "@/lib/codes/admin-notify";
+import { notifyCodeAdmins } from "@/lib/codes/admin-notify";
 import { isNightMsk } from "../../../bots/shared/quiet-hours";
+import { spanRu } from "../../../bots/shared/span";
 
 /**
  * ⏳ Оплаченный код ждёт выдачи — напоминаем, пока не выдали (27.12.2026).
@@ -34,10 +35,10 @@ const day = (date: Date) => date.toLocaleString("ru-RU", { timeZone: "Europe/Mos
 
 /** Кто ждёт и сколько — заголовком карточки. */
 export function waitingTitle(order: { paidAt: Date; giftSendAt: Date | null }, now: Date): string {
-  if (!order.giftSendAt || +order.giftSendAt < +order.paidAt) return `покупатель ждёт ${elapsedRu(+now - +order.paidAt)}`;
+  if (!order.giftSendAt || +order.giftSendAt < +order.paidAt) return `покупатель ждёт ${spanRu(+now - +order.paidAt)}`;
   const left = +order.giftSendAt - +now;
   return left > 0
-    ? `открытка — ${day(order.giftSendAt)}, осталось ${elapsedRu(left)}, а кода нет`
+    ? `открытка — ${day(order.giftSendAt)}, осталось ${spanRu(left)}, а кода нет`
     : `открытку ждали ${day(order.giftSendAt)}, а кода нет`;
 }
 

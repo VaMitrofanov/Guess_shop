@@ -9,6 +9,7 @@ import type { PendingCodeOrders } from "@/lib/code-orders-pending";
 import { waitSplit } from "@/lib/order-presentation";
 import { WaitRing } from "@/components/wait-ring";
 import s from "./shift.module.css";
+import { clientsText } from "@/lib/queue-money";
 
 const num = (v: number) => v.toLocaleString("ru-RU");
 const reasons = {
@@ -39,7 +40,7 @@ type Props = {
   search: (code: string) => void;
   first: FirstInLine | null;
   rbx: RbxrubyOverviewView | null;
-  queue: { gross: number; orders: number };
+  queue: { gross: number; clean: number; orders: number };
   balance?: Balance | null;
   done?: number | null;
   desktop?: AdminOverview;
@@ -101,7 +102,7 @@ export function Shift({ first, codes, rbx, queue, balance, done, desktop, go, or
   return <div className={desktop ? s.desk : s.mini}>
     <div className={s.dashboard}>
       <div className={s.metrics}>
-        <button type="button" onClick={()=>go("BUYOUT")}>К выкупу<strong>{num(queue.gross)} R$</strong></button>
+        <button type="button" onClick={()=>go("BUYOUT")}>Спишется на выкуп<strong>{num(queue.gross)} R$</strong><small>{clientsText(queue.clean)}</small></button>
         <button type="button" onClick={()=>go("BUYOUT")}>Заказов<strong>{num(queue.orders)}</strong></button>
         <button type="button" onClick={()=>go("ALL")}>Выкуплено сегодня<strong>{total == null ? "—" : num(total)}</strong></button>
       </div>

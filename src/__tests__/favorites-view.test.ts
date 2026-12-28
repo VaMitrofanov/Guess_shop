@@ -19,6 +19,6 @@ describe("favoriteCard", () => {
     });
     expect(c.note).toBe("ждёт ответа в ВК");
     expect(c.nick).toBe("nick");
-    expect(c.age).toBe("3ч");
+    expect(c.age).toBe("3 ч");
   });
 });

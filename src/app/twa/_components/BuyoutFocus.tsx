@@ -7,6 +7,7 @@ import { haptic } from "./haptics";
 import { toast } from "./Toast";
 import { copyText } from "./clipboard";
 import { fitToBalance } from "@/lib/buyout-packing";
+import { spanShort } from "../../../../bots/shared/span";
 
 /* ─────────────────────────────────────────────────────────────────────────────
    🛒 Выкуп по одному (16.11.2026, редизайн v2, одобрено владельцем).
@@ -38,11 +39,7 @@ const UNDO_MS = 4_000;
 const BALANCES = [0, 2000, 3000, 5000] as const;
 const SOURCE: Record<string, string> = { WB: "Wildberries", WB_DBS: "WB DBS", DIRECT: "прямой", SITE: "сайт", MANUAL: "ручной" };
 
-function waitLabel(hours: number): string {
-  if (hours < 1) return "меньше часа";
-  if (hours < 48) return `${Math.round(hours)} ч`;
-  return `${Math.round(hours / 24)} д`;
-}
+const waitLabel = (hours: number): string => (hours < 1 ? "меньше часа" : spanShort(hours * 3_600_000));
 
 type Check = { tone: "ok" | "bad" | "warn"; text: string } | null;
 

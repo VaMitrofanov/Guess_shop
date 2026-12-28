@@ -9,6 +9,7 @@
  */
 
 import { FLAG_META, flagLabel, flagsOf, type OrderFlagKind } from "../../bots/shared/order-flags";
+import { spanShort } from "../../bots/shared/span";
 import type { Tone } from "./order-presentation";
 
 type SignalState = "block" | "attention" | "info" | "resolved";
@@ -42,12 +43,7 @@ interface SignalOrder {
 
 function ago(at: string | Date | null | undefined, now: number): string {
   if (!at) return "";
-  const min = Math.max(0, Math.round((now - new Date(at).getTime()) / 60_000));
-  if (min < 60) return `${min} мин назад`;
-  const h = Math.floor(min / 60);
-  if (h < 24) return `${h} ч назад`;
-  const d = Math.floor(h / 24);
-  return h % 24 === 0 || d >= 3 ? `${d} д назад` : `${d} д ${h % 24} ч назад`;
+  return `${spanShort(now - new Date(at).getTime())} назад`;
 }
 
 const meta = (who: string | null | undefined, at: string | Date | null | undefined, now: number) =>
