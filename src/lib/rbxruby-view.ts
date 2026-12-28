@@ -208,8 +208,12 @@ export type RbxrubySettingsView = {
   maxRate: number; lanes: RbxrubyLaneView[]; nominals: number[]; perTick: number; dailyUsd: number; minAgeHours: number;
   /** 🎯 Ловец курса: продавец дешевле `board.catchBelow` — выкупать сразу (29.11.2026). */
   catcher?: boolean;
+  /** 🛟 Страховка: только заказы старше суток, ловец молчит (28.12.2026). */
+  insurance?: boolean;
   by?: string; at?: string;
 };
+/** Подпись галочки — одна на сайт и мини-приложение. */
+export const INSURANCE_HINT = "Страховка: люди выкупают как обычно, автовыкуп берёт только заказы старше 24 ч. Ловец курса в это время не работает";
 export const LANE_LABEL: Record<RbxrubyLaneView, string> = {
   pinned: "Поднятые", rebuy: "Выкупить снова", direct: "Прямые", rush: "Ебут мозги", asks: "Спрашивают", queue: "Остальные",
 };

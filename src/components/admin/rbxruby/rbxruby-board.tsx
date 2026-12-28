@@ -107,6 +107,7 @@ export default function RbxrubyBoard() {
           <span className={st.pill}>{d.settings.nominals.length ? `${d.settings.nominals.join("/")} R$` : "все номиналы"}</span>
           <span className={st.pill}>{d.settings.perTick} за проход</span>
           <span className={st.pill}>до ${d.settings.dailyUsd} в сутки</span>
+          {d.settings.insurance && <span className={cn(st.pill, st.pillGreen)}>страховка: старше {Math.max(24, d.settings.minAgeHours)} ч</span>}
           {board.catcher && <span className={cn(st.pill, st.pillGreen)}>ловец &lt; {board.catchBelow}</span>}
         </div>
         <button type="button" className={st.ghostBtn} aria-expanded={rules} onClick={() => setRules((v) => !v)}>{rules ? "Скрыть правила" : "Правила"}</button>
@@ -178,10 +179,10 @@ export default function RbxrubyBoard() {
           <div className={st.note}>По курсу ≤ {board.goodRate} сейчас ничего не уходит: {d.maxInstant ? `один продавец ≤ ${board.rate} берёт до ${num(d.maxInstant)} R$` : "продавцов нет"}.</div>
         )}
         <label className={st.catcher}>
-          <input type="checkbox" checked={board.catcher} onChange={(e) => void b.settings({ catcher: e.target.checked })} />
+          <input type="checkbox" checked={board.catcher} disabled={d.settings.insurance} onChange={(e) => void b.settings({ catcher: e.target.checked })} />
           <span>
             <b>Ловец курса:</b> продавец дешевле {board.catchBelow} — сразу выкупать под него всё, что потянет (сверх «за проход»), итог — в «Уведы».
-            {board.caughtToday ? ` За сутки поймал ${board.caughtToday}.` : ""} {live ? "" : "Работает, когда автовыкуп включён."}
+            {board.caughtToday ? ` За сутки поймал ${board.caughtToday}.` : ""} {d.settings.insurance ? "Не работает, пока включена страховка." : live ? "" : "Работает, когда автовыкуп включён."}
           </span>
         </label>
 

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { rbxrubyIdle,
-  LANES, LANE_LABEL, NOMINALS, RATE_PRESETS, RBXRUBY_MODE_LABEL,
+  INSURANCE_HINT, LANES, LANE_LABEL, NOMINALS, RATE_PRESETS, RBXRUBY_MODE_LABEL,
   ageLabel, availableAt, fmtUsd, partAmountLabel, hhmm, marketVerdict, nextLine, secondsTo, stockSpark,
   type RbxrubyOverviewView, type RbxrubyOrderView, type RbxrubySettingsView,
 } from "@/lib/rbxruby-view";
@@ -361,7 +361,11 @@ export function RbxrubySettingsForm({ data, save, onDry }: {
         </label>
       </div>
       <label className={styles.setRow} style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-        <input type="checkbox" checked={s.catcher !== false} onChange={(e) => save({ catcher: e.target.checked })} style={{ width: 18, height: 18 }} />
+        <input type="checkbox" checked={Boolean(s.insurance)} onChange={(e) => save({ insurance: e.target.checked })} style={{ width: 18, height: 18 }} />
+        <span>{INSURANCE_HINT}</span>
+      </label>
+      <label className={styles.setRow} style={{ flexDirection: "row", alignItems: "center", gap: 10, opacity: s.insurance ? 0.5 : 1 }}>
+        <input type="checkbox" checked={s.catcher !== false && !s.insurance} disabled={s.insurance} onChange={(e) => save({ catcher: e.target.checked })} style={{ width: 18, height: 18 }} />
         <span>Ловец курса: продавец дешевле 3 — выкупать под него сразу всё, что потянет, сверх «за раз»; итог — в «Уведы»</span>
       </label>
       {onDry && (

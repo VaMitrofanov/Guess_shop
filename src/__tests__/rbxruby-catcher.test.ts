@@ -10,7 +10,8 @@ const amounts: Record<string, number> = { "1": 500, "2": 500, "3": 200, "4": 100
 const state = {
   changedPass: false,
   mode: "on" as string,
-  settings: { maxRate: 3.5, lanes: [] as string[], nominals: [] as number[], perTick: 1, dailyUsd: 50, minAgeHours: 0, catcher: true },
+  settings: { maxRate: 3.5, lanes: [] as string[], nominals: [] as number[], perTick: 1, dailyUsd: 50, minAgeHours: 0, catcher: true, insurance: false },
+  hoursWaiting: { "1": 48, "2": 48, "3": 48, "4": 48 } as Record<string, number>,
   stock: [{ rate: 2.9, accountsCount: 2, maxInstantOrder: 3000, totalRobuxAmount: 5000 }],
   created: [] as string[],
   events: [] as Array<{ type: string; payload: Record<string, unknown> }>,
@@ -34,7 +35,7 @@ jest.mock("@/lib/prisma", () => ({
     wbOrder: {
       findMany: jest.fn(async ({ where }: { where: { status?: unknown } }) => (where.status === "PENDING" ? ["1", "2", "3", "4"].map((id) => ({
         id, wbCode: `C${id}`, amount: amounts[id], gamepassId: id, status: "PENDING",
-        createdAt: new Date(Date.now() - 48 * 3600_000), flags: null, robloxUsername: "b", priorityAt: null, _count: { splitGamepasses: 0 },
+        createdAt: new Date(Date.now() - state.hoursWaiting[id] * 3600_000), flags: null, robloxUsername: "b", priorityAt: null, _count: { splitGamepasses: 0 },
       })) : [])),
       updateMany: jest.fn(async () => ({ count: 1 })),
       findUnique: jest.fn(async ({ where: { id } }: { where: { id: string } }) => ({
@@ -110,6 +111,23 @@ describe("ловец курса", () => {
     await runRbxrubyTick();
     expect(state.created).toEqual([]);
     expect(state.events.some((e) => e.type === "RBXRUBY_SUBMIT")).toBe(false);
+  });
+
+  it("страховка: берёт только то, что ждёт дольше суток, даже при курсе для ловца", async () => {
+    state.mode = "on";
+    state.stock = [{ rate: 2.9, accountsCount: 2, maxInstantOrder: 3000, totalRobuxAmount: 5000 }];
+    state.hoursWaiting = { "1": 2, "2": 30, "3": 23, "4": 25 };
+    state.settings = { ...state.settings, lanes: ["pinned", "rebuy", "direct", "rush", "asks", "queue"], perTick: 10, catcher: true, insurance: true };
+    const r = await runRbxrubyTick();
+    expect(r.submitted).toEqual(["C2", "C4"]);
+    expect(r.caught ?? []).toEqual([]);
+
+    // Дневной лимит держит и страховку: на второй заказ денег сегодня уже нет.
+    state.created = [];
+    state.settings = { ...state.settings, dailyUsd: 3 };
+    expect((await runRbxrubyTick()).submitted).toEqual(["C2"]);
+    state.hoursWaiting = { "1": 48, "2": 48, "3": 48, "4": 48 };
+    state.settings = { ...state.settings, dailyUsd: 50, insurance: false };
   });
 
   it("пауза — ловец тоже стоит", async () => {

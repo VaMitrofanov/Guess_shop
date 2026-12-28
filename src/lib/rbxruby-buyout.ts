@@ -162,6 +162,11 @@ export type RbxrubySettings = {
    * потянет, сверх «за проход» и мимо групп/номиналов/возраста. Деньги — те же лимиты.
    */
   catcher: boolean;
+  /**
+   * 🛟 Страховка (28.12.2026): выкупают люди, автовыкуп подбирает только то, что ждёт
+   * дольше `RBXRUBY_INSURANCE_AGE_H`. Ловец курса молчит: он берёт заказы мимо возраста.
+   */
+  insurance: boolean;
   by?: string;
   at?: string;
 };
@@ -175,6 +180,7 @@ export function defaultRbxrubySettings(): RbxrubySettings {
     dailyUsd: num("RBXRUBY_DAILY_USD", 50),
     minAgeHours: 0,
     catcher: process.env.RBXRUBY_CATCHER?.trim() !== "0",
+    insurance: false,
   };
 }
 
@@ -182,6 +188,8 @@ export function defaultRbxrubySettings(): RbxrubySettings {
 export const RBXRUBY_GOOD_RATE = num("RBXRUBY_GOOD_RATE", 4);
 /** Ловец курса берёт продавцов СТРОГО дешевле этого курса («ниже 3»). */
 export const RBXRUBY_CATCH_BELOW = num("RBXRUBY_CATCH_BELOW", 3);
+/** 🛟 Со «Страховкой» автовыкуп берёт заказы не моложе этого, часов. */
+export const RBXRUBY_INSURANCE_AGE_H = 24;
 /** Сколько заказов ловец отправляет за проход и сколько свежих проверок пасса делает. */
 const CATCH_MAX_PER_TICK = 15;
 const CATCH_MAX_CHECKS = 12;
@@ -200,6 +208,7 @@ export function normalizeRbxrubySettings(input: Partial<RbxrubySettings>, base =
     dailyUsd: Math.round(clamp(input.dailyUsd, 1, 1000, base.dailyUsd)),
     minAgeHours: Math.round(clamp(input.minAgeHours, 0, 168, base.minAgeHours)),
     catcher: typeof input.catcher === "boolean" ? input.catcher : base.catcher,
+    insurance: typeof input.insurance === "boolean" ? input.insurance : base.insurance,
   };
 }
 
@@ -221,6 +230,8 @@ export async function saveRbxrubySettings(input: Partial<RbxrubySettings>, by: s
 /** Наш потолок курса, $ за 1000 R$. Дублирует коридор в кабинете — на случай, если там поднимут. */
 const maxRate = () => cfg.maxRate;
 const maxPerTick = () => cfg.perTick;
+const minAgeHours = () => Math.max(cfg.minAgeHours, cfg.insurance ? RBXRUBY_INSURANCE_AGE_H : 0);
+const catcherOn = () => cfg.catcher && !cfg.insurance;
 /** Потолок робуксов (цена пассов) за сутки — страховка от разгона. */
 const dailyRobuxCap = () => num("RBXRUBY_DAILY_ROBUX", 30_000);
 
@@ -332,7 +343,8 @@ export function rbxrubyBlockingFlag(order: { flags?: unknown }): string | null {
 function settingsWhy(r: { amount: number; createdAt: Date; pendingAt?: Date | null; readyAt?: Date | null }, lane: string): string | null {
   if (cfg.nominals.length > 0 && !cfg.nominals.includes(r.amount)) return `номинал ${r.amount} R$ выключен в правилах`;
   // «Ждёт» — с момента, когда пришёл пасс/ключ (`readyAt`), а не с ввода кода (владелец, 30.11.2026).
-  if (cfg.minAgeHours > 0 && (r.readyAt ?? r.pendingAt ?? r.createdAt).getTime() > Date.now() - cfg.minAgeHours * 3600_000) return `моложе ${cfg.minAgeHours} ч — по правилам ждёт`;
+  const age = minAgeHours();
+  if (age > 0 && (r.readyAt ?? r.pendingAt ?? r.createdAt).getTime() > Date.now() - age * 3600_000) return `моложе ${age} ч — ${cfg.insurance ? "выкупают люди" : "по правилам ждёт"}`;
   if (!(cfg.lanes as string[]).includes(lane)) return "группа выключена в правилах";
   return null;
 }
@@ -648,7 +660,7 @@ async function runTickOnce(): Promise<TickReport> {
       // Под продавца дешевле CATCH_BELOW отправляем всё, что он потянет, сверх «за проход»
       // и мимо групп/номиналов/возраста. Пауза, рубильник, лимит $ и баланс — как у всех.
       const cheap = usable.filter((r) => r.rate < RBXRUBY_CATCH_BELOW - 1e-9);
-      if (mode === "on" && cfg.catcher && cheap.some((r) => r.maxInstantOrder >= 143)) {
+      if (mode === "on" && catcherOn() && cheap.some((r) => r.maxInstantOrder >= 143)) {
         const seen = new Set([...report.submitted, ...report.failed, ...report.skipped.map((x) => x.code)]);
         const caught: Array<{ code: string; amount: number; pass: number; reserve: number }> = [];
         let checks = 0;
@@ -825,7 +837,8 @@ async function stockHistoryPatch(stock: Stock, now: string): Promise<Partial<Cur
       marker: mode === "on" ? "progress" : "action", zone: "ВЫКУП", title: "RBXRUBY: появился продавец",
       lines: [
         `Один продавец до <b>${num0(point.maxInstant)} R$</b>${best ? ` по курсу <b>${best.rate}</b>` : ""} · всего ≤${maxRate()}: ${num0(point.usable)} R$`,
-        mode === "on" ? "Автовыкуп включён — заказы уйдут сами." : `Автовыкуп: ${mode === "dry" ? "тест" : "пауза"} — включите в плашке RBXRUBY.`,
+        mode !== "on" ? `Автовыкуп: ${mode === "dry" ? "тест" : "пауза"} — включите в плашке RBXRUBY.`
+          : cfg.insurance ? `Автовыкуп на страховке: сами уйдут заказы старше ${minAgeHours()} ч.` : "Автовыкуп включён — заказы уйдут сами.",
       ],
       next: null,
     }).catch(() => {});
@@ -2020,7 +2033,7 @@ export async function rbxrubyBoard(opts: { fresh?: boolean } = {}): Promise<Rbxr
 
   const data: RbxrubyBoard = {
     at: new Date().toISOString(),
-    rate: ceiling, goodRate: RBXRUBY_GOOD_RATE, catchBelow: RBXRUBY_CATCH_BELOW, catcher: cfg.catcher, savingsBase: SAVINGS_BASE,
+    rate: ceiling, goodRate: RBXRUBY_GOOD_RATE, catchBelow: RBXRUBY_CATCH_BELOW, catcher: catcherOn(), savingsBase: SAVINGS_BASE,
     hot, pinned,
     queue: rest.filter((c) => c.plan.kind === "ok"),
     waiting: rest.filter((c) => c.plan.kind === "wait"),

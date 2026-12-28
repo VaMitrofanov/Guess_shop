@@ -12,7 +12,7 @@ import { RaiseIcon } from "@/components/icons/order-marks";
 import { SERVICE_HEX, SpanRing, TimerRing } from "@/components/wait-ring";
 import { rbxrubyTheory } from "@/lib/home-sections";
 import { rbxrubyIdle,
-  LANES, LANE_LABEL, MARKET_SCALE, MARKET_TICKS, NOMINALS, RATE_PRESETS,
+  INSURANCE_HINT, LANES, LANE_LABEL, MARKET_SCALE, MARKET_TICKS, NOMINALS, RATE_PRESETS,
   RB_BUYNOW, agoLabel, ageLabel, availableAt, boardFeedMatches, canBuyNowCard, boardFoundCount, boardQuery, filterBoard, biggestNominalFor, boardPlanText, episodeLabel, fmtUsd, hhmm, laneLabel, minutesLabel, partAmountLabel, partsLabel, secondsTo, stockSpark, timesLabel,
   type RbxrubyBoardCardView, type RbxrubyBoardView, type RbxrubyOverviewView, type RbxrubyOrderView, type RbxrubySettingsView,
 } from "@/lib/rbxruby-view";
@@ -114,7 +114,11 @@ function RulesSheet({ open, onClose, data, save, onDry }: {
           </div>
         ))}
         <label style={{ display: "flex", alignItems: "flex-start", gap: 12, fontSize: 15 }}>
-          <input type="checkbox" checked={s.catcher !== false} onChange={(e) => pick({ catcher: e.target.checked })} style={{ width: 22, height: 22, accentColor: C.green, flex: "none", marginTop: 1 }} />
+          <input type="checkbox" checked={Boolean(s.insurance)} onChange={(e) => pick({ insurance: e.target.checked })} style={{ width: 22, height: 22, accentColor: C.green, flex: "none", marginTop: 1 }} />
+          <span>{INSURANCE_HINT}</span>
+        </label>
+        <label style={{ display: "flex", alignItems: "flex-start", gap: 12, fontSize: 15, opacity: s.insurance ? 0.5 : 1 }}>
+          <input type="checkbox" checked={s.catcher !== false && !s.insurance} disabled={s.insurance} onChange={(e) => pick({ catcher: e.target.checked })} style={{ width: 22, height: 22, accentColor: C.green, flex: "none", marginTop: 1 }} />
           <span>Ловец курса: продавец дешевле 3 — выкупать под него сразу всё, что потянет; итог — в «Уведы»</span>
         </label>
         {onDry && (
@@ -292,8 +296,8 @@ export function RbxrubyBoardTwa({ token }: { token: string }) {
             <div style={{ padding: "10px 12px", borderRadius: 14, background: "rgba(255,255,255,0.05)", fontSize: 14, color: C.textSecondary }}>По курсу ≤ {board.goodRate} сейчас ничего не уходит.</div>
           )}
           <label style={{ display: "flex", alignItems: "flex-start", gap: 12, fontSize: 14, color: C.textSecondary }}>
-            <input type="checkbox" checked={board.catcher} onChange={(e) => { haptic.select(); void b.settings({ catcher: e.target.checked }); }} style={{ width: 22, height: 22, accentColor: C.green, flex: "none" }} />
-            <span><b style={{ color: C.textPrimary }}>Ловец курса</b>: продавец дешевле {board.catchBelow} — выкупать сразу, итог в «Уведы».{board.caughtToday ? ` За сутки поймал ${board.caughtToday}.` : ""}{live ? "" : " Работает при включённом выкупе."}</span>
+            <input type="checkbox" checked={board.catcher} disabled={d.settings.insurance} onChange={(e) => { haptic.select(); void b.settings({ catcher: e.target.checked }); }} style={{ width: 22, height: 22, accentColor: C.green, flex: "none" }} />
+            <span><b style={{ color: C.textPrimary }}>Ловец курса</b>: продавец дешевле {board.catchBelow} — выкупать сразу, итог в «Уведы».{board.caughtToday ? ` За сутки поймал ${board.caughtToday}.` : ""}{d.settings.insurance ? " Не работает, пока включена страховка." : live ? "" : " Работает при включённом выкупе."}</span>
           </label>
 
           {/* Крупно — только те, кого можно выкупить через RBXRUBY; остальные — свёрнуто (29.11.2026). */}
