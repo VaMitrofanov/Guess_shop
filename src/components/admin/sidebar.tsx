@@ -12,10 +12,8 @@ import {
   Handshake,
   Link2,
   BarChart3,
-  HelpCircle,
   LayoutDashboard,
   LogOut,
-  MessageSquare,
   Shield,
   ShieldAlert,
   ShoppingBasket,
@@ -49,8 +47,6 @@ const SECONDARY_NAV = [
   { href: "/admin/users", icon: Users, label: "Пользователи" },
   { href: "/admin/merge", icon: Link2, label: "Склейка" },
   { href: "/admin/visitors", icon: BarChart3, label: "Посетители" },
-  { href: "/admin/reviews", icon: MessageSquare, label: "Отзывы" },
-  { href: "/admin/faq", icon: HelpCircle, label: "FAQ" },
 ];
 
 const NAV = [PRIMARY_NAV[0], PRIMARY_NAV[1], PRIMARY_NAV[3], SECONDARY_NAV[1], SECONDARY_NAV[2], PRIMARY_NAV[2], SECONDARY_NAV[0], ...SECONDARY_NAV.slice(3)];

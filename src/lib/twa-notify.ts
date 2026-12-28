@@ -12,7 +12,7 @@ import { notifyOrderWatchers, type WatcherEvent } from "../../bots/shared/order-
 import { heldOrderScreen } from "../../bots/shared/flows/gamepass-answers";
 import type { ClosingPass } from "../../bots/shared/gamepass-plan";
 import { sendClientScreen, tgText, vkScreenKeyboard } from "../../bots/shared/client-screen";
-import { orderLinkedScreen, orderRejectedScreen, passCreatedScreen, passNeededAgainScreen } from "../../bots/shared/client-notices";
+import { orderLinkedScreen, orderRejectedScreen, passCreatedScreen } from "../../bots/shared/client-notices";
 import { vkScreenText, type FlowScreen } from "../../bots/shared/flows/screen";
 import { tgInviteScreen } from "../../bots/shared/flows/second-account";
 import { SCREEN_PICTURE_FILES } from "../../bots/shared/screen-look";
@@ -151,16 +151,6 @@ export async function notifyOrderCompleted(
   return { delivered, bonusDelivered, kind: m.kind, channel };
 }
 
-/** A safe full-price replacement was not found after Roblox enabled a donor-specific price. */
-export async function notifyRegionalPriceNeeded(
-  user: UserRef,
-  wbCode: string,
-  expectedPrice: number,
-): Promise<boolean> {
-  await copyToWatchers({ wbCode }, { kind: "new_pass_needed", price: expectedPrice });
-  return (await sendScreen(user, passNeededAgainScreen({ code: wbCode, price: expectedPrice }))) !== null;
-}
-
 /**
  * Менеджер привязал заказ к аккаунту клиента (rebind из TWA — кросс-платформенный
  * логин, Авито-заказ и т.п.). Текст выглядит как обычная активация кода — клиент
@@ -229,7 +219,7 @@ export async function notifyBuyerStep(
 }
 
 /**
- * Менеджер вручную привязал геймпасс к заказу из TWA («Поиск и выкуп» → 📎):
+ * Менеджер вручную привязал геймпасс к заказу (лист заказа, TWA и сайт):
  * тот же экран «геймпасс принят», что показывает бот, — разницы клиент не видит.
  * Возвращает канал реальной доставки — TWA показывает менеджеру честный статус.
  */

@@ -539,14 +539,8 @@
 }
 .priceInput:focus { border-color: rgba(157,132,255,.45); }
 
-.donorCard { display: grid; gap: 14px; padding: 20px; }
-.donorHead { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
-.donorHead span { color: var(--admin-muted); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
-.donorHead strong { display: block; margin-top: 5px; font-size: 19px; letter-spacing: -.02em; }
-.donorBalance { font-size: 30px; letter-spacing: -.035em; font-variant-numeric: tabular-nums; }
-.donorMeter { height: 6px; border-radius: 999px; background: rgba(255,255,255,.08); overflow: hidden; }
-.donorMeter i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #8c73ff, #587dff); }
-.donorMeterShort i { background: linear-gradient(90deg, #ff8a5b, #ff5d6b); }
+.runMeter { height: 6px; border-radius: 999px; background: rgba(255,255,255,.08); overflow: hidden; }
+.runMeter i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #8c73ff, #587dff); }
 
 .copyArea {
   width: 100%; min-height: 132px; padding: 13px 15px; border: 1px solid var(--admin-line);

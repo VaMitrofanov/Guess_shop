@@ -224,8 +224,6 @@ chat event остаётся только маска. `replySign` тоже server
 `platform` (`TG`/`VK`/`WEB`), `wbCode` (**@unique** — один заказ на код/публичный WEB-id), `userId`,
 `orderSource` (`WB`/`DIRECT`/`AVITO`/`MANUAL`/`SITE`), `isDirectOrder`, `isFavorite`, `isTest`,
 `adminNote` (только для админа), `robloxUsername` (продавец, **только подтверждённый** ник),
-`buyoutErrorCode` (структурированная причина `ERROR`; `REGIONAL_PRICE` = региональная цена
-на доноре и не найдена безопасная full-price замена),
 `purchaserUsername` (куки-аккаунт-покупатель), `purchaseRate` (снапшот закупки в $ за
 1000 R$ при выкупе), `saleAmountKopecks`, `purchaseRobuxAmount`,
 `purchaseRateUsdPer1k`, `purchaseUsdToRub`, `purchaseCostKopecks`, `profitKopecks`
@@ -263,7 +261,7 @@ NULL (крон разблокировки их не трогает, нет пу�
 
 Ручное восстановление `ERROR → PENDING` выполняется TWA action `restore-to-buyout`:
 требует сохранённый `gamepassUrl` и подтверждённую оплату для DIR, не вызывает Roblox,
-очищает активный `buyoutErrorCode`, обновляет `pendingAt` и дописывает audit в `adminNote`.
+обновляет `pendingAt` и дописывает audit в `adminNote`.
 Источник заказа не меняется. Общий `move-to` также доступен из папки `Ошибка`; он больше
 не перезаписывает историю заметки, а дописывает причину перевода.
 
@@ -345,7 +343,7 @@ robloxUsername, userId+createdAt, heldAt, priorityAt).
 сплошь и рядом выставлен один пасс на 1000, а заказ — на 2000: такой заказ раньше не
 разбивался вовсе, потому что стоял `@@unique([orderId, gamepassId])`. Уникальность снята
 миграцией `20260903_split_allow_repeated_gamepass`; повторы законны, потому что части
-выкупаются с РАЗНЫХ доноров (в очереди аккаунты по 2-3 тысячи). Ограничение осталось одно и
+выкупаются с РАЗНЫХ аккаунтов. Ограничение осталось одно и
 проверяется в коде: у повторов один и тот же `amount` — цена у пасса одна.
 `onDelete: Cascade` — части живут только вместе с заказом. У обычного заказа частей нет, и всё работает по единственному `WbOrder.gamepassId`;
 `WbOrder.gamepassUrl` у разбитого заказа указывает на ТЕКУЩУЮ покупаемую часть, поэтому
@@ -372,27 +370,19 @@ robloxUsername, userId+createdAt, heldAt, priorityAt).
 пометка ручного создания; `WbCode` для этого сценария не создаётся.
 
 ### `GlobalSettings` (id=`global`)
-Настройки выкупа: `robloxCookie` (`.ROBLOSECURITY` донора), `robloxCookieUpdatedAt`,
-`robloxAccountName` (ник донора), `purchaseRate` ($ за 1000 грязных R$), `usdToRub`.
+Настройки выкупа: `purchaseRate` ($ за 1000 грязных R$), `usdToRub`.
 `gamepassTargetMarginPct` — nullable целевая чистая маржа калькулятора Game Pass в процентах
 от платежа покупателя (migration `20260806_gamepass_margin_calculator`). Legacy `NULL` не
 означает нулевую маржу: `/admin/economics` выводит её из текущего прайса 1000 R$ до первого
 явного сохранения. Поле управляет рекомендацией калькулятора и само по себе не меняет
 опубликованную `PricingPolicy`/`PriceQuote`.
-Аккаунт-приёмник слива («мой акк»): `drainCookie`, `drainCookieUpdatedAt`, `drainAccountName`,
-`drainGamepassId` (геймпасс, чью цену меняем). `drainProductId` (`Int`) — **legacy, больше не
-пишется**: у современных геймпассов ProductId > INT32 (2.1 млрд) → запись падала с
-`ValueOutOfRange` и роняла `set-gamepass` («Ошибка сети» в TWA). Фикс: productId не кэшируем,
-а берём заново из `product-info` в момент слива. Колонка оставлена, чтобы не плодить миграцию.
-Автовыкуп (+1): `autoBuyoutEnabled` (kill-switch, default OFF), `autoBuyoutThreshold` (порог
-слива, R$, default 150), `autoBuyoutMaxPerTick` (default 5), `autoBuyoutBelowSince` (дедуп
-алерта «пора сливать»). GP-watch (+3): `gpWatchEnabled` (kill-switch, default OFF),
-`gpWatchNotify` (`admin`/`customer`/`both`, default `both` — кому сообщать о найденном ГП:
-алерт менеджеру и/или пинг клиенту; миграция `20260704_add_gpwatch_notify_mode`).
-Автослив (+5.G.3): `autoDrainEnabled` (kill-switch, default OFF; миграция
-`20260705_add_autodrain_flag`). СБП-QR: `sbpQrBase64` — base64-картинка QR прямых заказов
-(миграция `20260706_add_sbp_qr`; до неё колонки в проде НЕ БЫЛО, боты ловили 42703 и
-отвечали «QR не настроен» — см. `docs/bots.md`).
+GP-watch: `gpWatchEnabled` (kill-switch, default OFF), `gpWatchNotify` (`admin`/`customer`/`both`,
+default `both` — кому сообщать о найденном пассе). СБП-QR: `sbpQrBase64` — base64-картинка QR прямых
+заказов.
+
+**Колонки, которые код не читает** (с 28.12.2026, выкуп с нашего аккаунта удалён):
+`robloxCookie*`, `robloxAccountName`, `drain*`, `autoBuyout*`, `autoDrainEnabled`. В них лежат старые
+значения, поэтому миграция их не трогает — удаление ждёт слова владельца.
 
 > ⚠️ `usdToRub` — `Float` без default. Любой `globalSettings.upsert` **обязан** передавать
 > `usdToRub` в блоке `create`, даже если фактически сработает `update` — Prisma валидирует
@@ -504,11 +494,6 @@ T‑Bank `GetState`: терминальный отказ закрывает atte
 баланса не скрывается: платёж остаётся подтверждённым, заказ получает `ERROR`, а outbox
 требует ручной reconciliation и не разрешает выкуп.
 
-### `PurchaseBatch`
-Durable-запись одной пачки «Выкупить всё»: `accountName` (донор), `startedAt`/`finishedAt`,
-`totalGross` (грязные R$), `okCount`/`failCount`, `items` (JSONB: `[{orderId,nick,wbCode,gross,ok,reason}]`).
-Пишется клиентом после пакетного выкупа (`api/twa/purchase-batch` action `save`).
-
 ### `Partner`, `PartnerBuyoutTask`, `PartnerLedgerEntry`, `PartnerImportRun` (2026-07-09 / 07-10)
 B2B/partner-ops контур для сторонних выкупов, первый instance — `slug=anton` / «Антон».
 Это отдельный bounded context и он **не использует `WbOrder`**.
@@ -538,11 +523,7 @@ B2B/partner-ops контур для сторонних выкупов, перв�
 в `sheetRaw` сохраняются source/file/row metadata и исходные значения строки.
 
 `priceRobux` — согласованная глобальная/базовая цена продавца и база партнёрского ledger;
-`purchasePriceRobux` — фактически списанная цена Roblox. Региональную цену покупать запрещено,
-поэтому новый `purchase-task` при неизвестном/региональном
-`PriceInRobux != UserBasePriceInRobux` завершается `FAILED`. Единственное исключение —
-серверно подтверждённый `RobloxPlusSubscription` 10%/20% с корректной арифметикой: Roblox
-субсидирует разницу, а `purchaseRobuxAmount` хранит фактическое списание buyer-price.
+`purchasePriceRobux` — фактически списанная цена Roblox у задач, купленных из экрана до 28.12.2026.
 Для Google Sheets `externalRowId` = `spreadsheetId:sheetTitle:rowNumber`; в `sheetRaw`
 сохраняются `spreadsheetId`, `sheetTitle`, `rowNumber`, `range`, исходные ячейки `A:F`,
 `sheetRateUsdtPer1000`, время
@@ -568,7 +549,7 @@ sync и результат write-back (`writeBackAt` / `lastWriteBackError`), ч
 Суммы хранятся до 7 знаков после запятой, чтобы не накапливать отличие от `SUMPRODUCT` из-за
 построчного округления до центов; интерфейс и Telegram-карточка показывают 2 знака.
 С миграции `20260713_partner_sync_lease_ledger_v2` `batchId` — идемпотентный ключ списания,
-`robuxAmount`/`amount` — R$/USDT, `purchaseAccountName` — donor/cookie-аккаунт.
+`robuxAmount`/`amount` — R$/USDT, `purchaseAccountName` — аккаунт, с которого купили.
 С 30.07.2026 новые browser/bulk-пачки пишутся по одной строке на задачу с ключом
 `<purchaseBatchId>:task:<taskId>`: так одна пачка может содержать разные курсы из Sheets `F`
 без потери денежного snapshot. UI группирует эти строки по аккаунту; legacy BUYOUT остаются
@@ -622,10 +603,10 @@ Web-контейнер уже обновился, а БД ещё нет, `/api/t
 `PartnerExternalSource` содержит `XLSX_UPLOAD`/`GOOGLE_SHEETS`, baseline Антона виден в TWA/API
 как 8 DONE-задач на `19 106 R$`, ledger `150.00 - 96.49 = 53.51 USDT`.
 
-### `DrainEvent` (2026-07-05)
-Учёт сливов остатка донора в приёмник: `donorName`, `drainName`, `amount` (грязные R$),
-`gamepassId`, `source` (`manual` — кнопка 💧 в TWA / `auto` — автослив-воркер), `createdAt`.
-Пишется при успешном сливе; читается «Историей покупок» (`/api/twa/drain?events=1`).
+### `PurchaseBatch`, `DrainEvent` — история выкупа с нашего аккаунта
+
+24 отчёта о пачках (последний — 12.08.2026) и 13 сливов остатка (последний — 14.07.2026). Код к
+таблицам не обращается; удаление ждёт слова владельца.
 
 ## Аудит данных (снапшот 2026-07-07)
 
@@ -642,8 +623,8 @@ Web-контейнер уже обновился, а БД ещё нет, `/api/t
 
 ## Legacy-модели (вне WB-воркфлоу)
 
-`Product`, `Order` (`OrderStatus`), `Review`, `FAQ`, `MarketRate`, `RateSnapshot`,
-`WbProductCost`, `WbSettings` — часть старой e-commerce-модели и WB-аналитики. `Order`/`Product`
+`Product`, `Order` (`OrderStatus`), `MarketRate`, `WbProductCost`, `WbSettings` — часть старой
+e-commerce-модели и WB-аналитики. `Order`/`Product`
 относятся к спящему checkout-слою (см. [architecture.md](../architecture.md#legacy)).
 
 ## `PerformanceSample` — PII-free метрики `/admin` (2026-08-04)
@@ -757,6 +738,22 @@ ORDER BY total_exec_time DESC LIMIT 15;
   в Prisma `Float` (миграция `20261227_exact_search_and_wide_nmid`). У карточки `1000code` номер 2 401 144 806,
   в `int4` он не влезал и до 27.12.2026 писался нулём. `Float`, а не `BigInt`: целые до 2^53 хранятся
   точно, а в JS остаётся обычное число — `bigint` не проходит в JSON-ответы админки.
+
+## Лишние индексы и пустые таблицы (28.12.2026)
+
+Миграция `20261228_drop_dead_weight` удалила таблицы `FAQ`, `Review`, `BuyerFlag`, `RateSnapshot` (0 строк),
+колонку `WbOrder.buyoutErrorCode` (0 заполненных из 2 785) и 14 индексов:
+
+- три — точные копии уникальных ключей (`WbCode.code`, `WbOrder.publicOrderId`, `MarketRate.provider`);
+- одиннадцать — ни одного чтения за 32 дня и ни одного запроса в коде, которому они нужны.
+
+Зачем: индекс по столбцу, который меняется при каждом обновлении, запрещает быстрое обновление строки
+на месте. У `ServiceHeartbeat` (7 строк) и `WbMarketplaceOrder` (2 315 строк) за месяц было 959 тысяч и
+5 млн обновлений, и ни одно не прошло без перезаписи всех индексов. Перед новым индексом по `updatedAt`
+или `lastSeenAt` спросить себя, какой запрос без него медленный.
+
+Проверить самому: `SELECT relname, indexrelname, idx_scan FROM pg_stat_user_indexes ORDER BY idx_scan;` —
+ключи и уникальные не трогать, они держат правила, даже если их не читают.
 
 ## Точный поиск: коды, ники, имена (27.12.2026)
 

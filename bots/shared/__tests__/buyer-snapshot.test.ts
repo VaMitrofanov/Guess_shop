@@ -22,7 +22,7 @@ function base(over: Partial<BuyerSnapshotInput> = {}): BuyerSnapshotInput {
     order: {
       wbCode: "ABC1234", amount: 1000, status: "PENDING",
       robloxUsername: "Player_2014", probableNick: null,
-      gamepassId: "2116430301", buyoutErrorCode: null,
+      gamepassId: "2116430301", 
       heldAt: null, heldReason: null, completedAt: null,
     },
     parts: [],
@@ -142,11 +142,11 @@ describe("снимок «У клиента сейчас»", () => {
 
   it("строка списка: проблема первой и не выкидывается, даже длинная", () => {
     const s = buildBuyerSnapshot(base({
-      order: { ...base().order, robloxUsername: "Very_Long_Nickname_20", buyoutErrorCode: "REGIONAL_PRICE", status: "ERROR" },
+      order: { ...base().order, robloxUsername: "Very_Long_Nickname_20", status: "ERROR" },
       created: [], key: null, keyOutcomes: [],
       contact: { tg: true, vk: true, extraContacts: 0, channelSubscribed: true, wbChat: false },
     }));
-    expect(s.focus.startsWith("выкуп встал: региональная цена")).toBe(true);
+    expect(s.focus.startsWith("выкуп встал: ошибка выкупа")).toBe(true);
     expect(s.focus.length).toBeLessThanOrEqual(72);
     expect(s.focus).not.toContain("Very_Long_Nickname_20");
   });
@@ -179,7 +179,7 @@ describe("снимок «У клиента сейчас»", () => {
 
   it("выкуп встал: пасс оранжевый, «ключа нет» в строке", () => {
     const s = buildBuyerSnapshot(base({
-      order: { ...base().order, buyoutErrorCode: "REGIONAL_PRICE", status: "ERROR" },
+      order: { ...base().order, status: "ERROR" },
       created: [],
       passEvents: [{ gamepassId: "2116430301", via: "link", price: 715, creatorName: "mrdenis777", at: at(13, 40) }],
       key: null,
@@ -188,8 +188,8 @@ describe("снимок «У клиента сейчас»", () => {
     const pass = s.rows.find((r) => r.key === "pass")!;
     expect(pass).toMatchObject({ chip: "мешает", tone: "warn" });
     expect(pass.note).toContain("прислал ссылкой");
-    expect(pass.note).toContain("региональная цена");
-    expect(s.line).toContain("пасс 715 — региональная цена");
+    expect(pass.note).toContain("ошибка выкупа");
+    expect(s.line).toContain("пасс 715 — ошибка выкупа");
     expect(s.line).toContain("ключа нет");
     expect(s.problem).toBe(true);
   });
@@ -228,7 +228,7 @@ describe("снимок «У клиента сейчас»", () => {
     const line = fitLine([
       { text: "Very_Long_Nickname_20 ✓", keep: 0 },
       { text: "игра наша", keep: 3 },
-      { text: "пасс 21 429 — региональная цена у донора, замены нет", keep: 1 },
+      { text: "пасс 21 429 — ошибка выкупа, пасс снят с продажи", keep: 1 },
       { text: "ключ: не та строка universe", keep: 2 },
       { text: "TG+ВК", keep: 4 },
     ], 90);
@@ -244,7 +244,7 @@ describe("снимок «У клиента сейчас»", () => {
     expect(line.startsWith("🧾 ")).toBe(true);
     expect(line).toContain("a&lt;b&gt;");
     expect(line.replace(/&lt;|&gt;/g, "")).not.toMatch(/[<>]/);
-    const bad = snapshotNoticeLine(buildBuyerSnapshot(base({ order: { ...base().order, buyoutErrorCode: "X", status: "ERROR" } })))!;
+    const bad = snapshotNoticeLine(buildBuyerSnapshot(base({ order: { ...base().order, status: "ERROR" } })))!;
     expect(bad.startsWith("🧾 ⚠️ ")).toBe(true);
   });
 
@@ -270,7 +270,7 @@ describe("loadBuyerSnapshot", () => {
       wbOrder: {
         findFirst: jest.fn(async () => ({
           id: "o1", wbCode: "ABC1234", amount: 1000, status: "PENDING", robloxUsername: "Player_2014", probableNick: null,
-          gamepassId: "2116430301", buyoutErrorCode: null, heldAt: null, heldReason: null, completedAt: null,
+          gamepassId: "2116430301", heldAt: null, heldReason: null, completedAt: null,
           orderSource: "WB_DBS", userId: "u1",
           user: { tgId: "1", vkId: null, channelSubscribed: true, channelCheckedAt: at(9) },
           splitGamepasses: [], contacts: [{ id: "c1" }],
@@ -310,7 +310,7 @@ describe("loadBuyerSnapshot — игра, созданная нами", () => {
       wbOrder: {
         findFirst: jest.fn(async () => ({
           id: "o1", wbCode: "ABC1234", amount: 1000, status: "PENDING", robloxUsername: "Player_2014", probableNick: null,
-          gamepassId: "2116430301", buyoutErrorCode: null, heldAt: null, heldReason: null, completedAt: null,
+          gamepassId: "2116430301", heldAt: null, heldReason: null, completedAt: null,
           orderSource: "WB", userId: null, user: { tgId: "1", vkId: null, channelSubscribed: null, channelCheckedAt: null },
           splitGamepasses: [], contacts: [],
         })),
@@ -334,7 +334,7 @@ describe("loadBuyerSnapshot — игра, созданная нами", () => {
 describe("loadSnapshotFocusMany — строки списка одной волной", () => {
   const order = (over: Record<string, unknown> = {}) => ({
     id: "o1", wbCode: "QK7T2LM", amount: 800, status: "AWAITING_GAMEPASS", robloxUsername: "Kira_Mur", probableNick: null,
-    gamepassId: null, buyoutErrorCode: null, heldAt: null, heldReason: null, completedAt: null,
+    gamepassId: null, heldAt: null, heldReason: null, completedAt: null,
     orderSource: "WB", userId: "u1", user: { tgId: null, vkId: "5" }, splitGamepasses: [], ...over,
   });
 

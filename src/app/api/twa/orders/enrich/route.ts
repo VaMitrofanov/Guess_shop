@@ -43,7 +43,7 @@ export async function GET(req: NextRequest) {
         id: true, userId: true, status: true, isDirectOrder: true,
         wbCode: true, createdAt: true, robloxUsername: true,
         // Для строки «у клиента» (14.12.2026) — тем же запросом.
-        amount: true, probableNick: true, gamepassId: true, buyoutErrorCode: true,
+        amount: true, probableNick: true, gamepassId: true,
         heldAt: true, heldReason: true, completedAt: true, orderSource: true, purchaserUsername: true,
         splitGamepasses: { select: { gamepassId: true, amount: true, purchasedAt: true } },
         user: { select: { tgId: true, vkId: true } },

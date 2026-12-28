@@ -290,10 +290,7 @@ async function queryDashboardOperational() {
         COUNT(*) FILTER (WHERE "status"::text IN ('AWAITING_PAYMENT', 'PAYMENT_PENDING', 'AWAITING_GAMEPASS', 'PENDING', 'IN_PROGRESS')) AS "activeOrders",
         COUNT(*) FILTER (
           WHERE NOT ("isDirectOrder" = true AND "paidAt" IS NULL)
-            AND (
-              "status"::text IN ('PENDING', 'IN_PROGRESS')
-              OR ("status"::text = 'ERROR' AND "buyoutErrorCode" IN ('REGIONAL_PRICE', 'ROBLOX_PLUS_FLOW'))
-            )
+            AND "status"::text IN ('PENDING', 'IN_PROGRESS')
         ) AS "buyoutOrders",
         COUNT(*) FILTER (WHERE "createdAt" >= ${since24h}) AS "created24h",
         COUNT(*) FILTER (WHERE "completedAt" >= ${since24h}) AS "completed24h",
@@ -723,7 +720,6 @@ export async function getAdminOrderDetail(id: string) {
       completedAt: true,
       createdAt: true,
       /* Для строки «Дальше: …» — то же правило, что в досье и TWA. */
-      buyoutErrorCode: true,
       remindersSent: true,
       gpWatchDeclinedAt: true,
       priorityAt: true,

@@ -21,7 +21,7 @@ import {
   type GoogleSheetsRequest,
   type GoogleSheetsValueUpdate,
 } from "@/lib/google-sheets";
-import { BuyoutError, parseGamepassId, purchaseGamepassWithCookie, resolveGamepass, resolveGamepassForBuyer, type PurchaseResult } from "@/lib/roblox-buyout";
+import { BuyoutError, parseGamepassId, resolveGamepass } from "@/lib/roblox-buyout";
 import { PartnerXlsxParseError, parsePartnerXlsxRows } from "@/lib/partner-xlsx";
 import { notifyPartnerBuyout, type PartnerBuyoutNotifyItem } from "@/lib/partner-buyout-notify";
 import { requireAdmin, type AdminActor } from "@/lib/admin-access";
@@ -3057,139 +3057,6 @@ export async function POST(req: NextRequest, ctx: RouteContext) {
           results,
         },
       });
-    }
-
-    if (action === "purchase-task") {
-      const taskId = String(body.taskId || "");
-      if (!taskId) return json({ ok: false, error: "taskId обязателен" }, 400);
-      const purchaseBatchId = (String(body.purchaseBatchId || "").trim() || randomUUID()).slice(0, 120);
-
-      const claimed = await prisma.partnerBuyoutTask.updateMany({
-        where: { id: taskId, partnerId: partner.id, status: { in: ["READY", "FAILED"] } },
-        data: { status: "PURCHASING", error: null },
-      });
-      if (claimed.count !== 1) return json({ ok: false, error: "Задача уже обрабатывается или завершена" }, 409);
-
-      const [task, settings] = await Promise.all([
-        prisma.partnerBuyoutTask.findUnique({ where: { id: taskId } }),
-        prisma.globalSettings.findUnique({ where: { id: "global" } }),
-      ]);
-
-      if (!task || task.partnerId !== partner.id) return json({ ok: false, error: "Задача не найдена" }, 404);
-      if (!settings?.robloxCookie) {
-        // Внутренняя ошибка операций — в таблицу Антона не пишем вообще, а задачу
-        // возвращаем в READY (№7): наша проблема не должна выбивать её из батч-плана.
-        await prisma.partnerBuyoutTask.update({
-          where: { id: task.id },
-          data: { status: "READY", error: "Roblox cookie не задан" },
-        });
-        return json({ ok: false, error: "Roblox cookie не задан" }, 409);
-      }
-
-      const price = task.priceRobux ?? 0;
-      if (!price || !task.gamepassId) {
-        const failedTask = await prisma.partnerBuyoutTask.update({
-          where: { id: task.id },
-          data: { status: "FAILED", error: "В задаче нет цены/gamepassId" },
-        });
-        await writeBackPartnerTask(failedTask, "error", "В задаче нет цены/gamepassId");
-        return json({ ok: false, error: "В задаче нет цены/gamepassId" }, 409);
-      }
-
-      // Managed/Regional Pricing: task.priceRobux is the seller's global/base
-      // price, while Roblox requires the authenticated buyer's current price
-      // in expectedPrice. Re-resolve immediately before every real purchase.
-      let buyerGp;
-      try {
-        buyerGp = await resolveGamepassForBuyer(task.gamepassId, settings.robloxCookie);
-      } catch (err) {
-        const message = err instanceof Error ? err.message : "Не удалось получить персональную цену Roblox";
-        await prisma.partnerBuyoutTask.update({
-          where: { id: task.id },
-          data: { status: "READY", error: message },
-        });
-        return json({ ok: false, error: message }, err instanceof BuyoutError ? err.status : 502);
-      }
-      if (!buyerGp.isForSale || Math.abs(buyerGp.basePriceInRobux - price) > 2) {
-        const message = !buyerGp.isForSale
-          ? "Геймпасс не на продаже"
-          : `Базовая цена ГП ${buyerGp.basePriceInRobux} R$, в задаче ${price} R$`;
-        const failedTask = await prisma.partnerBuyoutTask.update({
-          where: { id: task.id }, data: { status: "FAILED", error: message },
-        });
-        await writeBackPartnerTask(failedTask, "error", message);
-        return json({ ok: true, success: false, error: message, partner, ...(await loadPartnerState(partner)) });
-      }
-      if (buyerGp.hasUnsafeBuyerPrice) {
-        const message = `Региональная цена ${buyerGp.price}/${buyerGp.basePriceInRobux} R$: покупка запрещена`;
-        const failedTask = await prisma.partnerBuyoutTask.update({
-          where: { id: task.id }, data: { status: "FAILED", error: message },
-        });
-        await writeBackPartnerTask(failedTask, "error", message);
-        return json({ ok: true, success: false, error: message, partner, ...(await loadPartnerState(partner)) });
-      }
-      // Баланс НЕ блокирует выкуп: владелец разрешил уходить в минус — кнопка «Купить»
-      // должна срабатывать всегда (даже в минус). Списание в ledger идёт как обычно;
-      // отрицательный баланс подсвечивается в TWA и гасится пополнением.
-      let result: PurchaseResult;
-      try {
-        // gamepassId — для контрольной проверки владения при провале (Ф1):
-        // ложный провал здесь = ложный refund в USDT-ledger партнёра.
-        result = await purchaseGamepassWithCookie(settings.robloxCookie, {
-          productId: buyerGp.productId,
-          price: buyerGp.price,
-          sellerId: buyerGp.sellerId,
-          gamepassId: task.gamepassId,
-        });
-      } catch (err) {
-        // CSRF/сеть/нет ответа Roblox — внутреннее и временное: раньше задача зависала
-        // в PURCHASING навсегда. Возвращаем READY, в таблицу не пишем.
-        const message = err instanceof Error ? err.message : "Ошибка покупки Roblox";
-        await prisma.partnerBuyoutTask.update({
-          where: { id: task.id },
-          data: { status: "READY", error: message },
-        });
-        return json({ ok: false, error: message }, err instanceof BuyoutError ? err.status : 502);
-      }
-      if (!result.success) {
-        // №5+№7 ультра-ревью: классификация — typed-код из purchaseGamepassWithCookie,
-        // а не regex по локализованному msg. internal (cookie, Robux донора) — наша
-        // проблема: задача возвращается в READY (остаётся в батч-плане), строку красным
-        // не помечаем. row (цена сменилась, не продаётся) — FAILED + чип «ошибка».
-        // unknown — FAILED для ручного разбора, но на Антона не вешаем (только комментарий).
-        const internalFailure = result.failureKind === "internal";
-        const failedTask = await prisma.partnerBuyoutTask.update({
-          where: { id: task.id },
-          data: { status: internalFailure ? "READY" : "FAILED", error: result.msg },
-        });
-        await writeBackPartnerTask(failedTask, result.failureKind === "row" ? "error" : "comment", result.msg);
-        return json({ ok: true, success: false, error: result.msg, balance: result.balance, partner, ...(await loadPartnerState(partner)) });
-      }
-
-      const doneTask = await prisma.partnerBuyoutTask.update({
-        where: { id: task.id },
-        data: {
-          status: "DONE",
-          completedAt: new Date(),
-          purchaseAccountName: settings.robloxAccountName || null,
-          purchaseBatchId,
-          purchasePriceRobux: result.price ?? buyerGp.price,
-          error: null,
-        },
-      });
-      await writeBackPartnerTask(doneTask, "done");
-
-      await appendPartnerBuyoutBatch({
-        partner,
-        task: doneTask,
-        batchId: purchaseBatchId,
-        priceRobux: price,
-        purchaseAccountName: settings.robloxAccountName || "cookie-аккаунт",
-        createdBy: operatorLabel(user),
-      });
-
-      const state = await loadPartnerState(partner);
-      return json({ ok: true, success: true, balance: result.balance, partner, ...state });
     }
 
     if (action === "notify-buyout") {

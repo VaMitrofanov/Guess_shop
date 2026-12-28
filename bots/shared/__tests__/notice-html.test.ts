@@ -10,7 +10,6 @@ jest.mock("../db", () => ({ db: {} }));
 
 import type { NoticeArgs } from "../admin-notice";
 import { buildAdminOrderCardText, orderCardCopies, type AdminOrderCardInput } from "../admin-order-card";
-import { buyoutDigestLine, buyoutNotice } from "../buyout-notice";
 import { stockNotice } from "../code-stock-alert";
 import { xlinkConflictNotice } from "../cross-platform-notify";
 import { gamepassStuckNotice } from "../gamepass-stuck-notice";
@@ -55,7 +54,6 @@ const BUILDERS: Record<string, NoticeArgs | NoticeArgs[]> = {
   "заявка отменена": order.intentCancelledNotice({ channel: "TG", buyer: BUYER, nick: BAD, totalAmount: 1000 }),
   "заказ отменён": order.directCancelledNotice({ channel: "TG", buyer: BUYER, code: BAD, amount: 1000, refund: { bonusRobux: 100, discountKopecks: 5000 } }),
   "отзыв руками": order.reviewByHandNotice({ channel: "VK", buyer: BUYER, why: "заказ не найден", code: BAD, photoUrl: `https://x.ru/a?b=1&c="2"` }),
-  "выкуп подтверждён": buyoutNotice({ gamepassId: BAD, charged: 715, from: "TWA", wbCode: BAD, amount: 500, account: BAD, seller: BAD, balance: 10 }),
   "код вторым аккаунтом": (["owner_has_same_platform", "claimant_has_own_orders"] as const).map((reason) =>
     one(xlinkConflictNotice({ code: BAD, denomination: 1000, ownerLabel: BUYER, claimantLabel: BUYER, platform: "TG", reason }))),
   "статус не сменился": one(refusedNotice({ wbCode: BAD, from: BAD, to: BAD, actor: BAD, reason: BAD })),
@@ -157,10 +155,6 @@ describe("уведы принимает Telegram при любом имени и
       expect(telegramHtmlErrors(buildAdminOrderCardText(card, { ...ctx, state }))).toEqual([]);
     }
     for (const button of orderCardCopies(card)) expect(button.copy_text!.text).toMatch(/^\d+$/);
-  });
-
-  it("строка сводки о выкупе", () => {
-    expect(telegramHtmlErrors(buyoutDigestLine({ gamepassId: BAD, charged: 715, from: "TWA" }))).toEqual([]);
   });
 });
 

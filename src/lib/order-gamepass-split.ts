@@ -298,13 +298,12 @@ export function splitChargedTotal(parts: readonly Pick<StoredPart, "chargedPrice
 }
 
 /** Совпадает ли живая цена пасса с номиналом его части (тот же допуск). */
-export function partPriceMatches(part: { amount: number }, livePrice: number, basePrice?: number | null): {
+export function partPriceMatches(part: { amount: number }, livePrice: number): {
   ok: boolean;
   expected: number;
 } {
   const expected = expectedGamepassPrice(part.amount);
-  const validation = Number.isFinite(basePrice) && Number(basePrice) > 0 ? Number(basePrice) : livePrice;
-  return { ok: Math.abs(validation - expected) <= PRICE_TOL, expected };
+  return { ok: Math.abs(livePrice - expected) <= PRICE_TOL, expected };
 }
 
 export function describeSplitProgress(parts: readonly StoredPart[]): string {

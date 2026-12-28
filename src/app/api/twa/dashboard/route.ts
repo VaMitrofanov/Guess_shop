@@ -3,7 +3,6 @@ import { extractTwaUser } from "@/lib/twa-auth";
 import { getFeedbackSummary, getStats30d, getWbBalance } from "@/lib/wb-api";
 import { loadOpenClaims } from "@/lib/wb-claims-open";
 import { prisma } from "@/lib/prisma";
-import { getBrowserSession } from "@/lib/browser-purchase";
 import { BUYOUT_LANE_SQL, BUYOUT_QUEUE_SQL, HELD_LIVE, ATTENTION_BUYOUT_HOURS, NEW_CUTOFF_HOURS, SILENT_REMINDERS } from "@/lib/order-queue";
 import { NOT_HELD_SQL } from "@/lib/order-hold";
 import { moscowDayStartUtc } from "@/lib/order-slices";
@@ -48,29 +47,6 @@ type LinkRow = {
 };
 
 type ErrorRow = { count: number; oldestAt: Date | null };
-
-/**
- * Баланс донора — сетевой поход в Roblox через SG-мост с таймаутом 70 с, и он
- * стоял на критическом пути каждой загрузки главной.
- *
- * С 30.08.2026 выкуп идёт с мелких аккаунтов по 2к, и экран покрытие не
- * показывает. Функция и поле в ответе остаются (модель вернётся, когда вернётся
- * донор), но включаются явным `?donor=1`, чтобы не платить за то, чего не видно.
- */
-async function getDonorSnapshot() {
-  const settings = await prisma.globalSettings.findUnique({
-    where: { id: "global" },
-    select: { robloxCookie: true, robloxAccountName: true },
-  });
-  if (!settings?.robloxCookie) return { available: false, accountName: null, balance: null };
-  const browser = await getBrowserSession(settings.robloxCookie);
-  return {
-    available: browser.ok && typeof browser.session?.balance === "number",
-    accountName: browser.session?.accountName ?? settings.robloxAccountName,
-    balance: browser.session?.balance ?? null,
-    failureCode: browser.ok ? null : browser.code,
-  };
-}
 
 const PENDING = Symbol("pending");
 
@@ -141,7 +117,7 @@ async function loadCore() {
     prisma.wbOrder.findFirst({
       where: { isTest: false, status: "ERROR", heldAt: null },
       orderBy: { createdAt: "asc" },
-      select: { buyoutErrorCode: true, adminNote: true },
+      select: { adminNote: true },
     }),
 
     // Заморозка — тихая строка, а не задача: её показывают кодами, чтобы было
@@ -184,8 +160,6 @@ export async function GET(req: NextRequest) {
   const twaUser = await extractTwaUser(req);
   if (!twaUser) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const withDonor = req.nextUrl.searchParams.get("donor") === "1";
-
   /* ── Смена: «Пока вас не было» ──────────────────────────────────────────
      Отметка присутствия ставится РОВНО ОДИН РАЗ — на первой загрузке экрана,
      когда клиент ещё не знает своего окна. Дальше он присылает `shiftSince`
@@ -205,14 +179,13 @@ export async function GET(req: NextRequest) {
       displayName: twaUser.firstName || `TG ${twaUser.userId}`,
     }).catch(() => null);
 
-  const [statsRaw, core, feedbackRaw, donor, shiftData, vkHumanRaw, balanceRaw, openClaims] = await Promise.all([
+  const [statsRaw, core, feedbackRaw, shiftData, vkHumanRaw, balanceRaw, openClaims] = await Promise.all([
     // WB API — внешний и медленный; главная его не ждёт дольше 400 мс (кэш
     // прогреется в фоне, данные придут со следующим опросом через 30 с).
     withTimeout(getStats30d().catch(() => null), 400),
     // Очереди, DBS и «первым делом» — из общего кэша (см. `loadCoreCached`).
     loadCoreCached(),
     withTimeout(getFeedbackSummary().catch(() => null), 400),
-    withDonor ? getDonorSnapshot() : Promise.resolve({ available: false, accountName: null, balance: null }),
     // Смена: диф и лента считаются теми же загрузчиками, что на сайте. Телефон
     // и ноутбук обязаны показывать одну и ту же смену — расхождение здесь
     // читалось бы как «на сайте видно больше».
@@ -289,16 +262,6 @@ export async function GET(req: NextRequest) {
     total: (feedback?.unansweredFeedbacks ?? 0) + (feedback?.unansweredQuestions ?? 0),
   };
 
-  const requiredRobux = sum(lane => lane.gross);
-  const donorBalance = donor.balance;
-  const donorCoverage = {
-    ...donor,
-    requested: withDonor,
-    requiredRobux,
-    covered: donorBalance === null ? null : donorBalance >= requiredRobux,
-    shortfall: donorBalance === null ? null : Math.max(0, requiredRobux - donorBalance),
-  };
-
   // 7-day daily breakdown
   const daily: { date: string; count: number; sum: number }[] = [];
   for (let i = 6; i >= 0; i--) {
@@ -331,7 +294,7 @@ export async function GET(req: NextRequest) {
     buyout: {
       orders: sum(lane => lane.orders),
       clean: sum(lane => lane.clean),
-      gross: requiredRobux,
+      gross: sum(lane => lane.gross),
       overdue: sum(lane => lane.overdue),
       oldestAt: oldestBuyout,
       lanes,
@@ -339,7 +302,7 @@ export async function GET(req: NextRequest) {
     errors: {
       count: errors.count,
       oldestAt: errors.oldestAt?.toISOString() ?? null,
-      first: firstError?.buyoutErrorCode ?? firstError?.adminNote?.split("\n")[0]?.slice(0, 90) ?? null,
+      first: firstError?.adminNote?.split("\n")[0]?.slice(0, 90) ?? null,
     },
     awaitingLink: {
       total: link.total,
@@ -355,7 +318,6 @@ export async function GET(req: NextRequest) {
     firstInLine,
     codeOrders,
     shift,
-    donorCoverage,
     inbox,
     vkNeedsHuman,
     dbs,

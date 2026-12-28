@@ -1,10 +1,9 @@
 /**
  * Отзыв и покупатель для карточки заказа (30.10.2026).
  *
- * Плашка отзыва (★1 «текст», или ★1 → ★5) и строка покупателя с отметкой
- * «проблемный». Берётся одним запросом на пачку кодов и одним — на все отметки
- * (их единицы), оба параллельно: к загрузке карточек это не добавляет захода в
- * базу, если звать вместе с остальной обвязкой.
+ * Плашка отзыва (★1 «текст», или ★1 → ★5) и строка покупателя. Берётся одним
+ * запросом на пачку кодов: к загрузке карточек это не добавляет захода в базу,
+ * если звать вместе с остальной обвязкой.
  */
 import { MISATTRIBUTED_ACTOR, normalizeName } from "../../bots/shared/buyout-gate";
 import type { OrderRisk } from "./order-risk-types";
@@ -13,7 +12,6 @@ export type { OrderRisk } from "./order-risk-types";
 
 type Db = {
   $queryRaw: <T = unknown>(query: TemplateStringsArray, ...values: unknown[]) => Promise<T>;
-  buyerFlag: { findMany: (args: unknown) => Promise<Array<{ buyerKey: string; note: string | null; createdBy: string; createdAt: Date }>> };
 };
 
 export function buyerKey(name: string | null | undefined): string | null {
@@ -25,8 +23,7 @@ export async function riskInfoForCodes(db: Db, codes: string[]): Promise<Map<str
   const unique = [...new Set(codes.filter(Boolean))];
   const out = new Map<string, OrderRisk>();
   if (unique.length === 0) return out;
-  const [rows, flags] = await Promise.all([
-    db.$queryRaw<Array<{
+  const rows = await db.$queryRaw<Array<{
       code: string; buyerName: string | null; wbOrderId: string | null;
       kind: string | null; stars: number | null; starsBefore: number | null;
       text: string | null; occurredAt: Date | null; action: string | null;
@@ -59,22 +56,16 @@ export async function riskInfoForCodes(db: Db, codes: string[]): Promise<Map<str
           AND e."resolvedBy" IS DISTINCT FROM ${MISATTRIBUTED_ACTOR}
         ORDER BY e."occurredAt" DESC
         LIMIT 1
-      ) r ON true`,
-    db.buyerFlag.findMany({ select: { buyerKey: true, note: true, createdBy: true, createdAt: true }, take: 1000 }),
-  ]);
-  const flagByKey = new Map(flags.map((f) => [f.buyerKey, f]));
+      ) r ON true`;
   for (const row of rows) {
-    const key = buyerKey(row.buyerName);
-    const flag = key ? flagByKey.get(key) : undefined;
     const basket = row.total && row.total > 1 && row.idx
       ? { index: row.idx, total: row.total, siblings: row.sibs ?? [] }
       : null;
     if (!row.buyerName && !row.kind && !basket) continue;
     out.set(row.code, {
       buyerName: row.buyerName,
-      buyerKey: key,
+      buyerKey: buyerKey(row.buyerName),
       wbOrderId: row.wbOrderId,
-      flag: flag ? { note: flag.note, by: flag.createdBy, at: flag.createdAt.toISOString() } : null,
       review: row.kind === "BAD_REVIEW" || row.kind === "REVIEW_FIXED" || row.kind === "REVIEW_DELETED"
         ? {
             kind: row.kind,

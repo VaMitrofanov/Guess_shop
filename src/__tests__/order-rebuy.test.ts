@@ -75,7 +75,6 @@ const base: PresentableOrder = {
   isDirectOrder: false,
   isFavorite: true,
   orderSource: "WB_DBS",
-  buyoutErrorCode: null,
   createdAt: new Date(Date.now() - 9 * 86400_000).toISOString(),
   pendingAt: new Date().toISOString(),
   robloxUsername: "77KIR7",
@@ -113,7 +112,7 @@ describe("метка перевыкупа", () => {
 describe("правка выкупленного заказа (10.11.2026)", () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const route: string = require("fs").readFileSync(require("path").join(process.cwd(), "src/app/api/twa/orders/route.ts"), "utf8");
-  const edit = route.slice(route.indexOf('if (action === "edit-order")'), route.indexOf('if (action === "set-source")'));
+  const edit = route.slice(route.indexOf('if (action === "edit-order")'), route.indexOf('if (action === "attach-gamepass")'));
 
   it("принимает COMPLETED, но статус и номинал не трогает", () => {
     expect(edit).toContain("EDITABLE_STATUSES.includes(order.status)");

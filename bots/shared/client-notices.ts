@@ -8,7 +8,7 @@
    ───────────────────────────────────────────────────────────────────────── */
 
 import { boldMark, needText, passPricesFor } from "./gamepass-plan";
-import { HAVE_PASS_LABEL, QUEST, guideUrlFor, questKeyFailScreen } from "./gamepass-quest";
+import { guideUrlFor, questKeyFailScreen } from "./gamepass-quest";
 import { gamepassAcceptedScreen } from "./flows/gamepass-answers";
 import { orderStartScreen } from "./flows/order-start";
 import { FLOW, urlButton, type FlowScreen } from "./flows/screen";
@@ -43,23 +43,6 @@ export function orderRejectedScreen(o: { code: string; amount: number; reason?: 
     support: { label: "💬 Нужна помощь?", reason: "rejected" },
   };
 }
-
-/** Roblox стал сам менять цену геймпасса — нужен другой. */
-export const passNeededAgainScreen = (o: { code: string; price: number }): FlowScreen => ({
-  text: [
-    "🔄 <b>Нужен новый геймпасс</b>",
-    "",
-    `Roblox стал сам менять цену прежнего${isWbCardCode(o.code) ? ` (заказ <code>${escapeHtml(o.code)}</code>)` : ""}, и выкупить его за вашу сумму не получится. Робуксы никуда не делись — заменим геймпасс, и заказ продолжится.`,
-    "",
-    `Нужен геймпасс за <b>${o.price} R$</b>. Сделаем его за вас по ключу или пришлите свой — ссылкой или номером.`,
-  ].join("\n"),
-  folds: [{
-    title: "🤔 Делаете сами?",
-    lines: ["Не включайте <b>Managed pricing</b> и региональные цены: из-за них Roblox и меняет цену."],
-    short: "Делаете сами — не включайте Managed pricing: из-за него Roblox и меняет цену.",
-  }],
-  rows: [[{ id: QUEST.nick, label: "🔎 Проверить аккаунт", tone: "positive" }], [{ id: QUEST.passid, label: HAVE_PASS_LABEL, tone: "secondary" }]],
-});
 
 /**
  * Геймпасс создали мы — ключом клиента. От него больше ничего не нужно; цен и

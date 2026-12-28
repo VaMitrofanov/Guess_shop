@@ -1,5 +1,6 @@
 import { ArrowUpRight, Phone, Star } from "lucide-react";
 import Link from "next/link";
+import { floorTens } from "@/lib/floor-tens";
 import type { TrustStats } from "@/lib/trust-stats";
 import { LEGAL_DETAILS } from "@/lib/legal-details";
 import styles from "./parent-trust.module.css";
@@ -11,10 +12,6 @@ import styles from "./parent-trust.module.css";
  * с площадок, настоящие отзывы WB, реквизиты, живая поддержка.
  * Среднюю оценку WB не показываем (≈3,9 — «★4,9» было бы враньём).
  */
-
-function floorTens(n: number): number {
-  return n >= 20 ? Math.floor(n / 10) * 10 : n;
-}
 
 function fmt(n: number): string {
   return n.toLocaleString("ru-RU");

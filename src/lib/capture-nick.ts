@@ -7,7 +7,7 @@ import { exactCode } from "../../bots/shared/search-keys";
  *
  * The on-site nick search reveals the customer's probable nick before any
  * order materialises — note it on the order so the manager sees it and can
- * attach the right gamepass from TWA («Поиск и выкуп» → 📎), case VFNCQMT.
+ * attach the right gamepass in the order sheet, case VFNCQMT.
  *
  * ВАЖНО (решение владельца 2026-07-03): захваченный ник — «вероятный», не 100%
  * (юзер мог опечататься). Пишется ТОЛЬКО в `WbOrder.adminNote`

@@ -34,7 +34,7 @@ async function loadBuyoutCounts() {
  */
 export async function loadAdminBuyoutData(tab: GamepassExportTab, opts: { rbx?: "manual" | "all" } = {}) {
   const startedAt = performance.now();
-  const [gamepassExport, batches, drains, counts] = await Promise.all([
+  const [gamepassExport, counts] = await Promise.all([
     loadGamepassExport(tab).then(async (data) => {
       if (tab !== "BUYOUT" || opts.rbx === "all") return data;
       const { rbxrubySplit } = await import("@/lib/rbxruby-buyout");
@@ -48,32 +48,9 @@ export async function loadAdminBuyoutData(tab: GamepassExportTab, opts: { rbx?: 
         rbxHidden: data.items.length - items.length,
       };
     }),
-    prisma.purchaseBatch.findMany({
-      orderBy: { startedAt: "desc" },
-      take: 12,
-      select: {
-        id: true, accountName: true, startedAt: true, finishedAt: true,
-        totalGross: true, okCount: true, failCount: true,
-      },
-    }),
-    prisma.drainEvent.findMany({
-      orderBy: { createdAt: "desc" },
-      take: 8,
-      select: { id: true, donorName: true, drainName: true, amount: true, source: true, createdAt: true },
-    }),
     loadBuyoutCounts(),
   ]);
 
-  const result = {
-    export: gamepassExport,
-    batches: batches.map((batch) => ({
-      ...batch,
-      startedAt: batch.startedAt.toISOString(),
-      finishedAt: batch.finishedAt?.toISOString() ?? null,
-    })),
-    drains: drains.map((drain) => ({ ...drain, createdAt: drain.createdAt.toISOString() })),
-    counts,
-  };
-  logAdminTiming("buyout", startedAt, { tab, coldQueryBudget: 4 });
-  return result;
+  logAdminTiming("buyout", startedAt, { tab, coldQueryBudget: 2 });
+  return { export: gamepassExport, counts };
 }

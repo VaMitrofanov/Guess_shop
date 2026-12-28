@@ -62,7 +62,6 @@ const order = (over: Record<string, unknown> = {}) => ({
   robloxUsername: null,
   probableNick: null,
   remindersSent: 3,
-  buyoutErrorCode: null,
   rejectionReason: null,
   adminNote: null,
   userId: "user-1",
@@ -189,10 +188,11 @@ describe("справка по заказу внутри алерта подде�
     expect(sentText()).toContain("выкуплено 1 из 3");
   });
 
-  it("ошибка выкупа названа человеческим языком, а не кодом", async () => {
-    orderFindUnique.mockResolvedValue(order({ status: "ERROR", buyoutErrorCode: "REGIONAL_PRICE" }));
+  it("ошибка выкупа названа человеческим языком, а не статусом", async () => {
+    orderFindUnique.mockResolvedValue(order({ status: "ERROR" }));
     await call();
-    expect(sentText()).toContain("региональная цена");
+    expect(sentText()).toContain("Выкуп встал");
+    expect(sentText()).not.toContain("ERROR");
   });
 
   it("повторный клиент виден числом заказов", async () => {

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Gift, KeyRound, Gamepad2, Star } from "lucide-react";
+import { floorTens } from "@/lib/floor-tens";
 import type { StorefrontPulse } from "@/lib/storefront-pulse";
 import styles from "@/app/storefront2.module.css";
 
@@ -52,11 +53,6 @@ function ago(iso: string, now: number): string {
   if (minutes < 60) return `${minutes} мин назад`;
   const hours = Math.floor(minutes / 60);
   return `${hours} ${plural(hours, ["час", "часа", "часов"])} назад`;
-}
-
-/** «Больше 380» — округляем ВНИЗ до десятков: цифра не врёт ни в одну сторону. */
-export function floorTens(n: number): number {
-  return n >= 20 ? Math.floor(n / 10) * 10 : n;
 }
 
 const VIA: Record<StorefrontPulse["feed"][number]["via"], string> = {

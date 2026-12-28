@@ -43,7 +43,6 @@ export interface RiskFeed {
 export interface BuyerDossier {
   key: string;
   displayName: string;
-  flag: { note: string | null; by: string; at: string } | null;
   stats: { orders: number; completed: number; badReviews: number; claims: number };
   /** На это имя много заказов — скорее всего это разные люди. */
   likelyNamesakes: boolean;

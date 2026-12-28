@@ -7,14 +7,12 @@ import { ORDER_STATUS_RU, type BuyerDossier } from "@/lib/risk-feed-types";
 import { fmtRiskDate, RiskItem } from "./risk-item";
 import css from "./risks.module.css";
 
-/** Досье покупателя на сайте: заказы, отзывы и возвраты по имени, отметка. */
+/** Досье покупателя на сайте: заказы, отзывы и возвраты по имени. */
 export default function BuyerDossierClient({ initialName }: { initialName: string }) {
   const router = useRouter();
   const [name, setName] = useState(initialName);
   const [data, setData] = useState<BuyerDossier | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [note, setNote] = useState("");
-  const [saving, setSaving] = useState(false);
 
   const load = useCallback(async (target: string) => {
     setError(null);
@@ -25,32 +23,12 @@ export default function BuyerDossierClient({ initialName }: { initialName: strin
       const d = await res.json();
       if (!res.ok) throw new Error(d?.error ?? "Не загрузилось");
       setData(d);
-      setNote(d.flag?.note ?? "");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Не загрузилось");
     }
   }, []);
 
   useEffect(() => { void load(initialName); }, [initialName, load]);
-
-  async function toggleFlag(on: boolean) {
-    if (!data) return;
-    setSaving(true);
-    try {
-      const res = await fetch("/api/admin/buyers", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: on ? "flag" : "unflag", name: data.key, displayName: data.displayName, note }),
-      });
-      const d = await res.json();
-      if (!res.ok) throw new Error(d?.error ?? "Не сохранилось");
-      setData({ ...data, flag: d.flag });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Не сохранилось");
-    } finally {
-      setSaving(false);
-    }
-  }
 
   return (
     <div className={css.root}>
@@ -66,12 +44,6 @@ export default function BuyerDossierClient({ initialName }: { initialName: strin
 
       {data && (
         <>
-          <div className={css.dossierHead}>
-            {data.flag && (
-              <span className={`${css.pill} ${css.pillAmber}`}>⚠️ проблемный · {data.flag.by}, {fmtRiskDate(data.flag.at)}{data.flag.note ? ` · ${data.flag.note}` : ""}</span>
-            )}
-          </div>
-
           <div className={css.summary}>
             <div className={css.tile}><b>{data.stats.orders}</b><span>заказов на это имя</span></div>
             <div className={`${css.tile} ${css.tileGreen}`}><b>{data.stats.completed}</b><span>выкуплено</span></div>
@@ -104,21 +76,6 @@ export default function BuyerDossierClient({ initialName }: { initialName: strin
                   ? <Link key={o.wbOrderId} className={css.orderRow} href={href}>{inner}</Link>
                   : <div key={o.wbOrderId} className={css.orderRow}>{inner}</div>;
               })}
-
-              <h2>Отметка</h2>
-              <div className={css.flagBox}>
-                <label htmlFor="buyer-flag-note" className={css.hint}>Почему проблемный (необязательно)</label>
-                <textarea id="buyer-flag-note" value={note} onChange={(e) => setNote(e.target.value)} />
-                <div className={css.flagRow}>
-                  <button type="button" className={`${css.btn} ${css.btnAmber}`} disabled={saving} onClick={() => void toggleFlag(true)}>
-                    {data.flag ? "Сохранить заметку" : "⚠️ Отметить проблемным"}
-                  </button>
-                  {data.flag && (
-                    <button type="button" className={css.btn} disabled={saving} onClick={() => void toggleFlag(false)}>Снять отметку</button>
-                  )}
-                </div>
-                <span className={css.hint}>Отметка всплывёт на карточках заказов с этим именем. Выкуп она не блокирует.</span>
-              </div>
             </section>
 
             <section className={css.section}>

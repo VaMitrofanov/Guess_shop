@@ -18,7 +18,7 @@
 | Живая карточка доставки WB | `bots/shared/wb-dbs-thread.ts`, уведы доставки — `bots/shared/wb-delivery-admin-notify.ts` |
 | К какой карточке пришить ответ | `bots/shared/order-thread.ts` (`orderThreadRoots`) |
 | «Покупатель пишет» — один увед на разговор | `bots/shared/buyer-conversation-notice.ts` |
-| Тексты: ключ, заказ и заявка, выкуп, остаток карточек, очередь оплат | `bots/shared/key-notices.ts`, `bots/shared/order-notices.ts`, `bots/shared/buyout-notice.ts`, `bots/shared/code-stock-alert.ts`, `bots/shared/payment-worker-notices.ts` |
+| Тексты: ключ, заказ и заявка, остаток карточек, очередь оплат | `bots/shared/key-notices.ts`, `bots/shared/order-notices.ts`, `bots/shared/code-stock-alert.ts`, `bots/shared/payment-worker-notices.ts` |
 | Дописать исход под уведом после кнопки | `bots/tg/notice-edit.ts` (`appendToNotice`) |
 | Сводка раз в сутки | `bots/shared/admin-digest.ts` (`queueAdminDigest`) |
 | Счётчик: сколько ушло и каких | `bots/shared/notice-stats.ts`, отчёт — `bots/tg/notice-stats-report.ts` |

@@ -25,7 +25,6 @@
     "bots/vk/handlers.ts": 5,
     "src/app/api/twa/orders/enrich/route.ts": 2,
     "src/app/api/twa/orders/route.ts": 20,
-    "src/app/api/twa/roblox-account/purchase/route.ts": 2,
     "src/app/api/wb-code/opened/route.ts": 1,
     "src/app/api/wb-code/select-gamepass/route.ts": 1,
     "src/app/dashboard/page.tsx": 2,

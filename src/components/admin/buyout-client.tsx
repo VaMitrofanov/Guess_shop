@@ -11,7 +11,6 @@ import {
   ExternalLink,
   Loader2,
   RefreshCw,
-  ShoppingBasket,
   TriangleAlert,
   Wallet,
   X,
@@ -20,7 +19,6 @@ import styles from "./admin-shell.module.css";
 
 import { BALANCE_PRESETS, fitToBalance } from "@/lib/buyout-packing";
 import { cn } from "@/lib/utils";
-import { bulkPause, shouldStopBatch, sleep, type BatchItem } from "@/lib/buyout-batch";
 import { spanShort } from "../../../bots/shared/span";
 import { queueMoney } from "@/lib/queue-money";
 
@@ -31,21 +29,14 @@ import { queueMoney } from "@/lib/queue-money";
    того же, что рисует ленту заказов в TWA. Копии правил здесь нет намеренно:
    «К выкупу» на двух экранах обязано значить одно и то же.
 
-   Как работаем на самом деле (владелец, 29.07): **выкуп ручной** — берём
-   выгрузку ID и покупаем сами. Поэтому экран построен вокруг ручного пути:
-   выгрузка → «Скрипт» (та же покупка, но в браузере донора, с зашитой
-   ожидаемой ценой) → **«Куплено»**, которое закрывает заказ и уведомляет
-   клиента. Автоматическая покупка («Купить») тоже есть, но она вторична.
+   Выкуп здесь ручной: берём выгрузку ID, покупаем сами и нажимаем
+   **«Куплено»** — заказ закрывается, клиент получает уведомление. То, что
+   выкупает RBXRUBY, в «К выкупу» не показываем. Покупка с аккаунта-донора
+   убрана 28.12.2026: сервиса, который её проводил, больше нет.
 
-   Обе покупки целиком серверные: `POST /api/twa/orders` → `purchase` /
-   `purchase-script`, со всеми гардами ([ЦЕНА-СТОП], [ПРОДАВЕЦ-СТОП], замена
-   при рег-цене). Отсюда уходит только «сделай вот с этим заказом» — обойти
-   проверку из браузера нельзя.
-
-   Чем шире TWA: заказы выбираются вручную (в TWA пачка считается сама), есть
-   подбор «сколько влезает в баланс», массовое «отметить купленными» (в TWA
-   заказы закрываются по одному), построчный результат с причиной отказа и
-   остановка на ходу.
+   Чем шире TWA: заказы выбираются вручную, есть подбор «сколько влезает в
+   баланс», массовое «отметить купленными», построчный результат с причиной
+   отказа и остановка на ходу.
    ───────────────────────────────────────────────────────────────────────── */
 
 const TAB_LABEL: Record<string, string> = {
@@ -80,26 +71,13 @@ interface BuyoutData {
     /** ✋ Не вошли: их выкупит RBXRUBY сам (30.11.2026). */
     rbxHidden?: number;
   };
-  batches: {
-    id: string; accountName: string | null; startedAt: string; finishedAt: string | null;
-    totalGross: number; okCount: number; failCount: number;
-  }[];
-  drains: { id: string; donorName: string | null; drainName: string | null; amount: number; source: string; createdAt: string }[];
   counts: Record<string, number>;
-}
-
-interface Donor {
-  hasCookie: boolean; cookieValid: boolean; cookieUpdatedAt: string | null;
-  accountName: string | null; accountId: number | null; balance: number | null;
-  problem: string | null;
 }
 
 /** Состояние строки в текущем прогоне. */
 type RowState =
   | { kind: "idle" }
-  | { kind: "buying" }
   | { kind: "marking" }
-  | { kind: "done"; gross: number }
   | { kind: "marked" }
   | { kind: "failed"; reason: string };
 
@@ -124,7 +102,6 @@ const BUYABLE_TABS: readonly Tab[] = ["BUYOUT", "DIRECT", "WORK", "ATTENTION"];
 export default function AdminBuyoutClient({ initialData }: { initialData: BuyoutData }) {
   const [tab, setTab] = useState<Tab>("BUYOUT");
   const [data, setData] = useState<BuyoutData | null>(initialData);
-  const [donor, setDonor] = useState<Donor | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
@@ -134,15 +111,9 @@ export default function AdminBuyoutClient({ initialData }: { initialData: Buyout
   const [balance, setBalance] = useState<number>(BALANCE_PRESETS[0]);
   const [rowState, setRowState] = useState<Record<string, RowState>>({});
   const [running, setRunning] = useState(false);
-  const [confirming, setConfirming] = useState<null | "buy" | "mark">(null);
+  const [confirming, setConfirming] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number; ok: number } | null>(null);
-  const [report, setReport] = useState<{ ok: number; fail: number; gross: number; stopped: boolean; mode: "buy" | "mark" } | null>(null);
-  const [scriptModal, setScriptModal] = useState<{
-    script: string; name: string; price: number; base: number;
-    creatorName: string; gamepassId: string; pageUrl: string;
-    wbCode: string;
-  } | null>(null);
-  const [scriptCopied, setScriptCopied] = useState(false);
+  const [report, setReport] = useState<{ ok: number; fail: number; stopped: boolean } | null>(null);
   const stopRef = useRef(false);
   const loadRequestRef = useRef(0);
   const loadAbortRef = useRef<AbortController | null>(null);
@@ -174,21 +145,6 @@ export default function AdminBuyoutClient({ initialData }: { initialData: Buyout
     }
   }, []);
 
-  const loadDonor = useCallback(async () => {
-    try {
-      const res = await fetch("/api/admin/buyout/donor", {
-        cache: "no-store",
-        signal: AbortSignal.timeout(15_000),
-      });
-      setDonor(res.ok ? await res.json() : null);
-    } catch {
-      setDonor(null);
-    }
-  }, []);
-
-  // Initial BUYOUT уже пришёл с server render. Донор проверяется только явно:
-  // внешний Roblox/browser path не участвует в скорости открытия экрана.
-
   /**
    * Смена очереди. Сброс выбора живёт здесь, а не в эффекте на `tab`: галочки
    * с прошлой вкладки к новой не относятся, и это следствие действия админа, а
@@ -218,8 +174,8 @@ export default function AdminBuyoutClient({ initialData }: { initialData: Buyout
   const allItems = useMemo(() => data?.export.items ?? [], [data]);
   /* 🔧 «Сначала починить» (16.11.2026): живая сверка каждого пасса с Roblox —
      не та цена или снят с продажи. Такие заказы уходят из таблицы и из подбора
-     под баланс наверх, с причиной и переходом в заказ: выкупать их нельзя, и
-     ЦЕНА-СТОП остановил бы их уже после того, как их выбрали. */
+     под баланс наверх, с причиной и переходом в заказ: выкупать их нельзя, а
+     при ручной покупке цену больше никто не проверит. */
   const [liveBad, setLiveBad] = useState<Record<string, string>>({});
   const [liveChecking, setLiveChecking] = useState(false);
   useEffect(() => {
@@ -306,9 +262,8 @@ export default function AdminBuyoutClient({ initialData }: { initialData: Buyout
   /* ── Набор под баланс аккаунта ──────────────────────────────────────────
      Выкуп идёт с мелких аккаунтов под фиксированное пополнение, поэтому
      закупщику нужен не «весь список», а «что положить вот в этот аккаунт».
-     Баланс вводится руками: живой баланс донора отдельная история и он часто
-     недоступен, а нарезать список надо всё равно. Введённое значение
-     запоминается в браузере — типовое пополнение не меняется от смены к смене. */
+     Баланс вводится руками и запоминается в браузере — типовое пополнение не
+     меняется от смены к смене. */
   const fit = useMemo(
     () => fitToBalance(items, Number.isFinite(balance) && balance > 0 ? balance : 0),
     [items, balance],
@@ -329,47 +284,6 @@ export default function AdminBuyoutClient({ initialData }: { initialData: Buyout
 
   const selectAll = () => setSelected(new Set(items.map((i) => i.orderId)));
   const selectNone = () => setSelected(new Set());
-  // ── Скрипт покупки ──────────────────────────────────────────────────────────
-
-
-  const copyScriptToClipboard = async () => {
-    if (!scriptModal) return;
-    try {
-      await navigator.clipboard.writeText(scriptModal.script);
-      setScriptCopied(true);
-      setTimeout(() => setScriptCopied(false), 2200);
-    } catch {
-      setError("Буфер обмена недоступен");
-    }
-  };
-
-  // ── Покупка ─────────────────────────────────────────────────────────────────
-
-  /** Одна покупка. Возвращает строку отчёта пачки. */
-  const purchaseOne = async (item: ExportItem): Promise<BatchItem> => {
-    const nick = item.robloxUsername ?? item.wbCode;
-    setRowState((s) => ({ ...s, [item.orderId]: { kind: "buying" } }));
-    try {
-      const res = await fetch("/api/twa/orders", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "purchase", orderId: item.orderId }),
-      });
-      const d = await res.json().catch(() => null);
-      if (res.ok && d?.success) {
-        const gross = Number(d.chargedPrice ?? item.expectedPrice);
-        setRowState((s) => ({ ...s, [item.orderId]: { kind: "done", gross } }));
-        setDonor((prev) => (prev?.balance != null ? { ...prev, balance: prev.balance - gross } : prev));
-        return { orderId: item.orderId, nick, wbCode: item.wbCode, gross, ok: true };
-      }
-      const reason = String(d?.msg ?? d?.error ?? (res.ok ? "не куплено" : `HTTP ${res.status}`));
-      setRowState((s) => ({ ...s, [item.orderId]: { kind: "failed", reason } }));
-      return { orderId: item.orderId, nick, wbCode: item.wbCode, gross: item.expectedPrice, ok: false, reason };
-    } catch {
-      setRowState((s) => ({ ...s, [item.orderId]: { kind: "failed", reason: "ошибка сети" } }));
-      return { orderId: item.orderId, nick, wbCode: item.wbCode, gross: item.expectedPrice, ok: false, reason: "ошибка сети" };
-    }
-  };
 
   /**
    * «Куплено» — заказ выкуплен руками, закрываем его. Серверный `complete`
@@ -378,8 +292,7 @@ export default function AdminBuyoutClient({ initialData }: { initialData: Buyout
    * это сообщение клиенту о несделанной работе; массовая отметка спрашивает
    * подтверждение.
    */
-  const markBoughtOne = async (item: ExportItem): Promise<BatchItem> => {
-    const nick = item.robloxUsername ?? item.wbCode;
+  const markBoughtOne = async (item: ExportItem): Promise<boolean> => {
     setRowState((s) => ({ ...s, [item.orderId]: { kind: "marking" } }));
     try {
       const res = await fetch("/api/twa/orders", {
@@ -390,23 +303,23 @@ export default function AdminBuyoutClient({ initialData }: { initialData: Buyout
       const d = await res.json().catch(() => null);
       if (res.ok && d?.ok) {
         setRowState((s) => ({ ...s, [item.orderId]: { kind: "marked" } }));
-        return { orderId: item.orderId, nick, wbCode: item.wbCode, gross: item.expectedPrice, ok: true };
+        return true;
       }
       const reason = String(d?.error ?? `HTTP ${res.status}`);
       setRowState((s) => ({ ...s, [item.orderId]: { kind: "failed", reason } }));
-      return { orderId: item.orderId, nick, wbCode: item.wbCode, gross: item.expectedPrice, ok: false, reason };
+      return false;
     } catch {
       setRowState((s) => ({ ...s, [item.orderId]: { kind: "failed", reason: "ошибка сети" } }));
-      return { orderId: item.orderId, nick, wbCode: item.wbCode, gross: item.expectedPrice, ok: false, reason: "ошибка сети" };
+      return false;
     }
   };
 
   const markOne = async (item: ExportItem) => {
     if (running) return;
     setRunning(true);
-    const result = await markBoughtOne(item);
+    const closed = await markBoughtOne(item);
     setRunning(false);
-    if (result.ok) await load(tab);
+    if (closed) await load(tab);
   };
 
   /**
@@ -416,7 +329,7 @@ export default function AdminBuyoutClient({ initialData }: { initialData: Buyout
   const markSelected = async () => {
     const queue = selectedItems;
     if (running || queue.length === 0) return;
-    setConfirming(null);
+    setConfirming(false);
     setRunning(true);
     setReport(null);
     stopRef.current = false;
@@ -426,153 +339,19 @@ export default function AdminBuyoutClient({ initialData }: { initialData: Buyout
     let stopped = false;
     for (let i = 0; i < queue.length; i++) {
       if (stopRef.current) { stopped = true; break; }
-      const result = await markBoughtOne(queue[i]);
-      if (result.ok) ok += 1;
+      if (await markBoughtOne(queue[i])) ok += 1;
       setProgress({ done: i + 1, total: queue.length, ok });
     }
 
     setRunning(false);
     setProgress(null);
-    setReport({ ok, fail: queue.length - ok, gross: 0, stopped, mode: "mark" });
+    setReport({ ok, fail: queue.length - ok, stopped });
     setSelected(new Set());
     await load(tab);
-  };
-
-
-  /**
-   * Пачка. Батч пишется прогрессивно (start → item → finish), как в TWA:
-   * закрытие вкладки посреди прогона не должно съедать отчёт — недофинишированные
-   * батчи дошлёт свипер TG-бота.
-   */
-  const buySelected = async () => {
-    const queue = selectedItems;
-    if (running || queue.length === 0) return;
-    setConfirming(null);
-    setRunning(true);
-    setReport(null);
-    stopRef.current = false;
-    setProgress({ done: 0, total: queue.length, ok: 0 });
-
-    const collected: BatchItem[] = [];
-    const startedAt = new Date().toISOString();
-    let batchId: string | null = null;
-    try {
-      const r = await fetch("/api/twa/purchase-batch", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "start", accountName: donor?.accountName ?? null, startedAt }),
-      });
-      const d = await r.json().catch(() => null);
-      if (r.ok && d?.batchId) batchId = d.batchId;
-    } catch { /* трекинг батча не должен блокировать выкуп */ }
-
-    const pushItem = async (item: BatchItem) => {
-      if (!batchId) return;
-      try {
-        await fetch("/api/twa/purchase-batch", {
-          method: "POST",
-          keepalive: true,
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "item", batchId, item }),
-        });
-      } catch { /* finish пришлёт полный список */ }
-    };
-
-    let ok = 0;
-    let stopped = false;
-    for (let i = 0; i < queue.length; i++) {
-      if (stopRef.current) { stopped = true; break; }
-      if (i > 0) await sleep(bulkPause());
-      if (stopRef.current) { stopped = true; break; }
-
-      const result = await purchaseOne(queue[i]);
-      collected.push(result);
-      await pushItem(result);
-      if (result.ok) ok += 1;
-      // Кончился баланс, протух cookie, занят браузер — дальше жать бессмысленно.
-      if (!result.ok && shouldStopBatch(result.reason)) { stopped = true; stopRef.current = true; }
-      setProgress({ done: i + 1, total: queue.length, ok });
-    }
-
-    try {
-      await fetch("/api/twa/purchase-batch", {
-        method: "POST",
-        keepalive: true,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(
-          batchId
-            ? { action: "finish", batchId, items: collected, notify: true }
-            : { action: "save", accountName: donor?.accountName ?? null, startedAt, items: collected, notify: true },
-        ),
-      });
-    } catch { /* отчёт дошлёт свипер TG-бота */ }
-
-    setRunning(false);
-    setProgress(null);
-    setReport({
-      ok,
-      fail: collected.length - ok,
-      gross: collected.filter((c) => c.ok).reduce((s, c) => s + c.gross, 0),
-      stopped,
-      mode: "buy",
-    });
-    setSelected(new Set());
-    await load(tab);
-    await loadDonor();
   };
 
   return (
     <div className={styles.stack}>
-      {scriptModal && (
-        <div className={styles.modalBackdrop} onMouseDown={(e) => e.target === e.currentTarget && setScriptModal(null)}>
-          <section className={styles.modalSheet} role="dialog" aria-modal="true" style={{ width: "min(720px, 100%)" }}>
-            <button onClick={() => setScriptModal(null)} className={styles.modalClose} aria-label="Закрыть"><X /></button>
-            <span className={styles.modalKicker}>Скрипт покупки</span>
-            <h2 style={{ margin: "5px 52px 16px 0" }}>{scriptModal.name}</h2>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10, marginBottom: 18 }}>
-              <div>
-                <span style={{ color: "var(--admin-muted)", fontSize: 11, fontWeight: 760, textTransform: "uppercase", letterSpacing: ".05em" }}>Код</span>
-                <div style={{ fontWeight: 600, marginTop: 3 }}>{scriptModal.wbCode}</div>
-              </div>
-              <div>
-                <span style={{ color: "var(--admin-muted)", fontSize: 11, fontWeight: 760, textTransform: "uppercase", letterSpacing: ".05em" }}>Цена</span>
-                <div style={{ fontWeight: 600, marginTop: 3 }}>{rbx(scriptModal.price)}</div>
-              </div>
-              <div>
-                <span style={{ color: "var(--admin-muted)", fontSize: 11, fontWeight: 760, textTransform: "uppercase", letterSpacing: ".05em" }}>Продавец</span>
-                <div style={{ fontWeight: 600, marginTop: 3 }}>{scriptModal.creatorName}</div>
-              </div>
-            </div>
-            <div style={{ marginBottom: 14 }}>
-              <a
-                href={scriptModal.pageUrl} target="_blank" rel="noreferrer"
-                style={{ color: "#9d8cff", fontSize: 13, fontWeight: 600 }}
-              >
-                Открыть страницу геймпасса <ExternalLink size={12} style={{ display: "inline", verticalAlign: "-1px" }} />
-              </a>
-            </div>
-            <div style={{ position: "relative" }}>
-              <textarea
-                className={styles.copyArea}
-                readOnly value={scriptModal.script} spellCheck={false}
-                style={{ minHeight: 180, fontSize: 11.5, fontFamily: "monospace", lineHeight: 1.5 }}
-              />
-            </div>
-            <div style={{ display: "flex", gap: 10, marginTop: 14 }}>
-              <button type="button" className={styles.buyButton} style={{ flex: 1 }} onClick={() => void copyScriptToClipboard()}>
-                {scriptCopied ? <ClipboardCheck /> : <Copy />}
-                {scriptCopied ? "Скопировано" : "Скопировать скрипт"}
-              </button>
-              <button type="button" className={styles.ghostButton} onClick={() => setScriptModal(null)}>Закрыть</button>
-            </div>
-            <p style={{ margin: "12px 0 0", color: "var(--admin-muted)", fontSize: 12, lineHeight: 1.5 }}>
-              Открой страницу геймпасса в браузере донора, нажми F12 → Console, вставь скрипт и нажми Enter.
-              Скрипт проверит аккаунт, цену и продавца перед покупкой.
-            </p>
-          </section>
-        </div>
-      )}
-
       {error && (
         <div className={styles.noteWarn}><TriangleAlert /><div>{error}</div></div>
       )}
@@ -581,19 +360,9 @@ export default function AdminBuyoutClient({ initialData }: { initialData: Buyout
         <div className={report.fail === 0 ? styles.noteInfo : styles.noteWarn}>
           {report.fail === 0 ? <Check /> : <TriangleAlert />}
           <div>
-            {report.mode === "mark" ? (
-              <>
-                <b>Закрыто заказов: {report.ok}</b>
-                {report.fail > 0 && <>, не вышло {report.fail}</>}. Клиентам ушло уведомление
-                о выдаче робуксов.
-              </>
-            ) : (
-              <>
-                <b>Пачка завершена:</b> куплено {report.ok}
-                {report.fail > 0 && <>, не вышло {report.fail}</>} · списано {rbx(report.gross)}.
-                {" "}Отчёт ушёл в Telegram.
-              </>
-            )}
+            <b>Закрыто заказов: {report.ok}</b>
+            {report.fail > 0 && <>, не вышло {report.fail}</>}. Клиентам ушло уведомление
+            о выдаче робуксов.
             {report.stopped && <> Прогон остановлен досрочно — причина в строке заказа.</>}
           </div>
         </div>
@@ -812,9 +581,7 @@ export default function AdminBuyoutClient({ initialData }: { initialData: Buyout
                       </td>
                       {buyable && (
                         <td data-label="Действия" className={styles.rowActions}>
-                          {state.kind === "buying" && <span className={styles.dim}><Loader2 className={styles.spin} /> покупаем…</span>}
                           {state.kind === "marking" && <span className={styles.dim}><Loader2 className={styles.spin} /> закрываем…</span>}
-                          {state.kind === "done" && <span className={styles.good}><Check /> куплено, −{rbx(state.gross)}</span>}
                           {state.kind === "marked" && <span className={styles.good}><Check /> закрыт</span>}
                           {state.kind === "failed" && <span className={styles.bad} title={state.reason}>{state.reason}</span>}
                           {state.kind === "idle" && (
@@ -851,9 +618,9 @@ export default function AdminBuyoutClient({ initialData }: { initialData: Buyout
               </div>
               <textarea className={styles.copyArea} readOnly value={idList} spellCheck={false} />
               <p style={{ margin: "8px 0 0", color: "var(--admin-muted)", fontSize: 12.5, lineHeight: 1.55 }}>
-                «Цена пасса» — это ожидание прайс-гарда <code>ceil(номинал / 0.7)</code>. Если у пасса
-                на Roblox другая цена, выкуп остановится с <b>[ЦЕНА-СТОП]</b>, а чужой продавец —
-                с <b>[ПРОДАВЕЦ-СТОП]</b>. Эти проверки живут на сервере и отсюда не обходятся.
+                «Цена пасса» — сколько он должен стоить: <code>номинал / 0.7</code> с округлением вверх.
+                Пассы с другой ценой и снятые с продажи уходят наверх, в «Сначала починить». Перед
+                покупкой сверьте цену и продавца на странице пасса.
               </p>
             </div>
           )}
@@ -871,7 +638,7 @@ export default function AdminBuyoutClient({ initialData }: { initialData: Buyout
                 {running && progress ? (
                   <>
                     <div>
-                      <div className={styles.donorMeter}>
+                      <div className={styles.runMeter}>
                         <i style={{ width: `${Math.round((progress.done / progress.total) * 100)}%` }} />
                       </div>
                       <p style={{ margin: "9px 0 0", fontSize: 13.5 }}>
@@ -885,7 +652,7 @@ export default function AdminBuyoutClient({ initialData }: { initialData: Buyout
                       Не закрывай вкладку: прогон живёт здесь.
                     </p>
                   </>
-                ) : confirming === "mark" ? (
+                ) : confirming ? (
                   <div style={{ display: "grid", gap: 8 }}>
                     <div className={styles.noteWarn}>
                       <TriangleAlert />
@@ -898,28 +665,12 @@ export default function AdminBuyoutClient({ initialData }: { initialData: Buyout
                       <button type="button" className={styles.buyButton} style={{ flex: 1 }} onClick={() => void markSelected()}>
                         <CheckCheck /> Да, закрываем
                       </button>
-                      <button type="button" className={styles.ghostButton} onClick={() => setConfirming(null)}>Отмена</button>
-                    </div>
-                  </div>
-                ) : confirming === "buy" ? (
-                  <div style={{ display: "grid", gap: 8 }}>
-                    <div className={styles.noteWarn}>
-                      <TriangleAlert />
-                      <div>
-                        Купить <b>{selected.size}</b> геймпассов автоматически на <b>{rbx(selectedGross)}</b>?
-                        Отменить покупку нельзя.
-                      </div>
-                    </div>
-                    <div style={{ display: "flex", gap: 8 }}>
-                      <button type="button" className={styles.buyButton} style={{ flex: 1 }} onClick={() => void buySelected()}>
-                        <ShoppingBasket /> Да, выкупаем
-                      </button>
-                      <button type="button" className={styles.ghostButton} onClick={() => setConfirming(null)}>Отмена</button>
+                      <button type="button" className={styles.ghostButton} onClick={() => setConfirming(false)}>Отмена</button>
                     </div>
                   </div>
                 ) : (
                   <>
-                    <button type="button" className={styles.buyButton} onClick={() => setConfirming("mark")}>
+                    <button type="button" className={styles.buyButton} onClick={() => setConfirming(true)}>
                       <CheckCheck /> Отметить купленными ({selected.size})
                     </button>
                     <p style={{ margin: 0, color: "var(--admin-muted)", fontSize: 12.5, lineHeight: 1.5 }}>

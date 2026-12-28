@@ -4,6 +4,7 @@ import path from "path";
 const ROOT = path.join(__dirname, "..", "..");
 const route = readFileSync(path.join(ROOT, "src/app/api/twa/orders/route.ts"), "utf8");
 const screen = readFileSync(path.join(ROOT, "src/app/twa/_components/screens/OrdersScreen.tsx"), "utf8");
+const completion = readFileSync(path.join(ROOT, "src/lib/order-completion.ts"), "utf8");
 const schema = readFileSync(path.join(ROOT, "prisma/schema.prisma"), "utf8");
 const deskDialog = readFileSync(path.join(ROOT, "src/components/admin/orders/split-dialog.tsx"), "utf8");
 const deskWorkspace = readFileSync(path.join(ROOT, "src/components/admin/orders/orders-workspace.tsx"), "utf8");
@@ -20,68 +21,45 @@ describe("контракт разбитого выкупа", () => {
     expect(check).toContain("!results[ids[0]]?.splitAllDone");
   });
 
-  it("прайс-гард сверяется с номиналом ЧАСТИ, а не заказа", () => {
+  it("живая цена сверяется с номиналом ЧАСТИ, а не заказа", () => {
     // Сверка с order.amount означала бы, что пасс за 1429 никогда не пройдёт
     // в заказ на 3000 — то есть разбиение не работает вовсе.
-    expect(route).toContain("checkGamepassPrice(guardAmount, price, base)");
-    expect(route).toContain("const guardAmount = activePart ? activePart.amount : order.amount");
+    const check = route.slice(route.indexOf('if (action === "gp-live-check")'), route.indexOf('if (action === "hold"'));
+    expect(check).toContain("expected: expectedGamepassPrice(activePart ? activePart.amount : o.amount)");
+    expect(check).toContain("priceMismatch:");
   });
 
-  it("инвариант суммы перечитывается перед каждой покупкой, а не только при записи", () => {
-    // Части могли отредактировать между привязкой и выкупом.
-    expect(route).toContain("assertSplitCoversOrder(splitParts, order.amount)");
+  it("«Выкуплено» закрывает заказ и все его части одной записью", () => {
+    const close = completion.slice(completion.indexOf("export async function closeManual"), completion.indexOf("export async function markManualPart"));
+    expect(close).toContain("prisma.$transaction");
+    expect(close).toContain("where: { orderId: order.id, purchasedAt: null }, data: { purchasedAt: completedAt }");
   });
 
-  it("часть отмечается купленной ДО закрытия заказа", () => {
-    // Робуксы уже списаны: упасть между покупкой и записью можно, и тогда
-    // повторное нажатие обязано увидеть, что часть оплачена.
-    const markIdx = route.indexOf("purchasedAt: new Date()");
-    const completeIdx = route.indexOf('fromAny: ["PENDING", "IN_PROGRESS", "ERROR"], to: "COMPLETED"');
-    expect(markIdx).toBeGreaterThan(-1);
-    expect(completeIdx).toBeGreaterThan(-1);
-    expect(markIdx).toBeLessThan(completeIdx);
+  it("отметка части сама заказ не закрывает: клиенту рано писать «готово»", () => {
+    const mark = route.slice(route.indexOf('if (action === "mark-split-part")'), route.indexOf('if (action === "reject")'));
+    expect(mark).toContain("allDone: splitIsComplete(fresh)");
+    expect(mark).not.toMatch(/closeManual|to: "COMPLETED"/);
   });
 
-  it("заказ закрывается только когда куплены все части", () => {
-    expect(route).toContain("if (!splitIsComplete(fresh))");
-    expect(route).toContain('to: "IN_PROGRESS"');
+  it("себестоимость — сумма частей, а не цена одного пасса на весь заказ", () => {
+    const complete = route.slice(route.indexOf('if (action === "complete")'), route.indexOf('if (action === "resend-completed-notice")'));
+    expect(complete).toContain("splitParts.reduce((sum, p) => sum + (Number(p.chargedPrice) || expectedGamepassPrice(p.amount)), 0)");
+    expect(complete).toContain("buildOrderProfitSnapshot(order, settings ?? {}, purchaseRobux)");
   });
 
-  it("себестоимость считается по сумме списаний, а не по последнему", () => {
-    expect(route).toContain("splitChargedTotal(");
-    expect(route).toContain("buildOrderProfitSnapshot(order, settings ?? {}, totalCharged)");
-  });
-
-  it("автозамена при региональной цене ищет пасс под номинал части", () => {
-    expect(route).toContain("findFullPriceReplacement(order, cookie, gpId, guardAmount)");
-    // И не должна попасть в соседнюю часть того же заказа.
-    expect(route).toContain("wbOrderGamepass.findMany");
-  });
-
-  /* ── Привязка не зависит от браузера выкупа ───────────────────────────────
+  /* ── Привязка не зависит от молчания Roblox ───────────────────────────────
      03.09.2026: заказ на 2000 не разбивался вовсе — `set-gamepass-split`
-     спрашивал пасс только у серверного браузера, а тот лежал, и операция
-     падала с «Браузерный сервис выкупа недоступен». Разбиение не тратит
-     робуксы: оно записывает, чем закрывается заказ. Ронять его из-за упавшего
-     браузера — терять работу админа, ничего не выигрывая в безопасности.
+     спрашивал пасс только у серверного браузера, а тот лежал. Разбиение не
+     тратит робуксы: оно записывает, чем закрывается заказ. Ронять его из-за
+     чужого молчания — терять работу админа, ничего не выигрывая в безопасности.
      ──────────────────────────────────────────────────────────────────────── */
-  describe("привязка переживает упавший браузер выкупа", () => {
-    it("у донора спрашивают первым, но не единственным", () => {
-      expect(route).toContain("async function resolveGamepassForBinding(");
-      const binding = route.slice(route.indexOf("async function resolveGamepassForBinding("));
-      const body = binding.slice(0, 2600);
-      expect(body).toContain("resolveGamepassForBuyer(gamepassId, cookie)");
-      // Публичная карточка идёт через мост: с российского хоста прямой путь
-      // до API Roblox не работает вовсе.
+  describe("привязка переживает молчащий Roblox", () => {
+    it("карточку пасса спрашивает через мост и не дольше бюджета", () => {
+      const body = route.slice(route.indexOf("async function resolveGamepassForBinding(")).slice(0, 700);
+      // С российского хоста прямой путь до API Roblox пропадал неделями.
       expect(body).toContain("getGamepassById(gamepassId)");
-    });
-
-    it("у каждого источника есть бюджет — модалка не висит минуту", () => {
-      // preflight браузера ждёт до 70 с; без бюджета лежащий браузер держал бы
-      // разбиение на каждый уникальный пасс.
-      expect(route).toContain("BINDING_DONOR_BUDGET_MS");
-      expect(route).toContain("BINDING_PUBLIC_BUDGET_MS");
-      expect(route).toContain("function withBudget<T>");
+      expect(body).toContain("BINDING_BUDGET_MS");
+      expect(body).toContain("if (!card) return null;");
     });
 
     it("не ответил никто — разбиение всё равно записано, но со следом", () => {
@@ -101,15 +79,14 @@ describe("контракт разбитого выкупа", () => {
       const handler = route.slice(route.indexOf('if (action === "set-gamepass-split")'));
       const block = handler.slice(0, 6000);
       expect(block).toContain("не выставлен на продажу");
-      expect(block).toContain("partPriceMatches(part, info.price, info.basePrice)");
+      expect(block).toContain("partPriceMatches(part, info.price)");
       expect(block).toContain("sellerMatchesOrder(order.robloxUsername, info.sellerName)");
     });
 
-    it("деньги стережёт покупка, а не привязка", () => {
-      // Ровно то, что делает деградацию безопасной: перед списанием робуксов
-      // цена и продавец проверяются заново.
-      expect(route).toContain("checkGamepassPrice(guardAmount, price, base)");
-      expect(route).toContain("sellerMatchesOrder(order.robloxUsername, creatorName)");
+    it("непроверенную часть перед покупкой проверяют заново", () => {
+      // Ровно то, что делает деградацию безопасной: копируя ID, админ видит живую цену.
+      expect(route).toContain('body.intent === "inspect" || body.intent === "buy"');
+      expect(route).toContain("getGpInfoCached(id, { fresh })");
     });
   });
 
@@ -122,7 +99,7 @@ describe("контракт разбитого выкупа", () => {
     expect(screen).toContain("выкуплено");
     expect(screen).toContain("`Часть ${nextPartIdx + 1} из ${orderedSplit.length}`");
     // Промежуточный успех не должен читаться как «заказ закрыт».
-    expect(screen).toContain("d.splitDone === false");
+    expect(screen).toContain("`Часть ${nextPartIdx + 1} выкуплена`");
   });
 
   it("один пасс МОЖЕТ стоять в нескольких частях — уникальности в схеме нет", () => {
@@ -163,7 +140,7 @@ describe("контракт разбитого выкупа", () => {
       expect(deskDialog).toContain("MAX_SPLIT_PARTS");
     });
 
-    it("предупреждает про донора при повторе пасса", () => {
+    it("при повторе пасса предупреждает: вторую часть покупает другой аккаунт", () => {
       expect(deskDialog).toContain("AlreadyOwned");
     });
 

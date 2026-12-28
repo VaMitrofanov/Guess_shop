@@ -463,7 +463,6 @@ export const statusWord = (s: string) => STATUS_WORD[s] ?? "в работе";
 export type WatcherEvent =
   | { kind: "completed" }
   | { kind: "rejected"; reason?: string | null }
-  | { kind: "new_pass_needed"; price: number }
   | { kind: "pass_accepted" }
   | { kind: "buyer_step" };
 
@@ -485,8 +484,6 @@ export function watcherText(o: { amount: number; robloxUsername: string | null; 
       return `🎉 <b>Выкупили заказ на ${sum}</b>${nick ? `\n\nРобуксы для <b>${escapeLite(nick)}</b>` : "\n\nРобуксы"} уже в Roblox, в статусе Pending. Когда они станут доступны, решает Roblox — с нашей стороны всё сделано.`;
     case "rejected":
       return `🔄 <b>По заказу на ${sum} нужен новый геймпасс</b>${ev.reason ? `\n\nПричина: ${escapeLite(ev.reason)}` : ""}\n\n${told}\n\n${make}`;
-    case "new_pass_needed":
-      return `🔄 <b>По заказу на ${sum} нужен новый геймпасс</b>\n\nЦена — <b>${ev.price.toLocaleString("ru-RU")} R$</b>, региональные цены выключены.\n\n${told}\n\n${make}`;
     case "pass_accepted":
       return `✅ <b>Геймпасс по заказу на ${sum} принят</b>\n\nЗаказ в очереди на выкуп. Как выкупим — сразу напишем.`;
     case "buyer_step":

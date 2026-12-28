@@ -12,7 +12,6 @@ const base: PresentableOrder = {
   heldAt: null,
   isDirectOrder: false,
   orderSource: "WB_DBS",
-  buyoutErrorCode: null,
   createdAt: new Date(Date.now() - 9 * 3600_000).toISOString(),
   pendingAt: new Date(Date.now() - 4 * 3600_000).toISOString(),
   robloxUsername: "Anastasia_M",
@@ -112,12 +111,6 @@ describe("главное действие определяется состоя�
 });
 
 describe("строка-флаг: порядок веток = порядок срочности", () => {
-  it("рег. цена важнее всего остального", () => {
-    const flag = orderFlag(order({ buyoutErrorCode: "REGIONAL_PRICE" }), { isForSale: false });
-    expect(flag).toMatchObject({ tone: "red" });
-    expect(flag?.text).toContain("рег. цена");
-  });
-
   it("снятый пасс важнее расхождения цены", () => {
     expect(orderFlag(order(), { isForSale: false, priceMismatch: true, livePrice: 1500 })?.text).toContain("снят с продажи");
   });

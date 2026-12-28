@@ -121,7 +121,7 @@ const NAMESAKE_HINT_ORDERS = 4;
 export async function loadBuyerDossier(rawKey: string): Promise<BuyerDossier | null> {
   const key = buyerKey(rawKey);
   if (!key) return null;
-  const [orders, events, flag] = await Promise.all([
+  const [orders, events] = await Promise.all([
     db.$queryRawUnsafe(
       `SELECT m."wbOrderId", m."buyerName", m."nmId", m."denominationSnapshot" AS amount,
               m."createdAt", m."cancelledAt", m."claimOpenedAt",
@@ -148,7 +148,6 @@ export async function loadBuyerDossier(rawKey: string): Promise<BuyerDossier | n
        LIMIT 60`,
       key,
     ) as Promise<RiskRow[]>,
-    db.buyerFlag.findUnique({ where: { buyerKey: key } }),
   ]);
 
   const displayName = orders.find((o) => o.buyerName)?.buyerName ?? events.find((e) => e.buyerName)?.buyerName ?? rawKey.trim();
@@ -156,7 +155,6 @@ export async function loadBuyerDossier(rawKey: string): Promise<BuyerDossier | n
   return {
     key,
     displayName,
-    flag: flag ? { note: flag.note, by: flag.createdBy, at: flag.createdAt.toISOString() } : null,
     stats: {
       orders: orders.length,
       completed: orders.filter((o) => o.status === "COMPLETED").length,
@@ -177,20 +175,4 @@ export async function loadBuyerDossier(rawKey: string): Promise<BuyerDossier | n
     })),
     events: items,
   };
-}
-
-export async function setBuyerFlag(input: { key: string; displayName: string; note: string | null; actor: string; on: boolean }) {
-  const key = buyerKey(input.key);
-  if (!key) throw new Error("Имя покупателя пустое");
-  if (!input.on) {
-    await db.buyerFlag.deleteMany({ where: { buyerKey: key } });
-    return null;
-  }
-  const note = input.note?.trim().slice(0, 300) || null;
-  const row = await db.buyerFlag.upsert({
-    where: { buyerKey: key },
-    create: { buyerKey: key, displayName: input.displayName.trim().slice(0, 80) || key, note, createdBy: input.actor },
-    update: { note, createdBy: input.actor },
-  });
-  return { note: row.note, by: row.createdBy, at: row.createdAt.toISOString() };
 }

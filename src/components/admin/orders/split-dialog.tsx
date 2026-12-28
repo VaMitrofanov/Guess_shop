@@ -259,7 +259,7 @@ export default function SplitDialog({
         {repeated.length > 0 && !hasPurchased && (
           <div className={styles.splitWarn}>
             Пасс взят несколько раз ({repeated.map(id => `${id} ×${countOf(id)}`).join(", ")}).
-            Каждый повтор выкупай с <b>другого донора</b> — тому же аккаунту Roblox ответит
+            Каждый повтор выкупай с <b>другого аккаунта</b> — тому же аккаунту Roblox ответит
             AlreadyOwned, и робуксы спишутся впустую.
           </div>
         )}

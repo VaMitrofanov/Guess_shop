@@ -53,7 +53,7 @@ export default async function AdminOrderDetailPage({ params }: { params: Promise
   const next = nextStepFor({
     amount: order.amount, status: order.status, wbCode: order.wbCode, gamepassUrl: order.gamepassUrl,
     heldAt: iso(order.heldAt), heldReason: order.heldReason, isDirectOrder: order.isDirectOrder,
-    orderSource: order.orderSource, buyoutErrorCode: order.buyoutErrorCode, createdAt: order.createdAt.toISOString(),
+    orderSource: order.orderSource, createdAt: order.createdAt.toISOString(),
     pendingAt: iso(order.pendingAt), robloxUsername: order.robloxUsername,
     gpWatchDeclinedAt: iso(order.gpWatchDeclinedAt), remindersSent: order.remindersSent,
     user: { vkId: order.user.vkId },

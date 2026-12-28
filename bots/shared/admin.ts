@@ -140,17 +140,10 @@ function shortAge(from: Date | string, now = Date.now()): string {
    (то же правило, что и у `heldLinesFor`).
    ────────────────────────────────────────────────────────────────────────── */
 
-/** Коды `buyoutErrorCode` человеческим языком; незнакомый показываем как есть. */
-const BUYOUT_ERROR_LABELS: Record<string, string> = {
-  REGIONAL_PRICE:       "у донора региональная цена, замены по нику нет",
-  ROBLOX_PLUS_FLOW:     "донор в потоке Roblox+",
-  LEGACY_PURCHASE_FLOW: "старый поток покупки",
-};
-
 const SUPPORT_ORDER_SELECT = {
   id: true, wbCode: true, amount: true, status: true, platform: true, orderSource: true,
   isDirectOrder: true, paidAt: true, gamepassId: true, gamepassUrl: true,
-  robloxUsername: true, probableNick: true, remindersSent: true, buyoutErrorCode: true,
+  robloxUsername: true, probableNick: true, remindersSent: true,
   rejectionReason: true, adminNote: true, userId: true,
   createdAt: true, pendingAt: true, completedAt: true,
   splitGamepasses: { select: { purchasedAt: true } },
@@ -200,11 +193,9 @@ function blockerLine(order: any): string | null {
       if (order.pendingAt) parts.push(`в очереди ${shortAge(order.pendingAt)}`);
       break;
     }
-    case "ERROR": {
-      const code = order.buyoutErrorCode as string | null;
-      parts.push(`⛔ Выкуп встал${code ? `: ${BUYOUT_ERROR_LABELS[code] ?? escapeHtml(code)}` : ""}`);
+    case "ERROR":
+      parts.push("⛔ Выкуп встал");
       break;
-    }
     case "AWAITING_PAYMENT":
     case "PAYMENT_PENDING":
       parts.push("💳 Деньги за прямой заказ не подтверждены");
@@ -602,8 +593,6 @@ export function formatUserHandleHtml(u: UserHandleSource): string {
 export const CB = {
   adminOk:    (orderId: string) => `admin_ok:${orderId}`,   // 34 b
   adminErr:   (orderId: string) => `admin_reject_init:${orderId}`,  // 43 b
-  purchaseScript: (orderId: string) => `ps:${orderId}`,            // 28 b
-  purchaseBuy:    (orderId: string) => `pb:${orderId}`,            // 28 b
   reviewOk:   (orderId: string, userId: string) => `review_ok:${orderId}:${userId}`, // 61 b
   reviewNo:   (orderId: string, userId: string) => `review_no:${orderId}:${userId}`, // 61 b
 

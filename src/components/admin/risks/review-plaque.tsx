@@ -27,10 +27,9 @@ export default function OrderRiskBlock({ risk }: { risk: OrderRisk | null | unde
         </div>
       )}
       {risk.buyerName && (
-        <Link href={buyerHref(risk.buyerName)} className={`${css.buyerChip} ${risk.flag ? css.buyerChipFlag : ""}`}>
+        <Link href={buyerHref(risk.buyerName)} className={css.buyerChip}>
           <span className={css.hint}>Покупатель WB</span>
           <b>{risk.buyerName}</b>
-          {risk.flag && <span style={{ color: "#f4b545", fontWeight: 700 }}>⚠️ проблемный</span>}
           <span className={css.link}>Досье ›</span>
         </Link>
       )}

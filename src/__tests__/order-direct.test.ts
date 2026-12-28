@@ -40,11 +40,10 @@ describe("прямой заказ: источник и признак меняю
 
   test("роут заказов не пишет orderSource без синхронизации признака", () => {
     const src = fs.readFileSync(path.join(__dirname, "../app/api/twa/orders/route.ts"), "utf8");
-    // Каждое присваивание источника из переменной (правка, set-source) идёт рядом с directPatchForSource.
+    // Каждое присваивание источника из переменной идёт рядом с directPatchForSource.
     const edits = src.match(/data\.orderSource = src;[\s\S]{0,600}/g) ?? [];
     expect(edits.length).toBeGreaterThan(0);
     for (const block of edits) expect(block).toContain("directPatchForSource");
-    expect(src).toMatch(/orderSource: src(?: as OrderSource)?,\s*\.\.\.directPatchForSource/);
   });
 });
 

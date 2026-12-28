@@ -9,7 +9,7 @@
  *     `assertOrderBuyable` ДО траты.
  */
 
-import { readFileSync } from "fs";
+import { readFileSync, readdirSync } from "fs";
 import { join } from "path";
 import {
   assertOrderBuyable,
@@ -39,10 +39,6 @@ function expectGuardBefore(src: string, spend: string, guard = "assertOrderBuyab
 describe("пути выкупа под гардом", () => {
   const route = read("src/app/api/twa/orders/route.ts");
 
-  it("TWA «Выкупить»", () => {
-    expectGuardBefore(block(route, 'if (action === "purchase")', 'if (action === "edit-avito")'), "purchaseGamepassWithCookie");
-  });
-
   it("TWA «Выкуплено» (ручная отметка)", () => {
     expectGuardBefore(block(route, 'if (action === "complete")', 'if (action === "resend-completed-notice")'), 'to: "COMPLETED"');
   });
@@ -51,42 +47,35 @@ describe("пути выкупа под гардом", () => {
     expectGuardBefore(block(route, 'if (action === "mark-split-part")', 'if (action === "reject")'), "await markManualPart");
   });
 
-  it("TWA скрипт ручной покупки", () => {
-    expectGuardBefore(block(route, 'if (action === "purchase-script")', 'if (action === "attach-gamepass")'), "resolveGamepass");
-  });
-
   it("TWA привязка пасса и создание по ключу (ставят в очередь)", () => {
     expectGuardBefore(block(route, 'if (action === "attach-gamepass")', 'if (action === "create-gamepass-by-key")'), 'to: "PENDING"');
     expect(block(route, 'if (action === "create-gamepass-by-key")', 'if (action === "user-history")')).toContain("assertOrderBuyable");
   });
 
-  it("покупка найденного пасса мимо очереди", () => {
-    const src = read("src/app/api/twa/roblox-account/purchase/route.ts");
-    expectGuardBefore(block(src, "export async function POST"), "purchaseGamepassWithCookie(cookie");
-  });
-
-  it("TG-бот: выкуп и «✅ Выкуплено»", () => {
+  it("TG-бот: «✅ Выкуплено»", () => {
     const handlers = read("bots/tg/handlers.ts");
-    expectGuardBefore(block(handlers, 'if (data.startsWith("pb:"))'), "purchaseGamepassVerified(");
-    expectGuardBefore(block(handlers, 'if (data.startsWith("admin_ok:"))'), 'status: "COMPLETED"');
+    expectGuardBefore(block(handlers, 'if (data.startsWith("admin_ok:"))'), 'to: "COMPLETED"');
   });
 
-  it("каждый файл, который тратит робуксы на заказ, знает гард", () => {
-    // Не про заказы: слив донора, задачи партнёра и закупка у поставщика.
-    const exempt = new Set([
-      "src/app/api/twa/drain/route.ts",
-      "src/app/api/twa/partners/[slug]/tasks/route.ts",
-    ]);
-    const spenders = [
-      "src/app/api/twa/orders/route.ts",
-      "src/app/api/twa/roblox-account/purchase/route.ts",
-      "bots/tg/handlers.ts",
-      ...exempt,
-    ];
-    for (const file of spenders) {
-      if (exempt.has(file)) continue;
-      expect(read(file)).toContain("assertOrderBuyable");
-    }
+  it("автовыкуп RBXRUBY — единственный, кто тратит робуксы сам", () => {
+    const engine = read("src/lib/rbxruby-buyout.ts");
+    // Гард стоит в `prepare` первым делом; отправка идёт только с тем, что он вернул.
+    expectGuardBefore(block(engine, "async function prepare("), "await checkPass(c)");
+    const sends = engine.match(/(?<!function )\bsubmit\((?:c|[a-z]+), [^)]*/g) ?? [];
+    expect(sends.length).toBeGreaterThan(0);
+    for (const call of sends) expect(call).toContain("prep.pass");
+  });
+
+  it("своей покупки пасса в проекте нет — ни с cookie донора, ни через браузер", () => {
+    // Выкуп через донора удалён 28.12.2026: тратил робуксы раньше, чем писал об этом
+    // в базу. Вернуться он может только новым решением владельца и новым стражем здесь.
+    const files = ["src", "bots"].flatMap((dir) =>
+      (readdirSync(join(process.cwd(), dir), { recursive: true }) as string[])
+        .filter((f) => /\.tsx?$/.test(f) && !f.includes("node_modules") && !f.includes("__tests__"))
+        .map((f) => join(dir, f)));
+    expect(files.length).toBeGreaterThan(500);
+    const spenders = files.filter((f) => /v1\/purchases|purchaseGamepass|robloxCookie|drainCookie/.test(read(f)));
+    expect(spenders).toEqual([]);
   });
 });
 

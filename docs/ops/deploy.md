@@ -504,45 +504,21 @@ Launch publisher использует `VALIDATOR_SOURCE_URL` + `VALIDATOR_KEY` �
 заданы: прямой `api.telegram.org` из RF/operator transport может быть недоступен. Публикация
 считается успешной только после `ok` bridge и ответа VK API.
 
-## Browser transport выкупа
+## Миграция, которая удаляет
 
-Репозиторий содержит инструменты для контролируемого browser-выкупа (`scripts/browser-buyout-
-session.sh`, `scripts/browser-buyout-probe.mjs`, `scripts/browser-buy-gamepass.mjs`) и
-single-flight host service `scripts/browser-purchase-service.mjs`. Chrome с постоянным
-профилем живёт на изолированном SG-сервере; service слушает только адрес docker bridge и
-защищён Bearer-токеном. TG-контейнер ходит к нему напрямую через bridge, Web/TWA на другом
-хосте — через постоянный ограниченный SSH-туннель. Публичного listener нет. Точные хосты,
-systemd-состояние и доступ — только в `HANDOFF.md`.
+Обычная миграция добавляет, и её применяют **до** пуша. Удаляющая (колонка, таблица, значение
+списка) — наоборот, **после**: Prisma перечисляет в запросе все колонки модели, и работающая старая
+версия упадёт на первом же чтении таблицы без колонки.
 
-Для воспроизводимого запуска после `npm ci` `puppeteer-core` зафиксирован в production-
-зависимостях проекта. Перед каждой покупкой service инъецирует текущую `.ROBLOSECURITY` из
-`GlobalSettings` через CDP; логины и пароли не хранятся. Драйвер подключается только к уже
-запущенному Chrome и подтверждает успех по ownership **и точной дельте баланса**, а не по
-клику/тексту интерфейса. Очередь строго последовательная. Полный порядок действий и границы — в
-[`roblox-plus-buyout-plan.md`](../archive/roblox-plus-buyout-plan.md).
+1. Код без этих полей и таблиц — в прод, дождаться всех трёх сервисов.
+2. Убедиться, что удаляемое пусто. Миграция проверяет это сама и останавливается, если нет.
+3. `prisma migrate deploy`. Файл миграции может лежать в коммите из шага 1: контейнеры миграции не
+   применяют.
 
-Runtime env Web и TG: `ROBLOX_PURCHASE_SERVICE_URL`,
-`ROBLOX_PURCHASE_SERVICE_TOKEN`. URL различается по хосту; token одинаковый и хранится только
-в Coolify/host env. При недоступности service денежные пути fail-closed оставляют заказ в
-очереди и предлагают ручной browser script.
+Лишние индексы на живой таблице снимают `DROP INDEX CONCURRENTLY IF EXISTS` по одному, глядя на время
+запросов в `pg_stat_statements`; в миграции остаётся `DROP INDEX IF EXISTS`.
 
-**Single-egress invariant (P0, инцидент 17.07.2026):** наличие `/health` 200 доказывает
-только доступность listener и CDP, но не валидность donor session. Production показал, что
-cookie, использованная для authenticated preflight на RF, затем приходит в SG Chrome как
-неавторизованная и становится 401. Все authenticated user/currency/product-info/ownership
-операции с donor-cookie должны выполняться внутри одного persistent Chrome на SG и
-сериализоваться с purchase. Direct Node/Web fetch и fallback с RF запрещены. До переноса
-всех call sites и новой canary TWA/Web/partner/auto buyout считаются fail-closed; deploy order
-и acceptance описаны в [`roblox-plus-buyout-plan.md`](../archive/roblox-plus-buyout-plan.md).
-
-Исправление задеплоено 17.07: SG service имеет Bearer-auth `POST /session`,
-`POST /gamepass-preflight` и `POST /purchase` под одним no-backlog single-flight lock;
-Web/TWA/TG получают только нормализованные session/preflight данные. Безопасный порядок
-релиза выполнен: (1) обновлён SG service с резервной копией; (2) проверены
-`/health`, `/session` и `/gamepass-preflight` с невалидной тестовой строкой из SG, Web и TG;
-(3) обновлены Web и TG; (4) сохранить новую funded cookie; (5) cheap canary и 3/3 реальных
-последовательных заказа; (6) только затем отдельно включить auto-buyout. Rollback — выключить
-денежные действия и использовать ручной script-only режим, но не возвращать direct RF fetch.
+## Проверка живости ботов из админки
 
 **Health в TWA/боте:** `TG_BOT_HEALTH_URL`, `VK_BOT_HEALTH_URL` — **обязательны** для
 health-виджета: с 2026-07-03 захардкоженных IP-фолбэков нет (репо публичный, см.

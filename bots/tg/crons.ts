@@ -1,7 +1,7 @@
 /**
  * Напоминания покупателям и сторожа очереди: бонус за отзыв, «создайте пасс»,
- * цена принятого пасса, брошенные пачки выкупа. Здесь только сами проходы —
- * расписание и замки в `worker-jobs.ts`.
+ * цена принятого пасса. Здесь только сами проходы — расписание и замки в
+ * `worker-jobs.ts`.
  */
 
 import { queueAdminDigest } from "../shared/admin-digest";
@@ -256,52 +256,6 @@ export async function processAwaitingReminders(bot: Telegraf): Promise<string | 
    робуксы?» (`bots/shared/robux-eta.ts`). Колонка `robuxUnlockRemindLevel`
    в базе осталась, но больше не пишется.
    ───────────────────────────────────────────────────────────────────────── */
-
-/* ── Stale purchase-batch sweeper ─────────────────────────────────────────────
-   «Выкупить всё» в TWA пишет батч прогрессивно (start → item → finish). Если
-   TWA закрыли до finish (типично: пачка кончилась → менеджер ушёл менять
-   cookie-аккаунт), отчёт раньше терялся. Свипер финализирует батчи с
-   finishedAt=null старше 15 мин по фактически записанным item'ам и досылает
-   отчёт админам с пометкой «восстановлен».
-   ───────────────────────────────────────────────────────────────────────── */
-
-const STALE_BATCH_MIN = 15;
-
-interface SweptBatchItem { orderId: string; nick: string; wbCode: string; gross: number; ok: boolean; reason?: string }
-
-export async function sweepStalePurchaseBatches(): Promise<string | null> {
-  const cutoff = new Date(Date.now() - STALE_BATCH_MIN * 60_000);
-  const stale = await db.purchaseBatch.findMany({
-    where: { finishedAt: null, startedAt: { lt: cutoff } },
-    take: 10,
-  });
-
-  for (const batch of stale) {
-    const items = (Array.isArray(batch.items) ? batch.items : []) as unknown as SweptBatchItem[];
-    const okCount = items.filter((i) => i.ok).length;
-    const failCount = items.length - okCount;
-    const totalGross = items.filter((i) => i.ok).reduce((s, i) => s + (Number(i.gross) || 0), 0);
-
-    await db.purchaseBatch.update({
-      where: { id: batch.id },
-      data: { finishedAt: new Date(), okCount, failCount, totalGross },
-    });
-
-    const lines = items.slice(0, 40).map((it) =>
-      `${it.ok ? "✅" : "❌"} ${escapeHtml(it.nick)} · <code>${escapeHtml(it.wbCode)}</code> · ${it.ok ? `− ${it.gross.toLocaleString("ru-RU")} R$` : escapeHtml(it.reason ?? "ошибка")}`);
-    if (items.length > lines.length) lines.push(`…и ещё ${items.length - lines.length}`);
-    await sendAdminNotice({
-      marker: failCount > 0 ? "action" : "done",
-      zone: "ВЫКУП",
-      title: `пачка выкуплена: ${okCount} из ${items.length}`,
-      lines: [
-        `Аккаунт <b>${escapeHtml(batch.accountName ?? "—")}</b> · списано <b>${totalGross.toLocaleString("ru-RU")} R$</b>`,
-        lines.length > 0 ? `<blockquote expandable>${lines.join("\n")}</blockquote>` : "Покупки записаться не успели: TWA закрыли раньше",
-      ],
-    }, { topic: "buyout" });
-  }
-  return stale.length ? `закрыто брошенных пачек ${stale.length}` : null;
-}
 
 /**
  * Сторож цены уже принятого пасса.

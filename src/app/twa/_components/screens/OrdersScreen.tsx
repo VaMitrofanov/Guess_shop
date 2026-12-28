@@ -146,7 +146,6 @@ interface Order {
   wbCode: string;
   rejectionReason: string | null;
   adminNote: string | null;
-  buyoutErrorCode: string | null;
   /** ❄️ Заморозка: «не выкупать, но и не удалять». Признак ПОВЕРХ статуса. */
   heldAt: string | null;
   heldReason: string | null;
@@ -856,7 +855,6 @@ function ActionPanel({
   currentTab: FilterTab;
   token: string;
   onRunAction: (action: string, reason?: string) => Promise<ActionResult>;
-  onPurchaseDone?: () => void;
 }) {
   const [loading, setLoading] = useState(false);
   const busyRef = useRef(false);
@@ -894,7 +892,6 @@ function ActionPanel({
 
   return (
     <div style={{ display: "flex", gap: 8, padding: "12px 16px 16px" }}>
-      {/* «Выкупить» — автовыкуп с донора — спрятан вместе с донором. */}
       {splitAllDone && (
         <span style={{
           flex: 2, display: "flex", alignItems: "center", justifyContent: "center",
@@ -1472,12 +1469,11 @@ function fmtTxDate(iso: string): string {
 }
 
 
-function DoneAccordion({ group, token, onRunAction, onSaveNote, onPurchaseDone, onToggleFavorite, onMoved, exiting }: {
+function DoneAccordion({ group, token, onRunAction, onSaveNote, onToggleFavorite, onMoved, exiting }: {
   group: DoneGroup;
   token: string;
   onRunAction: (order: Order, action: string, reason?: string) => Promise<ActionResult>;
   onSaveNote: (orderId: string, note: string) => Promise<ActionResult>;
-  onPurchaseDone: (order: Order) => void;
   onToggleFavorite: (order: Order) => void;
   onMoved: (order: Order) => void;
   exiting: Set<string>;
@@ -1526,7 +1522,6 @@ function DoneAccordion({ group, token, onRunAction, onSaveNote, onPurchaseDone, 
               exiting={exiting.has(order.id)}
               onRunAction={(action, reason) => onRunAction(order, action, reason)}
               onSaveNote={(note) => onSaveNote(order.id, note)}
-              onPurchaseDone={() => { onPurchaseDone(order); }}
               onToggleFavorite={() => { onToggleFavorite(order); }}
               onMoved={() => { onMoved(order); }}
             />
@@ -1832,7 +1827,7 @@ function SplitModal({ order, token, onDone, onClose, preselect = null }: {
         {repeated.length > 0 && !hasPurchased && (
           <div style={{ margin: "0 20px 10px", padding: "10px 12px", borderRadius: 10, background: `${C.orange}14`, color: C.orange, fontSize: 14, fontWeight: 600, lineHeight: 1.4 }}>
             Пасс взят несколько раз ({repeated.map(id => `${id} ×${chosen.filter(x => x === id).length}`).join(", ")}).
-            Каждый повтор выкупай с <b>другого донора</b> — тому же аккаунту Roblox
+            Каждый повтор выкупай с <b>другого аккаунта</b> — тому же аккаунту Roblox
             ответит AlreadyOwned.
           </div>
         )}
@@ -2492,7 +2487,7 @@ function BuyerHistory({ order, token, active, platform, shortName, onContact, on
 
 /* ───────────── OrderCard — compact layout ───────────── */
 function OrderCard({
-  compact, showDetail, openSettings, onSettingsConsumed, order, token, currentTab, exiting, onRunAction, onSaveNote, onPurchaseDone, onToggleFavorite, onTogglePriority, onMoved, live: listPrice, solo, packDupIn,
+  compact, showDetail, openSettings, onSettingsConsumed, order, token, currentTab, exiting, onRunAction, onSaveNote, onToggleFavorite, onTogglePriority, onMoved, live: listPrice, solo, packDupIn,
 }: {
   order: Order;
   /** Тот же пасс стоит в другом заказе этой очереди — код того заказа. */
@@ -2511,7 +2506,6 @@ function OrderCard({
   exiting: boolean;
   onRunAction: (action: string, reason?: string) => Promise<ActionResult>;
   onSaveNote: (note: string) => Promise<ActionResult>;
-  onPurchaseDone?: () => void;
   onToggleFavorite: () => void;
   /** Нет у закрытых заказов: в «Готово» очереди нет и поднимать нечего. */
   onTogglePriority?: () => void;
@@ -2624,36 +2618,6 @@ function OrderCard({
       }
     } catch { toast("Ошибка сети", "error"); }
     finally { setGpwLoading(false); }
-  }
-
-  /* Автовыкуп донором. Живёт в меню, в группе «редко»: сейчас выкуп ручной,
-     но сама механика рабочая, и прятать её насовсем — значит однажды искать
-     её в git. Разбитый заказ покупается по одной части за нажатие, поэтому
-     успех бывает промежуточным — тост обязан это различать, иначе «✅»
-     читается как «заказ закрыт» и следующую часть никто не выкупит. */
-  async function runPurchase() {
-    if (primaryBusy) return;
-    if (!(await confirmFlags(order, token))) return;
-    setPrimaryBusy(true);
-    haptic.impact("light");
-    try {
-      const r = await fetch("/api/twa/orders", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ action: "purchase", orderId: order.id }),
-      });
-      const d = await r.json();
-      if (!r.ok) { haptic.notify("error"); toast(d.error ?? "Ошибка", "error"); return; }
-      if (d.success) {
-        haptic.notify("success");
-        toast(d.splitDone === false ? `🧩 ${d.msg}` : `✅ ${d.msg}`, "success");
-        onPurchaseDone?.();
-      } else {
-        haptic.notify("error");
-        toast(`❌ ${d.msg}`, "error");
-      }
-    } catch { haptic.notify("error"); toast("Ошибка сети", "error"); }
-    finally { setPrimaryBusy(false); }
   }
 
   const showGpWatch = order.status === "AWAITING_GAMEPASS" && !!order.probableNick && !order.robloxUsername;
@@ -2770,7 +2734,7 @@ function OrderCard({
     probableNick: order.probableNick, probableNickAt: order.probableNickAt ?? null,
     gamepassUrl: order.gamepassUrl, splitCount: order.splitGamepasses?.length ?? 0,
     completedAt: order.completedAt, heldAt: order.heldAt, heldReason: order.heldReason,
-    buyoutErrorCode: order.buyoutErrorCode, orderSource: order.orderSource,
+    orderSource: order.orderSource,
     channel: order.user?.tgId ? "tg" as const : order.user?.vkId ? "vk" as const : null,
     amount: order.amount, readyAt: order.readyAt ?? null, remindersSent: order.remindersSent ?? 0,
   }), [order]);
@@ -2984,7 +2948,7 @@ function OrderCard({
         )}
         <BasketChips risk={order.risk} />
         <StateWordTwa order={order} />
-        {/* Отзыв и «проблемный» покупатель видны прямо в ленте (30.10.2026). */}
+        {/* Отзыв виден прямо в ленте (30.10.2026). */}
         {order.risk?.review?.kind === "BAD_REVIEW" && (
           <span className="twa-oc-prio" style={{ color: C.red, background: `${C.red}1f` }} title="Плохой отзыв на WB">★{order.risk.review.stars ?? "?"}</span>
         )}
@@ -2993,9 +2957,6 @@ function OrderCard({
         )}
         {order.risk?.review?.kind === "REVIEW_FIXED" && (
           <span className="twa-oc-prio" style={{ color: C.green, background: `${C.green}1f` }} title="Отзыв исправлен">★{order.risk.review.starsBefore ?? "?"}→{order.risk.review.stars ?? "?"}</span>
-        )}
-        {order.risk?.flag && (
-          <span className="twa-oc-prio" style={{ color: C.orange, background: `${C.orange}1f` }} title={order.risk.flag.note ?? "Покупатель отмечен проблемным"}>⚠️ проблемный</span>
         )}
         {/* Код ВБ — якорь заказа: его называют в чате и по нему ищут. Крупный,
             всегда на одном месте, тап копирует. */}
@@ -3861,7 +3822,6 @@ function OrderCard({
         currentTab={viewTab}
         token={token}
         onRunAction={onRunAction}
-        onPurchaseDone={onPurchaseDone}
       />
       </section>
 
@@ -4366,7 +4326,7 @@ export default function OrdersScreen({
     if (narrow.amount) out.push({ key: "amount", label: `${narrow.amount} R$` });
     if (narrow.blocked) out.push({
       key: "blocked",
-      label: narrow.blocked === "regional" ? "рег. цена" : narrow.blocked === "split" ? "разбитые"
+      label: narrow.blocked === "split" ? "разбитые"
         : narrow.blocked === "silent" ? "молчат" : narrow.blocked === "unreached" ? "не дошло" : "без пасса",
     });
     if (narrow.age && activeSlice) {
@@ -4724,7 +4684,6 @@ export default function OrdersScreen({
           ...o,
           status: newStatus!,
           rejectionReason: action === "reject" ? (reason || "не указана") : o.rejectionReason,
-          buyoutErrorCode: ["complete", "reject", "restore-to-buyout", "rebuy"].includes(action) ? null : o.buyoutErrorCode,
           pendingAt: action === "restore-to-buyout" || action === "rebuy" ? new Date().toISOString() : o.pendingAt,
           ...(action === "rebuy"
             ? { priorityAt: new Date().toISOString(), rebuyAt: new Date().toISOString(), rebuyReason: reason ?? null, completedAt: null }
@@ -4752,7 +4711,6 @@ export default function OrdersScreen({
             ...o,
             status: order.status,
             rejectionReason: order.rejectionReason,
-            buyoutErrorCode: order.buyoutErrorCode,
             pendingAt: order.pendingAt,
             priorityAt: order.priorityAt ?? null,
             rebuyAt: order.rebuyAt ?? null,
@@ -4915,31 +4873,6 @@ export default function OrdersScreen({
     }
   }, [token, onActionDone]);
 
-  const handlePurchaseDone = useCallback((order: Order) => {
-    const fromTab = orderToTab(order);
-    setAllOrders(prev => prev.map(o => o.id === order.id ? { ...o, status: "COMPLETED" as any } : o));
-    setData(prev => {
-      if (!prev) return prev;
-      let counts = shiftCounts(prev.counts, fromTab, "DONE");
-      if (isWorkOrder(order)) counts = { ...counts, WORK: Math.max(0, (counts.WORK ?? 0) - 1) };
-      if (isAttentionView) counts = { ...counts, ATTENTION: Math.max(0, (counts["ATTENTION"] ?? 0) - 1) };
-      return {
-        ...prev,
-        counts,
-        sums: prev.sums ? shiftSums(prev.sums, fromTab, "DONE", order.amount) : prev.sums,
-      };
-    });
-    if (filter !== "ALL" || isAttentionView) {
-      setExiting(prev => new Set(prev).add(order.id));
-      window.setTimeout(() => {
-        setAllOrders(prev => prev.filter(o => o.id !== order.id));
-        setExiting(prev => { const n = new Set(prev); n.delete(order.id); return n; });
-        setData(prev => prev ? { ...prev, total: Math.max(0, prev.total - 1) } : prev);
-      }, 260);
-    }
-    onActionDone?.();
-  }, [filter, onActionDone, isAttentionView]);
-
   const handleMoved = useCallback((order: Order) => {
     if (filter !== "ALL" || isAttentionView) {
       setExiting(prev => new Set(prev).add(order.id));
@@ -5030,8 +4963,7 @@ export default function OrdersScreen({
                       setCreatePrefill({
                         url: `https://www.roblox.com/game-pass/${pass.gamepassId}`,
                         nick: pass.sellerName ?? undefined,
-                        // Клиенту уходит 70% цены пасса — та же формула, что в
-                        // «Поиск и выкуп»; менеджер может поправить в форме.
+                        // Клиенту уходит 70% цены пасса; менеджер может поправить в форме.
                         amount: netFromPrice(pass.price),
                       });
                       setCreateMode("manual");
@@ -5352,7 +5284,6 @@ export default function OrdersScreen({
                 live={liveMap[gpLiveKey(allOrders[0])]}
                 exiting={exiting.has(allOrders[0].id)}
                 onRunAction={(action, reason) => runAction(allOrders[0], action, reason)}
-                onPurchaseDone={() => handlePurchaseDone(allOrders[0])}
                 onSaveNote={(note) => saveNote(allOrders[0].id, note)}
                 onToggleFavorite={() => toggleFavorite(allOrders[0])}
                 onTogglePriority={() => togglePriority(allOrders[0])}
@@ -5419,7 +5350,6 @@ export default function OrdersScreen({
                     token={token}
                     onRunAction={runAction}
                     onSaveNote={saveNote}
-                    onPurchaseDone={handlePurchaseDone}
                     onToggleFavorite={toggleFavorite}
                     onMoved={handleMoved}
                     exiting={exiting}
@@ -5452,7 +5382,6 @@ export default function OrdersScreen({
                     exiting={exiting.has(order.id)}
                     onRunAction={(action, reason) => runAction(order, action, reason)}
                     onSaveNote={(note) => saveNote(order.id, note)}
-                    onPurchaseDone={() => handlePurchaseDone(order)}
                     onToggleFavorite={() => toggleFavorite(order)}
                     onTogglePriority={() => togglePriority(order)}
                     onMoved={() => handleMoved(order)}
@@ -5925,9 +5854,7 @@ function SliceTill({
   const count = counts[tab] ?? slice.orders;
 
   const lanes = slice.lanes.filter(lane => lane.orders > 0);
-  const blockers: { id: "regional" | "split" | "nogp"; tone: string; text: string }[] = [];
-  if (slice.blocked.regional > 0)
-    blockers.push({ id: "regional", tone: "is-red", text: `⛔ ${slice.blocked.regional} рег. цена при выкупе` });
+  const blockers: { id: "split" | "nogp"; tone: string; text: string }[] = [];
   if (slice.blocked.splitPartial > 0)
     blockers.push({ id: "split", tone: "is-mute", text: `🧩 ${slice.blocked.splitPartial} разбит — куплены не все части` });
   if (slice.blocked.noGamepass > 0)
@@ -6041,17 +5968,12 @@ function SliceTill({
             </div>
           )}
 
-          {/* «Починить» — вместо препятствий причины: почти всё чинится кнопкой. */}
-          {slice.key === "ERROR" && slice.reasons.length > 0 && (
+          {/* «Починить»: заказ с геймпассом возвращается к выкупу одной кнопкой. */}
+          {slice.key === "ERROR" && slice.exportable > 0 && (
             <div className="twa-slice-shelf">
               <div className="twa-slice-line">
-                <span className="k">Причины</span>
-                <span className="v">{slice.exportable}<small>чинятся возвратом</small></span>
-              </div>
-              <div className="twa-slice-flags">
-                {slice.reasons.map(reason => (
-                  <span key={reason.id} className="twa-slice-flag is-mute">{reason.label} {reason.count}</span>
-                ))}
+                <span className="k">С геймпассом</span>
+                <span className="v">{slice.exportable}<small>вернуть к выкупу</small></span>
               </div>
             </div>
           )}

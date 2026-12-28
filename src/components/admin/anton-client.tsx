@@ -3,7 +3,7 @@
 import { useCallback, useMemo, useState } from "react";
 import {
   AlertTriangle, CheckCircle2, ExternalLink, FileSpreadsheet, LoaderCircle,
-  FileUp, Play, Plus, RefreshCw, Save, WalletCards, XCircle,
+  FileUp, Plus, RefreshCw, Save, WalletCards, XCircle,
 } from "lucide-react";
 
 import { computePartnerSettlement, partnerOrderRateUsdtPer1000, type PartnerTaskEconomicSnapshot } from "@/lib/partner-economics";
@@ -357,7 +357,6 @@ export default function AdminAntonClient({ initialState }: { initialState: Anton
                 <td data-label="Списание"><span className={styles.tablePrimary}>{money(row?.revenueUsdt)}</span><span className={styles.tableSecondary} style={{ color: row && row.profitUsdt < 0 ? "#ff7780" : undefined }}>{row ? `курс ${row.saleRateUsdtPer1000} · прибыль ${money(row.profitUsdt)}` : "нет цены"}</span></td>
                 <td data-label="Статус"><span className={cn(styles.status, statusTone(task.status))}>{task.status}</span></td>
                 <td data-label="Действия"><div className={styles.rowActions}>
-                  <button title="Купить" disabled={loading || !["READY", "FAILED"].includes(task.status)} onClick={() => post("purchase-task", { taskId: task.id, purchaseBatchId: `web:${Date.now()}` })}><Play size={14} /></button>
                   <button title="Отметить купленным" disabled={loading || !actionable} onClick={() => post("mark-done", { taskId: task.id, purchaseAccountName: "Веб-админка / вручную" })}><CheckCircle2 size={14} /></button>
                   <button title="Отменить" disabled={loading || !actionable} onClick={() => post("cancel-task", { taskId: task.id })}><XCircle size={14} /></button>
                 </div></td>

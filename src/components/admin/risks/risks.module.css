@@ -47,14 +47,12 @@
 .btn:hover { background: rgba(255,255,255,.1); }
 .btnPrimary { background: var(--admin-text); color: #0b0b0e; border-color: transparent; font-weight: 650; }
 .btnPrimary:hover { background: #fff; }
-.btnAmber { background: var(--risk-amber); color: #1b1000; border-color: transparent; font-weight: 650; }
 .btn:disabled { opacity: .5; cursor: default; }
 .btn:focus-visible, .seg button:focus-visible, .refresh:focus-visible, .more:focus-visible { outline: 2px solid var(--admin-blue); outline-offset: 2px; }
 .empty { padding: 40px 12px; text-align: center; color: var(--admin-muted); }
 .error { color: var(--risk-red); }
 
 /* Досье */
-.dossierHead { display: grid; gap: 8px; }
 .namesake { padding: 11px 14px; border-radius: 12px; font-size: 14px; border: 1px solid var(--admin-line); color: var(--admin-muted); background: var(--admin-panel); max-width: 80ch; }
 .namesakeWarn { color: var(--risk-amber); border-color: rgba(244,181,69,.35); background: rgba(244,181,69,.08); }
 .columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 18px; align-items: start; }
@@ -63,9 +61,6 @@
 .orderRow { display: flex; justify-content: space-between; gap: 12px; padding: 11px 14px; border-radius: 13px; background: var(--admin-panel); border: 1px solid var(--admin-line); color: var(--admin-text); text-decoration: none; }
 a.orderRow:hover { border-color: rgba(255,255,255,.2); }
 .orderRow b { font-variant-numeric: tabular-nums; }
-.flagBox { display: grid; gap: 8px; padding: 14px; border-radius: 14px; background: var(--admin-panel); border: 1px solid var(--admin-line); max-width: 560px; }
-.flagBox textarea { width: 100%; resize: vertical; min-height: 58px; padding: 10px 12px; border-radius: 10px; background: rgba(255,255,255,.04); border: 1px solid var(--admin-line); color: var(--admin-text); font: inherit; font-size: 14px; }
-.flagRow { display: flex; gap: 8px; flex-wrap: wrap; }
 .hint { color: var(--admin-muted); font-size: 13px; }
 .searchForm { display: flex; gap: 8px; max-width: 520px; }
 .searchForm input { flex: 1; padding: 9px 12px; border-radius: 10px; background: var(--admin-panel); border: 1px solid var(--admin-line); color: var(--admin-text); font: inherit; font-size: 14px; }
@@ -81,7 +76,6 @@ a.orderRow:hover { border-color: rgba(255,255,255,.2); }
 .plaqueDeleted .plaqueTitle { color: #f4b545; }
 .buyerChip { display: inline-flex; gap: 8px; align-items: center; width: fit-content; padding: 6px 11px; border-radius: 10px; border: 1px solid var(--admin-line); background: rgba(255,255,255,.04); color: var(--admin-text); font-size: 14px; text-decoration: none; }
 .buyerChip:hover { border-color: rgba(255,255,255,.22); }
-.buyerChipFlag { border-color: rgba(244,181,69,.4); background: rgba(244,181,69,.08); }
 
 @media (max-width: 900px) {
   .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }

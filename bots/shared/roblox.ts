@@ -11,7 +11,6 @@
  *                                bridge server itself to avoid recursion
  */
 
-import { getBrowserGamepassPreflight, getBrowserSession, purchaseGamepassInBrowser } from "./browser-purchase";
 import { apiKeyOwnerId, isOrderNick } from "./api-key-owner";
 import { factsOf, introspectApiKey, keyScopeList, type KeyIntrospection } from "./key-introspect";
 import type { KeyScopeFacts } from "./key-scopes";
@@ -1027,7 +1026,7 @@ export async function getGamepassDetails(
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Purchase helpers (admin auto-buy)
+// Карточка пасса у Roblox: цена продавца, цена покупателя, продаётся ли
 // ─────────────────────────────────────────────────────────────────────────────
 
 interface GamepassProductInfo {
@@ -1039,43 +1038,13 @@ interface GamepassProductInfo {
   name:                string;
   isForSale:           boolean;
   isManagedPricing:    boolean;
-  priceDiscountDetails: Array<{ Type?: string; AmountInRobux?: number; Percent?: number; EndTime?: string | null }>;
-  robloxPlusDiscountPercent: number | null;
+  /** Цена покупателя отличается от цены продавца не из-за скидки Roblox Plus. */
   hasUnsafeBuyerPrice: boolean;
-  buyerUserId?: number;
-  buyerName?: string;
-  buyerBalance?: number;
 }
 
-/**
- * Fetches product-info for a gamepass — returns everything needed
- * for a purchase script and managed pricing detection.
- */
-export async function getGamepassProductInfo(
-  gamepassId: string,
-  buyerCookie?: string,
-): Promise<GamepassProductInfo | null> {
+/** Карточка пасса; `null` — Roblox не ответил или пасса нет. */
+export async function getGamepassProductInfo(gamepassId: string): Promise<GamepassProductInfo | null> {
   try {
-    if (buyerCookie) {
-      const preflight = await getBrowserGamepassPreflight(buyerCookie, gamepassId);
-      if (!preflight.ok || !preflight.gamepass) return null;
-      const gp = preflight.gamepass;
-      const parsed = parseProductInfo({
-        ProductId: gp.productId,
-        PriceInRobux: gp.price,
-        UserBasePriceInRobux: gp.basePriceInRobux,
-        PriceDiscountDetails: gp.priceDiscountDetails,
-        Creator: { Id: gp.sellerId, Name: gp.sellerName },
-        Name: gp.name,
-        IsForSale: gp.isForSale,
-      });
-      return parsed ? {
-        ...parsed,
-        buyerUserId: preflight.session?.accountId,
-        buyerName: preflight.session?.accountName,
-        buyerBalance: preflight.session?.balance,
-      } : null;
-    }
     const res = await rFetch(
       `https://apis.roblox.com/game-passes/v1/game-passes/${gamepassId}/product-info`,
       {},
@@ -1127,7 +1096,6 @@ function parseProductInfo(d: any): GamepassProductInfo | null {
   const price = d.PriceInRobux ?? 0;
   const base  = d.UserBasePriceInRobux ?? price;
   const details = Array.isArray(d.PriceDiscountDetails) ? d.PriceDiscountDetails : [];
-  const plus = classifyRobloxPlusPrice(price, base, details);
   return {
     productId:            d.ProductId,
     priceInRobux:         price,
@@ -1137,184 +1105,23 @@ function parseProductInfo(d: any): GamepassProductInfo | null {
     name:                 d.Name ?? "Gamepass",
     isForSale:            d.IsForSale ?? false,
     isManagedPricing:     price !== base,
-    priceDiscountDetails: details,
-    robloxPlusDiscountPercent: plus.percent,
-    hasUnsafeBuyerPrice: price !== base && !plus.valid,
+    hasUnsafeBuyerPrice:  price !== base && !isRobloxPlusDiscount(price, base, details),
   };
 }
 
-function classifyRobloxPlusPrice(
+/** Скидка подписки Roblox Plus: её доплачивает Roblox, продавец получает полную цену. */
+function isRobloxPlusDiscount(
   price: number,
   base: number,
   details: Array<{ Type?: string; AmountInRobux?: number; Percent?: number }>,
-): { valid: boolean; percent: number | null } {
-  if (price === base) return { valid: false, percent: null };
-  if (details.length !== 1) return { valid: false, percent: null };
-  const d = details[0];
-  const percent = Number(d.Percent);
-  const amount = Number(d.AmountInRobux);
-  const valid = d.Type === "RobloxPlusSubscription"
+): boolean {
+  if (details.length !== 1) return false;
+  const percent = Number(details[0].Percent);
+  const amount = Number(details[0].AmountInRobux);
+  return details[0].Type === "RobloxPlusSubscription"
     && (percent === 10 || percent === 20)
-    && Number.isInteger(amount)
-    && amount > 0
     && amount === Math.floor(base * percent / 100)
     && price === base - amount;
-  return { valid, percent: valid ? percent : null };
-}
-
-// Скрипт покупки собирается в roblox-purchase-script.ts: он общий для ручной консоли
-// и будущего headless-транспорта, и зашивает цену по номиналу, а не live-цену.
-
-// ── Purchase through the SG browser donor boundary ──────────────────────────
-
-export function resetPurchaseCsrf(): void {
-  // Browser service has no shared CSRF cache. Kept as a compatibility no-op
-  // for existing /setcookie call sites.
-}
-
-export interface PurchaseResult {
-  success: boolean;
-  msg:     string;
-  price?:  number;
-  reason?: string;
-  balance?: number | null;
-}
-
-/** Roblox removed the legacy cookie purchase endpoint on 2026-04-10. */
-export function isLegacyPurchaseFlowFailure(reason: string | null | undefined): boolean {
-  return /invalid.?arguments|invalid.?parameter/i.test(String(reason ?? ""));
-}
-
-async function purchaseGamepassDirect(
-  productId: number,
-  expectedPrice: number,
-  expectedSellerId: number,
-  cookie: string,
-  gamepassId?: string | number,
-): Promise<PurchaseResult> {
-  if (!gamepassId) {
-    return {
-      success: false,
-      msg: "BrowserUnavailable: browser transport требует gamepassId",
-      reason: "BrowserUnavailable",
-    };
-  }
-  const browserSession = await getBrowserSession(cookie);
-  const buyer = browserSession.session
-    ? { id: browserSession.session.accountId, name: browserSession.session.accountName }
-    : null;
-  if (!browserSession.ok || !buyer) {
-    const reason = `${browserSession.code}: ${browserSession.reason ?? "browser session недоступна"}`;
-    return {
-      success: false,
-      msg: reason,
-      reason,
-    };
-  }
-
-  const result = await purchaseGamepassInBrowser({
-    cookie,
-    gamepassId,
-    productId,
-    expectedPrice,
-    sellerId: expectedSellerId,
-    buyerUserId: buyer.id,
-  });
-  if (result.purchased) {
-    return {
-      success: true,
-      msg: `Куплено браузером за ${result.price ?? expectedPrice} R$`,
-      price: result.price ?? expectedPrice,
-      reason: result.reason,
-      balance: result.balanceAfter ?? null,
-    };
-  }
-  const failureReason = result.code ? `${result.code}: ${result.reason}` : result.reason;
-  return {
-    success: false,
-    msg: failureReason || "Неизвестная ошибка browser transport",
-    reason: failureReason,
-    balance: result.balanceAfter ?? null,
-  };
-}
-
-export async function getRobuxBalance(cookie: string): Promise<number | null> {
-  const result = await getBrowserSession(cookie);
-  return result.ok ? result.session?.balance ?? null : null;
-}
-
-
-// ── Контрольная проверка владения после ошибки выкупа (Ф1) ──────────────────
-//
-// Roblox при таймауте/5xx нередко всё же проводит транзакцию, а клиентский код
-// видит провал. Любой провал, кроме «чистых отказов без списания», перепроверяем
-// по inventory-API: владение = покупка на самом деле прошла (recovered-успех).
-// Зеркало: src/lib/roblox-buyout.ts (bots/ и src/ не импортируют друг друга) —
-// менять синхронно.
-
-/** Отказы, при которых Roblox гарантированно НЕ провёл транзакцию. */
-const CLEAN_REFUSAL_RE = /insufficient.?funds|not.?for.?sale|price.?changed|cookie|invalid.?arguments|invalid.?parameter|BrowserUnavailable|NotLoggedIn|WrongAccount|TwoStepRequired|CookieInjectionFailed|QueueFull|DriverError|BalanceMismatch|BalanceUnconfirmed|GuardStop|ScriptRefused|AlreadyOwned|NotConfirmed|BuyButtonMissing/i;
-
-/**
- * Нужна ли контрольная проверка владения после провала покупки.
- * reason отсутствует у сетевых ошибок/таймаутов/нераспарсенных ответов —
- * там проверка нужна обязательно.
- */
-export function needsOwnershipCheck(reason: string | null | undefined): boolean {
-  return !(reason && CLEAN_REFUSAL_RE.test(reason));
-}
-
-/**
- * Владеет ли аккаунт cookie геймпассом. true/false — достоверный ответ,
- * null — проверка недоступна (сеть/авторизация), трактовать консервативно.
- */
-export async function verifyGamepassOwnership(
-  cookie: string,
-  gamepassId: string | number,
-): Promise<boolean | null> {
-  const result = await getBrowserGamepassPreflight(cookie, gamepassId);
-  return result.ok ? result.gamepass?.owned ?? null : null;
-}
-
-interface VerifiedPurchaseResult extends PurchaseResult {
-  /** Покупка провалилась по ответу Roblox, но владение подтвердилось проверкой. */
-  recovered?: boolean;
-}
-
-/**
- * purchaseGamepassDirect + контрольная проверка владения при провале.
- * При таймауте/«нет ответа» (без каноничного reason) проверка повторяется
- * ещё раз — покупка могла провестись на стороне Roblox с задержкой.
- */
-export async function purchaseGamepassVerified(
-  productId: number,
-  expectedPrice: number,
-  expectedSellerId: number,
-  cookie: string,
-  gamepassId: string | number,
-  delays: { firstMs?: number; retryMs?: number } = {},
-): Promise<VerifiedPurchaseResult> {
-  const result = await purchaseGamepassDirect(productId, expectedPrice, expectedSellerId, cookie, gamepassId);
-  if (result.success || !needsOwnershipCheck(result.reason)) return result;
-
-  await sleep(delays.firstMs ?? 2_500);
-  let owned = await verifyGamepassOwnership(cookie, gamepassId);
-  if (owned !== true && (owned === null || !result.reason)) {
-    await sleep(delays.retryMs ?? 5_000);
-    owned = await verifyGamepassOwnership(cookie, gamepassId);
-  }
-  if (owned === true) {
-    console.warn(
-      `[Roblox/purchase] recovered: продукт ${productId} — владение подтверждено после ошибки «${result.msg}»`,
-    );
-    return {
-      success: true,
-      recovered: true,
-      msg: `Куплено (владение подтверждено проверкой после ошибки: ${result.msg})`,
-      price: expectedPrice,
-    };
-  }
-  return result;
 }
 
 // ══════════════════════════════════════════════════════════════════════════

@@ -1112,7 +1112,7 @@ export async function applyRbxrubyState(orderId: string, info: RbxrubyOrder): Pr
       const moved = await moveOrder(tx, {
         orderId, from: order.status, to: "COMPLETED", where: { updatedAt: order.updatedAt }, actor: ACTOR_STATUS, reason: "выкуплен через RBXRUBY",
         data: {
-          buyoutErrorCode: null, completedAt, priorityAt: null, priorityBy: null,
+          completedAt, priorityAt: null, priorityBy: null,
           purchaserUsername: info.buyerRobloxUsername ?? ACTOR,
           ...(money ?? {}),
         },

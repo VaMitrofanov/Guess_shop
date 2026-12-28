@@ -79,7 +79,6 @@ export async function gamepassDiagnosis(urlOrId: string | null | undefined, expe
  */
 export function orderProblemRu(o: {
   status: string;
-  buyoutErrorCode?: string | null;
   adminNote?: string | null;
   heldAt?: Date | string | null;
   heldReason?: string | null;
@@ -102,7 +101,7 @@ export function orderProblemRu(o: {
     return `заморожен менеджером: «${r.replace(/\s+/g, " ").slice(0, 140)}» — перескажи покупателю своими словами, без обвинений и внутренних слов`;
   }
   if (o.status === "ERROR") {
-    if (o.buyoutErrorCode === "REGIONAL_PRICE" || /регион/i.test(lastNote)) return "выкуп встал: у пасса включены региональные цены — выключить Regional pricing";
+    if (/регион/i.test(lastNote)) return "выкуп встал: у пасса включены региональные цены — выключить Regional pricing";
     if (/\[ЦЕНА-СТОП\]/.test(lastNote)) return "выкуп встал: цена пасса не совпала с нужной — проверить цену и Managed pricing";
     if (/\[ПРОДАВЕЦ-СТОП\]/.test(lastNote)) return "выкуп встал: пасс принадлежит не тому аккаунту, что в заказе";
     if (/\[ПАСС-СТОП\]/.test(lastNote)) return "выкуп встал: пасс изменился после отправки — прислать заново";

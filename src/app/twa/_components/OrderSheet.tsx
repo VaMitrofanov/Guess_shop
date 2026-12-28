@@ -495,16 +495,13 @@ export default function OrderSheet({
     setGpSearching(true); setGpSearchMsg(""); setGpFound([]);
     haptic.impact("light");
     try {
-      const r = await fetch("/api/twa/roblox-account/purchase", {
-        method: "POST", headers,
-        body: JSON.stringify({ action: "search-by-username", username: q }),
-      });
+      const r = await fetch(`/api/twa/passes-by-nick?nick=${encodeURIComponent(q)}`, { headers });
       const d = await r.json();
       if (!r.ok) { setGpSearchMsg(d.error ?? "Ошибка поиска"); return; }
       if (d.username && d.username !== q) setNick(d.username);
       const passes: FoundPass[] = d.gamepasses ?? [];
       setGpFound(passes);
-      if (passes.length === 0) setGpSearchMsg(d.msg ?? "For-sale геймпассы не найдены");
+      if (passes.length === 0) setGpSearchMsg("У этого ника нет геймпассов в продаже");
     } catch { setGpSearchMsg("Ошибка сети"); }
     finally { setGpSearching(false); }
   }

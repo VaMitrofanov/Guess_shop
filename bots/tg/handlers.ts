@@ -23,7 +23,6 @@ import { getSbpQrBuffer } from "../shared/sbp";
 import { grantDirectDiscountOnCompletion } from "../shared/direct-discount";
 import { sendAdminOrderCard, sendAdminReviewCard, notifySupportShown, notifyUserHurdle, sendAdminPaymentCard, CB, ADMIN_IDS, DIRECT_PACKS, directPrice, BONUS_MIN_PACK, CUSTOM_MIN, CUSTOM_MAX, ROBLOX_NICK_RE, generateDirectCode, formatUserHandleHtml, orderCode } from "../shared/admin";
 import { sendAdminNotice } from "../shared/admin-notice";
-import { noteBuyoutDone } from "../shared/buyout-notice";
 import { codeActivatedNotice, directCancelledNotice, intentCancelledNotice, intentNotice, reviewByHandNotice } from "../shared/order-notices";
 import { assertOrderBuyable } from "../shared/order-hold";
 import {
@@ -39,8 +38,7 @@ import {
 } from "../shared/support-intake";
 import { isRevokedCode } from "../shared/wb-code-revocation";
 import { pendingLink, pendingReview, explicitReviewAt, pendingPhotoKind, pendingRejectionReason, pendingReviewRejectReason, linkFailCounts, pendingDirectFlow, pendingDirectPaymentEmail, pendingNickEdit, pendingPaymentDetails, pendingPaymentScreenshot, pendingRobloxNick, pendingApiKey, pendingDirectKey, heldGameKeys, keyOwnerSwitch, keyAsks, keyWaitMisses, questPlans, type LinkFailState, type DirectFlowState, type LinkState } from "./session";
-import { getGamepassDetails, getGamepassProductInfo, keyOwnerName, purchaseGamepassVerified, getRobuxBalance, resetPurchaseCsrf } from "../shared/roblox";
-import { buildGamepassPurchaseScript, gamepassPageUrl } from "../shared/roblox-purchase-script";
+import { getGamepassDetails, getGamepassProductInfo, keyOwnerName } from "../shared/roblox";
 import { ownedFromSearch, searchGamepassesByNick, type GamepassSearchOutcome } from "../shared/gamepass-search";
 import { parseExperienceRef } from "../shared/roblox-owned-games";
 import {
@@ -77,7 +75,7 @@ import { parseGamepassRef, parseGamepassUrl } from "../shared/gamepass-id";
 import { parkRobloxKey } from "../shared/parked-key";
 import { forgetTgKeyAlbum, keyAlbumBuffers, rememberTgKeyAlbum, tgKeyAlbumFileIds } from "../shared/key-album";
 import { createChangeNickWindow, nickChangeAllowedFor } from "../shared/change-nick-window";
-import { RBXRUBY_BUSY_TEXT, lockManualBuyBot, rbxrubyOpenFor } from "../shared/rbxruby-guard";
+import { RBXRUBY_BUSY_TEXT, rbxrubyOpenFor } from "../shared/rbxruby-guard";
 import { grantReviewBonusTx, processReviewClaim } from "../shared/review-claim";
 import { classifyBuyerInput, errText, recordBuyerDeadEnd, type BuyerStepClient } from "../shared/buyer-step";
 import { escapeReviewReason, normalizeCustomReviewReason, REVIEW_REJECT_REASONS, reviewRejectReasonText } from "../shared/review-reject";
@@ -168,7 +166,6 @@ import { extractGamepassId } from "../shared/gamepass-id";
 import { buildAdminKeyboard } from "./admin";
 import { buildOrderProfitSnapshot } from "../shared/order-profit";
 import { WEB_LOGIN_APPROVE_CB, approveWebLogin, buildTelegramWebLoginUrl, parseTelegramWebLoginStart, parseWebLoginApprove } from "../shared/telegram-web-login";
-import { browserFailureMessage, getBrowserSession, isBrowserInfrastructureFailure } from "../shared/browser-purchase";
 import { createBotPayment, type BotPaymentMethod } from "../shared/bot-payment-api";
 import {
   findDbsOrderByDeliveryCode,
@@ -3345,7 +3342,6 @@ async function renderOrderCard(order: any) {
           stopButton({ text: "❌ ОШИБКА", callback_data: `admin_reject_init:${order.id}` }),
         ],
         [
-          { text: "📋 Скрипт выкупа", callback_data: CB.purchaseScript(order.id) },
           { text: "📱 Открыть в TWA", web_app: { url: twaLaunchUrl(viewerId, { q: order.wbCode }) }, style: "primary" },
         ]
       ]
@@ -3847,76 +3843,6 @@ export function registerAdmin(bot: Telegraf): void {
       "🚀 Жмите «Launch Dashboard» внизу — там заказы, поиск, статистика, коды, выкуп и всё остальное.\n" +
       "Этот чат теперь работает как канал оповещений: новые заказы, оплаты, отзывы и алерты приходят сюда.",
       { parse_mode: "HTML", ...(await getAdminKeyboard(ctx.from?.id)) }
-    );
-  });
-
-  bot.command("setcookie", async (ctx) => {
-    const tgId = String(ctx.from.id);
-    if (!ADMIN_IDS.includes(tgId)) return;
-
-    const submitted = ctx.message.text.replace(/^\/setcookie\s*/, "").trim();
-    if (!submitted) {
-      await ctx.reply(
-        "📋 <b>Установка cookie</b>\n\n" +
-        "<code>/setcookie _|WARNING:-DO-NOT-SHARE...|_xxx</code>\n\n" +
-        "Вставьте полный .ROBLOSECURITY cookie после команды.",
-        { parse_mode: "HTML" },
-      );
-      return;
-    }
-
-    try { await ctx.deleteMessage(); } catch {}
-
-    const fromHeader = submitted.match(/(?:^|;\s*|cookie:\s*)\.ROBLOSECURITY=([^;]+)/i)?.[1];
-    const rawCookie = (fromHeader ?? submitted).replace(/^"|"$/g, "").trim();
-    const browser = await getBrowserSession(rawCookie);
-    if (!browser.ok || !browser.session) {
-      await ctx.reply(`❌ ${browserFailureMessage(browser.reason, browser.code)}`);
-      return;
-    }
-
-    await db.globalSettings.upsert({
-      where: { id: "global" },
-      update: { robloxCookie: rawCookie, robloxCookieUpdatedAt: new Date(), robloxAccountName: browser.session.accountName },
-      create: { id: "global", usdToRub: 90, robloxCookie: rawCookie, robloxCookieUpdatedAt: new Date(), robloxAccountName: browser.session.accountName },
-    });
-
-    resetPurchaseCsrf();
-
-    await ctx.reply(
-      `✅ <b>Cookie установлен!</b>\n` +
-      `👤 Аккаунт: <b>${escapeHtml(browser.session.accountName)}</b> (ID: ${browser.session.accountId})\n` +
-      `💰 Баланс: <b>${browser.session.balance.toLocaleString()} R$</b>`,
-      { parse_mode: "HTML" },
-    );
-  });
-
-  bot.command("balance", async (ctx) => {
-    const tgId = String(ctx.from.id);
-    if (!ADMIN_IDS.includes(tgId)) return;
-
-    const settings = await db.globalSettings.findUnique({ where: { id: "global" } });
-    const cookie = settings?.robloxCookie;
-    if (!cookie) {
-      await ctx.reply("❌ Cookie не задан. Установите через /setcookie");
-      return;
-    }
-
-    const browser = await getBrowserSession(cookie);
-    if (!browser.ok || !browser.session) {
-      await ctx.reply(`❌ ${browserFailureMessage(browser.reason, browser.code)}`);
-      return;
-    }
-
-    const cookieAge = settings.robloxCookieUpdatedAt
-      ? ` · Обновлён ${new Date(settings.robloxCookieUpdatedAt).toLocaleString("ru-RU", { timeZone: "Europe/Moscow", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} МСК`
-      : "";
-
-    await ctx.reply(
-      `💰 <b>Баланс Roblox</b>\n` +
-      `👤 ${escapeHtml(browser.session.accountName)}${cookieAge}\n` +
-      `💎 <b>${browser.session.balance.toLocaleString()} R$</b>`,
-      { parse_mode: "HTML" },
     );
   });
 
@@ -4540,243 +4466,6 @@ export function registerCallbacks(bot: Telegraf): void {
       return;
     }
 
-    // ── 📋 ps: purchase script for manual buy in Antik console ───────────
-    if (data.startsWith("ps:")) {
-      if (!ADMIN_IDS.includes(adminId)) return ctx.answerCbQuery("⛔ Доступ запрещён").catch(() => {});
-      const orderId = data.slice(3);
-      try {
-        const order = await db.wbOrder.findUnique({ where: { id: orderId } });
-        if (!order) { await ctx.answerCbQuery("⚠️ Заказ не найден").catch(() => {}); return; }
-        // 🤖 Скрипт — тот же ручной выкуп: у RBXRUBY — стоп, иначе бронь на 10 мин.
-        const scriptBusy = await lockManualBuyBot(db, orderId, ctx.from.first_name || `TG ${adminId}`, `TG ${adminId}`);
-        if (scriptBusy) { await ctx.answerCbQuery("Заказ уже выкупают").catch(() => {}); await ctx.reply(scriptBusy); return; }
-
-        const gpMatch = order.gamepassUrl?.match(/game-pass(?:es)?\/(\d+)/);
-        if (!gpMatch) { await ctx.answerCbQuery("⚠️ Нет ссылки на геймпасс").catch(() => {}); return; }
-        const gpId = gpMatch[1];
-
-        const settings = await db.globalSettings.findUnique({ where: { id: "global" } });
-        const cookie = settings?.robloxCookie;
-        if (!cookie) {
-          await ctx.reply("❌ Cookie не задан. Установите через /setcookie");
-          await ctx.answerCbQuery("❌ Нет cookie").catch(() => {});
-          return;
-        }
-
-        await ctx.answerCbQuery("⏳ Загружаю данные…").catch(() => {});
-        // Cookie донора: product-info без него отдаёт публичную цену, а сверять надо ту,
-        // которую Roblox выставит покупателю.
-        const info = await getGamepassProductInfo(gpId, cookie);
-        if (!info) {
-          await ctx.reply(`❌ Не удалось получить product-info для геймпасса <code>${gpId}</code>`, { parse_mode: "HTML" });
-          return;
-        }
-
-        const lines: string[] = [];
-        lines.push(`📋 <b>Скрипт выкупа</b> · Заказ <code>${order.wbCode}</code>`);
-        lines.push(`🎮 ${escapeHtml(info.name)} · ${info.priceInRobux} R$ · ${escapeHtml(info.creatorName)}`);
-
-        if (!info.isForSale) {
-          lines.push(`\n❌ <b>Геймпасс НЕ на продаже!</b> Выкуп невозможен.`);
-          await ctx.reply(lines.join("\n"), { parse_mode: "HTML" });
-          return;
-        }
-
-        if (info.hasUnsafeBuyerPrice) {
-          lines.push(`\n⛔ <b>MANAGED PRICING ВКЛЮЧЁН!</b>`);
-          lines.push(`Цена Roblox: <b>${info.priceInRobux} R$</b> · Цена продавца: <b>${info.userBasePriceInRobux} R$</b>`);
-          lines.push(`Выкуп запрещён. Запустите заказ из TWA: там будет поиск полной замены по нику.`);
-          await moveOrder(moveDb(), { orderId, from: order.status, to: "ERROR", actor: tgAdminActor(ctx), reason: "региональная цена пасса", data: { buyoutErrorCode: "REGIONAL_PRICE" } });
-          await ctx.reply(lines.join("\n"), { parse_mode: "HTML" });
-          return;
-        }
-        // ЦЕНА-СТОП (PLAN-gp-price-guard Ш2): раньше сюда зашивалась live-цена, и
-        // скрипт выкупал пасс, подорожавший после приёма ботом. Сверяем с номиналом
-        // по эталону автовыкупа и зашиваем buyer-price, подтверждённую поверх
-        // правильной base-price (для Roblox Plus она законно ниже номинала).
-        const expected = expectedGamepassPrice(order.amount);
-        if (Math.abs(info.userBasePriceInRobux - expected) > 2) {
-          lines.push(`\n⛔ <b>ЦЕНА-СТОП</b>`);
-          lines.push(`Цена пасса <b>${info.userBasePriceInRobux} R$</b> ≠ ожидаемой <b>${expected} R$</b> (номинал ${order.amount}). Скрипт не выдан.`);
-          await ctx.reply(lines.join("\n"), { parse_mode: "HTML" });
-          return;
-        }
-
-        if (!info.buyerUserId) {
-          await ctx.reply("❌ Не удалось подтвердить аккаунт донора в серверном браузере. Скрипт не выдан.");
-          return;
-        }
-        const script = buildGamepassPurchaseScript({
-          gamepassId: gpId,
-          productId: info.productId,
-          expectedPrice: info.priceInRobux,
-          sellerId: info.creatorId,
-          buyerUserId: info.buyerUserId,
-        });
-
-        lines.push(`\n1. Откройте <a href="${gamepassPageUrl(gpId)}">страницу пасса</a> в браузере донора (<b>${escapeHtml(info.buyerName ?? String(info.buyerUserId))}</b>).`);
-        lines.push(`2. F12 → Console → вставьте скрипт → Enter.`);
-        lines.push(`3. Откроется официальное окно Roblox — сверь аккаунт и цену, нажмите <b>Buy</b>.`);
-        lines.push(`\nЕсли страница пасса отдаёт 404 (cross-game sales выключены) — откройте любую другую страницу game-pass, скрипт всё равно сработает.`);
-        lines.push(`<code>${escapeHtml(script)}</code>`);
-
-        await ctx.reply(lines.join("\n"), { parse_mode: "HTML", link_preview_options: { is_disabled: true } });
-      } catch (err) {
-        console.error("[ps] error:", err);
-        await ctx.reply("❌ Ошибка генерации скрипта");
-      }
-      return;
-    }
-
-    // ── 🛒 pb: auto-purchase gamepass via stored cookie ────────────────
-    if (data.startsWith("pb:")) {
-      if (!ADMIN_IDS.includes(adminId)) return ctx.answerCbQuery("⛔ Доступ запрещён").catch(() => {});
-      const orderId = data.slice(3);
-      try {
-        const order = await db.wbOrder.findUnique({ where: { id: orderId } });
-        if (!order) { await ctx.answerCbQuery("⚠️ Заказ не найден").catch(() => {}); return; }
-        if (!["PENDING", "IN_PROGRESS", "ERROR"].includes(order.status)) {
-          await ctx.answerCbQuery("⚠️ Заказ уже обработан").catch(() => {});
-          return;
-        }
-
-        // ❄️ Тот же гард, что в TWA и в автовыкупе. Стоит до product-info, а не
-        // после: замороженный заказ не должен даже ходить в Roblox.
-        const hold = await assertOrderBuyable(db, orderId);
-        if (hold.held) {
-          await ctx.answerCbQuery("❄️ Заказ заморожен").catch(() => {});
-          await ctx.reply(hold.message);
-          return;
-        }
-        // 🤖 Заказ у RBXRUBY — донором не покупаем; иначе бронь от RBXRUBY на 10 мин.
-        const rbxBusy = await lockManualBuyBot(db, orderId, ctx.from.first_name || `TG ${adminId}`, `TG ${adminId}`);
-        if (rbxBusy) {
-          await ctx.answerCbQuery("Заказ уже выкупают").catch(() => {});
-          await ctx.reply(rbxBusy);
-          return;
-        }
-
-        const gpMatch = order.gamepassUrl?.match(/game-pass(?:es)?\/(\d+)/);
-        if (!gpMatch) { await ctx.answerCbQuery("⚠️ Нет ссылки на геймпасс").catch(() => {}); return; }
-        const gpId = gpMatch[1];
-
-        const settings = await db.globalSettings.findUnique({ where: { id: "global" } });
-        const cookie = settings?.robloxCookie;
-        if (!cookie) {
-          await ctx.reply("❌ Cookie не задан. Установите через /setcookie");
-          await ctx.answerCbQuery("❌ Нет cookie").catch(() => {});
-          return;
-        }
-
-        await ctx.answerCbQuery("⏳ Выкупаю…").catch(() => {});
-
-        const info = await getGamepassProductInfo(gpId, cookie);
-        if (!info) {
-          await ctx.reply(`❌ Не удалось получить product-info для <code>${gpId}</code>`, { parse_mode: "HTML" });
-          return;
-        }
-
-        if (!info.isForSale) {
-          await ctx.reply(`❌ Геймпасс <b>${escapeHtml(info.name)}</b> не на продаже!`, { parse_mode: "HTML" });
-          return;
-        }
-
-        const expected = expectedGamepassPrice(order.amount);
-        if (Math.abs(info.userBasePriceInRobux - expected) > 2) {
-          await ctx.reply(
-            `⛔ Базовая цена геймпасса <b>${info.userBasePriceInRobux} R$</b>, ` +
-            `а для заказа нужна <b>${expected} R$</b>. Выкуп заблокирован.`,
-            { parse_mode: "HTML" },
-          );
-          return;
-        }
-
-        if (info.hasUnsafeBuyerPrice) {
-          await moveOrder(moveDb(), {
-            orderId, from: order.status, to: "ERROR",
-            actor: tgAdminActor(ctx), reason: "региональная цена пасса", data: { buyoutErrorCode: "REGIONAL_PRICE" },
-          });
-          await ctx.reply(
-            `⚠️ <b>Рег. цена ${info.priceInRobux}/${info.userBasePriceInRobux} R$</b>\n` +
-            `Заказ <code>${order.wbCode}</code> перенесён в ошибку. Запустите его из TWA — там система найдёт полную замену по нику.`,
-            { parse_mode: "HTML" },
-          );
-          return;
-        }
-        const priceWarning = "";
-
-        // Ф1: покупка с контрольной проверкой владения при провале —
-        // таймаут/5xx у Roblox нередко значит «куплено».
-        const result = await purchaseGamepassVerified(
-          info.productId,
-          info.priceInRobux,
-          info.creatorId,
-          cookie,
-          gpId,
-        );
-
-        if (result.success) {
-          const currentRate = settings?.purchaseRate ?? null;
-          const purchaserUsername = settings?.robloxAccountName ?? null;
-          const money = buildOrderProfitSnapshot(order, settings ?? {}, result.price ?? info.priceInRobux);
-          const updated = await moveOrder(moveDb(), {
-            orderId, from: order.status, fromAny: [...BUYOUT_QUEUE_STATUSES, ...PROBLEM_ORDER_STATUSES], to: "COMPLETED",
-            actor: tgAdminActor(ctx), reason: "автовыкуп",
-            data: { buyoutErrorCode: null, adminId, purchaseRate: currentRate, purchaserUsername, completedAt: new Date(), ...(money ?? {}) },
-          });
-
-          if (updated.count > 0) {
-            const user = order.userId
-              ? await db.user.findUnique({ where: { id: order.userId } })
-              : null;
-            if (user) await notifyUserCompleted(bot, user, orderId, order.amount, order.isDirectOrder ?? false);
-            await noteBuyoutDone(db, {
-              from: "бот",
-              wbCode: order.wbCode,
-              gamepassId: gpId,
-              amount: order.amount,
-              charged: result.price ?? info.priceInRobux,
-              account: purchaserUsername,
-              balance: result.balance,
-            });
-          }
-
-          const editedText =
-            `✅ <b>Автовыкуп</b> · ${adminTag}\n` +
-            `Заказ <code>${order.wbCode}</code> · ${info.priceInRobux} R$` +
-            priceWarning;
-          try { await ctx.editMessageText(editedText, { parse_mode: "HTML" }); } catch {};
-        } else {
-          const infrastructureFailure = isBrowserInfrastructureFailure(result.reason ?? result.msg);
-          if (!infrastructureFailure) {
-            await moveOrder(moveDb(), {
-              orderId, from: order.status, fromAny: BUYOUT_QUEUE_STATUSES, to: "ERROR",
-              actor: tgAdminActor(ctx), reason: "автовыкуп не прошёл",
-              data: {
-                buyoutErrorCode: /already.?own/i.test(result.reason ?? result.msg)
-                  ? "GAMEPASS_REUSED"
-                  : null,
-              },
-            });
-          }
-          const balance = await getRobuxBalance(cookie);
-          const balanceLine = balance !== null ? `\n💰 Баланс: ${balance.toLocaleString()} R$` : "";
-          await ctx.reply(
-            `❌ <b>Ошибка автовыкупа</b>\n` +
-            `Заказ <code>${order.wbCode}</code>\n` +
-            `Геймпасс: ${escapeHtml(info.name)} · ${info.priceInRobux} R$${priceWarning}\n` +
-            `Причина: <code>${escapeHtml(infrastructureFailure ? browserFailureMessage(result.reason ?? result.msg) : result.msg)}</code>${balanceLine}\n\n` +
-            `<i>Используйте 📋 Скрипт как запасной вариант.</i>`,
-            { parse_mode: "HTML" },
-          );
-        }
-      } catch (err) {
-        console.error("[pb] error:", err);
-        await ctx.reply("❌ Ошибка автовыкупа. Используйте скрипт.");
-      }
-      return;
-    }
-
     // ── ✅ admin_ok: order completed ──────────────────────────────────────
     if (data.startsWith("admin_ok:")) {
       if (!ADMIN_IDS.includes(adminId)) return ctx.answerCbQuery("⛔ Доступ запрещён").catch(() => {});
@@ -4807,7 +4496,7 @@ export function registerCallbacks(bot: Telegraf): void {
         const updatedCount = await moveOrder(moveDb(), {
           orderId, from: moneyOrder?.status ?? null, fromAny: [...BUYOUT_QUEUE_STATUSES, ...PROBLEM_ORDER_STATUSES], to: "COMPLETED",
           actor: tgAdminActor(ctx), reason: "выкуплено вручную",
-          data: { buyoutErrorCode: null, adminId, purchaseRate: currentRate, completedAt: new Date(), ...(money ?? {}) },
+          data: { adminId, purchaseRate: currentRate, completedAt: new Date(), ...(money ?? {}) },
         });
 
         if (updatedCount.count === 0) {

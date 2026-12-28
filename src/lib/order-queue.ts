@@ -2,7 +2,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { PAID_BUYOUT_SCOPE, PAID_BUYOUT_SQL } from "@/lib/buyout-queue";
 import { NOT_HELD, NOT_HELD_SQL } from "@/lib/order-hold";
-import { BUYOUT_ERROR_REGIONAL_PRICE, BUYOUT_ERROR_ROBLOX_PLUS_FLOW, expectedGamepassPrice } from "@/lib/purchase-guard";
+import { expectedGamepassPrice } from "@/lib/purchase-guard";
 import { parseGamepassId } from "@/lib/roblox-buyout";
 
 /* ─────────────────────────────────────────────────────────────────────────────
@@ -67,18 +67,14 @@ export const SILENT_REMINDERS = 3;
 /**
  * Ветка `BUYOUT` из `buildTabWhere`, но для сырых SQL-счётчиков.
  *
- * До 30.08.2026 главная и вкладка «К выкупу» считали очередь по-разному: вкладка
- * включала починимые `ERROR` (рег. цена, Roblox+), дашборд — нет, и два экрана
- * показывали разные числа без всякой причины. Предикат живёт здесь ровно затем,
- * чтобы третьего варианта не появилось.
+ * До 30.08.2026 главная и вкладка «К выкупу» считали очередь по-разному, и два
+ * экрана показывали разные числа. Предикат живёт здесь ровно затем, чтобы
+ * третьего варианта не появилось.
  */
 export const BUYOUT_QUEUE_SQL = `
   ${PAID_BUYOUT_SQL}
   AND ${NOT_HELD_SQL}
-  AND (
-    status IN ('PENDING','IN_PROGRESS')
-    OR (status = 'ERROR' AND "buyoutErrorCode" IN ('${BUYOUT_ERROR_REGIONAL_PRICE}','${BUYOUT_ERROR_ROBLOX_PLUS_FLOW}'))
-  )
+  AND status IN ('PENDING','IN_PROGRESS')
 `;
 
 /**
@@ -163,10 +159,7 @@ export function buildTabWhere(tab: FilterTab): Prisma.WbOrderWhereInput {
       return {
         ...PAID_BUYOUT_SCOPE,
         ...NOT_HELD,
-        OR: [
-          { status: { in: ["PENDING", "IN_PROGRESS"] } },
-          { status: "ERROR", buyoutErrorCode: { in: [BUYOUT_ERROR_REGIONAL_PRICE, BUYOUT_ERROR_ROBLOX_PLUS_FLOW] } },
-        ],
+        status: { in: ["PENDING", "IN_PROGRESS"] },
       };
     case "DIRECT":
       return { isDirectOrder: true, status: { in: ["PENDING", "IN_PROGRESS", "AWAITING_PAYMENT", "PAYMENT_PENDING", "ERROR"] }, ...NOT_HELD };

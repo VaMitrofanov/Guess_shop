@@ -86,7 +86,7 @@ export async function loadSupportCustomer(
         select: {
           wbCode: true, amount: true, status: true, createdAt: true, completedAt: true, heldAt: true, heldReason: true,
           robloxUsername: true, gamepassUrl: true, gamepassId: true, isDirectOrder: true, userId: true,
-          buyoutErrorCode: true, adminNote: true,
+          adminNote: true,
           splitGamepasses: { orderBy: { position: "asc" }, select: { amount: true, gamepassId: true, purchasedAt: true } },
           ...(who.userId ? { contacts: { where: { userId: who.userId, removedAt: null }, select: { via: true } } } : {}),
         },
@@ -112,15 +112,15 @@ export async function loadSupportCustomer(
     const watchedVia = who.userId && userId !== who.userId ? contacts?.[0]?.via ?? "unknown" : undefined;
     const claim = claims.get(o.wbCode)
       ?? (/^Возврат на WB одобрен/.test(o.heldReason ?? "") ? "refunded" as const : null);
-    // Внутренние поля (заметка админа, код ошибки, ID пасса) модели не уходят — только перевод.
-    const { adminNote, buyoutErrorCode, gamepassId: _gp, splitGamepasses: _parts, ...pub } = o as typeof o & { adminNote?: string | null; buyoutErrorCode?: string | null; gamepassId?: string | null };
+    // Внутренние поля (заметка админа, ID пасса) модели не уходят — только перевод.
+    const { adminNote, gamepassId: _gp, splitGamepasses: _parts, ...pub } = o as typeof o & { adminNote?: string | null; gamepassId?: string | null };
     // 29.11.2026: пасс, принятый по ID (без ссылки), модель видела как «пасса нет»
     // и просила его снова (VK7GZY3). Ник, введённый на сайте, лежит только в
     // заметке «[НИК? …] ник» — без него модель переспрашивала ник (PZPTMYM, N2FGRLC).
     const siteNick = !pub.robloxUsername ? [...(adminNote ?? "").matchAll(/\[НИК\?[^\]]*\]\s*([A-Za-z0-9_]{3,20})/g)].pop()?.[1] ?? null : null;
     const withClaim = {
       ...pub, gamepassUrl: pub.gamepassUrl ?? (_gp || _parts?.length ? "принят по ID" : null), siteNick,
-      wbClaim: claim, problem: orderProblemRu({ ...o, adminNote, buyoutErrorCode }),
+      wbClaim: claim, problem: orderProblemRu({ ...o, adminNote }),
     };
     return watchedVia && !CODE_VIAS.includes(watchedVia) ? { ...withClaim, wbCode: "скрыт — подключён по нику, код не называть" } : withClaim;
   });

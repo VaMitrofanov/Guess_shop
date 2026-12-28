@@ -12,8 +12,6 @@ const buyout = read("components/admin/buyout-client.tsx");
 const economics = read("components/admin/economics-client.tsx");
 const anton = read("components/admin/anton-client.tsx");
 const users = read("app/admin/(protected)/users/page.tsx");
-const reviews = read("components/admin/review-list.tsx");
-const faq = read("components/admin/faq-list.tsx");
 const overview = read("components/admin/overview/overview-screen.tsx");
 const overviewCss = read("components/admin/overview/overview.module.css");
 const overviewPage = read("app/admin/(protected)/page.tsx");
@@ -96,11 +94,7 @@ describe("мобильный контракт Control Center", () => {
     }
   });
 
-  it("не прячет CRUD-действия за hover и не вызывает системный confirm", () => {
-    expect(reviews).not.toContain("opacity-0");
-    expect(faq).not.toContain("opacity-0");
-    expect(reviews).not.toMatch(/\bconfirm\s*\(/);
-    expect(faq).not.toMatch(/\bconfirm\s*\(/);
+  it("не вызывает системный confirm", () => {
     expect(anton).not.toContain("window.confirm");
   });
 

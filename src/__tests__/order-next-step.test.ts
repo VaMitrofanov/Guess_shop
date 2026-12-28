@@ -2,7 +2,7 @@ import { nextStepFor, orderFlag, packDuplicates, primaryActionFor, readinessFor,
 
 const base: PresentableOrder = {
   amount: 800, status: "PENDING", wbCode: "TEST1", gamepassUrl: "https://www.roblox.com/game-pass/1",
-  heldAt: null, isDirectOrder: false, orderSource: "WB", buyoutErrorCode: null,
+  heldAt: null, isDirectOrder: false, orderSource: "WB",
   createdAt: new Date().toISOString(), pendingAt: null, robloxUsername: "nick",
 };
 

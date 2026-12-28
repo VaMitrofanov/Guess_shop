@@ -22,7 +22,6 @@ export interface AdminOrder {
   splitGamepasses?: { id: string; gamepassId: string; amount: number; position: number; chargedPrice: number | null; purchasedAt: string | null }[];
   rejectionReason: string | null;
   adminNote: string | null;
-  buyoutErrorCode: string | null;
   heldAt: string | null;
   heldReason: string | null;
   /** Отзыв и покупатель WB (30.10.2026). */

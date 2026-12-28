@@ -3,14 +3,7 @@ import { requireAdmin } from "@/lib/admin-access";
 import { loadAdminBuyoutData } from "@/lib/admin-buyout";
 import { isGamepassExportTab } from "@/lib/order-queue";
 
-/**
- * Рабочее место закупщика (A4): выгрузка ID геймпассов, счётчики очередей,
- * история пачек и сливов.
- *
- * Состояние донора сюда НЕ входит намеренно: `getBrowserSession` ходит в
- * серверный браузер с таймаутом 70 с, и выгрузка не должна ждать его. Донор —
- * отдельный роут `/api/admin/buyout/donor`, страница тянет его параллельно.
- */
+/** Рабочее место закупщика (A4): выгрузка ID геймпассов и счётчики очередей. */
 export async function GET(req: NextRequest) {
   const startedAt = performance.now();
   if (!await requireAdmin(req)) {

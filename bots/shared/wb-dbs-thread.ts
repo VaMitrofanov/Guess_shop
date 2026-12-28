@@ -351,7 +351,6 @@ type BuyoutState = {
   status: string;
   heldAt: Date | null;
   heldReason: string | null;
-  buyoutErrorCode?: string | null;
   rejectionReason?: string | null;
   hasGamepass: boolean;
   pendingAt: Date | null;
@@ -364,7 +363,7 @@ async function buyoutStateOf(db: Db, code: string): Promise<BuyoutState | null> 
       where: { wbCode: code },
       select: {
         status: true, heldAt: true, heldReason: true, gamepassUrl: true,
-        buyoutErrorCode: true, rejectionReason: true,
+        rejectionReason: true,
         pendingAt: true, completedAt: true,
         splitGamepasses: { select: { id: true }, take: 1 },
       },
@@ -374,7 +373,6 @@ async function buyoutStateOf(db: Db, code: string): Promise<BuyoutState | null> 
       status: row.status,
       heldAt: row.heldAt,
       heldReason: row.heldReason,
-      buyoutErrorCode: row.buyoutErrorCode,
       rejectionReason: row.rejectionReason,
       hasGamepass: Boolean(row.gamepassUrl) || row.splitGamepasses.length > 0,
       pendingAt: row.pendingAt,
@@ -523,7 +521,7 @@ function buyoutHeadline(buyout: BuyoutState): Pick<DbsCardState, "marker" | "tit
       return { marker: "done", title: "выкуплен", next: "робуксы в Pending у Roblox — ждём отзыв" };
     }
     case "ERROR":
-      return { marker: "urgent", title: "ошибка выкупа", next: buyout.buyoutErrorCode ? `код ошибки ${buyout.buyoutErrorCode} — разобрать во вкладке «Заказы»` : "разобрать во вкладке «Заказы»" };
+      return { marker: "urgent", title: "ошибка выкупа", next: "разобрать во вкладке «Заказы»" };
     case "REJECTED":
       // У ⚫ строку «что дальше» формат не показывает — причина идёт в заголовок.
       return {

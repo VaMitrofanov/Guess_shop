@@ -239,7 +239,7 @@ export default function OrderDossier({
     paidAt: order.paidAt, robloxUsername: order.robloxUsername, probableNick: order.probableNick,
     probableNickAt: order.probableNickAt ?? null, gamepassUrl: order.gamepassUrl,
     splitCount: order.splitGamepasses?.length ?? 0, completedAt: order.completedAt ?? null,
-    heldAt: order.heldAt, heldReason: order.heldReason, buyoutErrorCode: order.buyoutErrorCode,
+    heldAt: order.heldAt, heldReason: order.heldReason,
     orderSource: order.orderSource,
     channel: order.user?.tgId ? "tg" : order.user?.vkId ? "vk" : null,
     amount: order.amount, readyAt: order.readyAt ?? null, remindersSent: order.remindersSent ?? 0,
@@ -596,12 +596,6 @@ export default function OrderDossier({
             {/* ★ Отзыв покупателя и досье (30.10.2026). */}
             <OrderRiskBlock risk={order.risk} />
             <BasketChip risk={order.risk} full />
-            {order.buyoutErrorCode === "REGIONAL_PRICE" && (
-              <div className={`${styles.box} ${styles.boxRed}`}>
-                <div className={styles.boxHead}>Почему сорвался выкуп</div>
-                <div>Донор видит региональную цену геймпасса. Прайс-гард заблокировал покупку: не по номиналу — это потерянные деньги. Ищите замену по нику или напишите покупателю.</div>
-              </div>
-            )}
 
             <OrderPlaceBox order={order} post={post} onToast={onToast} onChanged={onChanged} />
 

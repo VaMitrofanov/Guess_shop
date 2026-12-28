@@ -75,7 +75,6 @@ export interface JourneyOrder {
   completedAt?: string | Date | null;
   heldAt?: string | Date | null;
   heldReason?: string | null;
-  buyoutErrorCode?: string | null;
   orderSource?: string | null;
   channel?: "tg" | "vk" | null;
   /** Номинал — для «Выкупить пасс 1 429 R$» в «Следующем шаге». */
@@ -271,7 +270,7 @@ export function buyerJourney(
 
   /* ── Шаги ────────────────────────────────────────────────────────────── */
   const unpaid = status === "AWAITING_PAYMENT" || status === "PAYMENT_PENDING";
-  const passBad = live?.isForSale === false || (!!live?.priceMismatch && live.livePrice != null) || order.buyoutErrorCode === "REGIONAL_PRICE";
+  const passBad = live?.isForSale === false || (!!live?.priceMismatch && live.livePrice != null);
   const completed = status === "COMPLETED";
   const rejected = status === "REJECTED" && !hasPass;
   const first: JourneyStepState = unpaid ? "current" : "done";
@@ -351,7 +350,7 @@ export function buyerJourney(
     const need = live.expected != null ? ` — нужно ${live.expected.toLocaleString("ru-RU")}` : "";
     now = { text: `⚠️ Пасс за ${live.livePrice.toLocaleString("ru-RU")}${need}`, tone: "bad", since: since(lastAt) };
   } else if (status === "ERROR") {
-    now = { text: "⚠️ Ошибка выкупа", tone: "bad", since: since(lastAt), detail: order.buyoutErrorCode ?? undefined };
+    now = { text: "⚠️ Ошибка выкупа", tone: "bad", since: since(lastAt) };
   } else if (hasPass && ["PENDING", "IN_PROGRESS"].includes(status)) {
     now = { text: status === "IN_PROGRESS" ? "🛒 Выкупается" : priceVerified(live) ? "🛒 Готов к выкупу" : "Цена не проверена", tone: "us", since: since(lastAt) };
   } else if (lastEvent?.who === "problem" && lastEvent.text.startsWith("😵")) {

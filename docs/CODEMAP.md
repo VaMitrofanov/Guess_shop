@@ -47,7 +47,7 @@
 |---|---|
 | Заказ: «живой», статус, заморозка, пометки | `bots/shared/order-status.ts` (группы статусов, переходы, `moveOrder()`), `active-order.ts` (живой заказ), `order-hold.ts`, `buyout-gate.ts`, `order-*.ts` |
 | Геймпасс и ключ | `bots/shared/gamepass-plan.ts` (план и разбивка; часть ≤ 1500, по ключу — стандартные 200/300/500/1000/1500), `gamepass-acceptance.ts` (правило приёма, «как разбить» — `splitStepsText`), `flows/order-passes.ts` (пассы в заказ, занятость пасса), `gp-watch-ping.ts` (вопрос «это ваш геймпасс?» и ответы — воркер, админка, оба бота), `gamepass-quest.ts` (экраны квеста в ботах), `key-album.ts` (кадры «ключ руками» по кнопке — файлы в образе ботов), `key-no-order.ts` (ключ без заказа: права сразу), `gamepass-autocreate.ts`, `key-scopes.ts` (права ключа), `key-steps.ts` (ссылка на форму ключа, шаги, правка, «почему безопасно» — одни слова на все каналы), `key-extract.ts` (ключ из любого сообщения), `key-claim.ts` (одна попытка на заказ), `parked-key.ts` (отложенный ключ и проверка прав раз в минуту), `roblox-api-key-store.ts` (ключ: `state`, `scopes`), `key-outcomes.ts` (исходы строками), `no-place.ts`, `gp-autopickup.ts` |
-| Выкуп | `src/lib/rbxruby-buyout.ts`, `buyout-*.ts`, `src/lib/browser-purchase.ts` |
+| Выкуп | `src/lib/rbxruby-buyout.ts` — единственный код, который тратит робуксы; очередь и её вид — `src/lib/buyout-*.ts`, «можно ли выкупать» — `assertOrderBuyable` (`bots/shared/order-hold.ts`) |
 | Клиент | `bots/shared/order-contacts.ts`, `account-merge.ts`, `buyer-contact.ts`, `src/lib/capture-nick.ts`; точный поиск по коду, нику и имени — `bots/shared/search-keys.ts` ([правило](ops/database.md)) |
 | Деньги | `src/lib/wb-api.ts`, `src/lib/tinkoff.ts`, `bots/shared/payment-outbox.ts`; новость банка — `src/lib/payment-apply.ts` (геймпассы) и `src/lib/codes/webhook.ts` (коды), вопрос банку — `src/lib/payment-ask-bank.ts` ([правила](payments-and-kkt.md)); баланс клиента меняют только `bonus-ledger.ts` и `order-benefits.ts` |
 | Коды Roblox | `src/lib/codes/*`, модель `CodeOrder` — изолированы, связей мало; правило «проверка кода — 24 часа» (оферта, п. 6.5) — одна константа и строка в `bots/shared/codes-claim-policy.ts`: её показывают кабинет, оплата, подарок, письмо, чат бота и ИИ поддержки |
@@ -59,8 +59,8 @@
 |---|---|---|
 | TWA (телефон) | `src/app/twa/_components/screens/OrdersScreen.tsx`, `OrderSheet.tsx` + ещё 13 экранов; блоки «У клиента сейчас» и «Робуксы у клиента» (`BuyerSnapshotPanel`, `RobuxPanel`) — одни и те же в TWA и досье, проверка активного пасса — `src/lib/use-order-price.ts` и `gp-live-key.ts`, кольца — `src/components/wait-ring.tsx` | B D |
 | `/admin` сайта | `src/components/admin/orders/orders-workspace.tsx`, `order-dossier.tsx` | B D |
-| API заказов | `src/app/api/twa/orders/route.ts` (42 действия); `/api/admin/orders` — тот же обработчик | B D |
-| Уведомления в беседы | WB — `bots/shared/wb-ai-cards.ts`, `bots/tg/wb-reply.ts`, проверки в `bots/tg/__tests__/wb-reply.test.ts`. Отправка одна — `bots/shared/admin-notice.ts` (`sendAdminNotice`), вид — `notify-format.ts`, кнопки — `notice-buttons.ts`, кому и в какую тему — `admin-route.ts`; карточка «ждёт выкупа» — `admin-order-card.ts` (текст) и `order-card-live.ts` (отправка, правка вслед за заказом); тексты — `key-notices.ts`, `order-notices.ts`, `buyout-notice.ts` ([блок](blocks/admin-notices.md)); строка 🧾 «у клиента сейчас» — `loadSnapshotNoticeLine` из `buyer-snapshot.ts` | B E |
+| API заказов | `src/app/api/twa/orders/route.ts` (39 действий); `/api/admin/orders` — тот же обработчик | B D |
+| Уведомления в беседы | WB — `bots/shared/wb-ai-cards.ts`, `bots/tg/wb-reply.ts`, проверки в `bots/tg/__tests__/wb-reply.test.ts`. Отправка одна — `bots/shared/admin-notice.ts` (`sendAdminNotice`), вид — `notify-format.ts`, кнопки — `notice-buttons.ts`, кому и в какую тему — `admin-route.ts`; карточка «ждёт выкупа» — `admin-order-card.ts` (текст) и `order-card-live.ts` (отправка, правка вслед за заказом); тексты — `key-notices.ts`, `order-notices.ts` ([блок](blocks/admin-notices.md)); строка 🧾 «у клиента сейчас» — `loadSnapshotNoticeLine` из `buyer-snapshot.ts` | B E |
 
 Бэкенд у TWA и `/admin` общий — это правильно. Интерфейсы остаются своими, но логику экрана
 выносим в `src/lib/*` (как `buyer-journey.ts`), чтобы пара компонентов только рисовала.
@@ -106,10 +106,9 @@
 
 ## Копии, о которых надо знать
 
-- **Сайт ↔ боты, без общего источника:** `src/lib/browser-purchase.ts` (≈ копия
-  `bots/shared/browser-purchase.ts`). Клиент Roblox сведён 12.12: чтения — `roblox-reads.ts`,
-  у сайта свой короткий транспорт и мост первым. Остальные одноимённые
-  файлы в `src/lib` уже импортируют `bots/shared` (реэкспорт или тонкая обёртка).
+- **Сайт ↔ боты:** копий без общего источника не осталось. Клиент Roblox: чтения —
+  `roblox-reads.ts`, у сайта свой короткий транспорт и мост первым. Остальные одноимённые
+  файлы в `src/lib` импортируют `bots/shared` (реэкспорт или тонкая обёртка).
 - **TG ↔ ВК:** 25 пар похожих функций, ~700 строк на меньшей стороне — замер
   `python3 scripts/bot-copy-pairs.py` (сходство ≥ 30 %); тем же скриптом до 15.12 было 33 и ~1050
   (разовый замер 13–14.12 давал 41 → 31, с этими числами не сравнивать). Сведены в `bots/shared/flows/*`:

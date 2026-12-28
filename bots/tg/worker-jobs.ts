@@ -43,7 +43,7 @@ import { runWbTokenWatch } from "../shared/wb-token-watch";
 import { runServerCheck } from "./admin/hub-system";
 import { runWbMonitor } from "./admin/hub-wildberries";
 import { probeAiMoney } from "./ai-budget";
-import { cleanupStaleReminders, processAwaitingReminders, processReviewReminders, sweepStalePurchaseBatches, watchQueuedGamepassPrices } from "./crons";
+import { cleanupStaleReminders, processAwaitingReminders, processReviewReminders, watchQueuedGamepassPrices } from "./crons";
 import { runGpWatch } from "./gp-watch";
 import { parkedKeyDeps } from "./key-sweep-deps";
 import { sendNoticeStats } from "./notice-stats-report";
@@ -82,7 +82,6 @@ const orderJobs = (bot: Telegraf): JobSpec[] => [
     name: "order-pins-tg", title: "Закреп заказа в Telegram", everyMs: 2 * MINUTE, firstMs: 90 * SECOND,
     run: async () => tally({ "обновлено закрепов": await syncTgPins(bot) }),
   },
-  { name: "stale-batches", title: "Брошенные пачки выкупа", everyMs: 10 * MINUTE, firstMs: 90 * SECOND, run: () => sweepStalePurchaseBatches() },
   {
     name: "stale-web-orders", title: "Брошенные заказы сайта", everyMs: 15 * MINUTE, firstMs: 100 * SECOND, limitMs: 20 * MINUTE,
     run: async ({ signal }) => {

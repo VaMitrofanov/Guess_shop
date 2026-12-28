@@ -881,7 +881,7 @@ export default function OrdersWorkspace({
     if (narrow.amount) chips.push({ label: `${num(narrow.amount)} R$`, clear: () => setNarrow(n => ({ ...n, amount: null })) });
     if (narrow.blocked) {
       const labels: Record<string, string> = {
-        regional: "рег. цена", split: "разбитые", nogp: "без геймпасса",
+        split: "разбитые", nogp: "без геймпасса",
         silent: "молчат: бот отправил 3 из 3", unreached: "не дошло ни одно напоминание",
       };
       chips.push({ label: labels[narrow.blocked] ?? narrow.blocked, clear: () => setNarrow(n => ({ ...n, blocked: null })) });
@@ -1438,11 +1438,6 @@ function SliceStrip({
         <div className={styles.cellKey}>Что мешает</div>
         <div className={styles.cellBig}>{num(slice.ready)}<small>готовы из {num(slice.orders)}</small></div>
         <div className={styles.tags}>
-          {slice.blocked.regional > 0 && (
-            <button type="button" className={`${styles.tag} ${styles.tagRed} ${narrow.blocked === "regional" ? styles.tagOn : ""}`} onClick={() => onNarrow({ blocked: "regional" })}>
-              🌍 {slice.blocked.regional} рег. цена
-            </button>
-          )}
           {slice.blocked.splitPartial > 0 && (
             <button type="button" className={`${styles.tag} ${narrow.blocked === "split" ? styles.tagOn : ""}`} onClick={() => onNarrow({ blocked: "split" })}>
               🧩 {slice.blocked.splitPartial} разбит
@@ -1453,7 +1448,7 @@ function SliceStrip({
               ⚠ {slice.blocked.noGamepass} без пасса
             </button>
           )}
-          {slice.blocked.regional + slice.blocked.splitPartial + slice.blocked.noGamepass === 0 && (
+          {slice.blocked.splitPartial + slice.blocked.noGamepass === 0 && (
             <span className={styles.tag}>ничего не держит</span>
           )}
         </div>

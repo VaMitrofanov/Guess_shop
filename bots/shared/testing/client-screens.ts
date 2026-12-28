@@ -9,7 +9,7 @@
    Имена и коды выдуманные, `ABC1234` — не настоящая карта.
    ───────────────────────────────────────────────────────────────────────── */
 
-import { orderLinkedScreen, orderRejectedScreen, keyStillWaitsScreen, passBrokenScreen, passCreatedScreen, passFoundScreen, passNeededAgainScreen } from "../client-notices";
+import { orderLinkedScreen, orderRejectedScreen, keyStillWaitsScreen, passBrokenScreen, passCreatedScreen, passFoundScreen } from "../client-notices";
 import { directNeedsScreen, directOtherAmountScreen, directPassProblemScreen, directPlan } from "../direct-plan";
 import type { AcceptanceErrorCode } from "../gamepass-acceptance";
 import { BotPaymentApiError } from "../bot-payment-api";
@@ -405,7 +405,6 @@ function notices(): ScreenExample[] {
   return [
     { id: "rejected", when: "Менеджер вернул заказ", screen: orderRejectedScreen({ code: CODE, amount: 2000, reason: "Геймпасс снят с продажи" }) },
     { id: "rejected-manual", when: "Вернули ручной заказ", screen: orderRejectedScreen({ code: "MN-AB12CD", amount: 500, reason: null }) },
-    { id: "pass-again", when: "Нужен новый геймпасс", screen: passNeededAgainScreen({ code: CODE, price: 1429 }) },
     { id: "pass-created", when: "Создали геймпасс ключом", screen: passCreatedScreen({ code: CODE, nick: LONG_NICK, many: true }) },
     { id: "pass-found", when: "Нашли геймпасс сами", screen: passFoundScreen({ code: CODE, nick: NICK, prices: [2143, 715] }) },
     { id: "pass-off-sale", when: "Геймпасс сняли с продажи", screen: passBrokenScreen({ kind: "off_sale", code: CODE, price: 1429 }) },

@@ -3,8 +3,6 @@ export interface OrderRisk {
   buyerName: string | null;
   buyerKey: string | null;
   wbOrderId: string | null;
-  /** Отметка «проблемный покупатель». */
-  flag: { note: string | null; by: string; at: string } | null;
   /** Последнее событие по отзыву этого заказа. */
   review: {
     /** REVIEW_DELETED — плохой отзыв удалён (12.11.2026): ★ те, что были. */

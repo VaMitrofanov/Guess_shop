@@ -92,24 +92,6 @@ describe("сырые SQL-счётчики зеркалят buildTabWhere", () =>
 });
 
 describe("гарды выкупа", () => {
-  it("ручной выкуп из TWA отказывает до траты", () => {
-    const route = read("src/app/api/twa/orders/route.ts");
-    const purchase = route.slice(route.indexOf('if (action === "purchase")'));
-    const guard = purchase.indexOf("assertOrderBuyable");
-    const spend = purchase.indexOf("purchaseGamepassWithCookie");
-    expect(guard).toBeGreaterThan(-1);
-    expect(guard).toBeLessThan(spend);
-  });
-
-  it("ручной выкуп из TG-бота отказывает до траты", () => {
-    const handlers = read("bots/tg/handlers.ts");
-    const pb = handlers.slice(handlers.indexOf('if (data.startsWith("pb:"))'));
-    const guard = pb.indexOf("assertOrderBuyable");
-    const spend = pb.indexOf("purchaseGamepassVerified");
-    expect(guard).toBeGreaterThan(-1);
-    expect(guard).toBeLessThan(spend);
-  });
-
   it("привязка ссылки не ставит замороженный в очередь", () => {
     /* Дыра, найденная 05.09.2026 при разборе правки заказа: `attach-gamepass`
        переводит заказ в PENDING — ровно то, что заморозка запрещает, — но

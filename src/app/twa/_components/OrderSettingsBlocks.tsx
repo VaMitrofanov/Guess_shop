@@ -175,7 +175,7 @@ export function OrderComposition({ order, token, activeTool, onTool, onChanged }
 
 /* ── Где заказ ─────────────────────────────────────────────────────────────── */
 const REASON_CHIPS: Record<OrderPlace, string[]> = {
-  ERROR: ["не та цена", "пасс снят", "донор пуст", "AlreadyOwned"],
+  ERROR: ["не та цена", "пасс снят", "не хватило робуксов", "AlreadyOwned"],
   REJECTED: ["дубль заказа", "деньги вернули", "по просьбе покупателя"],
   BUYOUT: ["пасс поправили", "цену поправили"],
   AWAITING: ["нужен новый пасс", "пасс не тот"],

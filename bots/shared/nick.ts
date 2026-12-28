@@ -3,7 +3,7 @@
  *
  * The moment the customer reveals a nick (nick search, a gamepass that failed
  * validation, site search) we note it on the order so the manager sees it
- * immediately and can attach the right gamepass from TWA («Поиск и выкуп» → 📎)
+ * immediately and can attach the right gamepass in the order sheet
  * — case VFNCQMT, where the manager had to write the nick into adminNote by
  * hand.
  *

@@ -18,7 +18,6 @@ describe("buildRestoreToBuyoutData", () => {
       ok: true,
       data: {
         status: "PENDING",
-        buyoutErrorCode: null,
         pendingAt: now,
         adminNote: "Старая диагностика\n[ВОЗВРАТ 2026-07-14 от Admin] ERROR→PENDING, геймпасс сохранён",
       },

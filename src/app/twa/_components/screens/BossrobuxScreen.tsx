@@ -5,10 +5,6 @@ import { haptic } from "../haptics";
 import { toast } from "../Toast";
 import { groupPartnerLedgerEntries, type PartnerLedgerRow } from "@/lib/partner-ledger";
 import { computePartnerSettlement, partnerOrderRateUsdtPer1000, type PartnerRateBasisValue, type PartnerTaskEconomicSnapshot } from "@/lib/partner-economics";
-/** Неоплаченный прямой заказ — исключается из всех путей выкупа (П5). */
-
-
-import { shouldStopBatch } from "@/lib/buyout-batch";
 
 type PartnerTaskStatus = "NEW" | "READY" | "PURCHASING" | "DONE" | "FAILED" | "CANCELLED";
 type PartnerExternalSource = "MANUAL" | "GOOGLE_SHEETS" | "XLSX_UPLOAD";
@@ -304,26 +300,6 @@ function InfoRow({ label, value, last = false }: { label: string; value: React.R
   );
 }
 
-
-
-
-// ── Gamepass Card ────────────────────────────────────────────────────────────
-
-// ── Confirm Modal ───────────────────────────────────────────────────────────
-
-
-
-// Пауза и условия остановки — в `@/lib/buyout-batch`, общие с веб-админкой:
-// два экрана не должны расходиться в том, когда пачку пора прекращать.
-
-
-
-// ── Неоплаченные прямые заказы (П5) — свёрнутая секция «💳 Ждём оплату» ──────
-
-// ── Bulk buyout report modal ──────────────────────────────────────────────────
-
-
-
 const PARTNER_STATUS: Record<PartnerTaskStatus, { label: string; color: string }> = {
   NEW: { label: "Новая", color: C.textTertiary },
   READY: { label: "Готова", color: C.accent },
@@ -413,7 +389,6 @@ function PartnerTaskRow({
   rateUsdtPer1000,
   rateBasis,
   robloxFeePct,
-  onPurchase,
   onMarkDone,
   onCancel,
 }: {
@@ -422,12 +397,10 @@ function PartnerTaskRow({
   rateUsdtPer1000: number;
   rateBasis: PartnerRateBasisValue;
   robloxFeePct: number;
-  onPurchase: (task: PartnerTask) => void;
   onMarkDone: (task: PartnerTask) => void;
   onCancel: (task: PartnerTask) => void;
 }) {
   const status = PARTNER_STATUS[task.status];
-  const canPurchase = task.status === "READY" || task.status === "FAILED";
   const canClose = task.status !== "DONE" && task.status !== "CANCELLED" && task.status !== "PURCHASING";
   const title = task.sellerName || task.robloxUsername || (task.gamepassId ? `ГП ${task.gamepassId}` : "Геймпасс");
   const price = task.priceRobux ?? task.purchasePriceRobux;
@@ -565,60 +538,10 @@ function PartnerTaskRow({
 
       {canClose && (
         <div style={{ display: "flex", gap: 8 }}>
-          <PartnerActionButton label="Купить" color={C.accent} disabled={busy || !canPurchase} onClick={() => onPurchase(task)} />
           <PartnerActionButton label="Готово" color={C.green} disabled={busy} onClick={() => onMarkDone(task)} />
           <PartnerActionButton label="Отмена" color={C.red} disabled={busy} onClick={() => onCancel(task)} />
         </div>
       )}
-    </div>
-  );
-}
-
-function PartnerMismatchConfirm({ task, rate, rateBasis, robloxFeePct, busy, onConfirm, onCancel }: {
-  task: PartnerTask;
-  rate: number;
-  rateBasis: PartnerRateBasisValue;
-  robloxFeePct: number;
-  busy: boolean;
-  onConfirm: () => void;
-  onCancel: () => void;
-}) {
-  const gpPrice = task.priceRobux ?? task.purchasePriceRobux ?? 0;
-  const sheetPrice = task.sheetRaw?.sheetPriceRobux ?? null;
-  const costUsdt = partnerTaskCostUsdt(gpPrice, partnerTaskRate(task, rate), rateBasis, robloxFeePct);
-  return (
-    <div style={{ position: "fixed", inset: 0, zIndex: 9999, background: "rgba(0,0,0,0.65)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}
-      onClick={e => { if (e.target === e.currentTarget && !busy) onCancel(); }}>
-      <div style={{ background: C.card, borderRadius: 18, padding: "24px 20px", width: "100%", maxWidth: 320, boxShadow: "0 8px 32px rgba(0,0,0,0.5)" }}>
-        <div style={{ textAlign: "center", marginBottom: 16 }}>
-          <div style={{ fontSize: 32, marginBottom: 8 }}>⚠️</div>
-          <div style={{ fontSize: 18, fontWeight: 700, color: "#e5e5ea" }}>Цена расходится</div>
-        </div>
-        <div style={{ background: C.elevated, borderRadius: 12, padding: "14px 16px", marginBottom: 12, display: "flex", flexDirection: "column", gap: 8 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 15, color: C.textSecondary }}>
-            <span>В таблице</span><span style={{ fontWeight: 700, color: "#e5e5ea" }}>{sheetPrice != null ? `${sheetPrice.toLocaleString("ru-RU")} R$` : "—"}</span>
-          </div>
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 15, color: C.textSecondary }}>
-            <span>У геймпасса</span><span style={{ fontWeight: 700, color: "#e5e5ea" }}>{gpPrice.toLocaleString("ru-RU")} R$</span>
-          </div>
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 15, color: C.textSecondary }}>
-            <span>Спишется</span><span style={{ fontWeight: 700, color: C.orange }}>{fmtUsdt(costUsdt)}</span>
-          </div>
-        </div>
-        <div style={{ background: `${C.orange}18`, borderRadius: 10, padding: "10px 12px", marginBottom: 12, fontSize: 14, color: C.orange, lineHeight: 1.35 }}>
-          Списание USDT идёт по фактической цене геймпасса, а не по номиналу из таблицы.
-        </div>
-        <div style={{ display: "flex", gap: 10 }}>
-          <button className="twa-press" onClick={onCancel} disabled={busy}
-            style={{ flex: 1, padding: "13px 0", border: "none", borderRadius: 12, background: C.elevated, color: C.textSecondary, fontSize: 15, fontWeight: 600, cursor: "pointer", fontFamily: "inherit" }}>
-            Отмена
-          </button>
-          <button className="twa-press" onClick={onConfirm} disabled={busy}
-            style={{ flex: 1, padding: "13px 0", border: "none", borderRadius: 12, background: C.accent, color: "#fff", fontSize: 15, fontWeight: 600, cursor: busy ? "default" : "pointer", fontFamily: "inherit", opacity: busy ? 0.6 : 1 }}>
-            {busy ? "Покупаю…" : "Купить"}
-          </button>
-        </div>
-      </div>
     </div>
   );
 }
@@ -1022,7 +945,6 @@ function PartnerAntonSection({ token, accountName }: { token: string; accountNam
   const [importResult, setImportResult] = useState<PartnerImportResult | null>(null);
   const [googleSyncResult, setGoogleSyncResult] = useState<GoogleSyncResult | null>(null);
   const [taskFilter, setTaskFilter] = useState<"all" | "errors" | "mismatch">("all");
-  const [confirmMismatchTask, setConfirmMismatchTask] = useState<PartnerTask | null>(null);
   // 5.7 E1: отмена ошибочного пополнения — только через confirm-диалог.
   const [confirmCancelTopup, setConfirmCancelTopup] = useState<PartnerLedgerEntry | null>(null);
   const [showManualAdd, setShowManualAdd] = useState(false);
@@ -1033,9 +955,6 @@ function PartnerAntonSection({ token, accountName }: { token: string; accountNam
   const [subTaskFilter, setSubTaskFilter] = useState<"all" | "ready" | "failed" | "done" | "cancelled">("all");
   const [ledgerFilter, setLedgerFilter] = useState<"all" | "topup" | "buyout">("all");
   const [expandedLedgerGroup, setExpandedLedgerGroup] = useState<string | null>(null);
-  const [bulkRunning, setBulkRunning] = useState(false);
-  const [bulkProgress, setBulkProgress] = useState<{ done: number; total: number; current?: string } | null>(null);
-  const bulkStopRef = useRef(false);
   const [bulkReport, setBulkReport] = useState<{ items: PartnerBatchItem[]; totalRobux: number; totalUsdt: number; ok: number; fail: number } | null>(null);
   const [selectMode, setSelectMode] = useState(false);
   const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string>>(new Set());
@@ -1296,65 +1215,6 @@ function PartnerAntonSection({ token, accountName }: { token: string; accountNam
     }).catch(() => {});
   }
 
-  async function doPartnerBulk(queue: PartnerTask[]) {
-    if (bulkRunning || busy || queue.length === 0) return;
-    setBulkRunning(true);
-    // №4 ультра-ревью: на время батча блокируем карточки/формы (busy) и 75-с тик
-    // (busyRef) — иначе оператор ловит 409-тосты, а фоновые GET+sync идут параллельно.
-    setBusy(true);
-    bulkStopRef.current = false;
-    setBulkProgress({ done: 0, total: queue.length });
-    const items: PartnerBatchItem[] = [];
-    let ok = 0;
-    const purchaseBatchId = globalThis.crypto.randomUUID();
-    const rateVal = summary?.robuxRateUsdtPer1000 ?? state?.partner.robuxRateUsdtPer1000 ?? 5.3;
-    const basisVal: PartnerRateBasisValue = "DIRTY";
-    const feeVal = summary?.robloxFeePct ?? state?.partner.robloxFeePct ?? 30;
-    try {
-      for (let i = 0; i < queue.length; i++) {
-        if (bulkStopRef.current) break;
-        const t = queue[i];
-        const price = t.priceRobux ?? t.purchasePriceRobux ?? 0;
-        const usdt = partnerTaskCostUsdt(price, partnerTaskRate(t, rateVal), basisVal, feeVal);
-        if (i > 0) await new Promise(r => setTimeout(r, 2000 + Math.floor(Math.random() * 6000)));
-        if (bulkStopRef.current) break;
-        setBulkProgress({ done: i, total: queue.length, current: t.robloxUsername || `GP ${t.gamepassId}` });
-        try {
-          const r = await fetch("/api/twa/partners/anton/tasks", {
-            method: "POST",
-            headers,
-            body: JSON.stringify({ action: "purchase-task", taskId: t.id, purchaseBatchId }),
-          });
-          const d = await r.json().catch(() => null);
-          if (d) applyPartnerState(d);
-          if (r.ok && d && d.ok !== false && d.success !== false) {
-            ok++;
-            items.push({ taskId: t.id, gamepassId: t.gamepassId, nick: t.robloxUsername, robux: price, usdt, ok: true });
-            haptic.impact("light");
-          } else {
-            const reason = d?.error ?? d?.msg ?? `HTTP ${r.status}`;
-            items.push({ taskId: t.id, gamepassId: t.gamepassId, nick: t.robloxUsername, robux: price, usdt, ok: false, reason });
-            if (shouldStopBatch(reason)) { bulkStopRef.current = true; }
-          }
-        } catch {
-          items.push({ taskId: t.id, gamepassId: t.gamepassId, nick: t.robloxUsername, robux: price, usdt, ok: false, reason: "ошибка сети" });
-        }
-        setBulkProgress({ done: i + 1, total: queue.length });
-      }
-    } finally {
-      setBusy(false);
-    }
-    const fail = items.length - ok;
-    const totalRobux = items.filter(x => x.ok).reduce((s, x) => s + x.robux, 0);
-    const totalUsdt = items.filter(x => x.ok).reduce((s, x) => s + x.usdt, 0);
-    setBulkRunning(false);
-    setBulkProgress(null);
-    setBulkReport({ items, totalRobux, totalUsdt, ok, fail });
-    haptic.notify(fail === 0 ? "success" : "warning");
-    notifyBuyout(items.filter(x => x.ok).map(x => x.taskId), fail);
-    void load({ background: true });
-  }
-
   async function doPartnerBulkMarkDone(taskIds: string[]) {
     if (busy || bulkDoneRunning || taskIds.length === 0) return;
     setBulkDoneRunning(true);
@@ -1441,18 +1301,6 @@ function PartnerAntonSection({ token, accountName }: { token: string; accountNam
   const activeTasks = filteredTasks
     .filter(t => !HISTORY_STATUSES.has(t.status))
     .sort((a, b) => (a.status === "FAILED" ? 1 : 0) - (b.status === "FAILED" ? 1 : 0));
-  const purchaseTask = (t: PartnerTask) => {
-    // Расхождение «номинал таблицы vs live-цена ГП» — покупка только через confirm.
-    if (isMismatchTask(t)) {
-      haptic.impact("medium");
-      setConfirmMismatchTask(t);
-      return;
-    }
-    haptic.impact("medium");
-    void (async () => {
-      if (await post("purchase-task", { taskId: t.id })) notifyBuyout([t.id]);
-    })();
-  };
   // 5.9 B4: тап по чипу проблем в дашборде = фильтр списка задач + скролл к нему.
   const tasksSectionRef = useRef<HTMLElement | null>(null);
   const jumpToTasks = (filter: "errors" | "mismatch" | null) => {
@@ -1671,7 +1519,7 @@ function PartnerAntonSection({ token, accountName }: { token: string; accountNam
         <SectionHeader title="Задачи" />
         {(() => {
           const plan = buildPartnerBuyoutPlan(tasks, summary?.balanceUsdt ?? 0, rate, rateBasis, robloxFeePct);
-          if (plan.selected.length > 0 && !bulkRunning) return (
+          if (plan.selected.length > 0) return (
             <Card>
               <div style={{ padding: "12px 16px" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
@@ -1688,15 +1536,6 @@ function PartnerAntonSection({ token, accountName }: { token: string; accountNam
                   </div>
                 )}
                 <div style={{ display: "flex", gap: 8 }}>
-                  <button className="twa-press" disabled={busy}
-                    onClick={() => { haptic.impact("heavy"); void doPartnerBulk(plan.selected); }}
-                    style={{
-                      flex: 1, padding: "13px", border: "none", borderRadius: 12,
-                      background: C.green, color: "#fff", fontSize: 15, fontWeight: 700,
-                      cursor: "pointer", fontFamily: "inherit", opacity: busy ? 0.5 : 1,
-                    }}>
-                    Выкупить всё ({plan.selected.length})
-                  </button>
                   <button className="twa-press" disabled={busy || bulkDoneRunning}
                     onClick={() => { haptic.impact("heavy"); void doPartnerBulkMarkDone(activeTasks.filter(t => t.status !== "PURCHASING").map(t => t.id)); }}
                     style={{
@@ -1707,34 +1546,6 @@ function PartnerAntonSection({ token, accountName }: { token: string; accountNam
                     {bulkDoneRunning ? "Отмечаю..." : `Выкуплено всё (${activeTasks.filter(t => t.status !== "PURCHASING").length})`}
                   </button>
                 </div>
-              </div>
-            </Card>
-          );
-          if (bulkRunning && bulkProgress) return (
-            <Card>
-              <div style={{ padding: "12px 16px" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-                  <span style={{ fontSize: 14, fontWeight: 700, color: "#e5e5ea" }}>
-                    Выкуп: {bulkProgress.done}/{bulkProgress.total}
-                  </span>
-                  {bulkProgress.current && (
-                    <span style={{ fontSize: 14, color: C.textSecondary, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 160 }}>
-                      {bulkProgress.current}
-                    </span>
-                  )}
-                </div>
-                <div style={{ height: 4, borderRadius: 2, background: C.elevated, marginBottom: 10, overflow: "hidden" }}>
-                  <div style={{ height: "100%", borderRadius: 2, background: C.green, transition: "width .3s", width: `${(bulkProgress.done / bulkProgress.total) * 100}%` }} />
-                </div>
-                <button className="twa-press"
-                  onClick={() => { bulkStopRef.current = true; haptic.impact("medium"); }}
-                  style={{
-                    width: "100%", padding: "13px", border: "none", borderRadius: 12,
-                    background: C.red, color: "#fff", fontSize: 15, fontWeight: 700,
-                    cursor: "pointer", fontFamily: "inherit",
-                  }}>
-                  Остановить
-                </button>
               </div>
             </Card>
           );
@@ -1851,7 +1662,6 @@ function PartnerAntonSection({ token, accountName }: { token: string; accountNam
                     rateUsdtPer1000={rate}
                     rateBasis={rateBasis}
                     robloxFeePct={robloxFeePct}
-                    onPurchase={purchaseTask}
                     onMarkDone={(t) => { haptic.impact("medium"); void (async () => { if (await post("mark-done", { taskId: t.id, purchaseAccountName: accountName || null })) notifyBuyout([t.id]); })(); }}
                     onCancel={(t) => { haptic.impact("light"); post("cancel-task", { taskId: t.id }); }}
                   />
@@ -1928,23 +1738,6 @@ function PartnerAntonSection({ token, accountName }: { token: string; accountNam
           </div>
         )}
       </section>
-
-      {confirmMismatchTask && (
-        <PartnerMismatchConfirm
-          task={confirmMismatchTask}
-          rate={rate}
-          rateBasis={rateBasis}
-          robloxFeePct={robloxFeePct}
-          busy={busy}
-          onConfirm={async () => {
-            haptic.impact("medium");
-            const taskId = confirmMismatchTask.id;
-            if (await post("purchase-task", { taskId })) notifyBuyout([taskId]);
-            setConfirmMismatchTask(null);
-          }}
-          onCancel={() => { if (!busy) setConfirmMismatchTask(null); }}
-        />
-      )}
 
       {bulkReport && (
         <PartnerBatchReport report={bulkReport} onClose={() => setBulkReport(null)} />
@@ -2147,7 +1940,6 @@ function PartnerAntonSection({ token, accountName }: { token: string; accountNam
                         rateUsdtPer1000={rate}
                         rateBasis={rateBasis}
                         robloxFeePct={robloxFeePct}
-                        onPurchase={purchaseTask}
                         onMarkDone={(item) => { void (async () => { if (await post("mark-done", { taskId: item.id, purchaseAccountName: accountName || null })) notifyBuyout([item.id]); })(); }}
                         onCancel={(item) => { void post("cancel-task", { taskId: item.id }); }}
                       />
@@ -2216,9 +2008,8 @@ function PartnerAntonSection({ token, accountName }: { token: string; accountNam
 // ═════════════════════════════════════════════════════════════════════════════
 // Main Screen
 // ═════════════════════════════════════════════════════════════════════════════
-/* Экран «Антон» — партнёр (задачи, баланс, сверка). Донорский экран «Свои»
-   (баланс донора, cookie, автовыкуп очереди, слив) удалён 11.11.2026 вместе с
-   флагом donor-mode: донора как модели нет, выкуп идёт вручную. */
+/* Экран «Антон» — партнёр (задачи, баланс, сверка). Пассы выкупают вручную,
+   здесь их только отмечают. */
 export default function BossrobuxScreen(props: { token: string; onOpenErrors?: () => void }) {
   return (
     <div className="twa-account-calm" style={{ padding: "10px 16px 32px", display: "flex", flexDirection: "column", gap: 12, overflowY: "auto", height: "100%" }}>

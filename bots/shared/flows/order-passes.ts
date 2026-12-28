@@ -91,7 +91,7 @@ export async function putPassesOnOrder(db: any, input: PutPassesInput): Promise<
         data: {
           ...data,
           pendingAt: order.status === "PENDING" ? order.pendingAt ?? now : now,
-          rejectionReason: null, buyoutErrorCode: null, adminId: null,
+          rejectionReason: null, adminId: null,
         },
       });
       if (!moved || await tx.wbOrderGamepass.count({ where: { orderId: order.id, purchasedAt: { not: null } } })) throw new OrderChanged();

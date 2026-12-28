@@ -14,7 +14,6 @@ type RestoreToBuyoutResult =
       ok: true;
       data: {
         status: "PENDING";
-        buyoutErrorCode: null;
         pendingAt: Date;
         adminNote: string;
       };
@@ -63,7 +62,6 @@ export function buildRestoreToBuyoutData(
     ok: true,
     data: {
       status: "PENDING",
-      buyoutErrorCode: null,
       pendingAt: now,
       adminNote: appendOrderAudit(
         order.adminNote,
@@ -108,7 +106,6 @@ type RebuyResult =
         completedAt: null;
         robuxUnlockRemindLevel: 0;
         purchaserUsername: null;
-        buyoutErrorCode: null;
         isFavorite: false;
         adminNote: string;
       };
@@ -159,7 +156,6 @@ export function buildRebuyData(
       // Аккаунт прошлого выкупа: тот же пасс тем же аккаунтом снова не купить
       // (`AlreadyOwned`), поэтому он остаётся в заметке, а не в поле.
       purchaserUsername: null,
-      buyoutErrorCode: null,
       isFavorite: false,
       adminNote: appendOrderAudit(
         order.adminNote,

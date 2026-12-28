@@ -598,14 +598,6 @@ export default function OverviewScreen({
             <div className={styles.laneMeta}>
               <span>старейшая <SpanChip since={errors.age.oldestAt} /></span>
             </div>
-            <div className={styles.laneRows}>
-              {errors.reasons.map(reason => (
-                <div className={styles.laneRow} key={reason.id}>
-                  <span>{reason.label}</span>
-                  <b>{reason.count}</b>
-                </div>
-              ))}
-            </div>
             <footer className={styles.laneFoot}>
               <Link className={cn(styles.btn, styles.btnSm)} href="/admin/orders?slice=ERROR">Открыть ошибки</Link>
             </footer>

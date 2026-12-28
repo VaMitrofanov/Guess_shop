@@ -39,7 +39,6 @@ export interface PresentableOrder {
   isDirectOrder: boolean;
   isFavorite?: boolean;
   orderSource: string;
-  buyoutErrorCode: string | null;
   createdAt: string;
   pendingAt: string | null;
   /** ⏱ Стал выкупаемым (пришёл пасс/ключ) — граница «у покупателя» / «у нас» (30.11.2026). */
@@ -364,8 +363,6 @@ export function orderFlag(
     live = null;
     options = { ...options, packDupIn: null };
   }
-  if (order.buyoutErrorCode === "REGIONAL_PRICE")
-    return { text: "🌍 рег. цена на доноре — замена по нику не найдена", tone: "red" };
   if (live?.isForSale === false) return { text: "⛔ геймпасс снят с продажи", tone: "red" };
   /* 🔁 Причина перевыкупа — то, ради чего заказ снова в очереди: без неё
      выкупающий купит тем же аккаунтом тот же пасс и получит `AlreadyOwned`. */
@@ -489,8 +486,6 @@ export function nextStepFor(
   const hasGamepass = !!order.gamepassUrl || split.length > 0;
 
   if (order.status === "ERROR") {
-    if (order.buyoutErrorCode === "REGIONAL_PRICE")
-      return { text: "найти замену пасса по нику или написать покупателю — у донора рег. цена", tone: "red" };
     return hasGamepass
       ? { text: "разобраться с ошибкой и вернуть к выкупу", tone: "red" }
       : { text: "привязать пасс — без него к выкупу не вернуть", tone: "red" };
@@ -592,7 +587,7 @@ export function readinessFor(order: PresentableOrder & { probableNick?: string |
   const paid: StepState = ["AWAITING_PAYMENT", "PAYMENT_PENDING"].includes(order.status) ? "wait" : "done";
   const nick: StepState = order.robloxUsername || hasGamepass ? "done" : "wait";
   const passBad = live?.isForSale === false || (!!live?.priceMismatch && live.livePrice != null);
-  const pass: StepState = !hasGamepass ? "wait" : passBad || order.buyoutErrorCode === "REGIONAL_PRICE" ? "bad" : "done";
+  const pass: StepState = !hasGamepass ? "wait" : passBad ? "bad" : "done";
 
   const make = (steps: Readiness["steps"], label: string, tone: Tone, ready = false): Readiness =>
     ({ steps, buyoutShare: share, label, tone, ready });

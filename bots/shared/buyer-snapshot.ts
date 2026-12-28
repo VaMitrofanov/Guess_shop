@@ -111,7 +111,6 @@ export interface BuyerSnapshotInput {
     robloxUsername: string | null;
     probableNick: string | null;
     gamepassId: string | null;
-    buyoutErrorCode: string | null;
     heldAt: Date | null;
     heldReason: string | null;
     completedAt: Date | null;
@@ -173,12 +172,6 @@ const PASS_VIA_SHORT: Record<string, string> = {
 
 const KEY_VIA: Record<string, string> = { "tg-bot": "в Telegram", "vk-bot": "в ВК", site: "на сайте", admin: "админу" };
 const KEY_VIA_SHORT: Record<string, string> = { "tg-bot": "TG", "vk-bot": "ВК", site: "сайт", admin: "админ" };
-
-const BUYOUT_ERROR: Record<string, string> = {
-  REGIONAL_PRICE: "региональная цена",
-  ROBLOX_PLUS_FLOW: "поток Roblox+",
-  LEGACY_PURCHASE_FLOW: "старый поток покупки",
-};
 
 const VIS_WORDS: Record<string, string> = { ok: "игры видны", hidden: "игры скрыты", none: "игр нет" };
 
@@ -363,7 +356,7 @@ export function buildBuyerSnapshot(input: BuyerSnapshotInput): BuyerSnapshot {
   /* 4. Пасс */
   const partsCount = input.parts.length;
   const bought = order.status === "COMPLETED";
-  const passProblem = !bought && (Boolean(order.buyoutErrorCode) || order.status === "ERROR");
+  const passProblem = order.status === "ERROR";
   const passPrice = created.find((c) => c.gamepassId === order.gamepassId)?.price ?? passEvent?.price ?? null;
   const passViaKey = createdByUs ? created[0].via ?? "" : passEvent?.via ?? "";
   const passVia = createdByUs
@@ -375,9 +368,7 @@ export function buildBuyerSnapshot(input: BuyerSnapshotInput): BuyerSnapshot {
     : order.gamepassId
       ? `${order.gamepassId}${passPrice ? ` · ${fmt(passPrice)} R$` : ""} → ${fmt(order.amount)} R$`
       : null;
-  const problemWords = passProblem
-    ? (order.buyoutErrorCode ? BUYOUT_ERROR[order.buyoutErrorCode] ?? order.buyoutErrorCode : "ошибка выкупа")
-    : null;
+  const problemWords = passProblem ? "ошибка выкупа" : null;
   const passRow: SnapshotRow = {
     key: "pass",
     label: "Пасс",
@@ -622,7 +613,7 @@ export async function loadBuyerSnapshot(db: Db, ref: { code?: string | null; ord
     orderBy: { createdAt: "desc" },
     select: {
       id: true, wbCode: true, amount: true, status: true, robloxUsername: true, probableNick: true,
-      gamepassId: true, buyoutErrorCode: true, heldAt: true, heldReason: true, completedAt: true,
+      gamepassId: true, heldAt: true, heldReason: true, completedAt: true,
       orderSource: true, userId: true,
       user: { select: { tgId: true, vkId: true, channelSubscribed: true, channelCheckedAt: true } },
       splitGamepasses: { orderBy: { position: "asc" }, select: { gamepassId: true, amount: true, purchasedAt: true } },
@@ -668,7 +659,7 @@ export async function loadBuyerSnapshot(db: Db, ref: { code?: string | null; ord
     order: {
       wbCode: order.wbCode, amount: order.amount, status: order.status,
       robloxUsername: order.robloxUsername, probableNick: order.probableNick,
-      gamepassId: order.gamepassId, buyoutErrorCode: order.buyoutErrorCode,
+      gamepassId: order.gamepassId,
       heldAt: order.heldAt, heldReason: order.heldReason, completedAt: order.completedAt,
     },
     parts: order.splitGamepasses ?? [],
@@ -713,7 +704,6 @@ export interface SnapshotListOrder {
   robloxUsername: string | null;
   probableNick: string | null;
   gamepassId: string | null;
-  buyoutErrorCode: string | null;
   heldAt: Date | null;
   heldReason: string | null;
   completedAt: Date | null;
@@ -787,7 +777,7 @@ export async function loadSnapshotFocusMany(db: Db, orders: SnapshotListOrder[],
         order: {
           wbCode: o.wbCode, amount: o.amount, status: o.status,
           robloxUsername: o.robloxUsername, probableNick: o.probableNick,
-          gamepassId: o.gamepassId, buyoutErrorCode: o.buyoutErrorCode,
+          gamepassId: o.gamepassId,
           heldAt: o.heldAt, heldReason: o.heldReason, completedAt: o.completedAt,
         },
         parts: o.splitGamepasses ?? [],

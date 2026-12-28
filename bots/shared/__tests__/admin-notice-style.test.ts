@@ -33,7 +33,6 @@ const PUSH_SENDERS = [
   "bots/shared/admin.ts",
   "bots/shared/admin-notice.ts",
   "bots/shared/admin-order-card.ts",
-  "bots/shared/buyout-notice.ts",
   "bots/shared/code-stock-alert.ts",
   "bots/shared/handoff-sweep.ts",
   "bots/shared/handoff.ts",
@@ -61,8 +60,8 @@ describe("единый язык уведомлений админам", () => {
     expect(read(file)).toMatch(/formatAdminNotice|sendAdminNotice|NoticeArgs|: AdminNotice/);
   });
 
-  // «Делать ничего не нужно» и «кто выкупил» сайт отдаёт общему ядру, своей формы у него нет.
-  it.each(["src/lib/buyout-admin-notify.ts", "src/lib/notice-delivery.ts", "src/lib/admin-card.ts"])("%s — обёртка над bots/shared", (file) => {
+  // «Делать ничего не нужно» сайт отдаёт общему ядру, своей формы у него нет.
+  it.each(["src/lib/notice-delivery.ts", "src/lib/admin-card.ts"])("%s — обёртка над bots/shared", (file) => {
     const source = read(file);
     expect(source).toContain("../../bots/shared/");
     expect(source).not.toMatch(/formatAdminNotice|sendTelegramMessage/);
@@ -100,7 +99,6 @@ describe("единый язык уведомлений админам", () => {
     // Общие сборщики обоих ботов и сайта (26.12.2026).
     "bots/shared/order-notices.ts",
     "bots/shared/key-notices.ts",
-    "bots/shared/buyout-notice.ts",
     "bots/shared/notice-delivery.ts",
     "src/auth.ts",
   ])("%s ставит ключ заказа через orderRef", (file) => {

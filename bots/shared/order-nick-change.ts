@@ -102,7 +102,7 @@ export async function changeOrderNick(
     if (!hasPass) return (await tx.wbOrder.updateMany({ where: { id: order.id, status: order.status }, data })).count > 0;
     const { moved } = await moveOrder(tx as OrderMoveDb, {
       orderId: order.id, from: order.status, to: "AWAITING_GAMEPASS", actor: input.actor, reason: "ник сменили, пасс был не на нём",
-      data: { ...data, gamepassUrl: null, gamepassId: null, pendingAt: null, buyoutErrorCode: null, adminId: null },
+      data: { ...data, gamepassUrl: null, gamepassId: null, pendingAt: null, adminId: null },
       extra: { wbCode: order.wbCode },
     });
     if (moved) await tx.wbOrderGamepass.deleteMany({ where: { orderId: order.id, purchasedAt: null } });

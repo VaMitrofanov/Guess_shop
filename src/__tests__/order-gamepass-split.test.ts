@@ -176,13 +176,9 @@ describe("разбиение выкупа на несколько геймпас
   it("цена части сверяется с её номиналом, а не с номиналом заказа", () => {
     const part = { amount: 1000 };
     expect(partPriceMatches(part, 1429).ok).toBe(true);
-    expect(partPriceMatches(part, 1429, 1429).ok).toBe(true);
     // 4286 — цена пасса на весь заказ: для части это чужая цена.
     expect(partPriceMatches(part, 4286).ok).toBe(false);
     expect(partPriceMatches(part, 1429).expected).toBe(1429);
-    // Регион/скидка: валидируем базовую цену продавца, а не персональную.
-    expect(partPriceMatches(part, 1200, 1429).ok).toBe(true);
-    expect(partPriceMatches(part, 1429, 1200).ok).toBe(false);
   });
 });
 

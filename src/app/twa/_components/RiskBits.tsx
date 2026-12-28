@@ -59,7 +59,7 @@ export function ReviewPlaque({ review }: { review: NonNullable<OrderRisk["review
   );
 }
 
-/** Имя покупателя с WB: тап — досье, ⚠️ — отмечен «проблемным». */
+/** Имя покупателя с WB: тап — досье. */
 export function BuyerLine({ risk, onOpen }: { risk: OrderRisk; onOpen: (name: string) => void }) {
   if (!risk.buyerName) return null;
   return (
@@ -70,8 +70,8 @@ export function BuyerLine({ risk, onOpen }: { risk: OrderRisk; onOpen: (name: st
       style={{
         display: "flex", alignItems: "center", gap: 10, width: "100%", textAlign: "left",
         padding: "11px 14px", borderRadius: 14, cursor: "pointer",
-        background: risk.flag ? `${C.orange}17` : C.cardTop,
-        border: `1px solid ${risk.flag ? `${C.orange}4d` : C.hairline}`,
+        background: C.cardTop,
+        border: `1px solid ${C.hairline}`,
         color: C.textPrimary, font: "inherit",
       }}
     >
@@ -79,7 +79,6 @@ export function BuyerLine({ risk, onOpen }: { risk: OrderRisk; onOpen: (name: st
       <b style={{ fontSize: 15, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
         {risk.buyerName}
       </b>
-      {risk.flag && <span style={{ fontSize: 14, fontWeight: 700, color: C.orange }}>⚠️ проблемный</span>}
       <span style={{ fontSize: 14, color: C.accent }}>Досье ›</span>
     </button>
   );
@@ -188,8 +187,6 @@ export function BuyerDossierSheet({
 }) {
   const [data, setData] = useState<BuyerDossier | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [note, setNote] = useState("");
 
   const load = useCallback(async (target: string) => {
     setError(null);
@@ -198,7 +195,6 @@ export function BuyerDossierSheet({
       const d = await res.json();
       if (!res.ok) throw new Error(d?.error ?? "Не загрузилось");
       setData(d);
-      setNote(d.flag?.note ?? "");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Не загрузилось");
     }
@@ -209,33 +205,12 @@ export function BuyerDossierSheet({
     if (name) void load(name);
   }, [name, load]);
 
-  async function toggleFlag(on: boolean) {
-    if (!data) return;
-    setSaving(true);
-    try {
-      const res = await fetch("/api/twa/buyers", {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ action: on ? "flag" : "unflag", name: data.key, displayName: data.displayName, note }),
-      });
-      const d = await res.json();
-      if (!res.ok) throw new Error(d?.error ?? "Не сохранилось");
-      haptic.notify("success");
-      setData({ ...data, flag: d.flag });
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Не сохранилось");
-    } finally {
-      setSaving(false);
-    }
-  }
-
   return (
     <BottomSheet open={Boolean(name)} onClose={onClose} ariaLabel="Досье покупателя" expandable>
       <div style={{ display: "flex", flexDirection: "column", gap: 14, padding: "4px 16px 24px" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           <span style={{ fontSize: 14, color: C.textSecondary, textTransform: "uppercase", letterSpacing: ".06em" }}>Досье покупателя WB</span>
           <strong style={{ fontSize: 24, color: C.textPrimary }}>{data?.displayName ?? name}</strong>
-          {data?.flag && <Pill tone={C.orange}>⚠️ проблемный · {data.flag.by}, {fmtRiskDate(data.flag.at)}</Pill>}
         </div>
 
         {error && <span style={{ fontSize: 15, color: C.red }}>{error}</span>}
@@ -295,35 +270,6 @@ export function BuyerDossierSheet({
               <span style={{ fontSize: 14, fontWeight: 600, color: C.textSecondary, textTransform: "uppercase", letterSpacing: ".06em" }}>Отзывы и возвраты</span>
               {data.events.length === 0 && <span style={{ fontSize: 15, color: C.textTertiary }}>Ничего не было</span>}
               {data.events.map((e) => <RiskItemCard key={e.id} item={e} compact />)}
-            </div>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              <span style={{ fontSize: 14, fontWeight: 600, color: C.textSecondary, textTransform: "uppercase", letterSpacing: ".06em" }}>Отметка</span>
-              <textarea
-                id="twa-buyer-flag-note"
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder="Почему проблемный (необязательно)"
-                rows={2}
-                style={{
-                  width: "100%", resize: "none", padding: "10px 12px", borderRadius: 12,
-                  background: C.cardTop, border: `1px solid ${C.border}`, color: C.textPrimary,
-                  fontSize: 15, font: "inherit",
-                }}
-              />
-              <div style={{ display: "flex", gap: 8 }}>
-                <button type="button" disabled={saving} className="twa-press-sm" onClick={() => void toggleFlag(true)} style={btn(C.orange, "#1b1000")}>
-                  {data.flag ? "Сохранить заметку" : "⚠️ Отметить проблемным"}
-                </button>
-                {data.flag && (
-                  <button type="button" disabled={saving} className="twa-press-sm" onClick={() => void toggleFlag(false)} style={btn(C.elevated, C.textPrimary)}>
-                    Снять отметку
-                  </button>
-                )}
-              </div>
-              <span style={{ fontSize: 14, color: C.textTertiary, lineHeight: 1.4 }}>
-                Отметка — подсказка: она всплывёт на карточках заказов с этим именем. Выкуп не блокирует.
-              </span>
             </div>
           </>
         )}

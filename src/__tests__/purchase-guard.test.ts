@@ -5,10 +5,8 @@
  */
 import {
   PRICE_TOL,
-  classifyBuyerPrice,
   expectedGamepassPrice,
   checkGamepassPrice,
-  hasRegionalPrice,
   sellerMatchesOrder,
 } from "../lib/purchase-guard";
 
@@ -66,38 +64,6 @@ describe("checkGamepassPrice — допуск ±PRICE_TOL", () => {
 
   test("regional pricing не маскирует неверную базовую цену", () => {
     expect(checkGamepassPrice(1000, 1287, 1143)).toEqual({ ok: false, expected: 1429 });
-  });
-});
-
-describe("hasRegionalPrice — жёсткий стоп региональной цены", () => {
-  test("любое отличие buyer price от base включает стоп", () => {
-    expect(hasRegionalPrice(1287, 1429)).toBe(true);
-    expect(hasRegionalPrice(1428, 1429)).toBe(true);
-  });
-  test("равная или отсутствующая base-цена не считается региональной", () => {
-    expect(hasRegionalPrice(1429, 1429)).toBe(false);
-    expect(hasRegionalPrice(1429, null)).toBe(false);
-  });
-
-  test.each([10, 20])("typed Roblox Plus %p%% разрешён", (percent) => {
-    const base = 2858;
-    const discount = Math.floor(base * percent / 100);
-    const details = [{ Type: "RobloxPlusSubscription", Percent: percent, AmountInRobux: discount }];
-    expect(hasRegionalPrice(base - discount, base, details)).toBe(false);
-    expect(classifyBuyerPrice(base - discount, base, details)).toEqual({
-      kind: "ROBLOX_PLUS",
-      discountPercent: percent,
-      discountAmount: discount,
-    });
-  });
-
-  test("unknown, mixed и поддельная Plus-арифметика остаются заблокированы", () => {
-    expect(hasRegionalPrice(2573, 2858, [{ Type: "RegionalPricing", Percent: 10, AmountInRobux: 285 }])).toBe(true);
-    expect(hasRegionalPrice(2573, 2858, [
-      { Type: "RobloxPlusSubscription", Percent: 10, AmountInRobux: 285 },
-      { Type: "OtherDiscount", Percent: 1, AmountInRobux: 1 },
-    ])).toBe(true);
-    expect(hasRegionalPrice(2573, 2858, [{ Type: "RobloxPlusSubscription", Percent: 10, AmountInRobux: 284 }])).toBe(true);
   });
 });
 

@@ -584,7 +584,7 @@ Hub). Ключ «все права» ничего к нашему сценари
    («✅ в продаже, цена сходится» / «⚠️ НЕ в продаже» / «⚠️ цена X вместо Y» / «❔ Roblox не
    ответил»), маркер 🟠 вместо 🔵, если хоть один пасс требует рук;
 6. **заказ**: один пасс — путём `attach-gamepass` (`PENDING`, `pendingAt`, чистка
-   `rejectionReason`/`buyoutErrorCode`), набор — строками `WbOrderGamepass`, как
+   `rejectionReason`), набор — строками `WbOrderGamepass`, как
    `set-gamepass-split`. Ник из ответа Roblox ложится в заказ, если его не было: пассы
    созданы именно на этом аккаунте, и продавца выкуп сверяет по `robloxUsername`;
 7. **покупателю** — отдельный текст `notifyGamepassCreatedForBuyer` («🔑 Сделали за тебя —

@@ -148,8 +148,6 @@ model UserRobloxAccount {
   updatedAt          DateTime            @updatedAt
 
   @@unique([userId, usernameNormalized])
-  @@index([userId, hiddenAt, selectedAt(sort: Desc)])
-  @@index([userId, robloxUserId])
 }
 
 enum EmailActionPurpose {
@@ -191,7 +189,6 @@ model ConsentEvidence {
   createdAt       DateTime @default(now())
 
   @@index([userId, acceptedAt(sort: Desc)])
-  @@index([type, documentVersion])
 }
 
 /// A server-verified external identity. Legacy `tgId`/`vkId`/`email` remain
@@ -267,9 +264,6 @@ model AccountMergeAudit {
   rolledBackAt DateTime?
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
-
-  @@index([sourceUserId, createdAt(sort: Desc)])
-  @@index([targetUserId, createdAt(sort: Desc)])
 }
 
 /// A versioned policy is the database record selected by a quote. The
@@ -319,7 +313,6 @@ model PriceQuote {
   webOrder           WbOrder?
 
   @@index([userId, status, expiresAt])
-  @@index([policyId, createdAt(sort: Desc)])
 }
 
 enum Platform {
@@ -511,10 +504,6 @@ model WbOrder {
   /// Free-text admin note (current status / problem) — admin-only, shown in the
   /// TWA order card. Never surfaced to the customer.
   adminNote              String?
-  /// Structured reason for status=ERROR in the buyout pipeline. First value:
-  /// REGIONAL_PRICE — donor sees a managed/regional price and no safe
-  /// full-price replacement gamepass was found for this Roblox username.
-  buyoutErrorCode        String?
   /// Заморозка: заказ намеренно выведен из ВСЕХ путей выкупа и остаётся в базе.
   ///
   /// Зачем отдельное поле, а не статус: `ERROR` — рабочий статус, в нём живут
@@ -546,7 +535,7 @@ model WbOrder {
   /// поднятый последним. Сортировать ТОЛЬКО как `desc, nulls: "last"`.
   priorityAt             DateTime?
   /// «Опустить» в «Ебут мозги» (28.11.2026): обращения до этой отметки заказ наверх не поднимают.
-  nagDismissedAt DateTime?
+  nagDismissedAt         DateTime?
   priorityBy             String?
   /// 🔁 Перевыкуп: заказ был в «Готово», но покупатель робуксы не получил
   /// (выкупа не было, ошибка аккаунта, пасс не тот). Кнопка «Не дошло — выкупить
@@ -601,7 +590,6 @@ model WbOrder {
 
   @@index([userId])
   @@index([status])
-  @@index([status, buyoutErrorCode])
   // Main TWA Orders listing — sort by createdAt desc within a status chip.
   @@index([status, createdAt(sort: Desc)])
   // Identity-cluster numbering in /api/twa/orders + GP-by-nick search.
@@ -617,7 +605,6 @@ model WbOrder {
   @@index([purchaserUsername])
   // Filter by order source (WB/DIRECT/AVITO/MANUAL).
   @@index([orderSource])
-  @@index([publicOrderId])
   // GP-watcher (+3) selection: AWAITING orders that carry a probable nick.
   @@index([status, probableNick])
   // U18: точный поиск заказа по геймпассу (TWA-поиск + гард перед покупкой).
@@ -689,19 +676,6 @@ model RiskEvent {
   @@index([resolvedAt, occurredAt])
   @@index([wbCode])
   @@index([buyerKey])
-}
-
-/// Отметка «проблемный покупатель» (30.10.2026). Ключ — имя с WB: другого
-/// идентификатора покупателя WB не даёт, поэтому отметка — подсказка
-/// оператору, а не блокировка (у тёзок она тоже всплывёт).
-model BuyerFlag {
-  id          String   @id @default(cuid())
-  buyerKey    String   @unique
-  displayName String
-  note        String?
-  createdBy   String
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
 }
 
 /// Одна часть разбитого выкупа: заказ закрывается несколькими геймпассами.
@@ -789,8 +763,6 @@ model AdminPresence {
   currentOrderAt DateTime?
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
-
-  @@index([lastSeenAt])
 }
 
 model ServiceHeartbeat {
@@ -800,8 +772,6 @@ model ServiceHeartbeat {
   lastAlertAt DateTime?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
-
-  @@index([lastSeenAt])
 }
 
 /// Фоновая задача: расписание, замок и итог последнего прохода (`bots/shared/jobs.ts`).
@@ -880,7 +850,6 @@ model PaymentRefund {
   updatedAt        DateTime       @updatedAt
 
   @@index([paymentAttemptId, createdAt(sort: Desc)])
-  @@index([status, updatedAt])
 }
 
 /// Immutable domain/audit event. Provider event hashes make webhook retries
@@ -918,26 +887,6 @@ model OutboxMessage {
   @@index([status, nextAttemptAt])
 }
 
-model FAQ {
-  id        String   @id @default(cuid())
-  question  String
-  answer    String
-  order     Int      @default(0)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-}
-
-model Review {
-  id         String   @id @default(cuid())
-  author     String
-  content    String
-  rating     Int      @default(5)
-  date       String
-  isVerified Boolean  @default(true)
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
-}
-
 /// Stores the latest scraped data from each supplier marketplace.
 model MarketRate {
   id            String   @id @default(cuid())
@@ -948,24 +897,6 @@ model MarketRate {
   purchaseRate  Float?
   accountsCount Int?
   updatedAt     DateTime @updatedAt
-
-  @@index([provider])
-}
-
-/// Historical rate snapshots — one row per parser cycle per provider.
-/// Used for trend analysis, sub-$4 episode tracking, and admin dashboards.
-model RateSnapshot {
-  id            String   @id @default(cuid())
-  provider      String
-  rateUSD       Float
-  inventory     Int
-  maxLimit      Int
-  purchaseRate  Float?
-  accountsCount Int?
-  createdAt     DateTime @default(now())
-
-  @@index([provider, createdAt])
-  @@index([rateUSD, createdAt])
 }
 
 /// Global system settings — single-row config table.
@@ -982,32 +913,21 @@ model GlobalSettings {
   lastUpdated             DateTime  @updatedAt
   autoBuyEnabled          Boolean   @default(false)
   autoBuyRate             Float     @default(4.0)
+  // ── Выкуп с нашего аккаунта — удалён 28.12.2026, код эти поля не читает ─────
+  // В них старые значения, поэтому колонки остаются до решения владельца
+  // (docs/decisions/2026-12-28-donor-buyout-removed.md).
   robloxCookie            String?
   robloxCookieUpdatedAt   DateTime?
   robloxAccountName       String?
-  // ── Drain target account ("my account" — leftover donor balance flows here) ──
-  // Bot is always logged into this account; the "Слив" feature reprices a
-  // gamepass on it, then the donor account buys it to consolidate the remainder.
   drainCookie             String?
   drainCookieUpdatedAt    DateTime?
   drainAccountName        String?
-  /// Gamepass ID on the drain account whose price we set to the donor's balance.
   drainGamepassId         String?
-  /// (unused) Legacy cache of the drain gamepass ProductId. No longer written:
-  /// modern Roblox ProductIds exceed INT32 (this column is INTEGER), and the
-  /// drain flow re-fetches product-info live, so nothing needs to persist here.
-  /// Kept to avoid a drift-only migration against prod.
   drainProductId          Int?
-  // ── Auto-buyout worker (+1) ──────────────────────────────────────────────
-  // Buys new PENDING orders automatically until the donor balance hits the
-  // drain threshold, then alerts admins. Kill-switch defaults OFF.
   autoBuyoutEnabled       Boolean   @default(false)
-  autoBuyoutThreshold     Int       @default(150) // R$ — stop buying at/below this, leftover goes to drain
-  autoBuyoutMaxPerTick    Int       @default(5) // cap purchases per tick (blast-radius guard)
-  autoBuyoutBelowSince    DateTime? // when balance first went ≤ threshold (alert dedup)
-  // ── Auto-drain worker (+5.G.3) ───────────────────────────────────────────
-  // Когда баланс донора падает ниже минимальной цены выкупа (143 R$ грязными),
-  // воркер сливает остаток в приёмник сам. Kill-switch, default OFF.
+  autoBuyoutThreshold     Int       @default(150)
+  autoBuyoutMaxPerTick    Int       @default(5)
+  autoBuyoutBelowSince    DateTime?
   autoDrainEnabled        Boolean   @default(false)
   // ── GP-watcher (+3) ──────────────────────────────────────────────────────
   gpWatchEnabled          Boolean   @default(false) // kill-switch for the probable-nick gamepass watcher
@@ -1036,11 +956,10 @@ model PerformanceSample {
   @@index([createdAt(sort: Desc)])
 }
 
-/// Durable record of a "Выкупить всё" batch — one row per bulk-buyout session.
-/// Lets the manager review what a donor account purchased in a single run.
+/// История: отчёты о пачках выкупа с нашего аккаунта (последний — 12.08.2026).
+/// Код к таблице не обращается; удаление ждёт решения владельца.
 model PurchaseBatch {
   id          String    @id @default(cuid())
-  /// Roblox username of the donor (cookie) account used for this batch.
   accountName String?
   startedAt   DateTime  @default(now())
   finishedAt  DateTime?
@@ -1054,18 +973,14 @@ model PurchaseBatch {
   @@index([startedAt(sort: Desc)])
 }
 
-/// Учёт сливов остатка донора в приёмник (PLAN +5.G.2). Раньше успешный слив
-/// нигде не записывался — в истории трат аккаунтов его не было видно.
+/// История: сливы остатка со старого аккаунта закупки (последний — 14.07.2026).
+/// Код к таблице не обращается; удаление ждёт решения владельца.
 model DrainEvent {
   id         String   @id @default(cuid())
-  /// Roblox-ник донора (кто платил остатком).
   donorName  String?
-  /// Roblox-ник приёмника (куда слили).
   drainName  String?
-  /// Слитая сумма, R$ (грязными — цена геймпасса приёмника).
   amount     Int
   gamepassId String?
-  /// "manual" (кнопка 💧 в TWA) | "auto" (автослив-воркер).
   source     String   @default("manual")
   createdAt  DateTime @default(now())
 
@@ -1283,9 +1198,7 @@ model WbCode {
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
 
-  @@index([code])
   @@index([status])
-  @@index([sessionId])
   @@index([denomination])
   @@index([userId])
 }
@@ -1313,7 +1226,7 @@ model WbMarketplaceOrder {
   /// address, no full FIO. See docs/wb-dbs-delivery-plan.md §5.
   buyerName            String?
   /// Считает сама база: lower(…). Не писать. Точный поиск — по нему (`bots/shared/search-keys.ts`).
-  buyerNameLower       String?                   @default(dbgenerated())
+  buyerNameLower       String?                @default(dbgenerated())
   deliveryFrom         DateTime?
   deliveryTo           DateTime?
   /// When Wildberries says the buyer placed the order. `firstSeenAt` is only
@@ -1379,7 +1292,6 @@ model WbMarketplaceOrder {
   events               WbMarketplaceEvent[]
 
   @@index([supplierStatus, updatedAt(sort: Desc)])
-  @@index([wbStatus, updatedAt(sort: Desc)])
   @@index([chatState, gateState, updatedAt(sort: Desc)])
   @@index([nmId, createdAt(sort: Desc)])
   @@index([buyerNameLower])

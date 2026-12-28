@@ -3,7 +3,6 @@ import { prisma } from "@/lib/prisma";
 import { NOT_HELD_SQL } from "@/lib/order-hold";
 import { holdKindWhere, isHoldKind, type HoldKind } from "@/lib/hold-kinds";
 import { expectedGamepassPrice as grossOf } from "@/lib/gamepass-plan";
-import { BUYOUT_ERROR_REGIONAL_PRICE, BUYOUT_ERROR_ROBLOX_PLUS_FLOW } from "@/lib/purchase-guard";
 import { BUYOUT_LANE_SQL, BUYOUT_QUEUE_SQL, NEW_CUTOFF_HOURS, SILENT_REMINDERS, type FilterTab } from "@/lib/order-queue";
 import { spendSql } from "@/lib/queue-money";
 
@@ -47,8 +46,6 @@ interface SliceAgeBucket {
 }
 
 interface SliceBlockers {
-  /** Рег. цена на доноре: выкуп сорвётся, замена по нику не найдена. */
-  regional: number;
   /** Заказ разбит на части, куплены не все. */
   splitPartial: number;
   /** Выкупать нечего: ни ссылки на пасс, ни частей. */
@@ -90,8 +87,6 @@ export interface OrderSlice {
   unreached: number;
   /** «Молчат»: бот отправил 3 из 3 напоминаний (= вкладка STALE_LINK). */
   stale: number;
-  /** «Починить»: разбивка по причинам ошибки. */
-  reasons: { id: string; label: string; count: number }[];
 }
 
 export interface OrderSlicesPayload {
@@ -191,12 +186,6 @@ function sqlTimestamp(value: Date): string {
   return `TIMESTAMP '${value.toISOString().slice(0, 19).replace("T", " ")}'`;
 }
 
-const ERROR_REASONS: { id: string; label: string; sql: string }[] = [
-  { id: "regional", label: "рег. цена на доноре", sql: `"buyoutErrorCode" = '${BUYOUT_ERROR_REGIONAL_PRICE}'` },
-  { id: "rbxplus", label: "Roblox+ флоу", sql: `"buyoutErrorCode" = '${BUYOUT_ERROR_ROBLOX_PLUS_FLOW}'` },
-  { id: "other", label: "разбирать вручную", sql: `"buyoutErrorCode" IS NULL` },
-];
-
 /* ── Сбор ───────────────────────────────────────────────────────────────── */
 
 function num(value: unknown): number {
@@ -213,7 +202,6 @@ export async function loadOrderSlices(): Promise<OrderSlicesPayload> {
     parts.push(`COALESCE(SUM(amount) FILTER (WHERE ${where}), 0)::int AS "${key}_CLEAN"`);
     parts.push(`${spendSql(where)} AS "${key}_GROSS"`);
     parts.push(`COUNT(*) FILTER (WHERE ${where} AND "gamepassUrl" IS NOT NULL)::int AS "${key}_GP"`);
-    parts.push(`COUNT(*) FILTER (WHERE ${where} AND "buyoutErrorCode" = '${BUYOUT_ERROR_REGIONAL_PRICE}')::int AS "${key}_REGIONAL"`);
     parts.push(`MIN(${ageExpr(key)}) FILTER (WHERE ${where}) AS "${key}_OLDEST"`);
     parts.push(`(array_agg("wbCode" ORDER BY ${ageExpr(key)} ASC) FILTER (WHERE ${where}))[1] AS "${key}_OLDEST_CODE"`);
     for (const lane of ["WB", "WB_DBS", "DIRECT"] as const) {
@@ -225,9 +213,6 @@ export async function loadOrderSlices(): Promise<OrderSlicesPayload> {
     }
   }
 
-  for (const reason of ERROR_REASONS) {
-    parts.push(`COUNT(*) FILTER (WHERE ${ERROR_SLICE_SQL} AND ${reason.sql})::int AS "ERR_${reason.id}"`);
-  }
   parts.push(`COUNT(*) FILTER (WHERE ${LINK_SLICE_SQL} AND "remindersSent" >= 3)::int AS "LINK_SILENT"`);
   parts.push(`COUNT(*) FILTER (WHERE ${LINK_SLICE_SQL} AND "remindersSent" = 0 AND "createdAt" <= NOW() - INTERVAL '24 hours')::int AS "LINK_UNREACHED"`);
   // `stale` с 20.10 = «Молчат» (бот отправил 3 из 3), как вкладка STALE_LINK.
@@ -266,7 +251,6 @@ export async function loadOrderSlices(): Promise<OrderSlicesPayload> {
     const clean = num(r[`${key}_CLEAN`]);
     const gross = num(r[`${key}_GROSS`]);
     const withGamepass = num(r[`${key}_GP`]);
-    const regional = num(r[`${key}_REGIONAL`]);
     // «Разбит, но не докуплен» — только у очереди выкупа: в остальных срезах
     // части не покупаются, и строка была бы шумом.
     const partial = key === "BUYOUT" ? splitPartial : 0;
@@ -291,8 +275,8 @@ export async function loadOrderSlices(): Promise<OrderSlicesPayload> {
       clean,
       gross,
       lanes,
-      blocked: { regional, splitPartial: partial, noGamepass },
-      ready: Math.max(0, orders - regional - partial - noGamepass),
+      blocked: { splitPartial: partial, noGamepass },
+      ready: Math.max(0, orders - partial - noGamepass),
       age: {
         buckets,
         oldestAt: r[`${key}_OLDEST`] ? new Date(r[`${key}_OLDEST`]).toISOString() : null,
@@ -306,10 +290,6 @@ export async function loadOrderSlices(): Promise<OrderSlicesPayload> {
       silent: key === "AWAITING_LINK" ? num(r.LINK_SILENT) : 0,
       unreached: key === "AWAITING_LINK" ? num(r.LINK_UNREACHED) : 0,
       stale: key === "AWAITING_LINK" ? num(r.LINK_STALE) : 0,
-      reasons: key === "ERROR"
-        ? ERROR_REASONS.map(reason => ({ id: reason.id, label: reason.label, count: num(r[`ERR_${reason.id}`]) }))
-            .filter(reason => reason.count > 0)
-        : [],
     };
   };
 
@@ -320,7 +300,7 @@ export async function loadOrderSlices(): Promise<OrderSlicesPayload> {
     clean: num(r.TODAY_DONE_SUM),
     gross: grossOf(num(r.TODAY_DONE_SUM)),
     lanes: [],
-    blocked: { regional: 0, splitPartial: 0, noGamepass: 0 },
+    blocked: { splitPartial: 0, noGamepass: 0 },
     ready: 0,
     age: { buckets: [], oldestAt: null, oldestCode: null, overdue: 0 },
     nominals: [],
@@ -328,7 +308,6 @@ export async function loadOrderSlices(): Promise<OrderSlicesPayload> {
     silent: 0,
     unreached: 0,
     stale: 0,
-    reasons: [],
   };
 
   return {
@@ -354,12 +333,12 @@ export interface OrderNarrow {
   age?: string | null;
   amount?: number | null;
   /** `silent` — бот отправил все 3 напоминания; `unreached` — не ушло ни одного. */
-  blocked?: "regional" | "split" | "nogp" | "silent" | "unreached" | null;
+  blocked?: "split" | "nogp" | "silent" | "unreached" | null;
   /** Причина заморозки — подвкладка «Заморожены» (30.10.2026). */
   held?: HoldKind | null;
 }
 
-const NARROW_BLOCKED = ["regional", "split", "nogp", "silent", "unreached"] as const;
+const NARROW_BLOCKED = ["split", "nogp", "silent", "unreached"] as const;
 
 const LANE_WHERE: Record<LaneId, Prisma.WbOrderWhereInput> = {
   WB_DBS: { orderSource: "WB_DBS" },
@@ -406,7 +385,6 @@ export function buildNarrowWhere(tab: FilterTab, narrow: OrderNarrow): Prisma.Wb
     }
   }
 
-  if (narrow.blocked === "regional") and.push({ buyoutErrorCode: BUYOUT_ERROR_REGIONAL_PRICE });
   if (narrow.blocked === "split") and.push({ splitGamepasses: { some: { purchasedAt: null } } });
   if (narrow.blocked === "nogp") and.push({ gamepassUrl: null, splitGamepasses: { none: {} } });
   // Те же предикаты, что у счётчиков LINK_SILENT / LINK_UNREACHED выше.
