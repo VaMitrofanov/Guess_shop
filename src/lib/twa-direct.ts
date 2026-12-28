@@ -1,16 +1,9 @@
 /* ─────────────────────────────────────────────────────────────────────────────
-   twa-direct.ts — обработка заявок прямых заказов (DirectIntent) из TWA.
-
-   Зеркало TG-хендлеров sqi:/spi:/cai: (bots/tg/handlers.ts): переходы статусов
-   те же, а слова клиенту — одни и те же экраны (`bots/shared/flows/direct-pay.ts`),
-   чтобы для покупателя не было разницы, откуда менеджер нажал кнопку.
-
-   Отправка — общая с ботами (`client-screen.ts`): Telegram первым, ВК запасным.
+   Что клиент получает по заявке на прямой заказ: реквизиты, QR или «закрыта». Саму
+   заявку меняет ядро (`bots/shared/commands/intent.ts`), слова — экраны
+   `bots/shared/flows/direct-pay.ts`, отправка общая с ботами: Telegram, запасной ВК.
    QR в Telegram уходит ссылкой /api/sbp-qr?t=<HMAC>: Telegram скачивает его сам.
-
-   Приём скриншота оплаты после этого работает без участия ботовской памяти:
-   TG-бот имеет DB-fallback (userId + PAYMENT_PENDING), VK-роутинг целиком
-   DB-driven (PAYMENT_PENDING + isDirectOrder).
+   Чек после этого оба бота узнают по статусу заказа в базе.
    ───────────────────────────────────────────────────────────────────────── */
 import { prisma } from "@/lib/prisma";
 import { createHmac } from "crypto";
@@ -40,7 +33,7 @@ export function sbpQrUrl(): string {
   return `${base}/api/sbp-qr?t=${sbpQrToken()}`;
 }
 
-/** QR из GlobalSettings.sbpQrBase64 (та же колонка, что читают боты). */
+/** Картинка QR лежит в базе (`GlobalSettings.sbpQrBase64`), а не в публичном репозитории: меняют её там же, без выкатки. */
 export async function getSbpQrBuffer(): Promise<Buffer | null> {
   try {
     const settings = await prisma.globalSettings.findUnique({
@@ -75,15 +68,3 @@ export const sendPaymentDetailsToUser = (user: IntentUserRef, amount: number, de
 /** Заявку закрыл менеджер. */
 export const notifyIntentRejected = (user: IntentUserRef, amount: number): Promise<"tg" | "vk" | null> =>
   sendClientScreen(user, directClosedScreen({ amount }));
-
-/* ── Утилиты ────────────────────────────────────────────────────────────── */
-
-/** DIR-код заказа — формат ботов (bots/shared/admin.ts generateDirectCode). */
-export function generateDirectCode(): string {
-  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-  let code = "DIR-";
-  for (let i = 0; i < 8; i++) code += chars[Math.floor(Math.random() * chars.length)];
-  return code;
-}
-
-export const INTENT_TTL_MS = 24 * 60 * 60 * 1000;

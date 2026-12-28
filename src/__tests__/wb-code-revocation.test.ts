@@ -52,7 +52,7 @@ describe("двери активации закрыты", () => {
     ["вход по коду", "src/auth.ts"],
     ["TG-бот", "bots/tg/handlers.ts"],
     ["VK-бот", "bots/vk/handlers.ts"],
-    ["ручное создание заказа в TWA", "src/app/api/twa/orders/route.ts"],
+    ["ручное создание заказа в TWA", "src/app/api/twa/orders/_actions/manual.ts"],
   ])("%s спрашивает isRevokedCode", (_name, file) => {
     expect(read(file)).toContain("isRevokedCode");
   });

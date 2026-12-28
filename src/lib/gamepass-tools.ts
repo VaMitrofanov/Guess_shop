@@ -19,10 +19,12 @@
    пасс уже существовал, поиск по нику — чтобы Roblox ответил, разбивка нужна
    редко и только большим заказам.
 
-   Предусловия продублированы с сервером (`/api/twa/orders`): интерфейс не
-   должен предлагать то, что роут отвергнет, — и наоборот, не должен прятать
-   то, что роут разрешает (ровно так ключ и пропал с четырёх поверхностей).
+   Статусы — те же, что проверяют команды заказа (`bots/shared/order-status.ts`):
+   интерфейс не предлагает того, в чём сервер откажет, и не прячет того, что он
+   разрешает (ровно так ключ и пропал с четырёх поверхностей).
    ───────────────────────────────────────────────────────────────────────── */
+
+import { ATTACHABLE_STATUSES, SPLITTABLE_STATUSES, inGroup } from "../../bots/shared/order-status";
 
 export type GamepassToolId = "key" | "link" | "nick" | "ask" | "split";
 
@@ -93,8 +95,6 @@ export interface GamepassToolOrder {
   probableNick?: string | null;
 }
 
-/** Статусы, в которых сервер принимает ключ и привязку (`attach-gamepass`). */
-export const GAMEPASS_ATTACHABLE_STATUSES = ["AWAITING_GAMEPASS", "REJECTED", "ERROR", "PENDING"];
 /**
  * Статусы, в которых сервер шлёт покупателю инструкцию (`send-step`).
  *
@@ -104,9 +104,6 @@ export const GAMEPASS_ATTACHABLE_STATUSES = ["AWAITING_GAMEPASS", "REJECTED", "E
  * «активного заказа нет».
  */
 export const BUYER_STEP_STATUSES = ["AWAITING_GAMEPASS", "REJECTED", "PENDING"];
-/** Статусы, в которых сервер принимает разбивку (`set-gamepass-split`). */
-const GAMEPASS_SPLITTABLE_STATUSES = ["AWAITING_GAMEPASS", "REJECTED", "ERROR", "PENDING", "IN_PROGRESS"];
-
 /** Неоплаченный прямой заказ до выкупа не доходит ни одним путём. */
 export function isUnpaidDirectOrder(order: GamepassToolOrder): boolean {
   if (typeof order.unpaidDirect === "boolean") return order.unpaidDirect;
@@ -130,12 +127,12 @@ export function gamepassToolsFor(order: GamepassToolOrder): GamepassTool[] {
     switch (tool.id) {
       case "key":
       case "link":
-        return GAMEPASS_ATTACHABLE_STATUSES.includes(order.status);
+        return inGroup(order.status, ATTACHABLE_STATUSES);
       // Смотреть пассы ника можно всегда, пока он известен: это чтение.
       case "nick":
-        return Boolean(nick) && GAMEPASS_SPLITTABLE_STATUSES.includes(order.status);
+        return Boolean(nick) && inGroup(order.status, SPLITTABLE_STATUSES);
       case "split":
-        return Boolean(nick) && GAMEPASS_SPLITTABLE_STATUSES.includes(order.status);
+        return Boolean(nick) && inGroup(order.status, SPLITTABLE_STATUSES);
       case "ask":
         return BUYER_STEP_STATUSES.includes(order.status);
       default:
@@ -155,7 +152,7 @@ export function hasGamepassTool(order: GamepassToolOrder, id: GamepassToolId): b
 export function gamepassToolsRefusal(order: GamepassToolOrder): string | null {
   if (order.heldAt) return "❄️ Заказ заморожен: пасс по ключу создать можно, но выкуп — только после разморозки.";
   if (isUnpaidDirectOrder(order)) return "💳 Прямой заказ не оплачен — сначала подтверди оплату.";
-  if (!GAMEPASS_SPLITTABLE_STATUSES.includes(order.status)) {
+  if (!inGroup(order.status, SPLITTABLE_STATUSES)) {
     return `В статусе ${order.status} геймпасс не меняют: заказ уже закрыт.`;
   }
   if (!(order.robloxUsername ?? order.probableNick ?? "").trim()) {

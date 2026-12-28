@@ -9,10 +9,9 @@ const root = join(__dirname, "../..");
 /** Здесь движение баланса и строка журнала — в одной транзакции. */
 const LEDGER_FILES = [
   "bots/shared/account-merge.ts",
+  "bots/shared/bonus-ledger.ts",
   "bots/shared/order-benefits.ts",
-  "src/lib/bonus-ledger.ts",
   "src/lib/canonical-web-order.ts",
-  "src/lib/web-order-benefits.ts",
 ];
 const WRITES_BALANCE = /\bbalance\s*:\s*\{\s*(increment|decrement|set)\b|\.user\s*\.\s*update(Many)?\(\{[^;]*?\bdata\s*:\s*\{[^}]*\bbalance\s*:/;
 

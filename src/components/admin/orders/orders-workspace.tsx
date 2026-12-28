@@ -53,12 +53,11 @@ import { HOLD_KINDS, HOLD_KIND_META, type HoldKind } from "@/lib/hold-kinds-meta
 import { READY_STATUSES } from "@/lib/order-presentation";
 import { gpLiveKey } from "@/lib/gp-live-key";
 import { clientsText, spendText } from "@/lib/queue-money";
+import { SPLITTABLE_STATUSES, inGroup } from "../../../../bots/shared/order-status";
 
 const PAGE_SIZE = 50;
 /** Закрытый заказ: у него нет места в очереди — ни ⚡, ни кнопки поднять. */
 const isClosed = (order: { status: string }) => order.status === "COMPLETED" || order.status === "REJECTED";
-/** Статусы, в которых сервер разрешает менять разбиение (`set-gamepass-split`). */
-const SPLITTABLE = ["AWAITING_GAMEPASS", "REJECTED", "ERROR", "PENDING", "IN_PROGRESS"];
 /** Живая проверка пасса идёт пачками по 30 — столько принимает роут. */
 const LIVE_CHECK_BATCH = 30;
 
@@ -582,7 +581,7 @@ export default function OrdersWorkspace({
       input: true,
     });
     if (reason === null) return;
-    await run(order, { action: "reject", reason: reason || "не указана" }, {
+    await run(order, { action: "reject", reason: reason || null }, {
       leaves: true,
       label: `✕ ${order.wbCode} отменён · клиенту ушло сообщение`,
     });
@@ -822,7 +821,7 @@ export default function OrdersWorkspace({
       if (key === "p" && cursorOrder) { event.preventDefault(); void togglePriority(cursorOrder); return; }
       if (key === "s" && cursorOrder) {
         event.preventDefault();
-        if (SPLITTABLE.includes(cursorOrder.status)) setSplitId(cursorOrder.id);
+        if (inGroup(cursorOrder.status, SPLITTABLE_STATUSES)) setSplitId(cursorOrder.id);
         else showToast({ text: `Заказ в статусе ${cursorOrder.status} не разбить`, error: true });
         return;
       }

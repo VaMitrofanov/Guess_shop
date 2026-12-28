@@ -17,7 +17,7 @@
 import { prisma } from "@/lib/prisma";
 import { createGamePassViaBridge } from "@/lib/roblox-gamepass-create";
 import { rememberRobloxApiKey } from "@/lib/roblox-api-key-store";
-import { appendOrderAudit } from "@/lib/order-recovery";
+import { appendOrderAudit } from "../../bots/shared/order-recovery";
 import { withKeyClaim } from "../../bots/shared/key-claim";
 import { parkRobloxKey } from "../../bots/shared/parked-key";
 import { auditGamepassAutocreated, type OrderAuditClient } from "@/lib/order-audit";

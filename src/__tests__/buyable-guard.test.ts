@@ -37,24 +37,33 @@ function expectGuardBefore(src: string, spend: string, guard = "assertOrderBuyab
 }
 
 describe("пути выкупа под гардом", () => {
-  const route = read("src/app/api/twa/orders/route.ts");
+  const buyout = read("bots/shared/commands/buyout.ts");
+  const passes = read("bots/shared/commands/passes.ts");
+  const key = read("src/app/api/twa/orders/_actions/key.ts");
 
-  it("TWA «Выкуплено» (ручная отметка)", () => {
-    expectGuardBefore(block(route, 'if (action === "complete")', 'if (action === "resend-completed-notice")'), 'to: "COMPLETED"');
+  it("гард один на «Выкуплено» и на отметку части", () => {
+    expect(block(buyout, "async function buyoutRefusal(", "const asSeen")).toContain("assertOrderBuyable(db, order.id)");
   });
 
-  it("TWA отметка части разбивки", () => {
-    expectGuardBefore(block(route, 'if (action === "mark-split-part")', 'if (action === "reject")'), "await markManualPart");
+  it("«Выкуплено»: и админка, и кнопка в Telegram зовут команду под гардом", () => {
+    expectGuardBefore(block(buyout, "export async function completeOrder(", "export async function markOrderPart("), "closeBought(db, order", "await buyoutRefusal(db, order)");
+    expect(read("src/app/api/twa/orders/_actions/commands.ts")).toContain("await completeOrder(prisma, { orderId, by })");
+    expect(block(read("bots/tg/handlers.ts"), 'if (data.startsWith("admin_ok:"))').slice(0, 3000)).toContain("await completeOrder(db, { orderId, by })");
   });
 
-  it("TWA привязка пасса и создание по ключу (ставят в очередь)", () => {
-    expectGuardBefore(block(route, 'if (action === "attach-gamepass")', 'if (action === "create-gamepass-by-key")'), 'to: "PENDING"');
-    expect(block(route, 'if (action === "create-gamepass-by-key")', 'if (action === "user-history")')).toContain("assertOrderBuyable");
+  it("отметка части набора", () => {
+    expectGuardBefore(block(buyout, "export async function markOrderPart("), "db.wbOrderGamepass.update(", "await buyoutRefusal(db, order)");
   });
 
-  it("TG-бот: «✅ Выкуплено»", () => {
-    const handlers = read("bots/tg/handlers.ts");
-    expectGuardBefore(block(handlers, 'if (data.startsWith("admin_ok:"))'), 'to: "COMPLETED"');
+  it("перенос в «Готово» — тоже под гардом", () => {
+    expectGuardBefore(block(read("bots/shared/commands/place.ts"), 'if (to === "COMPLETED") {'), "closeBought(db, order");
+  });
+
+  it("привязка пасса и создание по ключу (ставят в очередь)", () => {
+    expect(block(passes, "async function passRefusal(", "export async function attachGamepass(")).toContain("assertOrderBuyable(db, order.id");
+    expectGuardBefore(block(passes, "export async function attachGamepass("), "putPassesOnOrder(", "await passRefusal(db, order)");
+    expectGuardBefore(block(key, "const createByKey"), "createPassesWithKey({", "await keyRefusal(order)");
+    expect(block(key, "async function keyRefusal(", "async function nickByKey(")).toContain("assertOrderBuyable(prisma, order.id");
   });
 
   it("автовыкуп RBXRUBY — единственный, кто тратит робуксы сам", () => {

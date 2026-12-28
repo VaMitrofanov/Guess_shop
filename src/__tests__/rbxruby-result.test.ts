@@ -1,16 +1,15 @@
 jest.mock("server-only", () => ({}), { virtual: true });
-jest.mock("@/lib/twa-notify", () => ({ notifyOrderCompleted: jest.fn() }));
-jest.mock("@/lib/notice-delivery", () => ({ recordCompletedNotice: jest.fn() }));
+jest.mock("@/lib/order-completion", () => ({ queueCompletion: jest.fn(), deliverCompletion: jest.fn() }));
 jest.mock("@/lib/prisma", () => ({ prisma: {
   wbOrder: { findUnique: jest.fn(), update: jest.fn(), findMany: jest.fn(async () => []) },
-  orderEvent: { findMany: jest.fn(), createMany: jest.fn() },
+  orderEvent: { findMany: jest.fn(), findFirst: jest.fn(async () => null), createMany: jest.fn() },
   wbSyncCursor: { findUnique: jest.fn(async () => null) },
   $transaction: jest.fn(),
 } }));
 
 import { prisma } from "@/lib/prisma";
 import { applyRbxrubyState, lockManualBuy } from "@/lib/rbxruby-buyout";
-import { notifyOrderCompleted } from "@/lib/twa-notify";
+import { deliverCompletion } from "@/lib/order-completion";
 
 it("ошибка записи части откатывает результат, повтор переводит в очередь только один раз", async () => {
   let saved = false;
@@ -42,11 +41,11 @@ it("ошибка записи части откатывает результат
   await expect(apply()).resolves.toBe("noop");
   expect(tx.wbOrder.updateMany).toHaveBeenCalledTimes(1);
   expect(tx.wbOrder.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "PENDING", gamepassUrl: "https://www.roblox.com/game-pass/2" }) }));
-  expect(notifyOrderCompleted).not.toHaveBeenCalled();
+  expect(deliverCompletion).not.toHaveBeenCalled();
 });
 
 it("ошибка чтения или записи не разрешает ручную покупку, повтор брони допустим", async () => {
-  (prisma.orderEvent.findMany as jest.Mock).mockRejectedValueOnce(new Error("read")).mockResolvedValue([]);
+  (prisma.orderEvent.findFirst as jest.Mock).mockRejectedValueOnce(new Error("read")).mockResolvedValue(null);
   expect(await lockManualBuy("demo", "admin")).toContain("Не удалось проверить");
   expect(prisma.orderEvent.createMany).not.toHaveBeenCalled();
   const findFirst = jest.fn(async ({ where }) => where.type === "MANUAL_BUY_LOCK" ? { payload: { by: "admin" } } : null);

@@ -7,8 +7,13 @@
    пасс (сервер отвечал 400), и «Редактировать» замороженному (сервер 409);
    одно действие называлось по-разному в меню, шторке и на сайте.
 
-   Статусы ниже — те, что принимает сервер; роут читает их отсюда же.
+   Какому статусу что можно — в ядре (`bots/shared/order-status.ts`): по тем же
+   спискам отказывают и команды.
    ───────────────────────────────────────────────────────────────────────── */
+
+import {
+  CLOSED_ORDER_STATUSES, EDITABLE_STATUSES, ERRORABLE_STATUSES, QUEUEABLE_STATUSES, REBINDABLE_STATUSES, REJECTABLE_STATUSES, inGroup,
+} from "../../bots/shared/order-status";
 
 export type OrderActionId =
   | "edit" | "rebind" | "move" | "error" | "hold" | "unhold" | "favorite"
@@ -43,19 +48,6 @@ export const ORDER_ACTION_OFF_LABEL = {
   priority: "Опустить в общую очередь",
 } as const;
 
-/** `edit-order`. Выкупленный правится с 10.11.2026 (запись, не выкуп). */
-export const EDITABLE_STATUSES = ["PENDING", "AWAITING_GAMEPASS", "ERROR", "REJECTED", "COMPLETED"];
-/** `rebind-order`. */
-export const REBINDABLE_STATUSES = ["AWAITING_GAMEPASS", "PENDING", "IN_PROGRESS", "ERROR", "REJECTED"];
-/** `set-error`: ошибкой метят только то, что выкупается. */
-export const ERRORABLE_STATUSES = ["PENDING", "IN_PROGRESS"];
-/** `reject`. */
-export const REJECTABLE_STATUSES = ["PENDING", "IN_PROGRESS", "AWAITING_GAMEPASS", "AWAITING_PAYMENT", "PAYMENT_PENDING", "ERROR"];
-/** `set-priority`: поднять можно только то, что стоит в очереди. */
-export const QUEUEABLE_STATUSES = ["PENDING", "IN_PROGRESS", "ERROR", "AWAITING_GAMEPASS", "AWAITING_PAYMENT", "PAYMENT_PENDING"];
-
-const CLOSED_STATUSES = ["COMPLETED", "REJECTED"];
-
 export interface OrderActionOrder {
   status: string;
   heldAt?: string | Date | null;
@@ -69,12 +61,12 @@ export interface OrderActionOrder {
 export function canOrderAction(order: OrderActionOrder, id: OrderActionId): boolean {
   const held = Boolean(order.heldAt);
   switch (id) {
-    case "edit": return !held && EDITABLE_STATUSES.includes(order.status);
-    case "rebind": return REBINDABLE_STATUSES.includes(order.status);
-    case "error": return !held && ERRORABLE_STATUSES.includes(order.status);
-    case "reject": return REJECTABLE_STATUSES.includes(order.status);
-    case "priority": return !held && QUEUEABLE_STATUSES.includes(order.status);
-    case "hold": return !held && !CLOSED_STATUSES.includes(order.status);
+    case "edit": return !held && inGroup(order.status, EDITABLE_STATUSES);
+    case "rebind": return inGroup(order.status, REBINDABLE_STATUSES);
+    case "error": return !held && inGroup(order.status, ERRORABLE_STATUSES);
+    case "reject": return inGroup(order.status, REJECTABLE_STATUSES);
+    case "priority": return !held && inGroup(order.status, QUEUEABLE_STATUSES);
+    case "hold": return !held && !inGroup(order.status, CLOSED_ORDER_STATUSES);
     case "unhold": return held;
     case "resend": return order.status === "COMPLETED";
     default: return true;
@@ -123,11 +115,11 @@ export function placeRequests(
   if (!note) return { error: "Нужна причина — она уйдёт в хронологию" };
   switch (place) {
     case "ERROR":
-      return ERRORABLE_STATUSES.includes(order.status)
+      return inGroup(order.status, ERRORABLE_STATUSES)
         ? { requests: [{ action: "set-error" }, { action: "add-note", text: `⚠️ ${note}` }] }
         : { requests: [{ action: "move-to", target: "ERROR", note }] };
     case "REJECTED":
-      return REJECTABLE_STATUSES.includes(order.status)
+      return inGroup(order.status, REJECTABLE_STATUSES)
         ? { requests: [{ action: "reject", reason: note }] }
         : { requests: [{ action: "move-to", target: "REJECTED", note }] };
     case "BUYOUT":

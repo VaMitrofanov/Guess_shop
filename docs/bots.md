@@ -1149,7 +1149,7 @@ best-effort (`void`), пользовательский поток они не р
 пакам (иначе повторный выбор пака снова прыгнул бы на ник — цикл). TG + VK зеркально
 (TG `DirectFlowState.hasBonusStep`, VK `DirectFlowData.hasBonusStep`).
 
-**СБП-QR (`bots/shared/sbp.ts`).** Картинка QR живёт в `GlobalSettings.sbpQrBase64`
+**СБП-QR (`src/lib/twa-direct.ts`).** Картинка QR живёт в `GlobalSettings.sbpQrBase64`
 (base64, приватно в БД — репо публичный; наружу отдаётся только ботам и по HMAC-ссылке
 `/api/sbp-qr?t=…` для TG-отправки из TWA). ⚠️ До 2026-07-06 колонки в проде НЕ БЫЛО
 (фича 22ddeaf обещала raw-миграцию, которую не применили) — `getSbpQrBuffer` ловил 42703 и

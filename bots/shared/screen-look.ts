@@ -32,6 +32,7 @@ export const SCREEN_PICTURE_FILES = {
   passId: "pass-id.jpg",
   orderDone: "order-done.jpg",
   pendingRow: "pending-row.jpg",
+  tgInvite: "tg-invite.png",
 } as const;
 export type ScreenPicture = keyof typeof SCREEN_PICTURE_FILES;
 

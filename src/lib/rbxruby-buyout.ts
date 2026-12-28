@@ -1,5 +1,5 @@
 import "server-only";
-import { buyLock, lockManualBuyBot, BUY_LOCK_MS, rbxrubyOpenFor } from "../../bots/shared/rbxruby-guard";
+import { buyLock, lockManualBuyBot, BUY_LOCK_MS, rbxrubyBusyText, rbxrubyOpenFor } from "../../bots/shared/rbxruby-guard";
 import { rbxrubyTickDue } from "../../bots/shared/rbxruby-tick";
 
 import { prisma } from "@/lib/prisma";
@@ -1233,14 +1233,7 @@ export async function rbxrubyStates(orderIds: string[]): Promise<Record<string, 
  * ручных путях выкупа. Только «open»: после «done» заказ может вернуться в
  * очередь («Не дошло → Выкупить снова»), и его надо дать купить.
  */
-export async function rbxrubyBusyMessage(orderId: string): Promise<string | null> {
-  const states = await rbxrubyStates([orderId]).catch(() => null);
-  if (!states) return "Не удалось проверить выкуп RBXRUBY. Не покупайте вручную до повторной проверки.";
-  const st = states[orderId];
-  return st?.state === "open"
-    ? `🤖 Этот заказ сейчас выкупает RBXRUBY${st.part ? ` (${st.part})` : ""} — руками не покупайте. Дождитесь результата или нажмите «Отменить у RBXRUBY».`
-    : null;
-}
+export const rbxrubyBusyMessage = (orderId: string): Promise<string | null> => rbxrubyBusyText(prisma, orderId);
 
 /**
  * Поставить ручную бронь. Если заказ уже у RBXRUBY — бронь не ставим и

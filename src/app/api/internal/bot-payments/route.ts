@@ -13,7 +13,7 @@ import {
 } from "@/lib/canonical-bot-order";
 import { prisma } from "@/lib/prisma";
 import { initCanonicalTinkoffPayment } from "@/lib/tinkoff";
-import { revertWebOrderBenefits } from "@/lib/web-order-benefits";
+import { revertOrderBenefits } from "@/lib/bonus-ledger";
 import { createPaymentRetry } from "@/lib/payment-init-retry";
 import { moveOrder, type OrderMoveDb } from "../../../../../bots/shared/order-status";
 
@@ -133,7 +133,7 @@ async function initializeAcquiring(input: {
         },
       }),
     ]).catch(() => undefined);
-    await revertWebOrderBenefits(input.orderId, "PAYMENT_INIT_FAILED").catch((revertError) => {
+    await revertOrderBenefits(prisma, input.orderId, "PAYMENT_INIT_FAILED").catch((revertError) => {
       console.error("[bot-payments] benefit compensation failed", { orderId: input.publicOrderId, revertError });
     });
     console.error("[bot-payments] T-Bank Init failed", { orderId: input.publicOrderId, errorHash });

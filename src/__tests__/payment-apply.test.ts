@@ -11,9 +11,9 @@ jest.mock("@/lib/prisma", () => ({
   },
 }));
 jest.mock("@/lib/order-hold", () => ({ holdForProblem: jest.fn() }));
-jest.mock("@/lib/web-order-benefits", () => ({
+jest.mock("@/lib/bonus-ledger", () => ({
   reserveLatePaymentBenefitsTx: jest.fn().mockResolvedValue({ reserved: true, revision: 1 }),
-  revertWebOrderBenefits: jest.fn(),
+  revertOrderBenefits: jest.fn(),
 }));
 jest.mock("@/lib/payment-init-retry", () => ({ CREATED_ATTEMPT_STALE_MS: 1 }));
 

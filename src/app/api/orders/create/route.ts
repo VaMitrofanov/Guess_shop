@@ -20,7 +20,7 @@ import {
 } from "../../../../../bots/shared/gamepass-acceptance";
 import { initCanonicalTinkoffPayment } from "@/lib/tinkoff";
 import { siteAcquiringDecision } from "@/lib/site-acquiring";
-import { revertWebOrderBenefits } from "@/lib/web-order-benefits";
+import { revertOrderBenefits } from "@/lib/bonus-ledger";
 import { findBlockingCorridorOrder } from "@/lib/active-order";
 import {
   createPaymentRetry,
@@ -145,7 +145,7 @@ async function initializePayment(input: {
       }),
     ]);
     try {
-      await revertWebOrderBenefits(input.orderId, "PAYMENT_INIT_FAILED");
+      await revertOrderBenefits(prisma, input.orderId, "PAYMENT_INIT_FAILED");
     } catch (revertError) {
       console.error("[orders/create] benefits revert failed", { orderId: input.orderId, revertError });
     }

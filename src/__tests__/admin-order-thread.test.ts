@@ -68,7 +68,9 @@ describe("Карточка догоняет заказ на каждом гро�
   });
 
   it("выкуплен — и с сайта, и из кнопки в Telegram", () => {
-    expect(read("src/lib/twa-notify.ts")).toContain("await refreshDbsCardByCode(prisma, order?.wbCode ?? null)");
-    expect(read("bots/tg/handlers.ts")).toContain("await refreshDbsCardByCode(db, order.wbCode)");
+    // Обе двери шлют «выкуплено» через `order-completion.ts`, карточку обновляет он.
+    expect(read("bots/shared/order-completion.ts")).toContain("await refreshDbsCardByCode(db, order.wbCode)");
+    expect(read("src/app/api/twa/orders/_actions/commands.ts")).toContain("deliverCompletion(orderId, done.completedAt)");
+    expect(read("bots/tg/handlers.ts")).toContain("await deliverCompletion(db, orderId, completedAt");
   });
 });

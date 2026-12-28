@@ -21,17 +21,13 @@ import { screenPlain } from "../../bots/shared/screen-look";
 import { noticeText, telegramHtmlErrors } from "../../bots/shared/testing/notice";
 
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
-const route = read("src/app/api/twa/orders/route.ts");
-
-/** Тело действия: от его `if` до следующего действия роута. */
-const block = route.slice(
-  route.indexOf('action === "create-gamepass-by-key"'),
-  route.indexOf('action === "order-events"'),
-);
+/** С 28.12.2026 действие живёт в своём файле, роут его только зовёт. */
+const block = read("src/app/api/twa/orders/_actions/key.ts");
 
 describe("гейты действия", () => {
   it("действие существует и живёт в общем роуте админки", () => {
-    expect(block.length).toBeGreaterThan(500);
+    expect(block).toContain('KEY_WRITES: Record<string, OrderAction> = { "create-gamepass-by-key": createByKey }');
+    expect(read("src/app/api/twa/orders/route.ts")).toContain("...KEY_WRITES");
     // `/api/admin/orders` реэкспортирует POST — обе админки получают действие
     // сразу, без второй двери к деньгам.
     expect(read("src/app/api/admin/orders/route.ts")).toContain('export { GET, POST } from "@/app/api/twa/orders/route"');
@@ -42,15 +38,15 @@ describe("гейты действия", () => {
   });
 
   it("❄️ заморозка запрещает — привязка ставит заказ в очередь выкупа", () => {
-    expect(block).toContain("assertOrderBuyable(prisma, orderId");
+    expect(block).toContain("assertOrderBuyable(prisma, order.id");
   });
 
   it("неоплаченный прямой заказ до выкупа не доходит", () => {
-    expect(block).toContain("UNPAID_DIR_ERROR");
+    expect(block).toContain("unpaidDirectRefusal(order)");
   });
 
   it("статусы — те же, что у привязки геймпасса", () => {
-    expect(block).toContain('const KEYABLE = ["AWAITING_GAMEPASS", "REJECTED", "ERROR", "PENDING"]');
+    expect(block).toContain("inGroup(order.status, ATTACHABLE_STATUSES)");
   });
 
   it("рейт-лимит: каждый шаг ходит в Roblox через мост", () => {
@@ -58,7 +54,7 @@ describe("гейты действия", () => {
   });
 
   it("выкупленную часть разбиения новыми пассами не перетирают", () => {
-    expect(block).toContain("splitParts.some((p) => p.purchasedAt)");
+    expect(block).toContain("parts.some((part) => part.purchasedAt)");
   });
 
   it("замена уже привязанного пасса — только по явному флагу", () => {
@@ -84,7 +80,7 @@ describe("порядок шагов", () => {
   /* Решение владельца О1: «сначала уведомлять нас чтобы убедиться, что реально
      создалось, а затем формировать заказ и увед клиенту». */
   it("созданное проверяется у Roblox, карточка админам уходит ДО правки заказа", () => {
-    expect(at("resolveGamepassForBinding(String(pass.gamePassId)")).toBeLessThan(at("notifyAdminsKeyCreated("));
+    expect(at("readPassCard(String(pass.gamePassId)")).toBeLessThan(at("notifyAdminsKeyCreated("));
     expect(at("notifyAdminsKeyCreated(")).toBeLessThan(at("notifyGamepassCreatedForBuyer("));
   });
 
@@ -121,8 +117,9 @@ describe("ключ не вытекает наружу", () => {
     const out: string[] = [];
     let from = 0;
     for (;;) {
-      const start = block.indexOf("NextResponse.json(", from);
-      if (start === -1) break;
+      const next = block.slice(from).search(/NextResponse\.json\(|\bfail\(/);
+      if (next === -1) break;
+      const start = from + next;
       let depth = 0;
       let end = start;
       for (let i = block.indexOf("(", start); i < block.length; i++) {
@@ -286,8 +283,7 @@ describe("ключ без ника", () => {
   const fs = jest.requireActual<typeof import("fs")>("fs");
   const p = jest.requireActual<typeof import("path")>("path");
   const read = (rel: string) => fs.readFileSync(p.join(__dirname, "..", rel), "utf8");
-  const route = read("app/api/twa/orders/route.ts");
-  const branch = route.slice(route.indexOf('if (action === "create-gamepass-by-key")'), route.indexOf('if (action === "user-history")'));
+  const branch = read("app/api/twa/orders/_actions/key.ts");
   test("сервер берёт ник владельца из ключа, если ника нет", () => {
     expect(branch).toContain("apiKeyOwnerId(key)");
     expect(branch).toContain("getRobloxUserById(ownerId)");

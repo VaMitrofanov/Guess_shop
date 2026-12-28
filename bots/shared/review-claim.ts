@@ -17,9 +17,10 @@
    • сверить нечем (заказ не через WB DBS, WB не ответил) → как раньше: админ.
    ───────────────────────────────────────────────────────────────────────── */
 
-/* Без базы ботов, журнала бонусов и уведомлений: модуль берут и TG-бот, и Web
-   (для ВК: у ВК-бота нет токена WB и zod). Базу и начисление передаёт вызывающий,
-   сообщение покупателю шлёт тот, кто принял скрин. */
+/* Без базы ботов и уведомлений: модуль берут и TG-бот, и Web (для ВК: у ВК-бота нет
+   токена WB и zod). Базу передаёт вызывающий, сообщение покупателю шлёт тот, кто
+   принял скрин. */
+import { BONUS_REASONS, applyBonusDeltaTx } from "./bonus-ledger";
 import { fetchGateFeedbacks } from "./wb-delivery-api";
 import { attributeFeedbacks, normalizeName, reviewOrderTime, REVIEW_ORDER_WINDOW_MS, type WbFeedback } from "./buyout-gate";
 import { REVIEW_BONUS_AMOUNT } from "./review-bonus-const";
@@ -122,11 +123,8 @@ export function reviewBuyerText(c: WbReviewCheck): string {
  * Начислить бонус за отзыв — одна точка для кнопки админа и автоначисления.
  * Идемпотентно: второй раз за тот же код (или прямой заказ) ничего не делает.
  */
-/** Начисление через журнал бонусов — у TG-бота и у Web свои (одинаковый ключ `review-bonus:<код>`). */
-export type ApplyBonusDelta = (tx: Db, input: { userId: string; deltaRobux: number; reason: string; referenceId?: string | null; idempotencyKey: string; metadata?: Record<string, unknown> }) => Promise<unknown>;
-
 export async function grantReviewBonusTx(
-  db: Db, input: { orderId: string; userId: string }, applyBonusDeltaTx: ApplyBonusDelta,
+  db: Db, input: { orderId: string; userId: string },
 ): Promise<{ paid: boolean; wbCode: string | null; expiry: Date | null }> {
   const reviewOrder = await db.wbOrder.findUnique({ where: { id: input.orderId }, select: { wbCode: true } });
   if (!reviewOrder) return { paid: false, wbCode: null, expiry: null };
@@ -143,7 +141,7 @@ export async function grantReviewBonusTx(
     await applyBonusDeltaTx(tx, {
       userId: input.userId,
       deltaRobux: REVIEW_BONUS_AMOUNT,
-      reason: "REVIEW_BONUS",
+      reason: BONUS_REASONS.REVIEW_BONUS,
       referenceId: input.orderId,
       idempotencyKey: `review-bonus:${reviewOrder.wbCode}`,
       metadata: { orderId: input.orderId, wbCode: reviewOrder.wbCode },
@@ -167,7 +165,7 @@ export const reviewBonusMessageHtml = (expiry: Date): string => reviewBonusScree
  */
 export async function processReviewClaim(input: {
   orderId: string; userId: string;
-}, deps: { db: Db; applyBonusDeltaTx: ApplyBonusDelta; check?: typeof checkReviewOnWb }): Promise<{
+}, deps: { db: Db; check?: typeof checkReviewOnWb }): Promise<{
   check: WbReviewCheck; granted: boolean; buyerText: string | null; bonusHtml: string | null; adminLine: string;
 }> {
   const db = deps.db;
@@ -177,7 +175,7 @@ export async function processReviewClaim(input: {
   ]).catch(() => ({ kind: "unknown", why: "ошибка сверки" }) as WbReviewCheck);
   const line = reviewCheckLine(check);
   if (reviewAutoApprovable(check)) {
-    const g = await grantReviewBonusTx(db, input, deps.applyBonusDeltaTx);
+    const g = await grantReviewBonusTx(db, input);
     if (g.paid && g.expiry) {
       return {
         check, granted: true, buyerText: null,

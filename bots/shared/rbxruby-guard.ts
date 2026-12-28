@@ -17,19 +17,34 @@ const MANUAL_BUY_STATUSES = [...BUYOUT_QUEUE_STATUSES, ...PROBLEM_ORDER_STATUSES
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = any;
 
-export const RBXRUBY_BUSY_TEXT = "🤖 Этот заказ сейчас выкупает RBXRUBY — руками не покупайте. Дождитесь результата или отмените его в TWA (блок RBXRUBY).";
+const busyText = (part = "", then = "руками не покупайте") =>
+  `🤖 Этот заказ сейчас выкупает RBXRUBY${part} — ${then}. Дождитесь результата или нажмите «Отменить у RBXRUBY» в админке.`;
 
-export async function rbxrubyOpenFor(db: Db, orderId: string): Promise<boolean> {
+export const RBXRUBY_BUSY_TEXT = busyText();
+const UNKNOWN_TEXT = "Не удалось проверить, не выкупает ли заказ RBXRUBY. Не покупайте и не меняйте его, пока проверка не пройдёт — повторите через минуту.";
+
+/** Открытая отправка в RBXRUBY; у разбитого заказа — какая часть. База не ответила — считаем, что открыта. */
+async function openSubmit(db: Db, orderId: string): Promise<{ part: string; unknown?: true } | null> {
   const sub = await db.orderEvent.findFirst({
     where: { orderId, type: "RBXRUBY_SUBMIT" }, orderBy: { createdAt: "desc" }, select: { payload: true },
   }).catch(() => ({ unavailable: true }));
-  if (sub?.unavailable) return true;
-  const extId = (sub?.payload as { extId?: string } | undefined)?.extId;
-  if (!extId) return false;
+  if (sub?.unavailable) return { part: "", unknown: true };
+  const p = sub?.payload as { extId?: string; partPosition?: number; partCount?: number } | undefined;
+  if (!p?.extId) return null;
   const res = await db.orderEvent.findFirst({
-    where: { orderId, idempotencyKey: `rbxruby:result:${extId}` }, select: { id: true },
+    where: { orderId, idempotencyKey: `rbxruby:result:${p.extId}` }, select: { id: true },
   }).catch(() => null);
-  return !res;
+  if (res) return null;
+  return { part: p.partPosition != null && p.partCount ? ` (часть ${p.partPosition + 1}/${p.partCount})` : "" };
+}
+
+export const rbxrubyOpenFor = async (db: Db, orderId: string): Promise<boolean> => (await openSubmit(db, orderId)) !== null;
+
+/** Заказ сейчас у RBXRUBY: он купит старый пасс на старый ник, что бы ни стояло в карточке (29.11.2026). */
+export async function rbxrubyBusyText(db: Db, orderId: string, doing: "buy" | "change" = "buy"): Promise<string | null> {
+  const open = await openSubmit(db, orderId);
+  if (open?.unknown) return UNKNOWN_TEXT;
+  return open && busyText(open.part, doing === "buy" ? undefined : "менять его пока нельзя");
 }
 
 export const BUY_LOCK_MS = 600_000;

@@ -1,5 +1,5 @@
-import { buildRebuyData } from "@/lib/order-recovery";
-import { EDITABLE_STATUSES } from "@/lib/order-actions";
+import { buildRebuyData } from "../../bots/shared/order-recovery";
+import { EDITABLE_STATUSES } from "../../bots/shared/order-status";
 import { canRebuy, orderBadge, orderFlag, primaryActionFor, type PresentableOrder } from "@/lib/order-presentation";
 
 /* 🔁 Перевыкуп (DNZ5WLR, 01.11.2026): выкупленный заказ, который не дошёл до
@@ -110,14 +110,8 @@ describe("метка перевыкупа", () => {
 });
 
 describe("правка выкупленного заказа (10.11.2026)", () => {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const route: string = require("fs").readFileSync(require("path").join(process.cwd(), "src/app/api/twa/orders/route.ts"), "utf8");
-  const edit = route.slice(route.indexOf('if (action === "edit-order")'), route.indexOf('if (action === "attach-gamepass")'));
-
   it("принимает COMPLETED, но статус и номинал не трогает", () => {
-    expect(edit).toContain("EDITABLE_STATUSES.includes(order.status)");
     expect(EDITABLE_STATUSES).toContain("COMPLETED");
-    expect(edit).toContain("if (completedEdit) { /* статус не трогаем */ }");
-    expect(edit).toContain("completedEdit && amt !== order.amount");
+    // Статус, номинал и пасс выкупленного — `bots/shared/__tests__/commands-edit.test.ts`.
   });
 });

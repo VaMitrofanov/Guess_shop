@@ -1,4 +1,4 @@
-import { appendOrderAudit, buildRestoreToBuyoutData, ORDER_NOTE_LIMIT } from "../lib/order-recovery";
+import { appendOrderAudit, buildRestoreToBuyoutData, ORDER_NOTE_LIMIT } from "../../bots/shared/order-recovery";
 
 const baseOrder = {
   status: "ERROR",

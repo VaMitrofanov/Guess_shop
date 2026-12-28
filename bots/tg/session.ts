@@ -68,12 +68,6 @@ export const pendingDirectFlow = durableDirectFlows();
 export const pendingNickEdit = durableNickEdits();
 
 /**
- * Admin is typing payment details for a direct order.
- * Key: admin tgId (number) → WbOrder.id
- */
-export const pendingPaymentDetails = new Map<number, string>();
-
-/**
  * User is expected to send a payment screenshot.
  * Key: user tgId (number) → WbOrder.id
  */

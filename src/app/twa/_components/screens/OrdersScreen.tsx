@@ -86,6 +86,7 @@ import { useOrderPrice } from "@/lib/use-order-price";
 import { READY_STATUSES } from "@/lib/order-presentation";
 import { gpLiveKey } from "@/lib/gp-live-key";
 import { clientsText, queueMoney, spendText } from "@/lib/queue-money";
+import { EDITABLE_STATUSES, inGroup } from "../../../../../bots/shared/order-status";
 
 // «Ждут ссылку»: сервер отдаёт первые N — самые свежие, дальше хвост от самых
 // старых (см. fetchAwaitingLinkHybrid в api/twa/orders). Здесь — для разделителя.
@@ -4683,7 +4684,7 @@ export default function OrdersScreen({
       ? {
           ...o,
           status: newStatus!,
-          rejectionReason: action === "reject" ? (reason || "не указана") : o.rejectionReason,
+          rejectionReason: action === "reject" ? (reason || null) : o.rejectionReason,
           pendingAt: action === "restore-to-buyout" || action === "rebuy" ? new Date().toISOString() : o.pendingAt,
           ...(action === "rebuy"
             ? { priorityAt: new Date().toISOString(), rebuyAt: new Date().toISOString(), rebuyReason: reason ?? null, completedAt: null }
@@ -5734,7 +5735,7 @@ function orderToTarget(order: Order): MatchedOrder {
     unpaidDirect: isUnpaidDirect(order),
     heldAt: order.heldAt,
     heldReason: order.heldReason,
-    editable: ["PENDING", "AWAITING_GAMEPASS", "ERROR", "REJECTED", "COMPLETED"].includes(order.status),
+    editable: inGroup(order.status, EDITABLE_STATUSES),
     client: order.user.username ? `@${order.user.username}`
       : order.user.name ?? (order.user.tgId ? `TG ${order.user.tgId}` : order.user.vkId ? `VK ${order.user.vkId}` : null),
     createdAt: order.createdAt,

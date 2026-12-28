@@ -31,6 +31,8 @@
 import { passPricesFor, passesText } from "./gamepass-plan";
 import { fmtDateRu } from "./completed-messages";
 import { CODES_MENU_LINE } from "./codes-shop";
+import { escapeHtml } from "./notify";
+import { givenReason } from "./order-code";
 
 interface BuyerMenuOrder {
   amount: number;
@@ -177,7 +179,8 @@ export function buildBuyerMenuText(input: BuyerMenuInput): BuyerMenuText {
     lines.push(`📦 <b>${focus.amount} R$</b> · ${STATUS_WORD[focus.status] ?? focus.status} · создан ${humanAge(focus.createdAt, now)}`);
     const code = codeLine(focus);
     if (code) lines.push(code);
-    if (focus.status === "REJECTED" && focus.rejectionReason) lines.push(`💬 Причина: ${focus.rejectionReason}`);
+    const why = focus.status === "REJECTED" ? givenReason(focus.rejectionReason) : null;
+    if (why) lines.push(`💬 Причина: ${escapeHtml(why)}`);
     lines.push(nextStepLine(focus));
     if (othersCount > 0) {
       lines.push("");

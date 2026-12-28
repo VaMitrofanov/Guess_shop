@@ -29,11 +29,8 @@ import { grossOf } from "@/lib/order-presentation";
 import { AdminOrder, copyText, gamepassIdOf, num } from "./types";
 import { AskBuyerBox, GamepassToolRows, KeyCreateBox } from "./gamepass-tools";
 import type { GamepassToolId } from "@/lib/gamepass-tools";
+import { EDITABLE_STATUSES, inGroup } from "../../../../bots/shared/order-status";
 import styles from "./orders.module.css";
-
-/** Статусы, в которых сервер принимает `edit-order`. */
-/** С 10.11.2026 и COMPLETED: правится запись (пасс/ник), статус не меняется. */
-const EDITABLE = ["PENDING", "AWAITING_GAMEPASS", "ERROR", "REJECTED", "COMPLETED"];
 
 const SOURCES = [
   { id: "WB", label: "Wildberries — карта с кодом" },
@@ -94,7 +91,7 @@ export default function OrderEditor({
    */
   onTool?: (id: Extract<GamepassToolId, "nick" | "split">) => void;
 }) {
-  const editable = EDITABLE.includes(order.status) && !order.heldAt;
+  const editable = inGroup(order.status, EDITABLE_STATUSES) && !order.heldAt;
   const completed = order.status === "COMPLETED";
   /** Номинал закрыт: у прямого — оплатой, у выкупленного — посчитанной прибылью. */
   const amountLocked = order.isDirectOrder || completed;
@@ -231,7 +228,7 @@ export default function OrderEditor({
           <p style={{ color: "#ffc0ba" }}>
             {order.heldAt
               ? "❄️ Заказ заморожен — сначала разморозьте: правка мимо заморозки была бы чёрным ходом."
-              : `В статусе ${order.status} сервер правку не принимает. Доступно: ${EDITABLE.join(", ")}.`}
+              : `В статусе ${order.status} сервер правку не принимает. Доступно: ${EDITABLE_STATUSES.join(", ")}.`}
           </p>
         )}
 

@@ -22,6 +22,7 @@ import { WB_REPLY_CB, type WbReplyKind } from "./wb-reply-buttons";
 import { vkCommunityDialogUrl } from "./vk-links";
 import { twaButton, type NoticeButton } from "./notice-buttons";
 import { heldLabel } from "./notify-format";
+import { givenReason } from "./order-code";
 import { spanShort } from "./span";
 
 export type DbsChatStage = "before_code" | "gate_sent" | "activated" | "closed";
@@ -73,8 +74,8 @@ type Internal = {
 
 /** «отклонён: не та цена» — причина рядом со словом, если она есть. */
 function withWhy(word: string, why: string | null | undefined): string {
-  const t = (why ?? "").replace(/\s+/g, " ").trim();
-  if (!t || t === "не указана") return word;
+  const t = givenReason(why);
+  if (!t) return word;
   return `${word}: ${escapeHtml(t.length > 90 ? `${t.slice(0, 89).trimEnd()}…` : t)}`;
 }
 

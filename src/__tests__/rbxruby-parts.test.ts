@@ -8,7 +8,11 @@ jest.mock("server-only", () => ({}), { virtual: true });
 const events: Array<{ orderId: string; type: string; payload: Record<string, unknown>; createdAt: Date }> = [];
 jest.mock("@/lib/prisma", () => ({
   prisma: {
-    orderEvent: { findMany: jest.fn(async () => events) },
+    orderEvent: {
+      findMany: jest.fn(async () => events),
+      findFirst: jest.fn(async ({ where }: { where: { type?: string; idempotencyKey?: string } }) => [...events].reverse()
+        .find((e) => (where.type ? e.type === where.type : e.type === "RBXRUBY_RESULT" && `rbxruby:result:${e.payload.extId}` === where.idempotencyKey)) ?? null),
+    },
     wbSyncCursor: { findUnique: jest.fn(async () => ({ metadata: {} })) },
     wbOrder: { findMany: jest.fn(async () => [{ id: "o1", wbCode: "TS8UW6D" }]) },
   },

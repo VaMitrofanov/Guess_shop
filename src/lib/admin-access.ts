@@ -2,6 +2,7 @@ import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { adminGrantFor, loadAdminCandidate, type AdminGrant } from "@/lib/admin-grant";
 import { verifyTwaToken } from "@/lib/twa-auth";
+import type { OrderAdmin } from "../../bots/shared/commands/command";
 
 /**
  * Единственный гейт админки (этап A1).
@@ -24,6 +25,10 @@ export type AdminActor = AdminGrant & {
 };
 
 export type { AdminGrant };
+
+/** Права для команд заказа (`bots/shared/commands`): только из того, что вернул `requireAdmin()`. */
+export const asOrderAdmin = (actor: AdminActor): OrderAdmin =>
+  ({ role: "admin", name: actor.displayName, tgId: actor.via === "telegram" ? actor.telegramId : null });
 
 /** Права текущей веб-сессии. `null` — не админ (или не залогинен). */
 export async function resolveAdminFromSession(): Promise<AdminActor | null> {

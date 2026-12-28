@@ -1,6 +1,6 @@
 import fs from "fs";
 import path from "path";
-import { directPatchForSource, isDirectSource } from "@/lib/order-direct";
+import { directPatchForSource, isDirectSource } from "../../bots/shared/order-direct";
 
 const now = new Date("2026-10-19T04:00:00Z");
 const opts = { now, actor: "Roblox", directSaleKopecks: 133_000 };
@@ -38,12 +38,11 @@ describe("прямой заказ: источник и признак меняю
     expect(isDirectSource("WB_DBS")).toBe(false);
   });
 
-  test("роут заказов не пишет orderSource без синхронизации признака", () => {
-    const src = fs.readFileSync(path.join(__dirname, "../app/api/twa/orders/route.ts"), "utf8");
-    // Каждое присваивание источника из переменной идёт рядом с directPatchForSource.
-    const edits = src.match(/data\.orderSource = src;[\s\S]{0,600}/g) ?? [];
-    expect(edits.length).toBeGreaterThan(0);
-    for (const block of edits) expect(block).toContain("directPatchForSource");
+  test("команды не пишут orderSource без синхронизации признака", () => {
+    // Источник заказа меняют правка и перенос; рядом с каждой записью — directPatchForSource.
+    const read = (file: string) => fs.readFileSync(path.join(__dirname, "../../bots/shared/commands", file), "utf8");
+    expect(read("edit.ts")).toMatch(/directPatchForSource\(order, source,[^\n]*\n\s*Object\.assign\(data, \{ orderSource: source \}, direct\)/);
+    expect(read("place.ts")).toContain('{ orderSource: "DIRECT", ...directPatchForSource(order, "DIRECT"');
   });
 });
 

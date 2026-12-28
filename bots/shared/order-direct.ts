@@ -69,3 +69,12 @@ export function directPatchForSource(
     patch.saleAmountKopecks = opts.directSaleKopecks;
   return patch;
 }
+
+/** Сколько живёт заявка на прямой заказ: дальше цены и курс уже другие. */
+export const INTENT_TTL_MS = 24 * 60 * 60_000;
+
+/** Код прямого заказа, `DIR-` и восемь букв или цифр. По коду видно статус заказа, поэтому он случаен по-настоящему. */
+export function generateDirectCode(): string {
+  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+  return `DIR-${[...crypto.getRandomValues(new Uint8Array(8))].map((byte) => chars[byte % chars.length]).join("")}`;
+}

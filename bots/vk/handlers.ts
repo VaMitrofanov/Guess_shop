@@ -75,8 +75,7 @@ import {
 import { keyCreateSuccessText, keyCreateVerdict, keyParkedVerdict, keyStoredVerdict } from "../shared/gamepass-create-messages";
 import { brokenKeyOf, pastedKeyOrRaw } from "../shared/key-extract";
 import { MANAGER_WINDOW_MS } from "../shared/key-quiet";
-import { moveOrder } from "../shared/order-status";
-import { revertOrderBenefits } from "../shared/order-benefits";
+import { cancelUnpaidOrder } from "../shared/commands/close";
 import { chronicleInChat } from "../shared/admin-route";
 import { parseGamepassRef, parseGamepassUrl } from "../shared/gamepass-id";
 import { enforceVkInlineKbLimits, vkButtonLabel } from "../shared/vk-kb";
@@ -790,7 +789,6 @@ function vkUserDisplay(name: string, vkUserId: number): string {
   return vkDialogLink(vkUserId, escapeHtml(name));
 }
 
-// generateDirectCode() now imported from shared/admin
 
 /** Returns false only when the group ID is configured AND the API confirms non-membership. Fail-open. */
 async function isVkSubscribed(_ctx: MessageContext, vkUserId: number): Promise<boolean> {
@@ -1702,28 +1700,12 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
     return;
   }
   if (msgPayload?.command === "user_cancel_direct" && msgPayload?.orderId) {
-    const ucdOrderId = String(msgPayload.orderId);
-    const ucdOrder = await db.wbOrder.findUnique({
-      where: { id: ucdOrderId },
-      include: { user: { select: { id: true, vkId: true } } },
-    });
-    if (!ucdOrder || ucdOrder.status !== "AWAITING_PAYMENT" || ucdOrder.user?.vkId !== String(vkUserId)) {
-      await showVkFlow(ctx, orderClosedScreen(), "vk-order-closed");
-      return;
-    }
-    const baseAmount = ucdOrder.amount;
-    const cancelled = await moveOrder(db, {
-      orderId: ucdOrderId, from: ucdOrder.status, to: "REJECTED", actor: "client:vk",
-      reason: "Отменён покупателем", data: { rejectionReason: "Отменён покупателем" },
-    });
-    // Пока жали кнопку, пришла оплата — оплаченный заказ не отменяем.
-    if (!cancelled.moved) { await showVkFlow(ctx, orderClosedScreen(), "vk-order-closed"); return; }
-    // Бонус и скидку возвращает то же ядро, что в TG: до 27.12.2026 здесь считали по коду WB,
-    // которого у прямых заказов нет, и возвращали ноль.
-    const refund = await revertOrderBenefits(ucdOrderId, { reason: "CANCELLED_BY_CUSTOMER", kind: "DIRECT" });
-    await showVkFlow(ctx, directRefundedScreen({ amount: baseAmount, bonusRobux: refund.bonusRobux, discountRub: refund.discountKopecks / 100 }), "vk-refunded");
+    const closed = await cancelUnpaidOrder(db, { orderId: String(msgPayload.orderId), by: { role: "client", via: "vk", id: String(vkUserId) } });
+    if (!closed.ok) { await showVkFlow(ctx, orderClosedScreen(), "vk-order-closed"); return; }
+    const { order, refund } = closed;
+    await showVkFlow(ctx, directRefundedScreen({ amount: order.amount, bonusRobux: refund.bonusRobux, discountRub: refund.discountKopecks / 100 }), "vk-refunded");
     await sendAdminNotice(...directCancelledNotice({
-      channel: "VK", buyer: vkUserDisplay(await vkGetName(vkUserId), vkUserId), code: ucdOrder.wbCode, amount: baseAmount, refund,
+      channel: "VK", buyer: vkUserDisplay(await vkGetName(vkUserId), vkUserId), code: order.wbCode, amount: order.amount, refund,
     }));
     return;
   }

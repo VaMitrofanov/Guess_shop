@@ -7,7 +7,8 @@ import { join } from "node:path";
 const read = (path: string) => readFileSync(join(process.cwd(), path), "utf8");
 const bridge = read("bots/shared/bridge.ts");
 const twaNotify = read("src/lib/twa-notify.ts");
-const ordersRoute = read("src/app/api/twa/orders/route.ts");
+const completion = read("bots/shared/order-completion.ts");
+const actions = read("src/app/api/twa/orders/_actions/commands.ts");
 const tg = read("bots/tg/handlers.ts");
 
 describe("Мост не выдаёт отказ Telegram за успех", () => {
@@ -33,22 +34,24 @@ describe("Отправитель читает исход, а не выбрасы
   });
 
   it("бот шлёт выкуп тем же вызовом: Telegram не доставил — тот же экран во ВК", () => {
-    for (const source of [twaNotify, tg]) expect(source).toMatch(/(?:sendScreen|sendClientScreen)\(user, m\.done, /);
+    expect(completion).toContain("await sendClientScreen(user, messages.done, ");
+    expect(tg).toContain("await deliverCompletion(db, orderId, completedAt, screenPictureBytes)");
   });
 
   it("уведомление о выкупе возвращает исход", () => {
-    expect(twaNotify).toContain("): Promise<CompletedNoticeResult> {");
-    expect(twaNotify).toContain("return { delivered, bonusDelivered, kind: m.kind, channel };");
+    expect(completion).toContain("): Promise<CompletedNoticeResult> {");
+    expect(completion).toContain("return { delivered: via !== null, bonusDelivered, channel: via ?? channelOf(user) };");
   });
 
   it("вызов больше не плавающий промис с проглоченной ошибкой", () => {
-    expect(ordersRoute).not.toContain("notifyOrderCompleted(order.user, orderId, order.amount, order.isDirectOrder).catch(() => {});");
-    expect(ordersRoute).toContain("await recordCompletedNotice({");
+    // И доставка, и повтор записывают исход раньше, чем вернутся.
+    expect(completion.match(/await recordOutcome\(db, order, result\)/g)).toHaveLength(2);
+    expect(completion).toContain("recordCompletedNotice(db as never, {");
   });
 
   it("бот тоже перестал глотать отказ в пустой catch", () => {
     expect(tg).not.toContain("} catch { /* user may have blocked the bot */ }");
-    expect(tg).toContain("await recordCompletedNotice(db as never, {");
+    expect(tg).not.toContain("recordCompletedNotice(");
   });
 });
 
@@ -56,15 +59,15 @@ describe("След доставки читается глазами", () => {
   // Слова, заметка и увед — в общем ядре: сайт и боты закрывают один и тот же
   // заказ (поведение — `bots/shared/__tests__/notice-delivery.test.ts`).
   it("сайт — тонкая обёртка над ядром, своей копии нет", () => {
-    const webLib = read("src/lib/notice-delivery.ts");
-    expect(webLib).toContain('from "../../bots/shared/notice-delivery"');
-    expect(webLib.split("\n").length).toBeLessThan(15);
+    const webLib = read("src/lib/order-completion.ts");
+    expect(webLib).toContain('from "../../bots/shared/order-completion"');
+    expect(webLib).not.toMatch(/wbSyncCursor|sendClientScreen|recordCompletedNotice/);
   });
 
   it("у карточки заказа есть кнопка повторить уведомление", () => {
     const screen = read("src/app/twa/_components/screens/OrdersScreen.tsx");
     expect(screen).toContain('action: "resend-completed-notice"');
-    expect(ordersRoute).toContain('if (action === "resend-completed-notice")');
+    expect(actions).toContain('"resend-completed-notice": async');
   });
 });
 

@@ -7,7 +7,7 @@ import path from "node:path";
  */
 
 import { offerInBot } from "./order-contacts-tg";
-import { CODE_VIAS, notifyOrderWatchers, statusWord } from "../shared/order-contacts";
+import { CODE_VIAS, statusWord } from "../shared/order-contacts";
 import { consumeBindToken, parseBindStart } from "../shared/bot-bind";
 import { bindFailedScreen, bindStaleScreen, claimFailText, codeFoundScreen, codeOwnerDoneScreen, profileBoundScreen } from "../shared/flows/second-account";
 import { linkAskScreen, loginAskScreen, loginDoneScreen, loginFailedScreen, loginStaleScreen, tooManyTriesScreen } from "../shared/flows/site-login";
@@ -18,13 +18,10 @@ import { Telegraf, Markup, type Context } from "telegraf";
 import type { InlineKeyboardButton, User as TGUser } from "telegraf/types";
 import { orderPinMarkupTg, orderPinText, recordOrderPin } from "../shared/order-pin";
 import { db, getCustomerStatus } from "../shared/db";
-import { vkSend, vkSendPhoto, escapeHtml } from "../shared/notify";
-import { getSbpQrBuffer } from "../shared/sbp";
-import { grantDirectDiscountOnCompletion } from "../shared/direct-discount";
-import { sendAdminOrderCard, sendAdminReviewCard, notifySupportShown, notifyUserHurdle, sendAdminPaymentCard, CB, ADMIN_IDS, DIRECT_PACKS, directPrice, BONUS_MIN_PACK, CUSTOM_MIN, CUSTOM_MAX, ROBLOX_NICK_RE, generateDirectCode, formatUserHandleHtml, orderCode } from "../shared/admin";
+import { escapeHtml } from "../shared/notify";
+import { sendAdminOrderCard, sendAdminReviewCard, notifySupportShown, notifyUserHurdle, sendAdminPaymentCard, CB, ADMIN_IDS, DIRECT_PACKS, directPrice, BONUS_MIN_PACK, CUSTOM_MIN, CUSTOM_MAX, ROBLOX_NICK_RE, formatUserHandleHtml, orderCode } from "../shared/admin";
 import { sendAdminNotice } from "../shared/admin-notice";
 import { codeActivatedNotice, directCancelledNotice, intentCancelledNotice, intentNotice, reviewByHandNotice } from "../shared/order-notices";
-import { assertOrderBuyable } from "../shared/order-hold";
 import {
   cancelIntake,
   clipProblemText,
@@ -37,7 +34,7 @@ import {
   type SupportIntakeDb,
 } from "../shared/support-intake";
 import { isRevokedCode } from "../shared/wb-code-revocation";
-import { pendingLink, pendingReview, explicitReviewAt, pendingPhotoKind, pendingRejectionReason, pendingReviewRejectReason, linkFailCounts, pendingDirectFlow, pendingDirectPaymentEmail, pendingNickEdit, pendingPaymentDetails, pendingPaymentScreenshot, pendingRobloxNick, pendingApiKey, pendingDirectKey, heldGameKeys, keyOwnerSwitch, keyAsks, keyWaitMisses, questPlans, type LinkFailState, type DirectFlowState, type LinkState } from "./session";
+import { pendingLink, pendingReview, explicitReviewAt, pendingPhotoKind, pendingRejectionReason, pendingReviewRejectReason, linkFailCounts, pendingDirectFlow, pendingDirectPaymentEmail, pendingNickEdit, pendingPaymentScreenshot, pendingRobloxNick, pendingApiKey, pendingDirectKey, heldGameKeys, keyOwnerSwitch, keyAsks, keyWaitMisses, questPlans, type LinkFailState, type DirectFlowState, type LinkState } from "./session";
 import { getGamepassDetails, getGamepassProductInfo, keyOwnerName } from "../shared/roblox";
 import { ownedFromSearch, searchGamepassesByNick, type GamepassSearchOutcome } from "../shared/gamepass-search";
 import { parseExperienceRef } from "../shared/roblox-owned-games";
@@ -68,34 +65,28 @@ import {
 } from "../shared/gamepass-autocreate";
 import { keyCreateSuccessText, keyCreateVerdict, keyParkedVerdict, keyStoredVerdict } from "../shared/gamepass-create-messages";
 import { brokenKeyOf, pastedKeyOrRaw } from "../shared/key-extract";
-import { BUYOUT_QUEUE_STATUSES, PROBLEM_ORDER_STATUSES, UNPAID_ORDER_STATUSES, inGroup, moveOrder, type OrderMoveDb } from "../shared/order-status";
 import { adminTargets, chronicleInChat } from "../shared/admin-route";
 import { parseGamepassRef, parseGamepassUrl } from "../shared/gamepass-id";
 
 import { parkRobloxKey } from "../shared/parked-key";
 import { forgetTgKeyAlbum, keyAlbumBuffers, rememberTgKeyAlbum, tgKeyAlbumFileIds } from "../shared/key-album";
 import { createChangeNickWindow, nickChangeAllowedFor } from "../shared/change-nick-window";
-import { RBXRUBY_BUSY_TEXT, rbxrubyOpenFor } from "../shared/rbxruby-guard";
 import { grantReviewBonusTx, processReviewClaim } from "../shared/review-claim";
+import { completeOrder } from "../shared/commands/buyout";
+import { cancelUnpaidOrder, rejectOrder, tellOrderRejected } from "../shared/commands/close";
+import { confirmManualPayment } from "../shared/commands/payment";
+import { deliverCompletion } from "../shared/order-completion";
+import { tgAdmin } from "./admin-gate";
 import { classifyBuyerInput, errText, recordBuyerDeadEnd, type BuyerStepClient } from "../shared/buyer-step";
 import { escapeReviewReason, normalizeCustomReviewReason, REVIEW_REJECT_REASONS, reviewRejectReasonText } from "../shared/review-reject";
 
 /** Узкие представления `db` для шага геймпасса — без `any`. */
 const stepDb = db as unknown as BuyerStepClient;
-/** Статус заказа меняем через `moveOrder` (статус + журнал + проверка перехода). */
-const moveDb = (): OrderMoveDb => db as unknown as OrderMoveDb;
-/** Кто меняет статус кнопкой из бота: админ — ручное действие, переход любой. */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function tgAdminActor(ctx: any): string {
-  const f = ctx?.from;
-  return `admin:${f?.username ? `@${f.username}` : f?.first_name ?? f?.id ?? "?"}`;
-}
 import { ORDER_AUDIT_TYPE } from "../shared/order-audit";
 import { countPreviousOrders } from "../shared/order-loyalty";
 import { createCorridorOverride, findUnfinishedCorridorOrder, type CorridorGuardClient } from "../shared/corridor-guard";
 import { resolveWbOrderSource, wbOrderSourceLabel } from "../shared/wb-order-source";
 import { resolveReviewEligibility, reviewIneligibleScreen } from "../shared/review-eligibility";
-import { buildCompletedMessages } from "../shared/completed-messages";
 import { copyButton, effectExtra, withoutEffectOnError, TG_REACTION, reactionPayload } from "../shared/tg-flair";
 import { checkPendingScreenshot, isWrongPage, wrongPageScreen, type PendingCheck } from "../shared/pending-ocr";
 import { PENDING_MENU_BUTTON, PENDING_PAGE_BUTTON, PENDING_PAGE_URL, pendingInfoHtml } from "../shared/pending-info";
@@ -125,7 +116,6 @@ import {
   checkPendingScreen, notBoughtYetLine, pendingFineScreen, pendingPhotoScreen, robuxGotScreen, screenshotAgainScreen, screenshotFineScreen, screenshotScreen,
   wherePendingScreen, whereRobuxAgainScreen, whereRobuxScreen, whatPhotoScreen,
 } from "../shared/flows/pending";
-import { recordCompletedNotice } from "../shared/notice-delivery";
 import { requoteForPass } from "../shared/direct-requote";
 import { orderRejectedScreen } from "../shared/client-notices";
 import {
@@ -152,7 +142,6 @@ import {
   type DirectPassProblem,
   type DirectPlanScreen,
 } from "../shared/direct-plan";
-import { intentPartsRows } from "../shared/gamepass-acceptance";
 import { buildBuyerMenuText } from "../shared/buyer-menu";
 import { passFitsAmount } from "../shared/direct-requote";
 import { loadRobloxApiKeyForUser, rememberRobloxApiKey, type RobloxApiKeyClient } from "../shared/roblox-api-key-store";
@@ -161,19 +150,15 @@ import { confirmGpWatch, declineGpWatch } from "../shared/gp-watch-confirm";
 import { GP_WATCH_DECLINED, gpWatchReply } from "../shared/gp-watch-ping";
 import { twaLaunchUrl } from "../shared/twa-link";
 import { tgActor, assertOwnsIntent } from "../shared/ownership";
-import { applyBonusDeltaTx, revertOrderBenefits, BONUS_REASONS, directOrderBonusKey } from "../shared/order-benefits";
-import { extractGamepassId } from "../shared/gamepass-id";
 import { buildAdminKeyboard } from "./admin";
-import { buildOrderProfitSnapshot } from "../shared/order-profit";
 import { WEB_LOGIN_APPROVE_CB, approveWebLogin, buildTelegramWebLoginUrl, parseTelegramWebLoginStart, parseWebLoginApprove } from "../shared/telegram-web-login";
 import { createBotPayment, type BotPaymentMethod } from "../shared/bot-payment-api";
 import {
   findDbsOrderByDeliveryCode,
   isServiceOwned,
 } from "../shared/wb-buyer-link";
-import { noteDbsBuyerSignedIn, refreshDbsCardByCode } from "../shared/wb-dbs-thread";
+import { noteDbsBuyerSignedIn } from "../shared/wb-dbs-thread";
 import { goButton, stopButton } from "../shared/notice-buttons";
-import { appendToNotice } from "./notice-edit";
 import { orderCardDetails } from "../shared/admin-order-card";
 import { formatAdminNotice, orderRef } from "../shared/notify-format";
 import { TG_CHANNEL_URL, TG_HELP_START } from "../shared/bot-links";
@@ -194,17 +179,17 @@ import {
   leaveRow,
 } from "../shared/flows/direct-order";
 import {
-  directClosedScreen, directPayScreen, payByDetailsScreen, payByQrScreen, payNotSeenScreen, paymentFailedScreen, paymentReadyScreen, receiptEmailScreen, unpaidOrderScreen,
+  directPayScreen, payNotSeenScreen, paymentFailedScreen, paymentReadyScreen, receiptEmailScreen, unpaidOrderScreen,
 } from "../shared/flows/direct-pay";
 import {
   REVIEW_CHECKING_TEXT, reviewAgainScreen, reviewAnswerScreen, reviewBonusScreen, reviewHintScreen, reviewNothingScreen, reviewRejectedScreen,
 } from "../shared/flows/review";
 import { subscribeFirstScreen, subscribeLaterScreen } from "../shared/flows/subscribe";
 import { codeNotFoundScreen, codeRevokedScreen, helpScreen, idleScreen, menuNickScreen, nothingToGuideScreen, welcomeScreen } from "../shared/flows/welcome";
-import { FLOW, urlButton, vkScreenText, type FlowBubble, type FlowButton, type FlowScreen } from "../shared/flows/screen";
+import { FLOW, urlButton, type FlowBubble, type FlowButton, type FlowScreen } from "../shared/flows/screen";
 import { buttonStyle, screenHtml, type ScreenPicture } from "../shared/screen-look";
 import { editIntoScreen, sendScreen } from "./screen";
-import { sendClientScreen, tgScreenMarkup, vkScreenKeyboard } from "../shared/client-screen";
+import { sendClientScreen } from "../shared/client-screen";
 import { screenPictureBytes } from "../shared/screen-pictures";
 import { SUPPORT_METRIC_EVENT, isRobuxSupportContext, recordSupportMetric } from "../shared/support-metric";
 import { CODES_CB, CODES_MENU_BTN } from "../shared/codes-shop";
@@ -2138,7 +2123,7 @@ export function registerText(bot: Telegraf): void {
     const rejectOrderId = pendingRejectionReason.get(ctx.from.id);
     if (isAdmin && rejectOrderId) {
       pendingRejectionReason.delete(ctx.from.id);
-      await performAdminReject(bot, ctx, rejectOrderId, text);
+      await performAdminReject(ctx, rejectOrderId, text);
       return;
     }
 
@@ -2204,33 +2189,6 @@ export function registerText(bot: Telegraf): void {
         return;
       }
       // "cleared" — валидный WB-код: падаем дальше, обработается штатным маршрутом.
-    }
-
-    // 1a. ADMIN PAYMENT DETAILS flow
-    const paymentDetailsOrderId = pendingPaymentDetails.get(ctx.from.id);
-    if (isAdmin && paymentDetailsOrderId) {
-      pendingPaymentDetails.delete(ctx.from.id);
-      const dirOrder = await db.wbOrder.findUnique({ where: { id: paymentDetailsOrderId } });
-      if (!dirOrder) {
-        await ctx.reply("❌ Заказ не найден.", { parse_mode: "HTML" });
-        return;
-      }
-      // Реквизиты нужны только неоплаченному: оплаченный или закрытый заказ назад не возвращаем.
-      const asked = inGroup(dirOrder.status, UNPAID_ORDER_STATUSES) && (await moveOrder(moveDb(), {
-        orderId: paymentDetailsOrderId, from: dirOrder.status, to: "PAYMENT_PENDING",
-        actor: tgAdminActor(ctx), reason: "реквизиты отправлены", data: { paymentDetails: text },
-      })).moved;
-      if (!asked) {
-        await ctx.reply("⚠️ Заказ уже оплачен или закрыт — реквизиты не отправлял.");
-        return;
-      }
-      const payUser = await db.user.findUnique({ where: { id: dirOrder.userId }, select: { tgId: true, vkId: true } });
-      const via = payUser ? await sendClientScreen(payUser, payByDetailsScreen({ amount: dirOrder.amount, details: text })) : null;
-      if (via === "tg") pendingPaymentScreenshot.set(parseInt(payUser!.tgId!), dirOrder.id);
-      await ctx.reply(via
-        ? `✅ Реквизиты отправлены пользователю (заказ <code>${dirOrder.wbCode}</code>)`
-        : `⚠️ Реквизиты не дошли (заказ <code>${dirOrder.wbCode}</code>) — напишите клиенту сами.`, { parse_mode: "HTML" });
-      return;
     }
 
     // 1b. USER DIRECT ORDER — custom amount input OR nick input
@@ -3666,19 +3624,6 @@ export function registerPhoto(bot: Telegraf): void {
   bot.on("photo", async (ctx) => {
     const tgId = String(ctx.from.id);
 
-    // 0z. ADMIN is mid «ввод реквизитов» but sent a photo instead of text.
-    // Without this guard the photo falls through to the review branch and the
-    // admin gets a confusing «у тебя нет выполненных заказов». Steer them to
-    // the dedicated QR button (static СБП QR) or text entry.
-    if (pendingPaymentDetails.has(ctx.from.id)) {
-      await ctx.reply(
-        "📷 Чтобы отправить покупателю QR — нажмите кнопку «Отправить QR (СБП)» на карточке заказа.\n" +
-        "А реквизиты текстом просто напишите сообщением.",
-        { parse_mode: "HTML" }
-      );
-      return;
-    }
-
     const user = await db.user.findUnique({ where: { tgId } });
     if (!user) return;
 
@@ -3809,7 +3754,7 @@ async function submitReviewPhotoTg(bot: Telegraf, ctx: any, user: any, orderId: 
     void reactTo(bot.telegram as never, ctx.chat?.id, ctx.message?.message_id, TG_REACTION.thanks);
     // 🎁 Сверка с WB (29.11.2026, W34975Z): отзыв принимаем по данным WB, а не по кнопке.
     await ctx.reply(REVIEW_CHECKING_TEXT);
-    const claim = await processReviewClaim({ orderId, userId: user.id as string }, { db, applyBonusDeltaTx });
+    const claim = await processReviewClaim({ orderId, userId: user.id as string }, { db });
     const said = claim.bonusHtml ?? claim.buyerText;
     if (said) await showFlow(ctx, reviewAnswerScreen(said, Boolean(claim.bonusHtml)));
 
@@ -3943,51 +3888,21 @@ async function closeAdminCard(ctx: any, html: string): Promise<void> {
   }
 }
 
-async function performAdminReject(bot: Telegraf, ctx: any, orderId: string, reason: string) {
-  const tgId = String(ctx.from.id);
-  const displayReason = reason.trim() || "не указана";
-
+async function performAdminReject(ctx: any, orderId: string, reason: string) {
+  const by = tgAdmin(ctx.from);
+  if (!by) return;
   try {
-    // Atomic guard: only reject orders still in an actionable state. Mirrors
-    // admin_ok — prevents rejecting a COMPLETED order from a stale card or a
-    // second admin's race.
-    const updated = await moveOrder(moveDb(), {
-      orderId, from: null, fromAny: BUYOUT_QUEUE_STATUSES, to: "REJECTED",
-      actor: tgAdminActor(ctx), reason: reason.trim() || null,
-      data: { rejectionReason: reason.trim() || null, adminId: tgId },
-    });
-
-    if (updated.count === 0) {
-      const current = await db.wbOrder.findUnique({
-        where: { id: orderId },
-        select: { status: true, wbCode: true },
-      });
-      await ctx.reply(
-        current
-          ? `⚠️ Заказ <code>${current.wbCode}</code> уже в статусе <b>${current.status}</b> — отклонение не выполнено.`
-          : "❌ Заказ не найден.",
-        { parse_mode: "HTML" }
-      );
-      return;
-    }
-
-    const order = await db.wbOrder.findUnique({
-      where: { id: orderId },
-      include: { user: true },
-    });
-    if (!order) {
-      await ctx.reply("❌ Заказ не найден.");
-      return;
-    }
-
-    await ctx.reply(`❌ <b>Заказ <code>${order.wbCode}</code> отклонён.</b>\nПричина: <i>${displayReason}</i>`, { parse_mode: "HTML" });
-
-    if (order.user) {
-      await sendClientScreen(order.user, orderRejectedScreen({ code: order.wbCode, amount: order.amount, reason: displayReason }));
-    }
+    const closed = await rejectOrder(db, { orderId, by, reason });
+    if (!closed.ok) { await ctx.reply(`⚠️ ${closed.error}`); return; }
+    const told = await tellOrderRejected(db, closed);
+    await ctx.reply([
+      `❌ <b>Заказ <code>${closed.order.wbCode}</code> отклонён.</b>`,
+      ...(closed.reason ? [`Причина: <i>${escapeHtml(closed.reason)}</i>`] : []),
+      ...(told ? [] : ["⚠️ Клиенту сообщение не дошло: напишите ему сами."]),
+    ].join("\n"), { parse_mode: "HTML" });
   } catch (err) {
     console.error("[TG] Reject error:", err);
-    await ctx.reply("❌ Ошибка при отклонении заказа. Возможно, он был удален.");
+    await ctx.reply("❌ Не получилось отклонить заказ. Попробуйте ещё раз.");
   }
 }
 
@@ -4468,65 +4383,23 @@ export function registerCallbacks(bot: Telegraf): void {
 
     // ── ✅ admin_ok: order completed ──────────────────────────────────────
     if (data.startsWith("admin_ok:")) {
-      if (!ADMIN_IDS.includes(adminId)) return ctx.answerCbQuery("⛔ Доступ запрещён").catch(() => {});
+      const by = tgAdmin(ctx.from);
+      if (!by) return;
       const orderId = data.split(":")[1];
       try {
-        // ❄️ «Выкуплено» по замороженному/спорному заказу — сначала разморозка.
-        const okHold = await assertOrderBuyable(db, orderId);
-        if (okHold.held) {
-          await ctx.answerCbQuery("❄️ Заказ заморожен").catch(() => {});
-          await ctx.reply(okHold.message);
+        const done = await completeOrder(db, { orderId, by });
+        if (!done.ok) {
+          if (done.orderStatus === "COMPLETED") await closeAdminCard(ctx, "✅ Выполнено (другим админом)");
+          else await ctx.reply(done.error);
           return;
         }
-        if (await rbxrubyOpenFor(db, orderId)) {
-          await ctx.answerCbQuery("🤖 Выкупает RBXRUBY").catch(() => {});
-          await ctx.reply(RBXRUBY_BUSY_TEXT);
-          return;
-        }
-        // Snapshot purchase rate at fulfillment time
-        const settings = await db.globalSettings.findUnique({ where: { id: "global" } });
-        const currentRate = settings?.purchaseRate ?? null;
-        const moneyOrder = await db.wbOrder.findUnique({ where: { id: orderId } });
-        const money = moneyOrder
-          ? buildOrderProfitSnapshot(moneyOrder, settings ?? {}, expectedGamepassPrice(moneyOrder.amount))
-          : null;
-
-        // Atomic guard: only update if the order is still in an actionable state.
-        // Prevents double-notification when two admins click simultaneously.
-        const updatedCount = await moveOrder(moveDb(), {
-          orderId, from: moneyOrder?.status ?? null, fromAny: [...BUYOUT_QUEUE_STATUSES, ...PROBLEM_ORDER_STATUSES], to: "COMPLETED",
-          actor: tgAdminActor(ctx), reason: "выкуплено вручную",
-          data: { adminId, purchaseRate: currentRate, completedAt: new Date(), ...(money ?? {}) },
-        });
-
-        if (updatedCount.count === 0) {
-          await ctx.answerCbQuery("⚠️ Уже обработан другим админом").catch(() => {});
-          try {
-            await ctx.editMessageText("✅ Выполнено (другим админом)", { parse_mode: "HTML" });
-          } catch {}
-          return;
-        }
-
-        const order = await db.wbOrder.findUnique({ where: { id: orderId } });
-        if (!order) {
-          await ctx.answerCbQuery("⚠️ Заказ не найден").catch(() => {});
-          return;
-        }
-        const user = order.userId
-          ? await db.user.findUnique({ where: { id: order.userId } })
-          : null;
-
-        const editedText = `✅ <b>Выполнено админом ${adminTag}</b>\nЗаказ <code>${order.wbCode}</code> · ${order.amount} R$`;
-        try { await ctx.editMessageText(editedText, { parse_mode: "HTML" }); } catch { }
-
-        if (user) await notifyUserCompleted(bot, user, orderId, order.amount, order.isDirectOrder ?? false);
-        // Живая карточка DBS показывает весь заказ целиком — «выкуплен» должен
-        // появиться и в ней, а не только в отредактированной карточке выкупа.
-        await refreshDbsCardByCode(db, order.wbCode).catch(() => {});
-        await ctx.answerCbQuery("✅ Выполнено").catch(() => {});
+        const { order, completedAt } = done;
+        await closeAdminCard(ctx, `✅ <b>Выполнено админом ${escapeHtml(adminTag)}</b>\nЗаказ <code>${order.wbCode}</code> · ${order.amount} R$`);
+        // Сообщение уже в очереди: не дойдёт сейчас — повторит сверка.
+        await deliverCompletion(db, orderId, completedAt, screenPictureBytes);
       } catch (err) {
         console.error("[admin_ok] error:", err);
-        await ctx.answerCbQuery("❌ Ошибка, попробуйте ещё раз").catch(() => {});
+        await ctx.reply("❌ Не получилось отметить заказ. Попробуйте ещё раз.").catch(() => {});
       }
       return;
     }
@@ -4588,7 +4461,7 @@ export function registerCallbacks(bot: Telegraf): void {
       const reason = reasonMap[key] ?? key;
       pendingRejectionReason.delete(ctx.from.id);
       try {
-        await performAdminReject(bot, ctx, orderId, reason);
+        await performAdminReject(ctx, orderId, reason);
       } finally {
         await ctx.answerCbQuery("✅ Заказ отклонён").catch(() => {});
       }
@@ -5010,447 +4883,30 @@ export function registerCallbacks(bot: Telegraf): void {
       return;
     }
 
-    // ucd: user cancels their own direct order (AWAITING_PAYMENT only)
+    // ucd: покупатель отменяет свой неоплаченный прямой заказ
     if (data.startsWith("ucd:")) {
-      const ucdOrderId = data.slice(4);
-      const ucdOrder = await db.wbOrder.findUnique({
-        where: { id: ucdOrderId },
-        include: { user: { select: { id: true, tgId: true, vkId: true, balance: true, rubleDiscount: true } } },
-      });
-      if (!ucdOrder) { await ctx.answerCbQuery("Заказ не найден").catch(() => {}); return; }
-      if (ucdOrder.status !== "AWAITING_PAYMENT") {
-        await ctx.answerCbQuery("Заказ уже нельзя отменить").catch(() => {});
-        return;
-      }
-      const ownsTg = ucdOrder.user?.tgId === String(ctx.from.id);
-      if (!ownsTg) { await ctx.answerCbQuery("⛔ Это не ваш заказ").catch(() => {}); return; }
-
-      const baseAmount = ucdOrder.amount;
-      const code = ucdOrder.wbCode;
-
-      // U4: раньше бонус к возврату считался как `amount − WbCode.denomination`,
-      // а строки `WbCode` у DIR-заказов не существует — `bonusApplied` всегда
-      // выходил 0, и ветка возврата была недостижима. Скидка не возвращалась
-      // вовсе. Теперь источник — фактически применённые значения, записанные в
-      // заказ при его создании; движение баланса идёт через `increment` с
-      // записью в `BonusLedger`.
-      const cancelled = await moveOrder(moveDb(), {
-        orderId: ucdOrderId, from: ucdOrder.status, to: "REJECTED",
-        actor: "client:tg", reason: "Отменён покупателем", data: { rejectionReason: "Отменён покупателем" },
-      });
-      // Пока жали кнопку, пришла оплата — оплаченный заказ не отменяем.
-      if (!cancelled.moved) { await ctx.answerCbQuery("Заказ уже нельзя отменить").catch(() => {}); return; }
-      const refund = await revertOrderBenefits(ucdOrderId, {
-        reason: "CANCELLED_BY_CUSTOMER",
-        kind: "DIRECT",
-      });
-
-      await showStep(ctx, directRefundedScreen({ amount: baseAmount, bonusRobux: refund.bonusRobux, discountRub: refund.discountKopecks / 100 }));
-      await ctx.answerCbQuery("Заказ отменён").catch(() => {});
-
-      await sendAdminNotice(...directCancelledNotice({ channel: "TG", buyer: userDisplay(ctx.from), code, amount: baseAmount, refund }));
+      const closed = await cancelUnpaidOrder(db, { orderId: data.slice(4), by: { role: "client", via: "tg", id: tgId } });
+      if (!closed.ok) { await showFlow(ctx, orderClosedScreen()); return; }
+      const { order, refund } = closed;
+      await showStep(ctx, directRefundedScreen({ amount: order.amount, bonusRobux: refund.bonusRobux, discountRub: refund.discountKopecks / 100 }));
+      await sendAdminNotice(...directCancelledNotice({ channel: "TG", buyer: userDisplay(ctx.from), code: order.wbCode, amount: order.amount, refund }));
       return;
     }
 
-    // spd: admin sends payment details to user
-    if (data.startsWith("spd:")) {
-      if (!ADMIN_IDS.includes(adminId)) return ctx.answerCbQuery("⛔ Доступ запрещён").catch(() => {});
-      const spdOrderId = data.slice(4);
-      const spdOrder = await db.wbOrder.findUnique({ where: { id: spdOrderId } });
-      if (!spdOrder) { await ctx.answerCbQuery("Заказ не найден").catch(() => {}); return; }
-      if (spdOrder.status !== "AWAITING_PAYMENT") {
-        await ctx.answerCbQuery("Реквизиты уже отправлены").catch(() => {});
-        return;
-      }
-      pendingPaymentDetails.set(ctx.from.id, spdOrderId);
-      await ctx.reply(
-        `💳 <b>Введите реквизиты для пользователя</b>\n` +
-        `Заказ <code>${spdOrder.wbCode}</code> · ${spdOrder.amount} R$\n\n` +
-        `Просто напишите — я отправлю напрямую покупателю:`,
-        { parse_mode: "HTML" }
-      );
-      await ctx.answerCbQuery().catch(() => {});
-      return;
-    }
-
-    // sqr: admin sends the static СБП QR photo to the buyer (one tap).
-    // Works for both TG (multipart from buffer) and VK (vkSendPhoto upload).
-    // Allowed in AWAITING_PAYMENT *and* PAYMENT_PENDING so the QR can be re-sent.
-    if (data.startsWith("sqr:")) {
-      if (!ADMIN_IDS.includes(adminId)) return ctx.answerCbQuery("⛔ Доступ запрещён").catch(() => {});
-      const sqrOrderId = data.slice(4);
-      const sqrOrder = await db.wbOrder.findUnique({ where: { id: sqrOrderId } });
-      if (!sqrOrder) { await ctx.answerCbQuery("Заказ не найден").catch(() => {}); return; }
-      if (!["AWAITING_PAYMENT", "PAYMENT_PENDING"].includes(sqrOrder.status)) {
-        await ctx.answerCbQuery("Заказ уже обрабатывается или завершён").catch(() => {});
-        return;
-      }
-
-      const qr = await getSbpQrBuffer();
-      if (!qr) {
-        await ctx.answerCbQuery("QR не настроен").catch(() => {});
-        await ctx.reply(
-          "⚠️ QR не настроен в БД (GlobalSettings.sbpQrBase64). " +
-          "Загрузите изображение или отправьте реквизиты текстом.",
-          { parse_mode: "HTML" }
-        );
-        return;
-      }
-
-      const rublePrice  = directPrice(sqrOrder.amount);
-      const asked = await moveOrder(moveDb(), {
-        orderId: sqrOrderId, from: sqrOrder.status, to: "PAYMENT_PENDING",
-        actor: tgAdminActor(ctx), reason: "отправлен QR СБП", data: { paymentDetails: "СБП QR" },
-      });
-      if (!asked.moved) { await ctx.answerCbQuery("Заказ уже обрабатывается или завершён").catch(() => {}); return; }
-
-      const sqrUser = await db.user.findUnique({ where: { id: sqrOrder.userId } });
-      const qrScreen = payByQrScreen({ amount: sqrOrder.amount, rublePrice });
-      let delivered = false;
-
-      if (sqrUser?.tgId) {
-        try {
-          await bot.telegram.sendPhoto(
-            sqrUser.tgId,
-            { source: qr },
-            {
-              caption: screenHtml(qrScreen),
-              parse_mode: "HTML",
-              ...tgScreenMarkup(qrScreen),
-            } as never
-          );
-          pendingPaymentScreenshot.set(parseInt(sqrUser.tgId), sqrOrderId);
-          delivered = true;
-        } catch (err) {
-          console.error("[TG] sqr sendPhoto failed:", err);
-        }
-      } else if (sqrUser?.vkId) {
-        // VK screenshot routing is DB-driven (PAYMENT_PENDING + isDirectOrder).
-        delivered = await vkSendPhoto(
-          sqrUser.vkId,
-          qr,
-          vkScreenText(qrScreen),
-          vkScreenKeyboard(qrScreen),
-        );
-      }
-
-      if (delivered) {
-        await ctx.reply(`✅ QR отправлен покупателю (заказ <code>${sqrOrder.wbCode}</code>).`, { parse_mode: "HTML" });
-        await ctx.answerCbQuery("✅ QR отправлен").catch(() => {});
-      } else {
-        await ctx.reply(
-          `⚠️ Не удалось доставить QR покупателю (заказ <code>${sqrOrder.wbCode}</code>). ` +
-          `Проверьте, что у пользователя есть активный диалог с ботом.`,
-          { parse_mode: "HTML" }
-        );
-        await ctx.answerCbQuery("Не доставлено").catch(() => {});
-      }
-      return;
-    }
-
-    // cdo: admin cancels direct order
-    if (data.startsWith("cdo:")) {
-      if (!ADMIN_IDS.includes(adminId)) return ctx.answerCbQuery("⛔ Доступ запрещён").catch(() => {});
-      const cdoOrderId = data.slice(4);
-      const cdoOrder = await db.wbOrder.findUnique({ where: { id: cdoOrderId } });
-      if (!cdoOrder) { await ctx.answerCbQuery("Заказ не найден").catch(() => {}); return; }
-      if (!["AWAITING_PAYMENT", "PAYMENT_PENDING"].includes(cdoOrder.status)) {
-        await ctx.answerCbQuery("Заказ уже обрабатывается или завершён").catch(() => {});
-        return;
-      }
-      const cancelled = await moveOrder(moveDb(), {
-        orderId: cdoOrderId, from: cdoOrder.status, to: "REJECTED",
-        actor: tgAdminActor(ctx), reason: "Отменён менеджером", data: { rejectionReason: "Отменён менеджером" },
-      });
-      if (!cancelled.moved) { await ctx.answerCbQuery("Заказ уже обрабатывается или завершён").catch(() => {}); return; }
-      await revertOrderBenefits(cdoOrderId, { reason: "CANCELLED_BY_MANAGER", kind: "DIRECT" });
-      const cdoUser = await db.user.findUnique({ where: { id: cdoOrder.userId }, select: { tgId: true, vkId: true } });
-      if (cdoUser) await sendClientScreen(cdoUser, directClosedScreen({ amount: cdoOrder.amount }));
-      await appendToNotice(ctx, `❌ Отменён — ${adminTag}`);
-      await ctx.answerCbQuery("Заказ отменён").catch(() => {});
-      return;
-    }
-
-    // sqi: admin sends QR for an intent (creates WbOrder from intent)
-    if (data.startsWith("sqi:")) {
-      if (!ADMIN_IDS.includes(adminId)) return ctx.answerCbQuery("⛔ Доступ запрещён").catch(() => {});
-      const intentId = data.slice(4);
-      const intent = await db.directIntent.findUnique({ where: { id: intentId }, include: { user: true } });
-      if (!intent) { await ctx.answerCbQuery("Заявка не найдена").catch(() => {}); return; }
-      if (intent.status !== "PENDING") { await ctx.answerCbQuery("Заявка уже обработана").catch(() => {}); return; }
-      if (Date.now() - new Date(intent.createdAt).getTime() > 24 * 60 * 60 * 1000) {
-        await db.directIntent.update({ where: { id: intentId }, data: { status: "EXPIRED" } });
-        await ctx.answerCbQuery("Заявка просрочена (>24ч).catch(() => {})");
-        return;
-      }
-
-      const qr = await getSbpQrBuffer();
-      if (!qr) { await ctx.answerCbQuery("QR не настроен").catch(() => {}); return; }
-
-      const dirCode = generateDirectCode();
-      let newOrder: any;
-      try {
-        newOrder = await db.$transaction(async (tx: any) => {
-          const consumed = await tx.directIntent.updateMany({
-            where: { id: intentId, status: "PENDING" },
-            data: { status: "CONSUMED" },
-          });
-          if (consumed.count !== 1) throw new Error("intent already consumed");
-          const ord = await tx.wbOrder.create({
-            data: {
-              amount:        intent.totalAmount,
-              gamepassUrl:   intent.gamepassUrl,
-              robloxUsername: intent.robloxUsername,
-              status:        "PAYMENT_PENDING",
-              platform:      intent.platform,
-              userId:        intent.userId,
-              wbCode:        dirCode,
-              isDirectOrder: true,
-              orderSource:   "DIRECT",
-              saleAmountKopecks: intent.rublePrice * 100,
-              paymentDetails: "СБП QR",
-              // U3/U4: фактически применённые бонус и скидка — источник правды
-              // для возврата при отмене. Раньше их было неоткуда взять.
-              bonusAppliedRobux: intent.bonus ?? 0,
-              discountAppliedKopecks: (intent.rubleDiscount ?? 0) * 100,
-              gamepassId: extractGamepassId(intent.gamepassUrl),
-            },
-          });
-          // Набор заявки — в `WbOrderGamepass`, как у коридора ВБ.
-          const partRows = intentPartsRows(intent.parts, intent.totalAmount, ord.id);
-          if (partRows) await tx.wbOrderGamepass.createMany({ data: partRows });
-          // U4: списание бонуса — через единую точку (`increment` + запись в
-          // `BonusLedger`), а не `balance = 0` без следа в журнале.
-          if (intent.bonus > 0) {
-            const bonusApplied = await applyBonusDeltaTx(tx, {
-              userId: intent.userId,
-              deltaRobux: -intent.bonus,
-              reason: BONUS_REASONS.DIRECT_ORDER_REDEMPTION,
-              referenceId: ord.id,
-              idempotencyKey: directOrderBonusKey(ord.id),
-              metadata: { intentId, wbCode: dirCode },
-            });
-            if (!bonusApplied) throw new Error("bonus balance changed");
-            await tx.user.update({
-              where: { id: intent.userId },
-              data: { reviewBonusGrantedAt: null, bonusExpiresAt: null, reviewReminderLevel: 0 },
-            });
-          }
-          if (intent.rubleDiscount > 0) {
-            const discountApplied = await tx.user.updateMany({
-              where: { id: intent.userId, rubleDiscount: { gte: intent.rubleDiscount } },
-              data: { rubleDiscount: { decrement: intent.rubleDiscount } },
-            });
-            if (discountApplied.count !== 1) throw new Error("discount changed");
-          }
-          return ord;
-        });
-      } catch (err) {
-        console.error("[TG] sqi: intent consume error:", err);
-        await ctx.answerCbQuery("Ошибка создания заказа").catch(() => {});
-        return;
-      }
-
-      const qrScreen = payByQrScreen({ amount: intent.totalAmount, rublePrice: intent.rublePrice });
-      let delivered = false;
-      if (intent.user.tgId) {
-        try {
-          await bot.telegram.sendPhoto(
-            intent.user.tgId,
-            { source: qr },
-            {
-              caption: screenHtml(qrScreen),
-              parse_mode: "HTML",
-              ...tgScreenMarkup(qrScreen),
-            } as never
-          );
-          pendingPaymentScreenshot.set(parseInt(intent.user.tgId), newOrder.id);
-          delivered = true;
-        } catch (err) { console.error("[TG] sqi sendPhoto failed:", err); }
-      } else if (intent.user.vkId) {
-        delivered = await vkSendPhoto(
-          intent.user.vkId, qr,
-          vkScreenText(qrScreen),
-          vkScreenKeyboard(qrScreen),
-        );
-      }
-      const outcome = delivered ? "✅ QR отправлен" : "⚠️ QR не дошёл, напишите клиенту";
-      try { await ctx.editMessageText(`${outcome} — ${adminTag}\nЗаявка ${escapeHtml(intent.robloxUsername)} · ${intent.totalAmount} R$ → Заказ <code>${dirCode}</code>`, { parse_mode: "HTML" }); } catch { }
-      await ctx.answerCbQuery(outcome).catch(() => {});
-      return;
-    }
-
-    // spi: admin sends payment details for an intent (creates WbOrder, then asks admin for text)
-    if (data.startsWith("spi:")) {
-      if (!ADMIN_IDS.includes(adminId)) return ctx.answerCbQuery("⛔ Доступ запрещён").catch(() => {});
-      const intentId = data.slice(4);
-      const intent = await db.directIntent.findUnique({ where: { id: intentId }, include: { user: true } });
-      if (!intent) { await ctx.answerCbQuery("Заявка не найдена").catch(() => {}); return; }
-      if (intent.status !== "PENDING") { await ctx.answerCbQuery("Заявка уже обработана").catch(() => {}); return; }
-      if (Date.now() - new Date(intent.createdAt).getTime() > 24 * 60 * 60 * 1000) {
-        await db.directIntent.update({ where: { id: intentId }, data: { status: "EXPIRED" } });
-        await ctx.answerCbQuery("Заявка просрочена (>24ч).catch(() => {})");
-        return;
-      }
-
-      const dirCode = generateDirectCode();
-      let newOrder: any;
-      try {
-        newOrder = await db.$transaction(async (tx: any) => {
-          const consumed = await tx.directIntent.updateMany({
-            where: { id: intentId, status: "PENDING" },
-            data: { status: "CONSUMED" },
-          });
-          if (consumed.count !== 1) throw new Error("intent already consumed");
-          const ord = await tx.wbOrder.create({
-            data: {
-              amount:        intent.totalAmount,
-              gamepassUrl:   intent.gamepassUrl,
-              robloxUsername: intent.robloxUsername,
-              status:        "AWAITING_PAYMENT",
-              platform:      intent.platform,
-              userId:        intent.userId,
-              wbCode:        dirCode,
-              isDirectOrder: true,
-              orderSource:   "DIRECT",
-              saleAmountKopecks: intent.rublePrice * 100,
-              // U3/U4: см. ветку sqi — фактически применённые бонус и скидка.
-              bonusAppliedRobux: intent.bonus ?? 0,
-              discountAppliedKopecks: (intent.rubleDiscount ?? 0) * 100,
-              gamepassId: extractGamepassId(intent.gamepassUrl),
-            },
-          });
-          // Набор заявки — в `WbOrderGamepass`, как у коридора ВБ.
-          const partRows = intentPartsRows(intent.parts, intent.totalAmount, ord.id);
-          if (partRows) await tx.wbOrderGamepass.createMany({ data: partRows });
-          if (intent.bonus > 0) {
-            const bonusApplied = await applyBonusDeltaTx(tx, {
-              userId: intent.userId,
-              deltaRobux: -intent.bonus,
-              reason: BONUS_REASONS.DIRECT_ORDER_REDEMPTION,
-              referenceId: ord.id,
-              idempotencyKey: directOrderBonusKey(ord.id),
-              metadata: { intentId, wbCode: dirCode },
-            });
-            if (!bonusApplied) throw new Error("bonus balance changed");
-            await tx.user.update({
-              where: { id: intent.userId },
-              data: { reviewBonusGrantedAt: null, bonusExpiresAt: null, reviewReminderLevel: 0 },
-            });
-          }
-          if (intent.rubleDiscount > 0) {
-            const discountApplied = await tx.user.updateMany({
-              where: { id: intent.userId, rubleDiscount: { gte: intent.rubleDiscount } },
-              data: { rubleDiscount: { decrement: intent.rubleDiscount } },
-            });
-            if (discountApplied.count !== 1) throw new Error("discount changed");
-          }
-          return ord;
-        });
-      } catch (err) {
-        console.error("[TG] spi: intent consume error:", err);
-        await ctx.answerCbQuery("Ошибка создания заказа").catch(() => {});
-        return;
-      }
-
-      pendingPaymentDetails.set(ctx.from.id, newOrder.id);
-      await ctx.reply(
-        `💳 <b>Введите реквизиты для пользователя</b>\nЗаказ <code>${dirCode}</code> · ${intent.totalAmount} R$\n\nПросто напишите — я отправлю напрямую покупателю:`,
-        { parse_mode: "HTML" }
-      );
-      try { await ctx.editMessageText(`💳 Реквизиты — ${adminTag}\nЗаявка ${escapeHtml(intent.robloxUsername)} · ${intent.totalAmount} R$ → Заказ <code>${dirCode}</code>`, { parse_mode: "HTML" }); } catch { }
-      await ctx.answerCbQuery().catch(() => {});
-      return;
-    }
-
-    // cai: admin cancels/rejects an intent
-    if (data.startsWith("cai:")) {
-      if (!ADMIN_IDS.includes(adminId)) return ctx.answerCbQuery("⛔ Доступ запрещён").catch(() => {});
-      const intentId = data.slice(4);
-      const intent = await db.directIntent.findUnique({ where: { id: intentId }, include: { user: true } });
-      if (!intent) { await ctx.answerCbQuery("Заявка не найдена").catch(() => {}); return; }
-      if (intent.status !== "PENDING") { await ctx.answerCbQuery("Заявка уже обработана").catch(() => {}); return; }
-      await db.directIntent.update({ where: { id: intentId }, data: { status: "CANCELLED" } });
-      await sendClientScreen(intent.user, directClosedScreen({ amount: intent.totalAmount }));
-      try { await ctx.editMessageText(`❌ Заявка ${escapeHtml(intent.robloxUsername)} · ${intent.totalAmount} R$ отклонена — ${adminTag}`, { parse_mode: "HTML" }); } catch { }
-      await ctx.answerCbQuery("Заявка отклонена").catch(() => {});
-      return;
-    }
-
-    // pay_ok: admin confirms payment screenshot
+    // pay_ok: админ увидел перевод и подтверждает чек
     if (data.startsWith("pay_ok:")) {
-      if (!ADMIN_IDS.includes(adminId)) return ctx.answerCbQuery("⛔ Доступ запрещён").catch(() => {});
-      const [, payOkOrderId, payOkUserId] = data.split(":");
-      const payOkOrder = await db.wbOrder.findUnique({ where: { id: payOkOrderId } });
-      if (!payOkOrder) { await ctx.answerCbQuery("Заказ не найден").catch(() => {}); return; }
-      if (payOkOrder.status !== "PAYMENT_PENDING") {
-        await ctx.answerCbQuery("Оплата уже обработана").catch(() => {});
-        return;
+      const by = tgAdmin(ctx.from);
+      if (!by) return;
+      const paid = await confirmManualPayment(db, { orderId: data.split(":")[1], by });
+      if (!paid.ok) { await ctx.reply(`⚠️ ${paid.error}`); return; }
+      const { order, needsPass } = paid;
+      // С геймпассом покупателю пишет очередь платежей, без него — просим геймпасс здесь.
+      if (needsPass) {
+        if (order.user.tgId) pendingLink.set(parseInt(order.user.tgId), { wbCode: order.wbCode, denomination: order.amount });
+        const start = orderStartScreen({ reason: "paid", code: order.wbCode, amount: order.amount, nick: knownNickOf(order, order.user) });
+        await sendClientScreen(order.user, start, { picture: screenPictureBytes });
       }
-      const payOkAttempt = await db.paymentAttempt.findFirst({
-        where: { orderId: payOkOrderId },
-        orderBy: { createdAt: "desc" },
-      });
-      if (payOkAttempt && payOkAttempt.provider !== "MANUAL_TRANSFER") {
-        await ctx.answerCbQuery("Эквайринг подтверждает оплату автоматически").catch(() => {});
-        return;
-      }
-      // New flow: gamepassUrl already filled from intent → skip AWAITING_GAMEPASS
-      if (payOkOrder.gamepassUrl) {
-        const confirmedAt = new Date();
-        if (payOkAttempt) {
-          await db.$transaction(async (tx: any) => {
-            const attemptChanged = await tx.paymentAttempt.updateMany({
-              where: { id: payOkAttempt.id, provider: "MANUAL_TRANSFER", status: "INITIATED" },
-              data: { status: "CONFIRMED", finalizedAt: confirmedAt },
-            });
-            if (attemptChanged.count !== 1) throw new Error("manual payment already processed");
-            // Статус и его журнал — в той же транзакции, что и подтверждение оплаты.
-            const { moved } = await moveOrder(tx, {
-              orderId: payOkOrderId, from: payOkOrder.status, to: "PENDING", actor: tgAdminActor(ctx),
-              reason: "оплата подтверждена", data: { pendingAt: confirmedAt, paidAt: confirmedAt },
-            });
-            if (!moved) throw new Error("manual payment already processed");
-            const event = await tx.orderEvent.create({
-              data: {
-                orderId: payOkOrderId,
-                type: "MANUAL_PAYMENT_CONFIRMED",
-                idempotencyKey: `manual-payment-confirmed:${payOkAttempt.id}`,
-                payload: { paymentAttemptId: payOkAttempt.id, adminId },
-              },
-            });
-            await tx.outboxMessage.create({
-              data: {
-                eventId: event.id,
-                topic: "payment.confirmed",
-                payload: { orderId: payOkOrderId, paymentAttemptId: payOkAttempt.id, provider: "MANUAL_TRANSFER" },
-              },
-            });
-          });
-        } else {
-          await moveOrder(moveDb(), {
-            orderId: payOkOrderId, from: payOkOrder.status, to: "PENDING",
-            actor: tgAdminActor(ctx), reason: "оплата подтверждена", data: { pendingAt: confirmedAt, paidAt: confirmedAt },
-          });
-        }
-        // The durable outbox is the only customer notification path for the
-        // canonical manual flow. Sending here as well creates duplicate messages.
-      } else {
-        // Legacy flow: no gamepassUrl → need user to create gamepass
-        await moveOrder(moveDb(), {
-          orderId: payOkOrderId, from: payOkOrder.status, to: "AWAITING_GAMEPASS",
-          actor: tgAdminActor(ctx), reason: "оплата подтверждена, ждём пасс", data: { paidAt: new Date() },
-        });
-        const payOkUser = await db.user.findUnique({ where: { id: payOkUserId } });
-        if (payOkUser?.tgId) pendingLink.set(parseInt(payOkUser.tgId), { wbCode: payOkOrder.wbCode, denomination: payOkOrder.amount });
-        if (payOkUser) {
-          const paid = orderStartScreen({ reason: "paid", code: payOkOrder.wbCode, amount: payOkOrder.amount, nick: knownNickOf(payOkOrder, payOkUser) });
-          await sendClientScreen(payOkUser, paid, { picture: screenPictureBytes });
-        }
-      }
-      const payOkCaption = `✅ Оплата принята — ${adminTag}\nЗаказ <code>${payOkOrder.wbCode}</code> · ${payOkOrder.amount} R$`;
-      await closeAdminCard(ctx, payOkCaption);
-      await ctx.answerCbQuery("✅ Оплата подтверждена").catch(() => {});
+      await closeAdminCard(ctx, `✅ Оплата принята — ${adminTag}\nЗаказ <code>${order.wbCode}</code> · ${order.amount} R$`);
       return;
     }
 
@@ -5475,7 +4931,7 @@ export function registerCallbacks(bot: Telegraf): void {
       if (!ADMIN_IDS.includes(adminId)) return ctx.answerCbQuery("⛔ Доступ запрещён").catch(() => {});
       const orderId = data.split(":")[1];
       pendingRejectionReason.delete(ctx.from.id);
-      await performAdminReject(bot, ctx, orderId, "");
+      await performAdminReject(ctx, orderId, "");
       await ctx.answerCbQuery("Отклонено без причины").catch(() => {});
       return;
     }
@@ -5539,7 +4995,7 @@ export function registerCallbacks(bot: Telegraf): void {
       }
 
       // Одна точка начисления для кнопки и автоматики (`review-claim.ts`, 29.11.2026).
-      const grant = await grantReviewBonusTx(db, { orderId, userId }, applyBonusDeltaTx);
+      const grant = await grantReviewBonusTx(db, { orderId, userId });
       const paid = grant.paid;
 
       if (!paid) {
@@ -5769,81 +5225,6 @@ export function registerCallbacks(bot: Telegraf): void {
 // ─────────────────────────────────────────────────────────────────────────────
 // Private helpers: user notifications after admin action
 // ─────────────────────────────────────────────────────────────────────────────
-
-export async function notifyUserCompleted(
-  bot: Telegraf,
-  user: { tgId?: string | null; vkId?: string | null; id: string },
-  orderId: string,
-  amount: number,
-  isDirectOrder: boolean
-): Promise<void> {
-  // Ф5: два сообщения (операционное + бонусное) — тексты и ветвление в
-  // bots/shared/completed-messages.ts (зеркало — src/lib/twa-notify.ts).
-  const [completedCount, order, dbUser] = await Promise.all([
-    db.wbOrder.count({ where: { userId: user.id, status: "COMPLETED" } }),
-    db.wbOrder.findUnique({ where: { id: orderId }, select: { wbCode: true, completedAt: true, robloxUsername: true } }),
-    db.user.findUnique({ where: { id: user.id }, select: { balance: true, reviewBonusGrantedAt: true } }),
-  ]);
-
-  // Код этого заказа существует как WbCode и отзыв по нему ещё не оплачен
-  // (отсекает AV-/DIR-/MN- псевдокоды — отзыв на WB там невозможен).
-  const codeRow = order?.wbCode
-    ? await db.wbCode.findFirst({ where: { code: order.wbCode }, select: { reviewBonusClaimed: true } })
-    : null;
-
-  // Скидка 60 ₽ на вторую прямую покупку. Правило целиком — в
-  // bots/shared/direct-discount.ts; здесь только его вызов, чтобы бот и веб
-  // не могли разойтись (раньше это были две одинаковые копии, и обе были не тем
-  // правилом, которое имел в виду владелец).
-  const discount = await grantDirectDiscountOnCompletion(db, {
-    userId: user.id,
-    orderId,
-    amount,
-    isDirectOrder,
-  }).catch((err) => {
-    console.error("[TG] Failed to grant the direct discount:", err);
-    return { granted: false as const, reason: "not_direct" as const };
-  });
-  const discountGranted = discount.granted;
-
-  const m = buildCompletedMessages({
-    isDirectOrder,
-    amount,
-    completedCount,
-    bonusGrantedAt: dbUser?.reviewBonusGrantedAt ? new Date(dbUser.reviewBonusGrantedAt) : null,
-    bonusBalance: dbUser?.balance ?? 0,
-    codeUnclaimed: codeRow ? codeRow.reviewBonusClaimed === false : false,
-    discountGranted,
-    nick: order?.robloxUsername ?? null,
-  });
-  if (m.kind === "tier2") console.log(`[CRM] Direct pitch sent for order #${completedCount}`);
-
-  /* Исход доставки — факт заказа, а не «побочный эффект»: покупатель, который
-     заблокировал бота, молча оставался без единственного сообщения о том, что
-     заказ закрыт, и в заказе об этом не было ни строчки (49ANALQ, 08.09.2026). */
-  const via = await sendClientScreen(user, m.done, { effect: effectExtra("party"), picture: screenPictureBytes });
-  const bonusDelivered = (await sendClientScreen(user, m.more)) !== null;
-  const delivered = via !== null;
-  const channel: "tg" | "vk" | "none" = via ?? (user.tgId ? "tg" : user.vkId ? "vk" : "none");
-
-  // 🔗 Копия «выкуплен» аккаунтам, подключённым к заказу (17.11.2026).
-  await notifyOrderWatchers(db, { orderId }, { kind: "completed" }, {
-    tg: async (chatId, html) => {
-      try { await bot.telegram.sendMessage(chatId, html, { parse_mode: "HTML" }); return true; } catch { return false; }
-    },
-    vk: async (vkId, text) => Boolean(await vkSend(vkId, text)),
-  });
-
-  await recordCompletedNotice(db as never, {
-    orderId,
-    wbCode: order?.wbCode ?? "—",
-    amount,
-    userDisplay: user.tgId ? `tg:${user.tgId}` : user.vkId ? `vk:${user.vkId}` : "—",
-    robloxUsername: order?.robloxUsername ?? null,
-    completedAt: order?.completedAt ?? null,
-    result: { delivered, bonusDelivered, channel },
-  }).catch((err) => console.warn("[TG] след доставки не записан:", err?.message ?? err));
-}
 
 /**
  * Notify a user that their review screenshot was rejected, and restore

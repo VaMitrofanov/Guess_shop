@@ -9,7 +9,7 @@ import {
   type BankReply,
 } from "@/lib/payment-notification";
 import { holdForProblem } from "@/lib/order-hold";
-import { reserveLatePaymentBenefitsTx, revertWebOrderBenefits } from "@/lib/web-order-benefits";
+import { reserveLatePaymentBenefitsTx, revertOrderBenefits } from "@/lib/bonus-ledger";
 import { CREATED_ATTEMPT_STALE_MS } from "@/lib/payment-init-retry";
 import { retryOnConflict, StaleRowError } from "../../bots/shared/db-errors";
 import { moveOrder, type OrderMoveDb } from "../../bots/shared/order-status";
@@ -216,7 +216,7 @@ async function applyOnce(news: BankNews): Promise<BankReply> {
   // откатывает уже принятый статус платежа.
   if (benefitsToRevert) {
     try {
-      await revertWebOrderBenefits(benefitsToRevert, "BANK_REJECTED");
+      await revertOrderBenefits(prisma, benefitsToRevert, "BANK_REJECTED");
     } catch (revertError) {
       console.error("[оплата] льготы не вернулись", { orderId: benefitsToRevert, revertError });
     }

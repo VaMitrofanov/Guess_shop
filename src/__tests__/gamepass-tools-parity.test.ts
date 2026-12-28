@@ -16,13 +16,13 @@ import { join } from "path";
 
 import {
   GAMEPASS_TOOLS,
-  GAMEPASS_ATTACHABLE_STATUSES,
   gamepassTool,
   gamepassToolsFor,
   gamepassToolsRefusal,
   hasGamepassTool,
   isUnpaidDirectOrder,
 } from "@/lib/gamepass-tools";
+import { ATTACHABLE_STATUSES } from "../../bots/shared/order-status";
 
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
 
@@ -110,7 +110,7 @@ describe("предусловия — те же, что на сервере", () 
   });
 
   it("ключ принимают те же статусы, что и привязку", () => {
-    for (const status of GAMEPASS_ATTACHABLE_STATUSES) {
+    for (const status of ATTACHABLE_STATUSES) {
       expect(hasGamepassTool(order({ status }), "key")).toBe(true);
       expect(hasGamepassTool(order({ status }), "link")).toBe(true);
     }

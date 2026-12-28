@@ -30,7 +30,7 @@ import { PA_AI_MODEL, plain } from "../shared/pa-ai-support";
 import { card, loadSettings, saveSettings, type PaTopic } from "./pa-ai";
 import { saveIdea } from "./ideas-worker";
 import { ADMIN_NOTIFY_STREAM, ADMIN_TOPICS, HOME_TOPIC_KEYS, TOPIC_HOME, loadAdminRoute, resetAdminRouteCache, saveTopicLook, type AdminTopic } from "../shared/admin-route";
-import { pendingPaymentDetails, pendingRejectionReason, pendingReviewRejectReason } from "./session";
+import { pendingRejectionReason, pendingReviewRejectReason } from "./session";
 import { exactName } from "../shared/search-keys";
 
 /* ── Беседа уведомлений (14.11.2026) ────────────────────────────────────────
@@ -233,7 +233,7 @@ async function retireTopics(telegram: Telegraf["telegram"]): Promise<void> {
 
 /** Ждёт ли бот от этого админа текст после нажатия кнопки (причина отказа и т.п.). */
 const awaitsAdminText = (id: number): boolean =>
-  pendingRejectionReason.has(id) || pendingReviewRejectReason.has(id) || pendingPaymentDetails.has(id);
+  pendingRejectionReason.has(id) || pendingReviewRejectReason.has(id);
 
 /** Ответы бота остаются в теме, где нажали кнопку или написали. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

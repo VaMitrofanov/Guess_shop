@@ -15,6 +15,8 @@
 | Обёртка сайта для журнала | `src/lib/order-status-event.ts` (`recordOrderStatusChange`) |
 | Читатели журнала | `src/lib/overview-feed.ts`, `buyer-journey.ts`, `buyout-summary.ts`, `bots/shared/order-history-text.ts` |
 | Пассы на заказ: один, набор, неполный набор — `putPassesOnOrder()`; «пасс уже в другом живом заказе», и частью набора тоже, — `liveOrdersOnPasses()` | `bots/shared/flows/order-passes.ts` |
+| Действия с заказом: выкуп, отказ и отмена, оплата, правка, пассы, перенос, пометки, заявка на прямой заказ | `bots/shared/commands/*` |
+| Бонус и скидка заказа: списать, вернуть | `bots/shared/bonus-ledger.ts` |
 | Заморозка и пометки (поверх статуса) | `bots/shared/order-hold.ts`, `buyout-gate.ts` |
 
 ## С чем связан
@@ -95,6 +97,16 @@ PENDING/REJECTED/ERROR; PENDING ↔ IN_PROGRESS ↔ ERROR, любой из ни�
 льготы заказа (`order-benefits.ts`). Актор: `admin:@ник`, `client:tg|vk|gp-watch|site|payment-retry|bot-payment`,
 `bot:wb-chat|autopickup|key`, `payment:tbank`,
 `worker:rbxruby|wb-dbs|wb-sales|tbank-reconcile|payment-sweep|price-guard`.
+
+## Команды
+
+Одно действие с заказом — одна команда в `bots/shared/commands/`, канал только зовёт её и показывает
+ответ. Команда сама читает заказ, проверяет права, оплату, заморозку и RBXRUBY, пишет одной записью и
+возвращает либо результат, либо отказ словами. Права админа собирают только `tgAdmin()` (бот) и
+`asOrderAdmin()` после `requireAdmin()` (сайт). Заказ успели изменить — не записано ничего. Не узнали,
+у RBXRUBY ли заказ, — не меняем и говорим именно это. Новое действие — новая команда, а не ветка в
+обработчике. Тесты — `commands-buyout.test.ts` и `commands-edit.test.ts` на базе в памяти с настоящими
+откатами и уникальными ключами (`testing/memory-db.ts`).
 
 ## Что видит клиент и что видит админ
 

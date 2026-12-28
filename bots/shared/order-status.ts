@@ -62,6 +62,26 @@ export const PROBLEM_ORDER_STATUSES: WbOrderStatus[] = ["ERROR"];
 /** Закрыт: выкуплен или отменён. */
 export const CLOSED_ORDER_STATUSES: WbOrderStatus[] = ["COMPLETED", "REJECTED"];
 
+/* Что можно сделать с заказом — по статусу. Одни и те же списки читают команды
+   (`commands/`) и кнопки обеих админок (`src/lib/order-actions.ts`). */
+
+/** «Выкуплено» и отметка части набора. */
+export const CLOSABLE_STATUSES: WbOrderStatus[] = [...BUYOUT_QUEUE_STATUSES, ...PROBLEM_ORDER_STATUSES];
+/** «Пометить ошибкой»: только то, что выкупается. */
+export const ERRORABLE_STATUSES: WbOrderStatus[] = BUYOUT_QUEUE_STATUSES;
+/** «Поднять — выкупать первым»: всё, что ещё не закрыто. */
+export const QUEUEABLE_STATUSES: WbOrderStatus[] = [...CLOSABLE_STATUSES, "AWAITING_GAMEPASS", ...UNPAID_ORDER_STATUSES];
+/** «Отклонить» и «Отменить заказ». */
+export const REJECTABLE_STATUSES: WbOrderStatus[] = QUEUEABLE_STATUSES;
+/** Правка заказа. Выкупленный правится с 10.11.2026: это запись, а не выкуп. */
+export const EDITABLE_STATUSES: WbOrderStatus[] = ["PENDING", "AWAITING_GAMEPASS", ...PROBLEM_ORDER_STATUSES, ...CLOSED_ORDER_STATUSES];
+/** «Перепривязать» к другому клиенту. */
+export const REBINDABLE_STATUSES: WbOrderStatus[] = [...CLOSABLE_STATUSES, "AWAITING_GAMEPASS", "REJECTED"];
+/** «Разбить выкуп»: всё, что ещё не выкуплено и не ждёт оплату. */
+export const SPLITTABLE_STATUSES: WbOrderStatus[] = REBINDABLE_STATUSES;
+/** Привязать геймпасс или создать его по ключу. */
+export const ATTACHABLE_STATUSES: WbOrderStatus[] = ["AWAITING_GAMEPASS", "PENDING", ...PROBLEM_ORDER_STATUSES, "REJECTED"];
+
 export function inGroup(status: string | null | undefined, group: readonly WbOrderStatus[]): boolean {
   return Boolean(status) && (group as readonly string[]).includes(status as string);
 }

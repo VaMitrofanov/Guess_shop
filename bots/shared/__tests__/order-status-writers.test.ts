@@ -28,7 +28,9 @@ const BASELINE: Record<string, number> = {
 const HIDDEN_BASELINE: Record<string, number> = {
   "bots/shared/order-hold.ts": 1, // только отметки заморозки
   "bots/shared/order-nick-change.ts": 1, // пасса не было — меняются только ники и заметка
-  "src/app/api/twa/orders/route.ts": 2, // перевыкуп (условие COMPLETED) и правка без смены статуса
+  "bots/shared/commands/buyout.ts": 1, // «Выкуплено»: `planOrderMove`, части и сообщение — одной транзакцией
+  "bots/shared/commands/place.ts": 1, // перевыкуп (условие COMPLETED): `planOrderMove` и части — одной транзакцией
+  "bots/shared/commands/edit.ts": 1, // правка без смены статуса
   "bots/shared/flows/order-passes.ts": 1, // неполный набор: статус прежний
 };
 

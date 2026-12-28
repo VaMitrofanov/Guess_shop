@@ -53,13 +53,6 @@ export async function orderCode(orderId: string): Promise<string | null> {
 
 export const ROBLOX_NICK_RE = /^[A-Za-z0-9_]{3,20}$/;
 
-export function generateDirectCode(): string {
-  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-  let code = "DIR-";
-  for (let i = 0; i < 8; i++) code += chars[Math.floor(Math.random() * chars.length)];
-  return code;
-}
-
 // ── Support alert ─────────────────────────────────────────────────────────────
 
 export { SUPPORT_CONTEXT_LABELS } from "./support-context-labels";
@@ -696,9 +689,6 @@ export const CB = {
   directCatalog:       "dp:all",   // «📋 Все паки» — раскрыть полный каталог (PLAN +5.C)
   directCompact:       "dp:back",  // «◀️ Назад» из каталога к компактному шагу 1
   directPack:          (amount: number) => `dp:${amount}`,                                // 8 b max
-  sendPaymentDetails:  (orderId: string) => `spd:${orderId}`,                             // 29 b
-  sendQr:              (orderId: string) => `sqr:${orderId}`,                             // 29 b
-  cancelDirectOrder:   (orderId: string) => `cdo:${orderId}`,                             // 29 b
   userCancelDirect:    (orderId: string) => `ucd:${orderId}`,                             // 29 b
   paymentOk:           (orderId: string, userId: string) => `pay_ok:${orderId}:${userId}`, // 59 b
   paymentNo:           (orderId: string, userId: string) => `pay_no:${orderId}:${userId}`, // 59 b

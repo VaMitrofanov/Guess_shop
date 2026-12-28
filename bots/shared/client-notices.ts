@@ -13,7 +13,7 @@ import { gamepassAcceptedScreen } from "./flows/gamepass-answers";
 import { orderStartScreen } from "./flows/order-start";
 import { FLOW, urlButton, type FlowScreen } from "./flows/screen";
 import { escapeHtml } from "./notify";
-import { isWbCardCode } from "./order-code";
+import { givenReason, isWbCardCode } from "./order-code";
 import { priceSteps, saleSteps } from "./pass-steps";
 import { stepLines } from "./screen-look";
 
@@ -23,7 +23,7 @@ const orderLine = (code: string, amount: number): string =>
 
 /** Заказ вернули: что не так и как продолжить. `reason` — словами менеджера. */
 export function orderRejectedScreen(o: { code: string; amount: number; reason?: string | null }): FlowScreen {
-  const reason = o.reason && o.reason !== "не указана" ? o.reason.trim().replace(/[.\s]+$/, "") : null;
+  const reason = givenReason(o.reason)?.replace(/[.\s]+$/, "");
   const prices = passPricesFor(o.amount);
   return {
     text: [

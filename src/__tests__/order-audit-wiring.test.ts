@@ -40,7 +40,7 @@ describe("подключение следа покупателя", () => {
   });
 
   it("след читается из карточки заказа", () => {
-    expect(read("src/app/api/twa/orders/route.ts")).toContain('action === "order-audit"');
+    expect(read("src/app/api/twa/orders/_actions/buyer.ts")).toContain('"order-audit": orderAudit');
     expect(read("src/app/twa/_components/screens/OrdersScreen.tsx")).toContain("AuditTrail");
   });
 });

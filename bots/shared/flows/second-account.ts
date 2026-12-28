@@ -217,6 +217,7 @@ export const bindStaleScreen = (): FlowScreen => ({
 
 /** ВК → Telegram: приглашение после хорошей новости, не чаще раза в две недели (`tgInviteDue`). */
 export const tgInviteScreen = (url: string): FlowScreen => ({
+  picture: "tgInvite",
   text: "📲 <b>В Telegram с нами удобнее</b>\n\nСтатус заказа приходит сразу, поддержка отвечает быстрее, все заказы в одном месте. ВКонтакте тоже останется.",
   rows: [[{ ...urlButton("Подключить Telegram", url), tone: "positive" }]],
 });

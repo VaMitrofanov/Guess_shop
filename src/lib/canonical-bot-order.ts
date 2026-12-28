@@ -1,4 +1,3 @@
-import crypto from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { BONUS_REASONS, applyBonusDeltaTx, directOrderBonusKey } from "@/lib/bonus-ledger";
@@ -6,9 +5,9 @@ import { hashStatusToken } from "@/lib/canonical-web-order";
 import { deterministicBotPublicOrderId, deterministicBotStatusToken } from "@/lib/bot-payment-auth";
 import { getGamepassById } from "@/lib/roblox";
 import { acceptGamepasses, intentPartsRows } from "../../bots/shared/gamepass-acceptance";
+import { INTENT_TTL_MS, generateDirectCode } from "../../bots/shared/order-direct";
 
 const BOT_ORDER_TERMS_VERSION = "2026-08-09";
-const DIRECT_INTENT_TTL_MS = 24 * 60 * 60_000;
 
 export type BotPaymentMethod = "SITE" | "BOT_ACQUIRING" | "MANUAL_TRANSFER";
 type BotPlatform = "TG" | "VK";
@@ -22,10 +21,6 @@ export class BotPaymentError extends Error {
     super(message);
     this.name = "BotPaymentError";
   }
-}
-
-function directCode() {
-  return `DIR-${crypto.randomBytes(6).toString("hex").slice(0, 8).toUpperCase()}`;
 }
 
 function actorMatches(intent: { platform: BotPlatform; user: { tgId: string | null; vkId: string | null } }, platform: BotPlatform, subject: string) {
@@ -130,7 +125,7 @@ export async function createCanonicalBotOrder(input: {
       throw new BotPaymentError("NOT_FOUND", "Не нашли этот заказ");
     }
     if (intent.status !== "PENDING") throw new BotPaymentError("ALREADY_PROCESSED", "Этот заказ уже закрыт");
-    if (now.getTime() - intent.createdAt.getTime() > DIRECT_INTENT_TTL_MS) {
+    if (now.getTime() - intent.createdAt.getTime() > INTENT_TTL_MS) {
       await tx.directIntent.update({ where: { id: intent.id }, data: { status: "EXPIRED" } });
       throw new BotPaymentError("EXPIRED", "Заказ слишком долго ждал оплаты, и мы его закрыли");
     }
@@ -152,7 +147,7 @@ export async function createCanonicalBotOrder(input: {
         status: input.method === "MANUAL_TRANSFER" ? "PAYMENT_PENDING" : "AWAITING_PAYMENT",
         platform: input.platform,
         userId: intent.userId,
-        wbCode: directCode(),
+        wbCode: generateDirectCode(),
         publicOrderId,
         statusTokenHash,
         paymentAmountKopecks: intent.rublePrice * 100,

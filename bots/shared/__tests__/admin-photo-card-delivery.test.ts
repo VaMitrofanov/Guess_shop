@@ -155,12 +155,12 @@ describe("решение по карточке видно на экране", ()
   const handlers = readFileSync(join(process.cwd(), "bots/tg/handlers.ts"), "utf8");
 
   it("обработчики решений закрывают карточку через closeAdminCard", () => {
-    for (const marker of ["payOkCaption", "❌ Оплата отклонена", "🎁 Бонус начислен"]) {
+    for (const marker of ["✅ Оплата принята —", "❌ Оплата отклонена", "🎁 Бонус начислен"]) {
       const line = handlers.split("\n").find((l: string) => l.includes(marker) && l.includes("closeAdminCard"))
         ?? handlers.split("\n").find((l: string) => l.includes(marker));
       expect(line).toBeDefined();
     }
-    expect(handlers).toContain("await closeAdminCard(ctx, payOkCaption)");
+    expect(handlers).toContain("await closeAdminCard(ctx, `✅ Оплата принята —");
   });
 
   it("прямого editMessageCaption в обработчиках решений не осталось", () => {

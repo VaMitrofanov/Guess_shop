@@ -15,6 +15,7 @@ import {
   type DbsRef,
 } from "./wb-delivery-admin-notify";
 import { mskTime } from "./notify-format";
+import { givenReason } from "./order-code";
 import { orderCardRoots } from "./order-thread";
 import { escapeHtml } from "./notify";
 import { identityLinesFor } from "./buyer-identity";
@@ -522,15 +523,15 @@ function buyoutHeadline(buyout: BuyoutState): Pick<DbsCardState, "marker" | "tit
     }
     case "ERROR":
       return { marker: "urgent", title: "ошибка выкупа", next: "разобрать во вкладке «Заказы»" };
-    case "REJECTED":
+    case "REJECTED": {
       // У ⚫ строку «что дальше» формат не показывает — причина идёт в заголовок.
+      const why = givenReason(buyout.rejectionReason);
       return {
         marker: "cancelled",
-        title: buyout.rejectionReason && buyout.rejectionReason !== "не указана"
-          ? `заказ отменён: ${escapeHtml(buyout.rejectionReason.slice(0, 90))}`
-          : "заказ отменён",
+        title: why ? `заказ отменён: ${escapeHtml(why.slice(0, 90))}` : "заказ отменён",
         next: "деньги за карту остаются у WB — сверить с покупателем",
       };
+    }
     default:
       return { marker: "progress", title: "код активирован", next: "покупатель проходит инструкцию" };
   }

@@ -1,22 +1,11 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- bot Prisma mirror intentionally uses the generated client through a shared compatibility boundary */
 /**
- * Единая точка изменения бонусного баланса на стороне ботов
- * (ultra-review U3/U4, риск №25 в docs/ops/security.md).
- *
- * Зеркало `src/lib/bonus-ledger.ts` + `src/lib/web-order-benefits.ts`: `bots/`
- * и `src/` не импортируют друг друга (см. bots/shared/completed-messages.ts),
- * поэтому ключи идемпотентности и названия причин обязаны совпадать буквально.
- *
- * Что здесь чинится:
- *   - бот считал `balance = user.balance + x` (read-modify-write → lost update
- *     при гонке) и не писал в `BonusLedger` вовсе;
- *   - ветка возврата бонуса при отмене прямого заказа (`ucd:`) брала номинал из
- *     строки `WbCode`, которой у `DIR-` заказов не существует, поэтому
- *     `bonusApplied` всегда был 0 и возврат был недостижим;
- *   - скидка не возвращалась вообще («минорный edge case» в комментарии).
+ * Бонусы и брошенные оплаты на стороне ботов: сгорание бонуса за отзыв и крон, который
+ * закрывает неоплаченные заказы. Баланс и возврат льгот — в ядре `bonus-ledger.ts`.
  */
 
 import { PaymentAttemptStatus } from "@prisma/client";
+import { BONUS_REASONS, applyBonusDeltaTx, reserveLatePaymentBenefitsTx, revertOrderBenefits } from "./bonus-ledger";
 import { db } from "./db";
 import { UNPAID_ORDER_STATUSES, moveOrder, planOrderMove, type OrderMoveDb } from "./order-status";
 import {
@@ -25,69 +14,6 @@ import {
   internalPaymentStatus,
   staleProviderPaymentNeedsCancel,
 } from "./tbank-payment";
-
-export const BONUS_REASONS = {
-  WEB_ORDER_REDEMPTION: "WEB_ORDER_REDEMPTION",
-  WEB_ORDER_REDEMPTION_REVERSED: "WEB_ORDER_REDEMPTION_REVERSED",
-  DIRECT_ORDER_REDEMPTION: "DIRECT_ORDER_REDEMPTION",
-  DIRECT_ORDER_REDEMPTION_REVERSED: "DIRECT_ORDER_REDEMPTION_REVERSED",
-  REVIEW_BONUS_EXPIRED: "REVIEW_BONUS_EXPIRED",
-} as const;
-
-export const webOrderBonusRevertKey = (referenceId: string) => `web-order-bonus-revert:${referenceId}`;
-export const directOrderBonusKey = (orderId: string) => `direct-order-bonus:${orderId}`;
-export const directOrderBonusRevertKey = (orderId: string) => `direct-order-bonus-revert:${orderId}`;
-
-export type BonusDeltaInput = {
-  userId: string;
-  deltaRobux: number;
-  reason: string;
-  referenceId?: string | null;
-  idempotencyKey: string;
-  metadata?: Record<string, unknown>;
-};
-
-/**
- * Меняет баланс ТОЛЬКО через `increment` и всегда оставляет строку в леджере.
- * Повторный вызов с тем же ключом ничего не делает.
- */
-export async function applyBonusDeltaTx(tx: any, input: BonusDeltaInput): Promise<boolean> {
-  if (!Number.isInteger(input.deltaRobux) || input.deltaRobux === 0) return false;
-
-  const existing = await tx.bonusLedger.findUnique({
-    where: { idempotencyKey: input.idempotencyKey },
-    select: { id: true },
-  });
-  if (existing) return false;
-
-  if (input.deltaRobux < 0) {
-    const guarded = await tx.user.updateMany({
-      where: { id: input.userId, balance: { gte: -input.deltaRobux } },
-      data: { balance: { increment: input.deltaRobux } },
-    });
-    if (guarded.count !== 1) return false;
-  } else {
-    await tx.user.update({
-      where: { id: input.userId },
-      data: { balance: { increment: input.deltaRobux } },
-    });
-  }
-
-  const after = await tx.user.findUnique({ where: { id: input.userId }, select: { balance: true } });
-
-  await tx.bonusLedger.create({
-    data: {
-      userId: input.userId,
-      deltaRobux: input.deltaRobux,
-      balanceAfter: after?.balance ?? 0,
-      reason: input.reason,
-      referenceId: input.referenceId ?? null,
-      idempotencyKey: input.idempotencyKey,
-      metadata: input.metadata ?? undefined,
-    },
-  });
-  return true;
-}
 
 /**
  * Бонус за отзыв сгорел: баланс и журнал — одной транзакцией. Возвращает, сколько сгорело: 0 — бонус
@@ -114,119 +40,10 @@ export async function expireReviewBonus(userId: string, grantedAt: Date, amount:
   });
 }
 
-type RevertOutcome = {
-  reverted: boolean;
-  bonusRobux: number;
-  discountKopecks: number;
-};
-
-/**
- * Возврат бонуса и скидки по заказу. Источник сумм — поля самого заказа
- * (`bonusAppliedRobux` / `discountAppliedKopecks`), которые теперь пишутся при
- * его создании. Идемпотентно: `benefitsRevertedAt` + уникальный ключ в леджере.
- */
-export async function revertOrderBenefits(
-  orderId: string,
-  opts: { reason: string; kind: "WEB" | "DIRECT" },
-): Promise<RevertOutcome> {
-  const none: RevertOutcome = { reverted: false, bonusRobux: 0, discountKopecks: 0 };
-
-  return db.$transaction(async (tx: any) => {
-    const order = await tx.wbOrder.findUnique({
-      where: { id: orderId },
-      select: {
-        id: true, userId: true, paidAt: true, priceQuoteId: true,
-        bonusAppliedRobux: true, discountAppliedKopecks: true, benefitsRevertedAt: true,
-      },
-    });
-    if (!order || order.benefitsRevertedAt || order.paidAt) return none;
-
-    const bonusRobux = order.bonusAppliedRobux ?? 0;
-    const discountKopecks = order.discountAppliedKopecks ?? 0;
-
-    if (bonusRobux <= 0 && discountKopecks <= 0) {
-      await tx.wbOrder.update({ where: { id: order.id }, data: { benefitsRevertedAt: new Date() } });
-      return none;
-    }
-
-    const referenceKey = order.priceQuoteId ?? order.id;
-    if (bonusRobux > 0) {
-      await applyBonusDeltaTx(tx, {
-        userId: order.userId,
-        deltaRobux: bonusRobux,
-        reason: opts.kind === "WEB"
-          ? BONUS_REASONS.WEB_ORDER_REDEMPTION_REVERSED
-          : BONUS_REASONS.DIRECT_ORDER_REDEMPTION_REVERSED,
-        referenceId: referenceKey,
-        idempotencyKey: opts.kind === "WEB"
-          ? webOrderBonusRevertKey(referenceKey)
-          : directOrderBonusRevertKey(order.id),
-        metadata: { orderId: order.id, revertReason: opts.reason },
-      });
-    }
-    if (discountKopecks > 0) {
-      await tx.user.update({
-        where: { id: order.userId },
-        data: { rubleDiscount: { increment: discountKopecks / 100 } },
-      });
-    }
-
-    await tx.wbOrder.update({ where: { id: order.id }, data: { benefitsRevertedAt: new Date() } });
-    await tx.orderEvent.create({
-      data: {
-        orderId: order.id,
-        type: "BENEFITS_REVERTED",
-        idempotencyKey: `benefits-reverted:${order.id}`,
-        payload: { bonusRobux, discountKopecks, reason: opts.reason },
-      },
-    }).catch(() => {});
-
-    return { reverted: true, bonusRobux, discountKopecks };
-  });
-}
-
 /** Заказы, брошенные без оплаты дольше этого срока, отменяются автоматически. */
 const STALE_WEB_ORDER_MS = 2 * 60 * 60 * 1000;
 const CREATED_PAYMENT_STALE_MS = 2 * 60 * 1000;
 const LIVE_ATTEMPT_STATUSES = ["CREATED", "INITIATED", "AUTHORIZED"] as const;
-
-async function reserveLatePaymentBenefitsTx(tx: any, order: Record<string, any>, attemptId: string) {
-  if (!order.benefitsRevertedAt) return true;
-
-  const bonusRobux = order.bonusAppliedRobux ?? 0;
-  const discountKopecks = order.discountAppliedKopecks ?? 0;
-  const discountRubles = discountKopecks / 100;
-  if (bonusRobux <= 0 && discountKopecks <= 0) return true;
-
-  const guarded = await tx.user.updateMany({
-    where: {
-      id: order.userId,
-      ...(bonusRobux > 0 ? { balance: { gte: bonusRobux } } : {}),
-      ...(discountKopecks > 0 ? { rubleDiscount: { gte: discountRubles } } : {}),
-    },
-    data: {
-      ...(bonusRobux > 0 ? { balance: { decrement: bonusRobux } } : {}),
-      ...(discountKopecks > 0 ? { rubleDiscount: { decrement: discountRubles } } : {}),
-    },
-  });
-  if (guarded.count !== 1) return false;
-
-  if (bonusRobux > 0) {
-    const after = await tx.user.findUnique({ where: { id: order.userId }, select: { balance: true } });
-    await tx.bonusLedger.create({
-      data: {
-        userId: order.userId,
-        deltaRobux: -bonusRobux,
-        balanceAfter: after?.balance ?? 0,
-        reason: BONUS_REASONS.WEB_ORDER_REDEMPTION,
-        referenceId: order.priceQuoteId ?? order.id,
-        idempotencyKey: `web-order-bonus-late-payment:${attemptId}`,
-        metadata: { orderId: order.id, paymentAttemptId: attemptId, revision: order.benefitsRevision + 1 },
-      },
-    });
-  }
-  return true;
-}
 
 async function reconcileConfirmedAttempt(attemptId: string, providerStatus: string, now: Date) {
   return db.$transaction(async (tx: any) => {
@@ -243,7 +60,7 @@ async function reconcileConfirmedAttempt(attemptId: string, providerStatus: stri
     });
     if (transitioned.count !== 1) return { reconciled: false, manual: false };
 
-    const benefitsReserved = await reserveLatePaymentBenefitsTx(tx, attempt.order, attempt.id);
+    const { reserved: benefitsReserved, revision } = await reserveLatePaymentBenefitsTx(tx, attempt.order, attempt.id);
     await tx.wbOrder.update({
       where: { id: attempt.orderId },
       data: benefitsReserved
@@ -253,7 +70,7 @@ async function reconcileConfirmedAttempt(attemptId: string, providerStatus: stri
             pendingAt: now,
             rejectionReason: null,
             ...(attempt.order.benefitsRevertedAt
-              ? { benefitsRevertedAt: null, benefitsRevision: { increment: 1 } }
+              ? { benefitsRevertedAt: null, benefitsRevision: revision }
               : {}),
           }
         : {
@@ -356,11 +173,7 @@ async function closeUnpaidAttempt(
   });
 
   if (!closed) return { closed: false, reverted: false };
-  const source = await db.wbOrder.findUnique({ where: { id: closed }, select: { orderSource: true } });
-  const outcome = await revertOrderBenefits(closed, {
-    reason: "ABANDONED",
-    kind: source?.orderSource === "DIRECT" ? "DIRECT" : "WEB",
-  });
+  const outcome = await revertOrderBenefits(db, closed, "ABANDONED");
   return { closed: true, reverted: outcome.reverted };
 }
 
@@ -371,7 +184,7 @@ async function closeOrderWithoutProviderAttempt(orderId: string) {
     data: { rejectionReason: "Оплата не была создана (авто-отмена через 2 ч)" },
   });
   if (updated.count !== 1) return { closed: false, reverted: false };
-  const outcome = await revertOrderBenefits(orderId, { reason: "ABANDONED", kind: "WEB" });
+  const outcome = await revertOrderBenefits(db, orderId, "ABANDONED");
   return { closed: true, reverted: outcome.reverted };
 }
 

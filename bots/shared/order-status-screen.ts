@@ -10,7 +10,7 @@
 import { boldMark, needText, passPricesFor } from "./gamepass-plan";
 import { escapeHtml, stripHtml } from "./notify";
 import { pendingStage } from "./order-age";
-import { isWbCardCode } from "./order-code";
+import { givenReason, isWbCardCode } from "./order-code";
 import { ROBLOX_TRANSACTIONS_URL } from "./robux-eta";
 import type { ScreenFold, ScreenLook } from "./screen-look";
 
@@ -73,7 +73,8 @@ function now(order: StatusCardOrder, at: number): { lines: string[]; folds?: Scr
         folds: [WHERE_ROBUX],
       };
     case "REJECTED": {
-      const reason = order.rejectionReason ? [`💬 ${escapeHtml(order.rejectionReason)}`] : [];
+      const why = givenReason(order.rejectionReason);
+      const reason = why ? [`💬 ${escapeHtml(why)}`] : [];
       return order.isDirectOrder
         ? { lines: ["❌ <b>Этот заказ отменён.</b>", ...reason, "", "Захотите — оформите новый, это пара минут."] }
         : { lines: ["🔄 <b>В заказе нужно кое-что поправить.</b>", ...reason, "", "Нажмите кнопку ниже — поправим вместе."] };

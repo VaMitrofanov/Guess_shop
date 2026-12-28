@@ -15,7 +15,7 @@ jest.mock("@/lib/canonical-bot-order", () => {
   return { ...actual, createCanonicalBotOrder: mockCreateCanonical };
 });
 jest.mock("@/lib/tinkoff", () => ({ initCanonicalTinkoffPayment: mockInit }));
-jest.mock("@/lib/web-order-benefits", () => ({ revertWebOrderBenefits: mockRevert }));
+jest.mock("@/lib/bonus-ledger", () => ({ ...jest.requireActual("@/lib/bonus-ledger"), revertOrderBenefits: mockRevert }));
 jest.mock("@/lib/payment-init-retry", () => ({ createPaymentRetry: mockCreateRetry }));
 jest.mock("@/lib/prisma", () => ({
   prisma: {

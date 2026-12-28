@@ -9,7 +9,7 @@ const read = (p: string) => readFileSync(join(root, p), "utf8");
 
 describe("ручной заказ DBS: клиент при создании", () => {
   const workflow = read("src/lib/wb-delivery-workflow.ts");
-  const route = read("src/app/api/twa/orders/route.ts");
+  const route = read("src/app/api/twa/orders/_actions/manual.ts");
   const record = read("bots/shared/dbs-buyout-order.ts");
 
   it("консоль DBS требует покупателя или явное «только чат WB»", () => {
@@ -22,8 +22,8 @@ describe("ручной заказ DBS: клиент при создании", ()
   });
 
   it("лист заказа в TWA отказывает в DBS без клиента", () => {
-    const fn = route.slice(route.indexOf('action === "create-manual"'));
-    const body = fn.slice(0, fn.indexOf('action === "create-client"'));
+    const body = route.slice(route.indexOf("const orderSource = isDirect"));
+    expect(body.indexOf("body.noClient !== true")).toBeLessThan(body.indexOf("isDirectOrder: isDirect, orderSource,"));
     expect(body).toMatch(/orderSource === "WB_DBS" && !client && body\.noClient !== true/);
     // Источник считается до транзакции — им же проверяется клиент.
     expect(body).toContain("orderSource,");
@@ -34,8 +34,7 @@ describe("ручной заказ DBS: клиент при создании", ()
   });
 
   it("подсказка клиента по нику не предлагает служебную учётку", () => {
-    const fn = route.slice(route.indexOf('action === "client-suggestions"'));
-    const body = fn.slice(0, fn.indexOf('action === "search-users"'));
+    const body = route.slice(route.indexOf("const suggestClients"), route.indexOf("const searchUsers"));
     expect(body.match(/NOT: \{ tgId: "admin" \}/g)?.length).toBe(2);
   });
 });

@@ -15,14 +15,14 @@ import { BUYOUT_QUEUE_STATUSES, PROBLEM_ORDER_STATUSES, moveOrder, type OrderMov
 export const passUrl = (passId: string | number) => `https://www.roblox.com/game-pass/${passId}`;
 
 /** Статусы, в которых пасс занят живым заказом. */
-const LIVE: readonly WbOrderStatus[] = ["AWAITING_GAMEPASS", ...BUYOUT_QUEUE_STATUSES, ...PROBLEM_ORDER_STATUSES];
+export const LIVE_PASS_STATUSES: readonly WbOrderStatus[] = ["AWAITING_GAMEPASS", ...BUYOUT_QUEUE_STATUSES, ...PROBLEM_ORDER_STATUSES];
 
 /** Живые заказы, в которых эти пассы уже стоят — одни или частью набора. Ключ — номер пасса. */
 export async function liveOrdersOnPasses(
   db: any, // eslint-disable-line @typescript-eslint/no-explicit-any
   ids: string[],
   exceptOrderId?: string,
-  statuses: readonly string[] = LIVE,
+  statuses: readonly string[] = LIVE_PASS_STATUSES,
 ): Promise<Map<string, { wbCode: string; status: string }>> {
   if (!ids.length) return new Map();
   const other = exceptOrderId ? { not: exceptOrderId } : undefined;

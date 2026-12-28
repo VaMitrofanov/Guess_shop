@@ -68,21 +68,20 @@ describe("сырые SQL-счётчики зеркалят buildTabWhere", () =>
     // Случай 84CR7UZ: код у покупателя, заказа ещё нет, выкупать нельзя. Форма
     // научилась разворачивать номер заказа WB в код гейта, поэтому завести
     // заказ на замороженном коде стало на один тап проще, чем раньше.
-    const createBlock = route.slice(
-      route.indexOf('action === "create-manual"'),
-      route.indexOf('action === "create-client"'),
-    );
+    const createBlock = read("src/app/api/twa/orders/_actions/manual.ts");
     expect(createBlock).toContain("orderHold.findUnique");
-    expect(createBlock).toContain("heldRefusal");
+    expect(createBlock).toContain("if (hold && !hold.releasedAt) return { status: 409, error: heldRefusal(hold.reason) };");
   });
 
   it("правка заказа тоже под гардом", () => {
     // Лист заказа умеет переключаться в правку по введённому коду, поэтому
     // замороженный заказ достижим из формы создания. Без гарда правка была бы
     // обходом заморозки: поправил ник с геймпассом — заказ снова рабочий.
-    const editBlock = route.slice(route.indexOf('action === "edit-order"'));
-    expect(editBlock.slice(0, 1200)).toContain("order.heldAt");
-    expect(editBlock.slice(0, 1200)).toContain("heldRefusal");
+    // Поведение — `bots/shared/__tests__/commands-edit.test.ts` («заморожен — отказ, заказ не тронут»).
+    const edit = read("bots/shared/commands/edit.ts");
+    const guard = edit.indexOf("if (order.heldAt) return refuse(409, heldRefusal(order.heldReason)");
+    expect(guard).toBeGreaterThan(-1);
+    expect(guard).toBeLessThan(edit.indexOf("db.wbOrder.updateMany("));
   });
 
   it("счётчик «Заморожены» существует", () => {
@@ -99,23 +98,24 @@ describe("гарды выкупа", () => {
        потому что действие вызывается запросом, а не только кнопкой.
        Проверяем `assertOrderNotHeld`, а не `order.heldAt`: заморозка ставится
        по КОДУ и бывает старше заказа. */
-    const route = read("src/app/api/twa/orders/route.ts");
-    const attach = route.slice(route.indexOf('if (action === "attach-gamepass")'));
-    const guard = attach.indexOf("assertOrderBuyable");
-    const queue = attach.indexOf('to: "PENDING"');
+    const passes = read("bots/shared/commands/passes.ts");
+    expect(passes.slice(passes.indexOf("async function passRefusal("))).toContain("assertOrderBuyable(db, order.id");
+    const attach = passes.slice(passes.indexOf("export async function attachGamepass("));
+    const guard = attach.indexOf("await passRefusal(db, order)");
     expect(guard).toBeGreaterThan(-1);
-    expect(guard).toBeLessThan(queue);
+    expect(guard).toBeLessThan(attach.indexOf("putPassesOnOrder("));
   });
 
   it("«Вернуть к выкупу» и «Перенести» не поднимают замороженный", () => {
     // Та самая ловушка «Ошибки»: одно нажатие возвращало заказ в PENDING.
-    const route = read("src/app/api/twa/orders/route.ts");
-    const restore = route.slice(route.indexOf('if (action === "restore-to-buyout")'), route.indexOf('if (action === "move-to")'));
-    expect(restore).toContain("order.heldAt");
-    expect(restore).toContain("heldRefusal");
-
-    const move = route.slice(route.indexOf('if (action === "move-to")'));
-    expect(move.slice(0, 800)).toContain("order.heldAt");
+    // Поведение — `bots/shared/__tests__/commands-buyout.test.ts` («замороженный заказ не двигают»).
+    const place = read("bots/shared/commands/place.ts");
+    const movable = place.slice(place.indexOf("async function movable("), place.indexOf("export async function markOrderError("));
+    expect(movable).toContain("if (order.heldAt) return refuse(409, heldRefusal(order.heldReason)");
+    for (const name of ["restoreOrder", "rebuyOrder", "moveOrderTo"]) {
+      const command = place.slice(place.indexOf(`export async function ${name}(`));
+      expect(command.indexOf("await movable(db, input.orderId)")).toBeLessThan(command.search(/moveOrder\(db|planOrderMove\(/));
+    }
   });
 });
 

@@ -8,6 +8,7 @@
  * Postgres, из-за которой сортировка молча переворачивается.
  */
 
+import { QUEUEABLE_STATUSES } from "../../bots/shared/order-status";
 import { readFileSync } from "fs";
 import { join } from "path";
 import { FIRST_IN_LINE_ORDER_SQL, orderByForTab, PRIORITY_ORDER_SQL, isPrioritized, type FilterTab } from "@/lib/order-queue";
@@ -144,11 +145,9 @@ describe("«Первым делом» на обеих главных", () => {
   });
 
   it("заметка из блока НЕ затирает машинный аудит заметки", () => {
-    const route = read("src/app/api/twa/orders/route.ts");
-    const handler = route.slice(route.indexOf('if (action === "set-note")'));
-    const block = handler.slice(0, 1600);
-    expect(block).toContain("body.keepTags === true");
-    expect(block).toContain('line.startsWith("[")');
+    // Поведение — `bots/shared/__tests__/commands-edit.test.ts` («замена слов не трогает историю»).
+    expect(read("src/app/api/twa/orders/_actions/commands.ts")).toContain("keepTags: body.keepTags === true");
+    expect(read("bots/shared/commands/marks.ts")).toContain("input.keepTags ? withHumanNote(order.adminNote, text)");
     expect(read("src/lib/first-in-line.ts")).toContain("function humanNote(");
   });
 
@@ -160,23 +159,21 @@ describe("«Первым делом» на обеих главных", () => {
 });
 
 describe("правила действия", () => {
-  const route = read("src/app/api/twa/orders/route.ts");
+  const marks = read("bots/shared/commands/marks.ts");
+  const raise = marks.slice(marks.indexOf("export async function raiseOrder("), marks.indexOf("export async function dismissNag("));
 
   it("замороженный заказ поднять нельзя — он выключен из очередей целиком", () => {
-    const handler = route.slice(route.indexOf('if (action === "set-priority")'));
-    expect(handler.slice(0, 600)).toContain("if (order.heldAt) return NextResponse.json({ error: heldRefusal(");
+    expect(raise).toContain("if (order.heldAt) return refuse(409, heldRefusal(");
   });
 
   it("закрытые заказы поднимать нечего", () => {
-    const handler = route.slice(route.indexOf('if (action === "set-priority")'));
-    const guard = handler.slice(0, 900);
-    expect(guard).toContain("QUEUEABLE");
-    expect(guard).not.toContain("COMPLETED");
+    expect(raise).toContain("inGroup(order.status, QUEUEABLE_STATUSES)");
+    expect(QUEUEABLE_STATUSES).not.toContain("COMPLETED");
+    expect(QUEUEABLE_STATUSES).not.toContain("REJECTED");
   });
 
   it("хранится момент нажатия, а не флаг — поднятый последним идёт первым", () => {
-    const handler = route.slice(route.indexOf('if (action === "set-priority")'));
-    expect(handler.slice(0, 1200)).toContain("priorityAt: new Date(), priorityBy: actor.displayName");
+    expect(raise).toContain("priorityAt: input.now ?? new Date(), priorityBy: input.by.name");
   });
 });
 

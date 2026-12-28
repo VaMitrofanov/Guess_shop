@@ -61,7 +61,7 @@ describe("единый язык уведомлений админам", () => {
   });
 
   // «Делать ничего не нужно» сайт отдаёт общему ядру, своей формы у него нет.
-  it.each(["src/lib/notice-delivery.ts", "src/lib/admin-card.ts"])("%s — обёртка над bots/shared", (file) => {
+  it.each(["src/lib/order-completion.ts", "src/lib/admin-card.ts"])("%s — обёртка над bots/shared", (file) => {
     const source = read(file);
     expect(source).toContain("../../bots/shared/");
     expect(source).not.toMatch(/formatAdminNotice|sendTelegramMessage/);
