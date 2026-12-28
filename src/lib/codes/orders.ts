@@ -8,7 +8,7 @@ import { codesUsdRub } from "@/lib/codes/usd-rate";
 import { viewerCodeDiscount } from "@/lib/codes/referral";
 import { hasStock, reserveCodesForOrder } from "@/lib/codes/stock";
 import { activationCryptoReady, hashPayToken, maskEmail, newCodeOrderPublicId } from "@/lib/codes/secrets";
-import { codesBackorderEnabled, codesUnavailableDenominations } from "@/lib/codes/fulfillment";
+import { codesBackorderEnabled, codesInstantDelivery, codesUnavailableDenominations } from "@/lib/codes/fulfillment";
 import { giftOpenTokenFor, hashGiftToken, type GiftInput, type GiftTheme } from "@/lib/codes/gift";
 
 /**
@@ -345,6 +345,8 @@ export type PublicCodeOrder = {
   offerExpiresAt: string;
   paymentState: PublicPaymentState;
   emailSent: boolean;
+  /** Код уходит сам в момент оплаты; иначе его готовит человек. */
+  instant: boolean;
   needsReceiptEmail: boolean;
   defaultReceiptMasked: string | null;
   quoteIfRefreshed: { finalAmountKopecks: number; discountPercent: number } | null;
@@ -392,6 +394,7 @@ export async function publicCodeOrderView(order: OrderWithPayments): Promise<Pub
     offerExpiresAt: order.offerExpiresAt.toISOString(),
     paymentState,
     emailSent: Boolean(order.emailSentAt),
+    instant: codesInstantDelivery(),
     needsReceiptEmail: !receipt,
     defaultReceiptMasked: maskEmail(receipt),
     quoteIfRefreshed,

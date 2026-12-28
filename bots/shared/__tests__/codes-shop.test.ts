@@ -11,6 +11,7 @@ import {
   tierBar,
 } from "../codes-shop";
 import { botOrderKey } from "../codes-bot-api";
+import { CODE_PAY_METHOD, codeWhen } from "../codes-when";
 import { isShowcaseReview, reviewAuthorName, toReviewRow } from "../wb-reviews-feed";
 
 describe("коды в ботах", () => {
@@ -54,6 +55,10 @@ describe("коды в ботах", () => {
     expect(screen.html).toContain("пришлём код");
     const pick = codePickScreen({ denomination: 800, discountPercent: 1, instant: false, payUrl: "https://x/pay/t", shareUrl: "https://x/pay/t", publicId: "CODE-AAAA2222" });
     expect(pick.html).not.toContain("сразу после оплаты");
+    // Срок честный, но без часов: сколько займёт ручная выдача, заранее не знаем.
+    expect(pick.html).toContain(codeWhen(false));
+    expect(codeWhen(false)).not.toMatch(/\d|минут|сразу/i);
+    expect(pick.html).toContain(CODE_PAY_METHOD);
   });
 
   test("карточка заказа: цена со скидкой и одна главная кнопка оплаты", () => {

@@ -57,8 +57,7 @@
 .notice a { color:inherit; text-decoration:underline; }
 
 .flow { margin-top:16px; }
-.flowLead { margin:0 0 6px; color:#5f566f; font-size:15px; line-height:1.5; }
-.flowLead a,.tierLine a,.loginLine a,.consent a { color:#7556e8; font-weight:850; text-decoration:underline; text-underline-offset:3px; }
+.tierLine a,.loginLine a,.consent a { color:#7556e8; font-weight:850; text-decoration:underline; text-underline-offset:3px; }
 .tierLine { margin:0 0 6px; color:#3f9b7f; font-size:14px; font-weight:800; }
 
 .choices { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
@@ -84,6 +83,17 @@
 .inputBad { border-color:#d7778c; }
 .fieldError { display:block; margin-top:6px; color:#a0405a; font-size:14px; font-weight:700; }
 
+.before { margin:14px 0 0; padding:4px 14px; border:1px solid #dcd5ec; border-radius:14px; background:#fff; }
+.before div { display:grid; grid-template-columns:76px minmax(0,1fr); gap:10px; padding:9px 0; font-size:14px; line-height:1.45; }
+.before div + div { border-top:1px solid #ece7f7; }
+.before dt { color:#6f6782; font-weight:750; }
+.before dd { margin:0; color:#251b3f; font-weight:650; overflow-wrap:anywhere; }
+.before a { color:#7556e8; font-weight:850; text-decoration:underline; text-underline-offset:3px; }
+:global(html[data-theme="dark"]) .before { border-color:#3a304b; background:#100d18; }
+:global(html[data-theme="dark"]) .before div + div { border-color:#2d2540; }
+:global(html[data-theme="dark"]) .before dt { color:#b6aec6; }
+:global(html[data-theme="dark"]) .before dd { color:#f4f0ff; }
+:global(html[data-theme="dark"]) .before a { color:var(--rb-accent); }
 .consent { margin:14px 0 0; display:flex; align-items:flex-start; gap:10px; color:#5f566f; font-size:14px; line-height:1.45; cursor:pointer; }
 .consent input { width:20px; height:20px; flex:0 0 auto; margin:1px 0 0; accent-color:#7556e8; }
 
@@ -149,7 +159,6 @@
 /* Тёмная тема */
 :global(html[data-theme="dark"]) .store { border-color:#352b48; background:linear-gradient(160deg,#1b1430 0%,#151120 60%,#0f1d1a 100%); color:#f4f0ff; }
 :global(html[data-theme="dark"]) .head p,
-:global(html[data-theme="dark"]) .flowLead,
 :global(html[data-theme="dark"]) .summaryNote,
 :global(html[data-theme="dark"]) .loginLine,
 :global(html[data-theme="dark"]) .consent,
@@ -170,7 +179,6 @@
 :global(html[data-theme="dark"]) .packUnit { color:var(--rb-accent); }
 :global(html[data-theme="dark"]) .packActive .packUnit { color:#8cf0d0; }
 :global(html[data-theme="dark"]) .summaryRow strong,
-:global(html[data-theme="dark"]) .flowLead a,
 :global(html[data-theme="dark"]) .tierLine a,
 :global(html[data-theme="dark"]) .loginLine a,
 :global(html[data-theme="dark"]) .consent a,

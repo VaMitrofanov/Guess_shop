@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -27,6 +27,7 @@ import { PICK_CODE, type CodePick } from "@/components/hero-picks";
 import styles from "./codes-store.module.css";
 import { trackSiteEvent } from "@/lib/site-track";
 import { CODE_CLAIM_OFFER_PATH } from "../../bots/shared/codes-claim-policy";
+import { CODE_PAY_METHOD, codeWhen } from "../../bots/shared/codes-when";
 
 /**
  * 🎟 Покупка кода активации на главной (14.11.2026, витрина 2.0 — 15.11.2026).
@@ -367,7 +368,6 @@ export default function CodesStore({ instant: instantProp = true, festive = fals
 
   const blocked = !pack?.available || !catalog?.salesOpen;
   const discountPercent = viewer?.discountPercent ?? 0;
-  const deliveryWord = instant ? "придёт сразу после оплаты" : "пришлём после оплаты";
 
   const nextLine = useMemo(() => {
     if (!viewer?.registered) return null;
@@ -571,20 +571,18 @@ export default function CodesStore({ instant: instantProp = true, festive = fals
               </label>
             )}
             {regionNote}
+            {pack && <BeforePay amount={rub(pack.finalAmountKopecks)} when={scheduled
+              ? `Открытка уйдёт в выбранный день${instant ? "" : ", а если код ещё не готов — сразу, как подготовим"}`
+              : instant ? "Открытка уйдёт сразу после оплаты" : `${codeWhen(false)}. Открытку отправим, как только код готов`} />}
             <Consent agreed={agreed} onChange={setAgreed} />
             <button type="button" className={`${styles.primary} ${styles.giftButton}`} disabled={blocked || !giftReady || busy !== null} onClick={() => submit("self")}>
               {busy === "self" ? <Loader2 size={18} className={styles.spin} /> : <Gift size={18} />}
               Подарить {pack ? `${robux(pack.denomination)} Robux · ${rub(pack.finalAmountKopecks)}` : ""}
             </button>
-            <p className={styles.quiet}>Код в письме не виден — получатель откроет подарок по кнопке. {instant
-              ? `Письмо уйдёт ${scheduled ? "в выбранный день" : "сразу после оплаты"}.`
-              : `Открытку отправим ${scheduled ? "в выбранный день, а если код ещё не готов — сразу, как подготовим" : "сразу, как подготовим код"}.`}</p>
+            <p className={styles.quiet}>Код в письме не виден — получатель откроет подарок по кнопке.</p>
           </section>
         ) : registered ? (
           <section className={styles.flow} aria-label="Оформление">
-            <p className={styles.flowLead}>
-              Код {deliveryWord} — в <Link href="/dashboard#codes">личный кабинет</Link>{viewer?.hasEmail ? " и на почту аккаунта" : ""}.
-            </p>
             {nextLine && <p className={styles.tierLine}>{nextLine} <Link href="/dashboard#referral">Пригласить</Link></p>}
             {!viewer?.hasEmail && (
               <label className={styles.field}>
@@ -593,6 +591,7 @@ export default function CodesStore({ instant: instantProp = true, festive = fals
               </label>
             )}
             {regionNote}
+            {pack && <BeforePay amount={rub(pack.finalAmountKopecks)} when={<>{codeWhen(instant)}. Код будет в <Link href="/dashboard#codes">личном кабинете</Link>{viewer?.hasEmail ? " и на почте аккаунта" : ""}</>} />}
             <Consent agreed={agreed} onChange={setAgreed} />
             <button type="button" className={`${styles.primary} ${styles.wide}`} disabled={blocked || !agreed || !receiptValid || busy !== null} onClick={() => submit("self")}>
               {busy === "self" ? <Loader2 size={18} className={styles.spin} /> : <CreditCard size={18} />}
@@ -635,6 +634,7 @@ export default function CodesStore({ instant: instantProp = true, festive = fals
                   {email && !emailValid && <small className={styles.fieldError}>Проверьте адрес — в нём ошибка.</small>}
                 </label>
                 {regionNote}
+                {pack && <BeforePay amount={rub(pack.finalAmountKopecks)} when={`${codeWhen(instant)}. Пришлём на почту${emailValid ? ` ${email.trim()}` : ""}`} />}
                 <Consent agreed={agreed} onChange={setAgreed} />
                 <button type="button" className={`${styles.primary} ${styles.wide}`} disabled={blocked || !emailValid || !agreed || busy !== null} onClick={() => submit("self")}>
                   {busy === "self" ? <Loader2 size={18} className={styles.spin} /> : <CreditCard size={18} />}
@@ -689,6 +689,17 @@ function SubscribeNudge({ via, channels, price, onChecked }: {
       )}
       {state === "not_yet" && <p className={styles.subscribeNote}>Пока не видим подписку. Подпишитесь и нажмите ещё раз — бывает задержка в минуту.</p>}
     </div>
+  );
+}
+
+/** Всё, что человек увидит у банка, — до кнопки «Оплатить» (`bots/shared/codes-when.ts`). */
+function BeforePay({ amount, when }: { amount: string; when: ReactNode }) {
+  return (
+    <dl className={styles.before}>
+      <div><dt>К оплате</dt><dd><b>{amount}</b> — один раз, без комиссий и подписок</dd></div>
+      <div><dt>Чем</dt><dd>{CODE_PAY_METHOD}</dd></div>
+      <div><dt>Код</dt><dd>{when}</dd></div>
+    </dl>
   );
 }
 

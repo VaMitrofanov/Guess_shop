@@ -25,6 +25,7 @@ import {
   quoteCode,
 } from "./codes-pricing";
 import { CODE_CLAIM_NOTE } from "./codes-claim-policy";
+import { CODE_PAY_METHOD, codeWhen } from "./codes-when";
 
 export const ROBLOX_REDEEM_LINK = "https://www.roblox.com/redeem";
 
@@ -234,8 +235,8 @@ export function codePickScreen(input: {
     : `💳 К оплате: <b>${rub(quote.finalAmountKopecks)}</b>`);
   lines.push(input.instant
     ? "📩 Код придёт сюда, в чат, сразу после оплаты — и сохранится в кабинете на сайте."
-    : "📩 Код пришлём сюда, в чат, после оплаты — и сохраним в кабинете на сайте.");
-  lines.push("🧾 Картой или СБП на странице Т-Банка · чек на почту");
+    : `📩 ${codeWhen(false)}. Пришлём сюда, в чат, и сохраним в кабинете на сайте.`);
+  lines.push(`🧾 ${CODE_PAY_METHOD} · чек на почту`);
   lines.push("");
   lines.push(`<i>Платит родитель? Перешлите ему ссылку — он оплатит без входа, а код придёт вам.</i>`);
   const html = lines.join("\n");

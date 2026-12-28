@@ -20,6 +20,7 @@ import ParentTrust, { PayExplainer } from "./parent-trust";
 import type { TrustStats } from "@/lib/trust-stats";
 import styles from "./pay.module.css";
 import { CODE_CLAIM_OFFER_PATH } from "../../../../bots/shared/codes-claim-policy";
+import { CODE_PAY_METHOD, codeWhen } from "../../../../bots/shared/codes-when";
 
 export type PayViewerExtras = {
   isCreator: boolean;
@@ -185,6 +186,12 @@ export default function PayClient({ token, initial, extras, trust, result, initi
               ? <><UserRound size={15} /> <span>в чат бота {view.channel === "TG" ? "Telegram" : "ВКонтакте"} и в кабинет</span></>
               : <><UserRound size={15} /> <span>в личный кабинет того, кто оформил заказ</span></>}</dd>
           </div>
+          {unpaid && (
+            <>
+              <div><dt>Когда придёт</dt><dd><Clock3 size={15} /> <span>{view.gift?.sendAt ? `Открытка уйдёт ${until(view.gift.sendAt)}` : codeWhen(view.instant)}</span></dd></div>
+              <div><dt>Чем платить</dt><dd><CreditCard size={15} /> <span>{CODE_PAY_METHOD}</span></dd></div>
+            </>
+          )}
         </dl>
         <p className={styles.locked}>🔒 Сумму, товар и получателя по этой ссылке изменить нельзя — их хранит магазин. Без комиссий и доплат.</p>
 
@@ -255,7 +262,7 @@ export default function PayClient({ token, initial, extras, trust, result, initi
             <button type="submit" className={`${styles.primary} ${styles.payButton}`} disabled={busy !== null}>
               {busy === "pay" ? <Loader2 size={18} className={styles.spin} /> : <CreditCard size={18} />} Оплатить {rub(view.finalAmountKopecks)}
             </button>
-            <p className={styles.hint}>Предложение действует до {until(view.offerExpiresAt)}. Оплата — на защищённой странице Т-Банка.</p>
+            <p className={styles.hint}>Предложение действует до {until(view.offerExpiresAt)}.</p>
           </form>
         )}
 
