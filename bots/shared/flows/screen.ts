@@ -117,8 +117,8 @@ export const FLOW = {
 /** Ссылка-кнопка «📖 Инструкция». */
 export const urlButton = (label: string, url: string): FlowButton => ({ id: "url", label, url });
 
-/** ВК: строка поддержки вместо кнопки `sup:`. */
-export const VK_SUPPORT_LINE = "💬 Напишите сюда — ответим здесь. Или в Telegram: https://t.me/RobloxBank_PA";
+/** ВК: строка поддержки вместо кнопки `sup:`. В Telegram не отправляем: ИИ и менеджер отвечают в этом же диалоге. */
+export const VK_SUPPORT_LINE = "💬 Вопрос? Напишите прямо сюда — здесь и ответим.";
 
 /** Команды ВК, которые называются не так, как callback'и TG. */
 const VK_COMMANDS: Record<string, string> = {

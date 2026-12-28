@@ -130,7 +130,7 @@ import { orderStatusScreen } from "../shared/order-status-screen";
 import { CHANGE_NICK_LABEL, faqStage } from "../shared/smart-faq";
 import { answerVkIntake, rememberVkOutbox, tryVkAi, vkStateAllowsAi } from "./vk-ai";
 import { learnFromVkManager } from "./vk-ai-learn";
-import { closeHandoff, type HandoffWhy } from "../shared/handoff";
+import { closeHandoff, openHandoff, type HandoffWhy } from "../shared/handoff";
 import { intakeForAi } from "../shared/support-ai-bots";
 import { fetchSupportImage, SCREENSHOT_OWN_FLOW_RE } from "../shared/support-ai";
 import { passIdScreen } from "../shared/passid-help";
@@ -340,6 +340,20 @@ async function triggerSupport(
   // менеджер не пришёл, через 20 минут бот снова отвечает сам (JDDR6UB).
   await pauseSupport(vkUserId, ctxKey === "ai" ? "передал ИИ" : "клиент позвал человека", ctxKey === "ai" ? AI_HANDOFF_PAUSE_MS : undefined);
   await showVkFlow(ctx, problemSentScreen("VK", ctxKey), "VK/problem-sent");
+}
+
+/**
+ * Бот молчит ради менеджера, а клиент пишет (27.12.2026): слова записываем, иначе
+ * о них не узнал бы никто. Промолчит менеджер 20 минут — ответит ИИ (`handoff-sweep.ts`).
+ */
+async function noteForManager(ctx: MessageContext, vkUserId: number, text: string): Promise<void> {
+  const photo = messageHasPhoto(ctx) ? await extractPhotoUrl(ctx).catch(() => undefined) : undefined;
+  const question = text || (photo ? "[прислал скриншот]" : "");
+  if (!question) return;
+  const [name, order] = await Promise.all([vkGetName(vkUserId), supportOrderHint(vkUserId)]);
+  await openHandoff(db, "vk_bot", String(vkUserId), {
+    question, who: vkDialogLink(vkUserId, escapeHtml(name)), code: order.wbCode, amount: order.denom, photo,
+  }).catch((err) => console.warn("[VK] ждущий не записан:", err instanceof Error ? err.message : err));
 }
 
 /**
@@ -1405,6 +1419,7 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
       // Разговор с менеджером уже идёт. Раньше бот отвечал на КАЖДОЕ такое
       // сообщение — человек писал менеджеру, а получал бота. Теперь напоминаем
       // про живого человека один раз за окно паузы и молчим.
+      await noteForManager(ctx, vkUserId, text);
       if (shouldHintSupportPause(vkUserId)) {
         await showVkFlow(ctx, managerHereScreen(), "VK/manager-here");
       }
@@ -1448,6 +1463,7 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
       looksLikeNickRequest(text);
     if (!hasKnownPayload && !looksLikeFlowInput && !(messageHasPhoto(ctx) && await hasPendingProofPhoto(vkUserId))) {
       // Не молчим совсем: один раз за окно паузы говорим, что происходит.
+      await noteForManager(ctx, vkUserId, text);
       if (shouldHintSupportPause(vkUserId)) {
         await showVkFlow(ctx, botSilentScreen(), "VK/bot-silent");
       }

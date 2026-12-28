@@ -19,7 +19,7 @@ export const welcomeScreen = (o: { platform: FlowPlatform; name?: string | null;
     `👋 <b>Здравствуйте${o.name ? `, ${escapeHtml(o.name)}` : ""}! Здесь получают робуксы</b>`,
     "",
     "🎟 <b>Есть карта Wildberries?</b> Пришлите код с неё — 7 букв и цифр.",
-    "💎 <b>Карты нет?</b> Купите напрямую: быстрее и выгоднее.",
+    "💎 <b>Карты нет?</b> Купите напрямую — картой или СБП.",
     "",
     `🔔 Подпишитесь на ${o.platform === "VK" ? "наше сообщество" : "наш канал"}. ${SUB_GATE_WHY}`,
   ].join("\n"),
@@ -35,7 +35,7 @@ export const idleScreen = (o: { platform: FlowPlatform; status: { isReturning: b
   text: [
     `<b>${startHello(o.status, o.name) ?? "👋 Рады видеть вас снова!"}</b>`,
     "",
-    "Пришлите код с новой карты — или купите робуксы напрямую: без карты быстрее и выгоднее.",
+    "Пришлите код с новой карты — или купите робуксы напрямую, картой или СБП.",
   ].join("\n"),
   menu: true,
   ...(o.platform === "VK"

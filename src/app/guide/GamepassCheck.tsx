@@ -23,6 +23,7 @@ import { useRouter } from "next/navigation";
 import Navbar from "@/components/navbar";
 import Footer from "@/components/footer";
 import VKAuthButton from "@/components/auth/VKAuthButton";
+import { SupportLink } from "./SupportLink";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { getOrInitSessionId } from "@/lib/wb-session";
 import { tgBotHref, vkBotHref } from "@/lib/bot-links";
@@ -860,7 +861,7 @@ export default function GamepassCheck({
                 <span className="a" aria-hidden="true">›</span>
               </button>
               <div className="wbi-note">
-                Или <a className="wbi-supportlink" href="https://t.me/RobloxBank_PA" target="_blank" rel="noopener noreferrer">напишите менеджеру</a> — поможем руками.
+                Или <SupportLink channel={channel} className="wbi-supportlink">напишите менеджеру</SupportLink> — поможем руками.
               </div>
             </div>
           )}
@@ -922,7 +923,7 @@ export default function GamepassCheck({
                   </button>
                   <div className="wbi-note">
                     Совсем не выходит?{" "}
-                    <a className="wbi-supportlink" href="https://t.me/RobloxBank_PA" target="_blank" rel="noopener noreferrer">Напишите живому менеджеру</a>.
+                    <SupportLink channel={channel} className="wbi-supportlink">Напишите живому менеджеру</SupportLink>.
                   </div>
                 </div>
               )}
@@ -951,7 +952,7 @@ export default function GamepassCheck({
                 )}
               </div>
               <div className="wbi-directcta">💎 В боте можно <b>заказать ещё</b> — без карты Wildberries</div>
-              <a className="wbi-support" href="https://t.me/RobloxBank_PA" target="_blank" rel="noopener noreferrer">Остались вопросы? Написать живому менеджеру →</a>
+              <SupportLink channel={channel} className="wbi-support">Остались вопросы? Написать живому менеджеру →</SupportLink>
             </div>
           )}
 
@@ -959,7 +960,7 @@ export default function GamepassCheck({
               рядом с «проверить», в неё жали раньше, чем пробовали сделать пасс. */}
           <div className="wbi-note">
             Совсем не выходит?{" "}
-            <a className="wbi-supportlink" href="https://t.me/RobloxBank_PA" target="_blank" rel="noopener noreferrer">Напишите живому менеджеру</a>{" "}
+            <SupportLink channel={channel} className="wbi-supportlink">Напишите живому менеджеру</SupportLink>{" "}
             — разберёмся вместе.
           </div>
         </div>

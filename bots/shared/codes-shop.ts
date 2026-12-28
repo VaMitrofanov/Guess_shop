@@ -410,9 +410,9 @@ export function codeChatPaidText(input: { denomination: number; publicId: string
     "",
     `Код на <b>${robux(input.denomination)} Robux</b> придёт сюда, в этот чат. Ничего делать не нужно.`,
     "",
-    "Вопросы — @RobloxBank_PA",
   ].join("\n");
-  return { html, plain: stripTags(html) };
+  // Во ВКонтакте отвечаем в этом же диалоге, в Telegram живой человек — в @RobloxBank_PA.
+  return { html: `${html}\nВопросы — @RobloxBank_PA`, plain: `${stripTags(html)}\nВопросы — пишите сюда же.` };
 }
 
 /** Строка про коды для меню покупателя (`buyer-menu.ts`). */

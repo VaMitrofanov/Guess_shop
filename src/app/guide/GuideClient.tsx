@@ -14,6 +14,7 @@ import {
 import { motion, AnimatePresence } from "framer-motion";
 import VKAuthButton from "@/components/auth/VKAuthButton";
 import WBInstructionV2 from "./WBInstructionV2";
+import { SupportLink } from "./SupportLink";
 import type { GuidePlatform } from "@/lib/device-platform";
 import GamepassCheck from "./GamepassCheck";
 import CodeTicket, { AccountConfirm } from "./CodeTicket";
@@ -190,7 +191,7 @@ function OpenedCodeCard({ code, opened }: { code: string; opened: OpenedCode }) 
         {opened.platform !== "VK" && <a className="wbg-btn tg" href={tgBotHref(code, getOrInitSessionId())}>Открыть заказ в Telegram</a>}
         {opened.platform !== "TG" && <a className="wbg-btn vk" href={vkBotHref(code)}>Открыть заказ во ВКонтакте</a>}
       </div>
-      <small>Открывали не вы? <a href="https://t.me/RobloxBank_PA" target="_blank" rel="noopener noreferrer">Напишите нам</a> — разберёмся.</small>
+      <small>Открывали не вы? <SupportLink channel={opened.platform}>Напишите нам</SupportLink> — разберёмся.</small>
     </div>
   );
 }

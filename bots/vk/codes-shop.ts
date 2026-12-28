@@ -59,7 +59,7 @@ async function send(ctx: MessageContext, screen: CodesScreen, rows = screen.rows
 }
 
 async function sorry(ctx: MessageContext): Promise<void> {
-  await ctx.reply("Не получилось загрузить витрину кодов. Попробуйте через минуту или напишите нам: https://t.me/RobloxBank_PA");
+  await ctx.reply("Не получилось загрузить коды. Попробуйте через минуту — или напишите сюда, поможем.");
 }
 
 export async function openVkCodesStore(ctx: MessageContext, vkUserId: number): Promise<void> {

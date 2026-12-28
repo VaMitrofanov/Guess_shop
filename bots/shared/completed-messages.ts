@@ -82,12 +82,9 @@ export function buildCompletedMessages(inp: CompletedMessagesInput): CompletedMe
   const nth = `💛 Это ваш ${inp.completedCount}-й заказ. Спасибо за доверие!`;
   if (!inp.isDirectOrder && inp.completedCount > 1) {
     return say("tier2", nth, [
-      "Постоянным клиентам открываем закрытый формат:",
-      "• не нужно ждать карт на Wildberries",
-      "• самый выгодный курс, без лишних комиссий",
-      "• персональное обслуживание",
+      "Следующий можно оформить прямо здесь — картой или СБП, карту Wildberries ждать не нужно.",
       "",
-      "Напишите нам: <a href=\"https://t.me/RobloxBank_PA\">@RobloxBank_PA</a>. Есть идеи, что улучшить, — тоже пишите, читаем каждое сообщение.",
+      "Есть идеи, что улучшить? Напишите — читаем каждое сообщение.",
     ], direct("💎 Купить напрямую"));
   }
 

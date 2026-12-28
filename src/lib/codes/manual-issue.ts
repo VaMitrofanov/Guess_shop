@@ -121,6 +121,17 @@ export async function issueCodeManually(input: { publicId: string; code: string;
 class ConcurrentIssue extends Error {}
 
 /**
+ * Клиент уже купил: после этого заказа оплатил другой — или ещё ждёт оплаченный
+ * код. «Ваш заказ ждёт оплаты» для него — насмешка (так и вышло 27.12.2026).
+ */
+async function boughtInstead(creatorUserId: string, since: Date): Promise<boolean> {
+  return Boolean(await prisma.codeOrder.findFirst({
+    where: { creatorUserId, OR: [{ paidAt: { gte: since } }, { status: "PAID", refundedAt: null }] },
+    select: { id: true },
+  }));
+}
+
+/**
  * Напоминание о неоплаченном заказе (15.11.2026): через час после создания,
  * один раз, пока предложение живо. Бот — сообщением с кнопкой, сайт — письмом
  * (гостю на его почту, клиенту — на подтверждённую почту аккаунта).
@@ -136,12 +147,13 @@ export async function remindUnpaidCodeOrders(now = new Date()): Promise<number> 
     },
     select: {
       id: true, denomination: true, finalAmountKopecks: true, channel: true, createdVia: true, deliveryMode: true, recipientEmail: true,
-      creator: { select: { email: true, emailVerifiedAt: true } },
+      createdAt: true, creatorUserId: true, creator: { select: { email: true, emailVerifiedAt: true } },
     },
     take: 20,
   });
   let sent = 0;
   for (const order of orders) {
+    if (order.creatorUserId && await boughtInstead(order.creatorUserId, order.createdAt)) continue;
     // Сначала отметка — второй тик не напомнит повторно, даже если отправка упадёт.
     const claimed = await prisma.codeOrder.updateMany({ where: { id: order.id, payReminderSentAt: null }, data: { payReminderSentAt: now } });
     if (claimed.count !== 1) continue;

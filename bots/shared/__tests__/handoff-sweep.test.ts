@@ -108,6 +108,9 @@ describe("отвечает ИИ", () => {
     expect(await sweepHandoffs("vk_bot", c, DAY_TIME + 20 * MIN)).toBe("ответил ИИ 1");
     expect(c.send).not.toHaveBeenCalled();
     expect(await now()).toBeNull();
+    // Ответа не было — на настоящий вопрос после этого ИИ ещё вправе ответить.
+    await wait({ question: "а когда купите?" }, DAY_TIME + HOUR);
+    expect((await now())?.humanOnly).toBe(false);
   });
 });
 

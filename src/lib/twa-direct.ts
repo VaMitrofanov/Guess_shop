@@ -14,7 +14,7 @@
    ───────────────────────────────────────────────────────────────────────── */
 import { prisma } from "@/lib/prisma";
 import { createHmac } from "crypto";
-import { sendClientScreen, tgScreenMarkup } from "../../bots/shared/client-screen";
+import { sendClientScreen, tgScreenMarkup, vkScreenKeyboard } from "../../bots/shared/client-screen";
 import { directClosedScreen, payByDetailsScreen, payByQrScreen } from "../../bots/shared/flows/direct-pay";
 import { vkScreenText } from "../../bots/shared/flows/screen";
 import { vkSendPhoto } from "../../bots/shared/notify";
@@ -65,7 +65,7 @@ export async function sendSbpQrToUser(user: IntentUserRef, amount: number, ruble
   })) return "tg";
   if (!user.vkId) return null;
   const qr = await getSbpQrBuffer();
-  return qr && await vkSendPhoto(user.vkId, qr, vkScreenText(screen)) ? "vk" : null;
+  return qr && await vkSendPhoto(user.vkId, qr, vkScreenText(screen), vkScreenKeyboard(screen)) ? "vk" : null;
 }
 
 /** Реквизиты текстом. */

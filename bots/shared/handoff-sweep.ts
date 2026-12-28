@@ -53,7 +53,7 @@ export interface HandoffIo {
   photo?(ref: string): Promise<SupportImage | undefined>;
 }
 
-export const SILENCE_NOTE = "\nЧЕЛОВЕК НЕ ОТВЕТИЛ: этот вопрос передали коллеге, но он молчит, а покупатель ждёт. Ответь сам (action=\"reply\") по данным выше: что сейчас с заказом и что сделать покупателю. Про коллегу и передачу не пиши, за задержку не извиняйся. Снова передать (action=\"escalate\") можно только деньги не через WB, прямую покупку и угрозы.";
+export const SILENCE_NOTE = "\nЧЕЛОВЕК НЕ ОТВЕТИЛ: этот вопрос передали коллеге, но он молчит, а покупатель ждёт. Ответь сам (action=\"reply\") по данным выше: что сейчас с заказом и что сделать покупателю. Он ничего не спросил, а только поблагодарил или согласился подождать — action=\"ignore\". Про коллегу и передачу не пиши, за задержку не извиняйся. Снова передать (action=\"escalate\") можно только деньги не через WB, прямую покупку и угрозы.";
 
 const warn = (what: string) => (error: unknown) => {
   console.warn(`[handoff] ${what}:`, error instanceof Error ? error.message : error);
@@ -118,7 +118,8 @@ async function answerForHuman(
   if (d && d.action !== "escalate") {
     if (!same(await loadHandoff(db, channel, peer))) return "поздно";
     if (d.action === "ignore") {
-      await closeHandoff(db, channel, peer, { by: "ИИ", text: "ответ не нужен", ai: true });
+      // Не `ai`: ответа не было, и на следующий вопрос ИИ ещё вправе ответить.
+      await closeHandoff(db, channel, peer, { by: "ИИ", text: "ответ не нужен" });
       return "ответил";
     }
     if (await io.send(peer, h, d.reply).catch(warn(`ответ ${channel}:${peer}`))) {

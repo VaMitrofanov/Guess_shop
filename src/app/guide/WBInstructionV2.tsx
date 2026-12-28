@@ -21,6 +21,7 @@ import { CUSTOM_MAX, CUSTOM_MIN } from "@/lib/retail-pricing";
 import { GUIDE_CSS } from "./guide-css";
 import GuideSteps, { Step, guideStepCount } from "./guide-steps";
 import type { GuidePlatform } from "@/lib/device-platform";
+import { SupportLink } from "./SupportLink";
 
 // ─── Step-7 nick search types ───────────────────────────────────────────────
 const NICK_RE = /^[A-Za-z0-9_]{3,20}$/;
@@ -539,7 +540,7 @@ export default function WBInstructionV2({
           ) : (
             <span className="wbi-sitepay disabled" aria-disabled="true">Выберите геймпасс на шаге {finishStep}</span>
           )}
-          <a className="wbi-support" href="https://t.me/RobloxBank_PA" target="_blank" rel="noopener noreferrer">Остались вопросы? Напишите живому менеджеру →</a>
+          <SupportLink className="wbi-support">Остались вопросы? Напишите живому менеджеру →</SupportLink>
         </div>
       </div>
       </div>

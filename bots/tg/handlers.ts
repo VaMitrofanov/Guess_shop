@@ -207,7 +207,7 @@ import { codeNotFoundScreen, codeRevokedScreen, helpScreen, idleScreen, menuNick
 import { FLOW, urlButton, vkScreenText, type FlowBubble, type FlowButton, type FlowScreen } from "../shared/flows/screen";
 import { buttonStyle, screenHtml, type ScreenPicture } from "../shared/screen-look";
 import { editIntoScreen, sendScreen } from "./screen";
-import { sendClientScreen, tgScreenMarkup } from "../shared/client-screen";
+import { sendClientScreen, tgScreenMarkup, vkScreenKeyboard } from "../shared/client-screen";
 import { screenPictureBytes } from "../shared/screen-pictures";
 import { SUPPORT_METRIC_EVENT, isRobuxSupportContext, recordSupportMetric } from "../shared/support-metric";
 import { CODES_CB, CODES_MENU_BTN } from "../shared/codes-shop";
@@ -5441,6 +5441,7 @@ export function registerCallbacks(bot: Telegraf): void {
           sqrUser.vkId,
           qr,
           vkScreenText(qrScreen),
+          vkScreenKeyboard(qrScreen),
         );
       }
 
@@ -5581,6 +5582,7 @@ export function registerCallbacks(bot: Telegraf): void {
         delivered = await vkSendPhoto(
           intent.user.vkId, qr,
           vkScreenText(qrScreen),
+          vkScreenKeyboard(qrScreen),
         );
       }
       const outcome = delivered ? "✅ QR отправлен" : "⚠️ QR не дошёл, напишите клиенту";
