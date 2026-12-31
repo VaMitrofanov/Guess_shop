@@ -223,7 +223,7 @@ interface Order {
   };
 }
 
-/** Заявка прямого заказа (DirectIntent) — «⏳ Ожидаем реквизиты». */
+/** Заявка прямого заказа (DirectIntent) — клиент выбирает, чем платить. */
 interface Intent {
   id: string;
   amount: number;
@@ -873,7 +873,7 @@ function ActionPanel({
   }
 
   // Прямой заказ до подтверждения оплаты: выкупать/завершать нечего (сервер
-  // отвергнет), оплату подтверждает скриншот в боте.
+  // отвергнет), оплату подтверждает банк.
   if (["AWAITING_PAYMENT", "PAYMENT_PENDING"].includes(order.status)) {
     return (
       <div style={{ padding: "12px 16px 16px" }}>
@@ -881,7 +881,7 @@ function ActionPanel({
           display: "block", padding: "12px 14px", borderRadius: 12,
           background: `${C.yellow}14`, color: C.yellow, fontSize: 14, fontWeight: 600,
         }}>
-          💳 {order.status === "PAYMENT_PENDING" ? "Ждём оплату — скрин придёт в бота" : "Ожидает реквизиты"}
+          💳 Ждём оплату — банк подтвердит сам
         </span>
       </div>
     );
@@ -4244,7 +4244,6 @@ export default function OrdersScreen({
   // Заявки прямых заказов (DirectIntent) — видны на вкладке «Прямой».
   const [intents, setIntents] = useState<Intent[]>([]);
   const [intentsLoading, setIntentsLoading] = useState(false);
-  const [qrConfigured, setQrConfigured] = useState(true);
 
   const enrichCache = useRef<Map<string, EnrichValue>>(new Map());
   const requestedRef = useRef<Set<string>>(new Set());
@@ -4403,7 +4402,6 @@ export default function OrdersScreen({
       if (!r.ok) return;
       const d = await r.json();
       setIntents(d.intents ?? []);
-      setQrConfigured(d.qrConfigured !== false);
     } catch { /* non-fatal */ }
     finally { setIntentsLoading(false); }
   }, [token]);
@@ -4460,7 +4458,7 @@ export default function OrdersScreen({
     setData(prev => prev?.counts
       ? { ...prev, counts: { ...prev.counts, INTENTS: Math.max(0, (prev.counts["INTENTS"] ?? 0) - 1) } }
       : prev);
-    // QR/реквизиты создают заказ DIR-… (PAYMENT_PENDING) — сразу дотягиваем список.
+    // Клиент уже открыл оплату: заявка стала заказом DIR-…, дотягиваем список.
     if (result === "consumed") { setPage(1); fetchOrders(serverTab, query, 1, false); }
     onActionDone?.();
   }, [serverTab, query, fetchOrders, onActionDone]);
@@ -5207,12 +5205,11 @@ export default function OrdersScreen({
           </div>
         )}
 
-        {/* Заявки прямых заказов — до отправки реквизитов (видны даже при пустом списке заказов) */}
+        {/* Заявки прямых заказов — пока клиент не открыл оплату (видны даже при пустом списке заказов) */}
         {filter === "DIRECT" && !query && (
           <IntentsSection
             token={token}
             intents={intents}
-            qrConfigured={qrConfigured}
             loading={intentsLoading}
             onIntentGone={handleIntentGone}
           />
@@ -5471,35 +5468,28 @@ export default function OrdersScreen({
 }
 
 /* ───────────── Direct intents («⏳ Выбирают оплату») ─────────────
-   Заявки прямых заказов из ботов. Клиент видит три кнопки: сайт / эквайринг /
-   реквизиты. Пока он не выбрал, заявка висит здесь. Админ может проактивно
-   отправить QR (СБП) или реквизиты текстом, либо отклонить. После выбора
-   заявка превращается в заказ DIR-… (PAYMENT_PENDING/AWAITING_PAYMENT). */
-function IntentCard({ intent, token, qrConfigured, onGone }: {
+   Заявки прямых заказов из ботов. Клиент платит сам, через Т‑Банк: на сайте или
+   в боте. Пока он не выбрал, заявка висит здесь, админ может её отклонить. После
+   выбора заявка превращается в заказ DIR-… (PAYMENT_PENDING/AWAITING_PAYMENT). */
+function IntentCard({ intent, token, onGone }: {
   intent: Intent;
   token: string;
-  qrConfigured: boolean;
   onGone: (result: "consumed" | "rejected") => void;
 }) {
-  const [busy, setBusy] = useState<null | "qr" | "details" | "reject">(null);
-  const [detailsOpen, setDetailsOpen] = useState(false);
-  const [detailsText, setDetailsText] = useState("");
+  const [busy, setBusy] = useState(false);
   const [confirmReject, setConfirmReject] = useState(false);
 
   const platform: "tg" | "vk" | "—" = intent.user.tgId ? "tg" : intent.user.vkId ? "vk" : "—";
   const expectedPass = expectedGamepassPrice(intent.totalAmount);
 
-  async function run(action: "send-qr" | "send-details" | "reject") {
+  async function reject() {
     if (busy) return;
-    setBusy(action === "send-qr" ? "qr" : action === "send-details" ? "details" : "reject");
+    setBusy(true);
     try {
       const r = await fetch("/api/twa/intents", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({
-          action, intentId: intent.id,
-          ...(action === "send-details" ? { details: detailsText.trim() } : {}),
-        }),
+        body: JSON.stringify({ action: "reject", intentId: intent.id }),
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) {
@@ -5510,24 +5500,13 @@ function IntentCard({ intent, token, qrConfigured, onGone }: {
         return;
       }
       haptic.notify("success");
-      if (action === "reject") {
-        toast(d.notified ? "Заявка отклонена, клиент уведомлён" : "Заявка отклонена (уведомление не доставлено)", "default");
-        onGone("rejected");
-      } else {
-        const what = action === "send-qr" ? "QR отправлен" : "Реквизиты отправлены";
-        toast(
-          d.notified
-            ? `✅ ${what} (${String(d.notified).toUpperCase()}) · заказ ${d.code}`
-            : `⚠️ Заказ ${d.code} создан, но сообщение НЕ доставлено — напиши клиенту сам`,
-          d.notified ? "success" : "error",
-        );
-        onGone("consumed");
-      }
+      toast(d.notified ? "Заявка отклонена, клиент уведомлён" : "Заявка отклонена (уведомление не доставлено)", "default");
+      onGone("rejected");
     } catch {
       haptic.notify("error");
       toast("Ошибка сети", "error");
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   }
 
@@ -5620,80 +5599,24 @@ function IntentCard({ intent, token, qrConfigured, onGone }: {
         )}
       </div>
 
-      {detailsOpen && (
-        <div onClick={e => e.stopPropagation()} style={{
-          padding: "10px 14px 4px",
-          borderTop: `1px solid ${C.hairline}`,
-          display: "flex", flexDirection: "column", gap: 8,
-        }}>
-          <textarea
-            placeholder="Реквизиты (номер карты/телефона, банк)…"
-            value={detailsText}
-            onChange={e => setDetailsText(e.target.value)}
-            rows={2}
-            style={{
-              background: "rgba(255,255,255,0.06)", border: "none", borderRadius: 10,
-              color: C.textPrimary, fontSize: 15, lineHeight: 1.4,
-              padding: "10px 12px", resize: "none", outline: "none",
-              width: "100%", boxSizing: "border-box", fontFamily: "inherit",
-            }}
-          />
-        </div>
-      )}
-
-      <div style={{ display: "flex", gap: 8, padding: "10px 14px 14px" }}>
-        {!detailsOpen ? (
-          <>
-            <button className="twa-press" disabled={!!busy || !qrConfigured}
-              title={qrConfigured ? undefined : "QR не загружен в БД"}
-              onClick={() => run("send-qr")}
-              style={{ flex: 2, padding: "13px", border: "none", borderRadius: 12, background: "rgba(10,132,255,0.14)", color: C.blue, fontSize: 15, fontWeight: 600, cursor: "pointer", opacity: busy || !qrConfigured ? 0.5 : 1 }}>
-              {busy === "qr" ? "⏳…" : "📷 QR (СБП)"}
-            </button>
-            <button className="twa-press" disabled={!!busy}
-              onClick={() => { setDetailsOpen(true); setConfirmReject(false); }}
-              style={{ flex: 2, padding: "13px", border: "none", borderRadius: 12, background: "rgba(48,209,88,0.12)", color: C.green, fontSize: 15, fontWeight: 600, cursor: "pointer", opacity: busy ? 0.5 : 1 }}>
-              💳 Реквизиты
-            </button>
-          </>
-        ) : (
-          <>
-            <button className="twa-press" disabled={!!busy}
-              onClick={() => { setDetailsOpen(false); setDetailsText(""); }}
-              style={{ flex: 1, padding: "13px", border: "none", borderRadius: 12, background: C.elevated, color: C.textSecondary, fontSize: 15, fontWeight: 500, cursor: "pointer" }}>
-              Отмена
-            </button>
-            <button className="twa-press" disabled={!!busy || !detailsText.trim()}
-              onClick={() => run("send-details")}
-              style={{ flex: 2, padding: "13px", border: "none", borderRadius: 12, background: C.accent, color: "#fff", fontSize: 15, fontWeight: 600, cursor: "pointer", opacity: busy || !detailsText.trim() ? 0.5 : 1 }}>
-              {busy === "details" ? "⏳…" : "Отправить клиенту"}
-            </button>
-          </>
-        )}
-        {!detailsOpen && (
-          confirmReject ? (
-            <button className="twa-press" disabled={!!busy}
-              onClick={() => run("reject")}
-              style={{ flexShrink: 0, padding: "13px 12px", border: "none", borderRadius: 12, background: C.red, color: "#fff", fontSize: 14, fontWeight: 700, cursor: "pointer", opacity: busy ? 0.5 : 1 }}>
-              {busy === "reject" ? "⏳…" : "Точно?"}
-            </button>
-          ) : (
-            <button className="twa-press" disabled={!!busy}
-              onClick={() => { setConfirmReject(true); window.setTimeout(() => setConfirmReject(false), 3500); }}
-              style={{ width: 44, flexShrink: 0, padding: "13px 0", border: `1px solid ${C.red}55`, borderRadius: 12, background: "transparent", color: C.red, fontSize: 18, cursor: "pointer", opacity: busy ? 0.5 : 1 }}>
-              ✕
-            </button>
-          )
-        )}
+      <div style={{ padding: "10px 14px 14px" }}>
+        <button className="twa-press" disabled={busy}
+          onClick={() => {
+            if (confirmReject) { void reject(); return; }
+            setConfirmReject(true);
+            window.setTimeout(() => setConfirmReject(false), 3500);
+          }}
+          style={{ width: "100%", padding: "13px", border: `1px solid ${C.red}55`, borderRadius: 12, background: confirmReject ? C.red : "transparent", color: confirmReject ? "#fff" : C.red, fontSize: 15, fontWeight: 600, cursor: "pointer", opacity: busy ? 0.5 : 1 }}>
+          {busy ? "⏳…" : confirmReject ? "Точно отклонить?" : "Отклонить"}
+        </button>
       </div>
     </article>
   );
 }
 
-function IntentsSection({ token, intents, qrConfigured, loading, onIntentGone }: {
+function IntentsSection({ token, intents, loading, onIntentGone }: {
   token: string;
   intents: Intent[];
-  qrConfigured: boolean;
   loading: boolean;
   onIntentGone: (id: string, result: "consumed" | "rejected") => void;
 }) {
@@ -5712,7 +5635,6 @@ function IntentsSection({ token, intents, qrConfigured, loading, onIntentGone }:
           key={i.id}
           intent={i}
           token={token}
-          qrConfigured={qrConfigured}
           onGone={(result) => onIntentGone(i.id, result)}
         />
       ))}

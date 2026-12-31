@@ -13,11 +13,11 @@ import { BotPaymentApiError, isTerminalBotPaymentError } from "../../bots/shared
 const read = (file: string) => fs.readFileSync(path.join(__dirname, "..", "..", file), "utf8");
 
 describe("отказ оплаты в боте", () => {
-  it("пасс/срок/бонус/уже закрыт — неповторяемые, сеть и реквизиты — повторяемые", () => {
+  it("пасс/срок/бонус/уже закрыт — неповторяемые, сеть — повторяемая", () => {
     for (const code of ["GAMEPASS_CHANGED", "EXPIRED", "BENEFITS_CHANGED", "NOT_FOUND", "ALREADY_PROCESSED"]) {
       expect(isTerminalBotPaymentError(new BotPaymentApiError("x", code))).toBe(true);
     }
-    for (const code of ["CONFIGURATION", "PAYMENT_OPENING", "MANUAL_CHOSEN", "TBANK_CHOSEN", null]) {
+    for (const code of ["PAYMENT_OPENING", null]) {
       expect(isTerminalBotPaymentError(new BotPaymentApiError("x", code))).toBe(false);
     }
     expect(isTerminalBotPaymentError(new Error("fetch failed"))).toBe(false);
@@ -26,8 +26,6 @@ describe("отказ оплаты в боте", () => {
   it("API бота передаёт код отказа, который отдаёт сервер", () => {
     const route = read("src/app/api/internal/bot-payments/route.ts");
     expect(route).toContain("{ error: error.message, code: error.code }");
-    expect(route).toContain('code: "MANUAL_CHOSEN"');
-    expect(route).toContain('code: "TBANK_CHOSEN"');
     expect(read("bots/shared/bot-payment-api.ts")).toContain("new BotPaymentApiError(");
   });
 

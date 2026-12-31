@@ -39,7 +39,7 @@ describe("canonical bot order", () => {
     gamepassById.mockResolvedValue({ price: 715, isForSale: true, creatorName: "Builderman" });
   });
 
-  test("atomically consumes an owned intent and creates a manual payment attempt", async () => {
+  test("atomically consumes an owned intent and creates a T-Bank payment attempt", async () => {
     const now = new Date("2026-08-09T12:00:00.000Z");
     const tx = {
       directIntent: {
@@ -74,8 +74,7 @@ describe("canonical bot order", () => {
       platform: "TG",
       subject: "777",
       receiptEmail: "Buyer@Example.com",
-      method: "MANUAL_TRANSFER",
-      manualConfigVersion: "2026-08-09",
+      method: "BOT_ACQUIRING",
       now,
     });
 
@@ -83,14 +82,13 @@ describe("canonical bot order", () => {
       where: { id: "cm1234567890example", status: "PENDING" },
     }));
     expect(tx.wbOrder.create).toHaveBeenCalledWith({ data: expect.objectContaining({
-      status: "PAYMENT_PENDING",
+      status: "AWAITING_PAYMENT",
       receiptEmail: "buyer@example.com",
-      paymentDetails: "MANUAL_TRANSFER:2026-08-09",
       webIdempotencyKey: "direct-intent:cm1234567890example",
     }) });
     expect(tx.paymentAttempt.create).toHaveBeenCalledWith({ data: expect.objectContaining({
-      provider: "MANUAL_TRANSFER",
-      status: "INITIATED",
+      provider: "TBANK",
+      status: "CREATED",
       amountKopecks: 45_000,
     }) });
     expect(tx.consentEvidence.create).toHaveBeenCalled();
@@ -120,8 +118,7 @@ describe("canonical bot order", () => {
       platform: "TG",
       subject: "777",
       receiptEmail: "buyer@example.com",
-      method: "MANUAL_TRANSFER",
-      manualConfigVersion: "2026-08-09-v1",
+      method: "BOT_ACQUIRING",
     });
 
     test("цену подняли после заявки — заказ не создаётся", async () => {

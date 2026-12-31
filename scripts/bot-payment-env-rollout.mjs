@@ -68,10 +68,6 @@ if (!terminalKey || !terminalSecret) throw new Error("Web T-Bank credentials are
 const values = {
   web: {
     BOT_PAYMENT_API_SECRET: sharedSecret,
-    MANUAL_TRANSFER_BANK: requiredEnv("MANUAL_TRANSFER_BANK"),
-    MANUAL_TRANSFER_RECIPIENT: requiredEnv("MANUAL_TRANSFER_RECIPIENT"),
-    MANUAL_TRANSFER_PHONE: requiredEnv("MANUAL_TRANSFER_PHONE"),
-    MANUAL_TRANSFER_CONFIG_VERSION: requiredEnv("MANUAL_TRANSFER_CONFIG_VERSION"),
   },
   tg: {
     BOT_PAYMENT_API_SECRET: sharedSecret,

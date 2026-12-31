@@ -8,7 +8,6 @@
 import { countNoticeSent } from "./notice-stats";
 import { isDelivered, telegramCall, telegramDelivers, telegramDescription, type TelegramReply } from "./telegram-api";
 import { vkCall } from "./vk-api";
-import { vkUploadMessagePhoto } from "./vk-photo";
 
 // ── Telegram ──────────────────────────────────────────────────────────────────
 
@@ -239,15 +238,6 @@ export async function vkSend(
     console.warn("[notify] vkSend error:", err instanceof Error ? err.message : err);
     return false;
   }
-}
-
-/**
- * Фото байтами с подписью. `messages.send` не берёт ни ссылку, ни file_id
- * Telegram: сначала загрузка (`vk-photo.ts`), потом сообщение с вложением.
- */
-export async function vkSendPhoto(vkUserId: string | number, photo: Buffer, caption: string, keyboard?: string | null): Promise<boolean> {
-  const attachment = await vkUploadMessagePhoto(vkUserId, photo, undefined, { type: "image/jpeg", name: "photo.jpg" });
-  return attachment ? vkSend(vkUserId, caption, { attachment, ...(keyboard ? { keyboard } : {}) }) : false;
 }
 
 // ── Util ──────────────────────────────────────────────────────────────────────

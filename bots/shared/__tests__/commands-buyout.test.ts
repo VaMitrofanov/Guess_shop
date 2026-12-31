@@ -1,4 +1,4 @@
-/** Команды заказа: выкуп, отказ, оплата, перенос (28.12.2026). База в памяти, условия и откаты настоящие. */
+/** Команды заказа: выкуп, отказ, перенос (28.12.2026). База в памяти, условия и откаты настоящие. */
 
 const sent: { user: unknown; text: string }[] = [];
 jest.mock("../client-screen", () => ({
@@ -12,7 +12,6 @@ jest.mock("../client-screen", () => ({
 import { completeOrder, markOrderPart } from "../commands/buyout";
 import { cancelUnpaidOrder, rejectOrder, tellOrderRejected } from "../commands/close";
 import type { OrderAdmin } from "../commands/command";
-import { confirmManualPayment } from "../commands/payment";
 import { markOrderError, moveOrderTo, rebuyOrder, restoreOrder } from "../commands/place";
 import { addOrder, memoryDb, type MemoryDb } from "../testing/memory-db";
 
@@ -210,41 +209,6 @@ describe("отказ и отмена", () => {
     if (!direct.ok) throw new Error(direct.error);
     await tellOrderRejected(mem.db, direct);
     expect(sent[1].text).not.toContain("поправить");
-  });
-});
-
-describe("«Оплата принята»", () => {
-  const paying = (over = {}, provider = "MANUAL_TRANSFER") => {
-    addOrder(mem, { ...UNPAID, status: "PAYMENT_PENDING", pendingAt: null, ...over });
-    mem.put("paymentAttempt", { id: "a1", orderId: "o1", provider, status: "INITIATED" });
-  };
-
-  it("геймпасс есть — заказ в очереди, покупателю напишет очередь платежей", async () => {
-    paying();
-    expect(await confirmManualPayment(mem.db, { orderId: "o1", by, now })).toMatchObject({ ok: true, needsPass: false });
-    expect(order()).toMatchObject({ status: "PENDING", paidAt: now, pendingAt: now });
-    expect(mem.rows("paymentAttempt")[0]).toMatchObject({ status: "CONFIRMED", finalizedAt: now });
-    expect(mem.rows("outboxMessage")).toEqual([expect.objectContaining({ topic: "payment.confirmed" })]);
-  });
-
-  it("геймпасса нет — ждём его, говорит об этом бот", async () => {
-    paying({ gamepassUrl: null });
-    expect(await confirmManualPayment(mem.db, { orderId: "o1", by, now })).toMatchObject({ ok: true, needsPass: true });
-    expect(order()).toMatchObject({ status: "AWAITING_GAMEPASS", paidAt: now });
-    expect(mem.rows("outboxMessage")).toEqual([]);
-  });
-
-  it("два нажатия — одна оплата", async () => {
-    paying();
-    const done = await Promise.all([confirmManualPayment(mem.db, { orderId: "o1", by }), confirmManualPayment(mem.db, { orderId: "o1", by })]);
-    expect(done.filter((r) => r.ok)).toHaveLength(1);
-    expect(mem.rows("outboxMessage")).toHaveLength(1);
-  });
-
-  it("оплату картой подтверждает банк, а не кнопка", async () => {
-    paying({}, "TBANK");
-    expect(await confirmManualPayment(mem.db, { orderId: "o1", by })).toMatchObject({ ok: false, status: 409, error: expect.stringContaining("Эквайринг") });
-    expect(order().status).toBe("PAYMENT_PENDING");
   });
 });
 

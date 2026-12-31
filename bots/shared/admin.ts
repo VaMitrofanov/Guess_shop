@@ -18,8 +18,6 @@ import { heldCustomerFor } from "./order-hold";
 import { sendAdminNotice } from "./admin-notice";
 import { goButton, noticeMarkup, stopButton } from "./notice-buttons";
 import { formatAdminNotice, mskTime, orderRef, orderStatusWord } from "./notify-format";
-import { expectedGamepassPrice, isPassPrice } from "./gamepass-plan";
-import { getGamepassDetails } from "./roblox";
 import { vkDialogLink } from "./vk-links";
 import { adminIds, adminTargets, adminTargetsForNotice, replyToRootFor, type AdminTopic } from "./admin-route";
 export {
@@ -690,8 +688,6 @@ export const CB = {
   directCompact:       "dp:back",  // «◀️ Назад» из каталога к компактному шагу 1
   directPack:          (amount: number) => `dp:${amount}`,                                // 8 b max
   userCancelDirect:    (orderId: string) => `ucd:${orderId}`,                             // 29 b
-  paymentOk:           (orderId: string, userId: string) => `pay_ok:${orderId}:${userId}`, // 59 b
-  paymentNo:           (orderId: string, userId: string) => `pay_no:${orderId}:${userId}`, // 59 b
 
   // ── Direct intent (new pre-order flow) ─────────────────────────────────
   userCancelIntent:   (id: string) => `uci:${id}`,              // ≤29 b
@@ -708,7 +704,6 @@ export const CB = {
   directKeyStored:    "dir_key_saved",                           // 13 b
   directPaySite:     (id: string) => `dps:${id}`,
   directPayBank:      (id: string) => `dpb:${id}`,
-  directPayManual:    (id: string) => `dpm:${id}`,
   directCancel:       "dir_cancel",                              // 10 b
   directBack:         "dir_back",                                // 8 b
   editNick:           "edit_nick",                               // 9 b
@@ -767,14 +762,6 @@ interface ReviewCardPayload {
   granted?:    boolean;
 }
 
-
-interface PaymentScreenshotCardPayload {
-  orderId:     string;
-  userId:      string;
-  photoFileId: string;
-  userDisplay: string;
-  amount?:     number;
-}
 
 // ── Senders ───────────────────────────────────────────────────────────────────
 
@@ -837,107 +824,6 @@ async function broadcastPhotoCard(
     console.warn(`[admin] карточка «${what}» дошла до ${delivered}/${targets.length} получателей`);
   }
   return delivered;
-}
-
-/**
- * Send a payment screenshot card to all admins for confirmation.
- *
- * Бросает, если не дошло ни до кого: клиент уже заплатил, и молча потерянный
- * скриншот оставляет его заказ висеть без объяснений.
- */
-/**
- * Строка «что за пасс» для карточки оплаты: фактическая цена против ожидаемой
- * и повтор уже выкупленного пасса. Набор сверяется по частям: цена каждого
- * пасса — с номиналом ЕГО части, а не всего заказа. Никогда не бросает —
- * карточка важнее строки.
- */
-export async function paymentCardPassLine(orderId: string): Promise<{ text: string; alarm: boolean } | null> {
-  const order = await db.wbOrder.findUnique({
-    where: { id: orderId },
-    select: {
-      amount: true, gamepassId: true, robloxUsername: true,
-      splitGamepasses: { select: { gamepassId: true, amount: true }, orderBy: { position: "asc" } },
-    },
-  });
-  if (!order?.gamepassId) return null;
-  const set = (order.splitGamepasses?.length ?? 0) > 1;
-  const amounts = new Map<string, number>(
-    set
-      ? order.splitGamepasses.map((part: { gamepassId: string; amount: number }) => [String(part.gamepassId), part.amount] as const)
-      : [[String(order.gamepassId), order.amount]],
-  );
-
-  const reused = await db.wbOrder.findFirst({
-    where: { gamepassId: { in: [...amounts.keys()] }, status: "COMPLETED", isTest: false, id: { not: orderId } },
-    select: { wbCode: true },
-  }).catch(() => null);
-  // С 21.10 повтор закрытого — справка: выкуп с разных аккаунтов, `AlreadyOwned`
-  // даст только тот же. Цену при этом всё равно сверяем ниже.
-  const reusedNote = reused
-    ? `\n♻️ Пасс уже покупали в ${reused.wbCode} — выкупать с ДРУГОГО аккаунта`
-    : "";
-
-  const lines: string[] = [];
-  const matched: number[] = [];
-  let alarm = false;
-  for (const [passId, amount] of amounts) {
-    const expected = expectedGamepassPrice(amount);
-    const pass = await getGamepassDetails(passId).catch(() => null);
-    if (!pass || pass.validationSkipped) {
-      lines.push(`🎫 Пасс <code>${passId}</code> · ожидаем ${expected} R$ (Roblox не ответил)`);
-    } else if (!pass.isActive) {
-      alarm = true;
-      lines.push(`⛔ Пасс <code>${passId}</code> снят с продажи`);
-    } else if (isPassPrice(pass.price, amount)) {
-      matched.push(pass.price);
-    } else {
-      alarm = true;
-      lines.push(`⚠️ Пасс <b>${pass.price} R$</b>, а для ${amount} R$ нужен <b>${expected} R$</b>`);
-    }
-  }
-  if (matched.length) {
-    lines.unshift(set
-      ? `🎫 Пассы набора <b>${matched.join(" + ")} R$</b> — ${matched.length === amounts.size ? "сходятся с заказом" : "эти сходятся"}`
-      : `🎫 Пасс <b>${matched[0]} R$</b> — сходится с заказом`);
-  }
-  return { text: lines.join("\n") + reusedNote, alarm };
-}
-
-export async function sendAdminPaymentCard(payload: PaymentScreenshotCardPayload): Promise<void> {
-  const code = await orderCode(payload.orderId);
-  /* Цена пасса — прямо в карточке оплаты. Это последний человеческий шаг перед
-     очередью выкупа, и до 08.09.2026 на нём не было видно ГЛАВНОГО: сходится ли
-     пасс с заказом. По DIR-39544969 админ принял оплату 144 ₽ по заказу, к
-     которому был привязан пасс на 715 R$ — карточка об этом не сказала ни слова.
-     Считает карточка сама: заставлять три места помнить о проверке — значит
-     однажды её потерять. */
-  const passLine = await paymentCardPassLine(payload.orderId).catch(() => null);
-  const caption = formatAdminNotice({
-    marker: passLine?.alarm ? "urgent" : "action",
-    zone: "ПРЯМОЙ",
-    title: passLine?.alarm ? "скриншот оплаты · ПАСС НЕ СХОДИТСЯ" : "скриншот оплаты",
-    lines: [
-      orderRef({ code, denomination: payload.amount ?? null }, [payload.userDisplay]),
-      passLine?.text ?? null,
-    ],
-    next: passLine?.alarm ? "НЕ принимать оплату вслепую: разобраться с пассом" : null,
-  });
-
-  const accept = { text: "✅ Оплата принята", callback_data: CB.paymentOk(payload.orderId, payload.userId) };
-  const { reply_markup } = noticeMarkup(code, [[
-    // Пасс не сходится — «принять» без цвета: сначала разобраться.
-    passLine?.alarm ? accept : goButton(accept),
-    stopButton({ text: "❌ Отклонить", callback_data: CB.paymentNo(payload.orderId, payload.userId) }),
-  ]]);
-
-  const delivered = await broadcastPhotoCard(
-    payload.photoFileId, caption, reply_markup, "скрин оплаты",
-    await orderThreadRoots(db, code),
-    "direct",
-  );
-  if (delivered === 0) {
-    throw new Error(`payment card undelivered: 0/${ADMIN_IDS.length} admins`);
-  }
 }
 
 /**

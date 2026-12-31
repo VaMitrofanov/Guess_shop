@@ -1,7 +1,5 @@
 import { telegramCall, telegramDelivers } from "../telegram-api";
-import { vkScreenKeyboard } from "../client-screen";
-import { payByQrScreen } from "../flows/direct-pay";
-import { vkSend, vkSendPhoto } from "../notify";
+import { vkSend } from "../notify";
 
 let fetchMock: jest.SpyInstance;
 beforeEach(() => {
@@ -44,27 +42,5 @@ describe("ВК", () => {
     const ids = fetchMock.mock.calls.map(([, init]) => new URLSearchParams(init.body).get("random_id"));
     expect(ids).toHaveLength(2);
     expect(ids[0]).toBe(ids[1]);
-  });
-
-  it("QR во ВКонтакте уходит с теми же кнопками, что в Telegram", async () => {
-    fetchMock
-      .mockResolvedValueOnce(json({ response: { upload_url: "https://pu.vk.com/up" } }))
-      .mockResolvedValueOnce(json({ server: 1, photo: "p", hash: "h" }))
-      .mockResolvedValueOnce(json({ response: [{ owner_id: -1, id: 7 }] }))
-      .mockResolvedValueOnce(json({ response: 77 }));
-    expect(await vkSendPhoto(5, Buffer.from([1]), "QR", vkScreenKeyboard(payByQrScreen({ amount: 500, rublePrice: 470 })))).toBe(true);
-    const sent = new URLSearchParams(fetchMock.mock.calls[3][1].body);
-    expect(sent.get("attachment")).toBe("photo-1_7");
-    expect(sent.get("keyboard")).toMatch(/"command\\":\\"status/);
-  });
-
-  it("фото загрузилось, а сообщение ВК не принял — это «не отправлено»", async () => {
-    fetchMock
-      .mockResolvedValueOnce(json({ response: { upload_url: "https://pu.vk.com/up" } }))
-      .mockResolvedValueOnce(json({ server: 1, photo: "p", hash: "h" }))
-      .mockResolvedValueOnce(json({ response: [{ owner_id: -1, id: 7 }] }))
-      .mockResolvedValueOnce(json({ error: { error_code: 901, error_msg: "Can't send messages for users without permission" } }));
-    expect(await vkSendPhoto(5, Buffer.from([1]), "QR")).toBe(false);
-    expect(new URLSearchParams(fetchMock.mock.calls[3][1].body).get("attachment")).toBe("photo-1_7");
   });
 });

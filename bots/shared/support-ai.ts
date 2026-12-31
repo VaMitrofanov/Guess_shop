@@ -277,7 +277,7 @@ export async function fetchSupportImage(url: string): Promise<SupportImage | und
 }
 
 /** Подпись к фото, у которой свой путь (бонус за отзыв, оплата) — ИИ не трогает. */
-export const SCREENSHOT_OWN_FLOW_RE = /отзыв|оплат|оплачен|чек|перевод|квитанц/i;
+export const SCREENSHOT_OWN_FLOW_RE = /отзыв/i;
 
 /**
  * Что из инструментов разрешено в этом ответе. Модель видит весь список всегда:

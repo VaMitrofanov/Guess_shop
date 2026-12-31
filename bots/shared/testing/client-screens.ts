@@ -19,11 +19,11 @@ import {
   leaveRow,
 } from "../flows/direct-order";
 import {
-  directClosedScreen, directPayScreen, paidScreen, refundedScreen, payByDetailsScreen, payByQrScreen, payNotSeenScreen, paymentFailedScreen, paymentReadyScreen, receiptEmailScreen, unpaidOrderScreen,
+  directClosedScreen, directPayScreen, paidScreen, refundedScreen, paymentFailedScreen, paymentReadyScreen, receiptEmailScreen, transferClosedScreen, unpaidOrderScreen,
 } from "../flows/direct-pay";
 import {
   botErrorScreen, codeUsedScreen, directInputScreen, directPassChangedScreen, directRefundedScreen, keyOffScreen, nickFirstScreen, nickMissingScreen,
-  nickSavedScreen, nickTooLateScreen, orderClosedScreen, orderHereScreen, orderNotFoundScreen, photoNotFileScreen, receiptGotScreen, requoteFailScreen, subThanksScreen,
+  nickSavedScreen, nickTooLateScreen, orderClosedScreen, orderHereScreen, orderNotFoundScreen, photoNotFileScreen, requoteFailScreen, subThanksScreen,
 } from "../flows/replies";
 import { FAQ_ITEMS, faqAnswerScreen, faqMenuScreen } from "../flows/faq";
 import {
@@ -262,18 +262,12 @@ function payments(): ScreenExample[] {
     { id: "pay-unpaid", when: "Прошлый заказ ждёт денег", screen: unpaidOrderScreen({ amount: 500 }) },
     { id: "pay-receipt", when: "Почта для чека", screen: receiptEmailScreen() },
     { id: "pay-receipt-wrong", when: "Прислали не почту", screen: receiptEmailScreen({ wrong: true }) },
-    { id: "pay-transfer", when: "Перевод по реквизитам", screen: paymentReadyScreen({ ...ready, method: "MANUAL_TRANSFER", manual: { bank: "Т‑Банк", recipient: "Иван И.", phone: "+79990000000" } }) },
+    { id: "pay-transfer-closed", when: "Старая кнопка «Переводом»", screen: transferClosedScreen(order) },
     { id: "pay-site", when: "Оплата на сайте", screen: paymentReadyScreen({ ...ready, method: "SITE", paymentUrl: "https://bank.test/pay" }) },
     { id: "pay-card", when: "Оплата картой или СБП", screen: paymentReadyScreen({ ...ready, method: "BOT_ACQUIRING", paymentUrl: "https://bank.test/pay" }) },
     failed("network", "Оплата не открылась: сеть", new Error("fetch failed"), true),
-    failed("config", "Перевод недоступен", new BotPaymentApiError("Перевод сейчас недоступен", "CONFIGURATION")),
-    failed("manual", "Уже выбран перевод", new BotPaymentApiError("Уже выбран перевод", "MANUAL_CHOSEN")),
-    failed("card", "Уже открыта оплата картой", new BotPaymentApiError("Оплата картой уже открыта", "TBANK_CHOSEN")),
     failed("opening", "Второе нажатие подряд", new BotPaymentApiError("Оплата уже открывается", "PAYMENT_OPENING")),
     failed("expired", "Заказ слишком долго ждал оплаты", new BotPaymentApiError("Заказ слишком долго ждал оплаты, и мы его закрыли", "EXPIRED")),
-    { id: "pay-qr", when: "Менеджер прислал QR", screen: payByQrScreen({ amount: 500, rublePrice: 440 }) },
-    { id: "pay-details", when: "Менеджер прислал реквизиты", screen: payByDetailsScreen({ amount: 500, details: "Т-Банк, +7 999 000-00-00, Иван И." }) },
-    { id: "pay-not-seen", when: "Менеджер не нашёл оплату", screen: payNotSeenScreen({ details: "Т-Банк, +7 999 000-00-00, Иван И." }) },
     { id: "pay-closed", when: "Менеджер отменил заказ", screen: directClosedScreen({ amount: 500 }) },
   ];
 }
@@ -297,7 +291,6 @@ function replies(): ScreenExample[] {
     { id: "code-used", when: "Код активировал кто-то другой", screen: codeUsedScreen() },
     { id: "order-here", when: "Заказ открыли с другой площадки", screen: orderHereScreen() },
     { id: "sub-thanks", when: "Подписались, кода ещё нет", screen: subThanksScreen() },
-    { id: "receipt-got", when: "Прислали чек перевода", screen: receiptGotScreen() },
     { id: "order-closed", when: "Кнопка закрытого заказа", screen: orderClosedScreen() },
     { id: "direct-refunded", when: "Отменил прямой заказ сам", screen: directRefundedScreen({ amount: 1000, bonusRobux: 0, discountRub: 0 }) },
     { id: "direct-refunded-all", when: "Отменил, бонус и скидка вернулись", screen: directRefundedScreen({ amount: 1000, bonusRobux: 100, discountRub: 60 }) },
@@ -376,7 +369,6 @@ function status(): ScreenExample[] {
     ["done", "выполнен", { status: "COMPLETED", completedAt: ago(30) }],
     ["rejected", "вернули", { status: "REJECTED", rejectionReason: "Геймпасс снят с продажи" }],
     ["rejected-direct", "отменён, прямой", { status: "REJECTED", wbCode: "DIR-12345678", isDirectOrder: true }],
-    ["payment-details", "готовим реквизиты", { status: "AWAITING_PAYMENT", wbCode: "DIR-12345678", isDirectOrder: true, createdAt: ago(40), gamepassUrl: null }],
     ["payment", "ждём оплату", { status: "PAYMENT_PENDING", wbCode: "DIR-12345678", isDirectOrder: true, gamepassUrl: null }],
   ];
   return cases.map(([id, when, over]) => ({ id: `status:${id}`, when: `Мой заказ: ${when}`, screen: orderStatusScreen(order(over), at) }));

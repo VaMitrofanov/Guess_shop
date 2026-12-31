@@ -1,5 +1,5 @@
 /**
- * Скриншот отзыва и скриншот оплаты нельзя потерять молча.
+ * Скриншот отзыва нельзя потерять молча.
  *
  * Разбор 28.08.2026: покупательница прислала отзыв в ВК, получила
  * «✅ Отзыв получен! Менеджер проверит», админам не ушло НИЧЕГО, в логах пусто,
@@ -49,11 +49,10 @@ jest.mock("../telegram-photo", () => ({
 
 type Admin = typeof import("../admin");
 let sendAdminReviewCard: Admin["sendAdminReviewCard"];
-let sendAdminPaymentCard: Admin["sendAdminPaymentCard"];
 
 beforeAll(async () => {
   process.env.ADMIN_IDS = "111,222";
-  ({ sendAdminReviewCard, sendAdminPaymentCard } = await import("../admin"));
+  ({ sendAdminReviewCard } = await import("../admin"));
 });
 
 beforeEach(() => {
@@ -119,15 +118,6 @@ describe("доставка карточки со скриншотом", () => {
     expect(orderUpdate).not.toHaveBeenCalled();
   });
 
-  it("скриншот ОПЛАТЫ защищён так же — клиент уже заплатил", async () => {
-    tgSendPhoto.mockResolvedValue(false);
-    tgSend.mockResolvedValue({ ok: false });
-    await expect(sendAdminPaymentCard({
-      orderId: "order-1", userId: "user-1",
-      photoFileId: "AgACAgIAAxk", userDisplay: "@buyer", amount: 1000,
-    } as any)).rejects.toThrow(/undelivered: 0\/2/);
-  });
-
   it("падение записи следа не заслоняет исходную ошибку доставки", async () => {
     tgSendPhoto.mockResolvedValue(false);
     tgSend.mockResolvedValue({ ok: false });
@@ -155,12 +145,7 @@ describe("решение по карточке видно на экране", ()
   const handlers = readFileSync(join(process.cwd(), "bots/tg/handlers.ts"), "utf8");
 
   it("обработчики решений закрывают карточку через closeAdminCard", () => {
-    for (const marker of ["✅ Оплата принята —", "❌ Оплата отклонена", "🎁 Бонус начислен"]) {
-      const line = handlers.split("\n").find((l: string) => l.includes(marker) && l.includes("closeAdminCard"))
-        ?? handlers.split("\n").find((l: string) => l.includes(marker));
-      expect(line).toBeDefined();
-    }
-    expect(handlers).toContain("await closeAdminCard(ctx, `✅ Оплата принята —");
+    expect(handlers).toContain("🎁 Бонус начислен —");
   });
 
   it("прямого editMessageCaption в обработчиках решений не осталось", () => {

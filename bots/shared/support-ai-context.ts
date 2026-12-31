@@ -84,7 +84,7 @@ export async function loadSupportCustomer(
         orderBy: { createdAt: "desc" },
         take: 5,
         select: {
-          wbCode: true, amount: true, status: true, createdAt: true, completedAt: true, heldAt: true, heldReason: true,
+          wbCode: true, amount: true, status: true, createdAt: true, pendingAt: true, completedAt: true, heldAt: true, heldReason: true,
           robloxUsername: true, gamepassUrl: true, gamepassId: true, isDirectOrder: true, userId: true,
           adminNote: true,
           splitGamepasses: { orderBy: { position: "asc" }, select: { amount: true, gamepassId: true, purchasedAt: true } },

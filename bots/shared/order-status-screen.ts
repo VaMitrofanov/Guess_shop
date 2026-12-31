@@ -32,11 +32,6 @@ const DAY = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", t
 /** «27 дек». */
 const day = (at: Date | string): string => DAY.format(new Date(at)).replace(".", "");
 
-/** Реквизиты готовит человек: дольше четверти часа — уже повод написать. */
-const PAYMENT_DETAILS_WAIT_MS = 15 * 60_000;
-export const paymentDetailsLate = (order: Pick<StatusCardOrder, "createdAt">, now = Date.now()): boolean =>
-  now - new Date(order.createdAt).getTime() >= PAYMENT_DETAILS_WAIT_MS;
-
 const WHERE_ROBUX: ScreenFold = {
   title: "🔍 Где их увидеть",
   lines: [
@@ -50,12 +45,8 @@ const WHERE_ROBUX: ScreenFold = {
 function now(order: StatusCardOrder, at: number): { lines: string[]; folds?: ScreenFold[] } {
   switch (order.status) {
     case "AWAITING_PAYMENT":
-      return { lines: [
-        "⏳ <b>Готовим реквизиты для оплаты.</b> Пришлём их сюда.",
-        ...(paymentDetailsLate(order, at) ? ["", "Уже больше 15 минут? Напишите нам — поторопим."] : []),
-      ] };
     case "PAYMENT_PENDING":
-      return { lines: ["💳 <b>Ждём оплату.</b> Оплатили — пришлите сюда скриншот, фотографией."] };
+      return { lines: ["💳 <b>Ждём оплату.</b> Кнопка — в сообщении выше. Оплату увидим сами, скриншот не нужен."] };
     case "AWAITING_GAMEPASS": {
       const need = needText(passPricesFor(order.amount), boldMark);
       return {

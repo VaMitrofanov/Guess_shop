@@ -150,14 +150,8 @@ launch-gate. Они остаются открытыми рисками; этот
 вернул success, а локальная запись ответа не сохранилась, система fail-closed оставляет
 attempt live для reconciliation и не возвращает bonus/discount как при настоящем Init fail.
 
-Manual fallback создаёт `PaymentAttempt(provider=MANUAL_TRANSFER, INITIATED)`. Реквизиты
-приходят только из Web runtime env по HMAC-аутентифицированному запросу, а в order хранится
-лишь config version. Proof не меняет paid-state. Защищённый `pay_ok` требует manual provider
-и атомарно пишет attempt `CONFIRMED`, `paidAt/status`, event и outbox. Это не автоматизирует
-ККТ: кассовый чек по переводу и допустимость получателя остаются ответственностью
-владельца/бухгалтера. Полный контракт — [bot-acquiring-plan.md](archive/bot-acquiring-plan.md).
-Клиентское подтверждение в canonical manual flow доставляет только outbox, без второго
-прямого сообщения из admin callback.
+Переводов нет с 31.12.2026 ([решение](decisions/2026-12-31-acquiring-only.md)): все новые оплаты идут через
+Т‑Банк. Старые попытки `MANUAL_TRANSFER` остаются историей, чеков по ним этот контур не создавал.
 
 ## Решение владельца по схеме (16.07.2026; уточнение 30.07)
 

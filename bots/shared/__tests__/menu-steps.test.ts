@@ -130,7 +130,7 @@ describe("шаги меню переживают выкат (Волна 2, ве�
     expect(parseDirectKeyStep({ nick: "Kid_1", targets: [] })).toBeNull();
     expect(parseDirectKeyStep({ nick: "", targets: [715] })).toBeNull();
     expect(parseReceiptEmailStep({ intentId: "cmj1abc", method: "BOT_ACQUIRING", extra: 1 })).toEqual({ intentId: "cmj1abc", method: "BOT_ACQUIRING" });
-    expect(parseReceiptEmailStep({ intentId: "cmj1abc", method: "CASH" })).toBeNull();
+    expect(parseReceiptEmailStep({ intentId: "cmj1abc", method: "MANUAL_TRANSFER" })).toBeNull();
     expect(parseReceiptEmailStep({ intentId: "", method: "SITE" })).toBeNull();
     expect(parseNickEdit(true)).toBe(true);
     expect(parseNickEdit("true")).toBeNull();
@@ -148,7 +148,6 @@ describe("шаги меню переживают выкат (Волна 2, ве�
       gamepassId: "1234567", gamepassUrl: "https://www.roblox.com/game-pass/1234567", gamepassName: "Pass", gamepassRobux: 1429,
     })).not.toBeNull();
     expect(parseVkMenuStep({ type: "AWAITING_DIRECT_RECEIPT", intentId: "cmj1abc", method: "SITE" })).not.toBeNull();
-    expect(parseVkMenuStep({ type: "AWAITING_DIRECT_PAYMENT", orderId: "cmj1order" })).not.toBeNull();
     expect(parseVkMenuStep({ type: "AWAITING_DIRECT_API_KEY", ...data, robloxUsername: "Kid_1", targets: [1429] })).not.toBeNull();
     expect(parseVkMenuStep({ type: "AWAITING_LINK", wbCode: "AYCJDZJ", denomination: 1000 })).toBeNull();
     expect(parseVkMenuStep({ type: "AWAITING_API_KEY" })).toBeNull();

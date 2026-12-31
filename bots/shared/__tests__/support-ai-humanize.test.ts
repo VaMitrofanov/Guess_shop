@@ -1,7 +1,7 @@
 jest.mock("../db", () => ({ db: {} }));
 
-import { guardDecision, humanizeReply, refundGoesToWb, stripTimingPromises, type PaAiDecision } from "../pa-ai-support";
-import { buyoutDelayText, PENDING_TIMING } from "../robux-wait";
+import { guardDecision, humanizeReply, refundGoesToWb, stripDelayTalk, stripTimingPromises, type PaAiDecision } from "../pa-ai-support";
+import { PENDING_TIMING, queueWaitText } from "../robux-wait";
 
 const reply = (text: string, extra: Partial<PaAiDecision> = {}): PaAiDecision =>
   ({ action: "reply", category: "order_status", reply: text, summary: "", draft: "", ...extra });
@@ -24,9 +24,17 @@ describe("сроки из ответа ИИ вырезаются (27.11.2026)", 
     expect(stripTimingPromises("Проверка кода — 24 часа.")).toBe("Проверка кода — 24 часа.");
   });
 
-  it("текст про медленный выкуп без сроков", () => {
-    expect(stripTimingPromises(buyoutDelayText())).toBe(buyoutDelayText());
-    expect(buyoutDelayText()).toMatch(/Roblox меняет правила/);
+  it("слова об очереди проходят свои же проверки", () => {
+    for (const t of [queueWaitText(), queueWaitText(true)]) expect(stripDelayTalk(stripTimingPromises(t))).toBe(t);
+    expect(stripDelayTalk(PENDING_TIMING)).toBe(PENDING_TIMING);
+  });
+
+  it.each([
+    ["Пасс принят. Сейчас Roblox меняет правила для геймпассов, и из-за этого выкупы идут медленнее обычного. Как выкупим, напишем.", "Пасс принят. Как выкупим, напишем."],
+    ["Сроков назвать не можем: выкупы идут медленнее, чем обычно, из-за изменений правил Roblox. Заказ в очереди.", "Заказ в очереди."],
+    ["Ваш тоже выкупим, просто сейчас на это уходит больше времени. Как выкупим, напишем.", "Как выкупим, напишем."],
+  ])("о задержках сами не говорим (31.12.2026)", (said, left) => {
+    expect(guardDecision(reply(said), "сколько ждать?", "wb_chat")).toMatchObject({ action: "reply", reply: left });
   });
 
   it("guard режет срок, но ответ уходит", () => {

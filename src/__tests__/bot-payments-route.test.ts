@@ -48,16 +48,16 @@ const body = JSON.stringify({
   method: "SITE",
 });
 
-function request(signed = true) {
+function request(signed = true, payload = body) {
   const timestamp = String(Date.now());
   return new NextRequest("http://localhost/api/internal/bot-payments", {
     method: "POST",
     headers: signed ? {
       "content-type": "application/json",
       "x-bot-payment-timestamp": timestamp,
-      "x-bot-payment-signature": signBotPaymentBody(timestamp, body),
+      "x-bot-payment-signature": signBotPaymentBody(timestamp, payload),
     } : { "content-type": "application/json" },
-    body,
+    body: payload,
   });
 }
 
@@ -136,11 +136,17 @@ test("does not compensate benefits when provider Init succeeded but DB persisten
   consoleSpy.mockRestore();
 });
 
-test("перевод уже выбран — бот узнаёт об этом и предложит показать реквизиты, а не те же кнопки по кругу", async () => {
+test("заказ когда-то оплачен переводом — вторую оплату не открываем", async () => {
   const chosen = canonicalResult();
-  mockCreateCanonical.mockResolvedValue({ ...chosen, attempt: { ...chosen.attempt, provider: "MANUAL_TRANSFER" } });
+  mockCreateCanonical.mockResolvedValue({ ...chosen, attempt: { ...chosen.attempt, provider: "MANUAL_TRANSFER", status: "CONFIRMED" } });
   const response = await POST(request());
   expect(response.status).toBe(409);
-  expect(await response.json()).toMatchObject({ code: "MANUAL_CHOSEN" });
+  expect(await response.json()).toMatchObject({ code: "ALREADY_PROCESSED" });
   expect(mockInit).not.toHaveBeenCalled();
+});
+
+test("способ «переводом» сервер не принимает", async () => {
+  const response = await POST(request(true, body.replace("SITE", "MANUAL_TRANSFER")));
+  expect(response.status).toBe(400);
+  expect(mockCreateCanonical).not.toHaveBeenCalled();
 });

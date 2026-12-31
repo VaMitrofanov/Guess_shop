@@ -235,7 +235,7 @@ chat event остаётся только маска. `replySign` тоже server
 — переход в PENDING из AWAITING_GAMEPASS/REJECTED; код его не пишет. Старые заказы заполнены из
 `AUDIT_GAMEPASS_SUBMITTED`/`pendingAt`), `rejectionReason`,
 `paidAt` (2026-07-06, миграция `20260706_add_paid_at`) — момент подтверждения оплаты
-прямого заказа (`pay_ok:` в TG); DIR без `paidAt` исключён из всех путей выкупа
+прямого заказа (вебхук Т‑Банка); DIR без `paidAt` исключён из всех путей выкупа
 (гейт — `docs/twa-admin.md`); бэкфилл: DIR в PENDING/IN_PROGRESS/COMPLETED → `updatedAt`.
 Ранний захват ника (+3): `probableNick` / `probableNickAt` — **вероятный** ник «карандашом»
 (из nick-поиска / fail-валидации / сайта / VK-бэкфилла; в `robloxUsername` не пишется, пока
@@ -377,8 +377,8 @@ robloxUsername, userId+createdAt, heldAt, priorityAt).
 явного сохранения. Поле управляет рекомендацией калькулятора и само по себе не меняет
 опубликованную `PricingPolicy`/`PriceQuote`.
 GP-watch: `gpWatchEnabled` (kill-switch, default OFF), `gpWatchNotify` (`admin`/`customer`/`both`,
-default `both` — кому сообщать о найденном пассе). СБП-QR: `sbpQrBase64` — base64-картинка QR прямых
-заказов.
+default `both` — кому сообщать о найденном пассе). `sbpQrBase64` код не читает
+с 31.12.2026: переводы не принимаем.
 
 **Колонки, которые код не читает** (с 28.12.2026, выкуп с нашего аккаунта удалён):
 `robloxCookie*`, `robloxAccountName`, `drain*`, `autoBuyout*`, `autoDrainEnabled`. В них лежат старые
@@ -474,9 +474,7 @@ audit-event и outbox.
 С 09.08 direct bot order использует ту же модель без новой таблицы: уникальный
 `webIdempotencyKey=direct-intent:<id>`, opaque `BOT-…` public ID, status-token hash,
 receipt email и consent fields находятся в `WbOrder`. Эквайринг создаёт
-`PaymentAttempt.provider=TBANK`, перевод — `MANUAL_TRANSFER`; у manual `paymentId/paymentUrl`
-пусты, а config version хранится безопасной меткой в `paymentDetails`. Полные реквизиты в
-БД заказа не копируются.
+`PaymentAttempt.provider=TBANK`. `MANUAL_TRANSFER` — история: новые не создаются с 31.12.2026.
 
 Checkout принимает только `quoteId`: сервер повторно проверяет ownership/TTL/status/version,
 Roblox owner, sale-state и точную gross-цену. Создание SITE-order пока требует verified

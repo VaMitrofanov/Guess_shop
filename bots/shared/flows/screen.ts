@@ -83,7 +83,6 @@ export const FLOW = {
   directCancel: "dir_cancel",
   directPaySite: (intentId: string): string => `dps:${intentId}`,
   directPayCard: (intentId: string): string => `dpb:${intentId}`,
-  directPayTransfer: (intentId: string): string => `dpm:${intentId}`,
   directCancelIntent: (intentId: string): string => `uci:${intentId}`,
   menu: "menu",
   findGp: QUEST.nick,
@@ -135,7 +134,7 @@ const VK_COMMANDS: Record<string, string> = {
   [FLOW.directBack]: "direct_back",
   [FLOW.directCancel]: "direct_cancel",
 };
-const VK_PAY_METHODS: Record<string, string> = { dps: "SITE", dpb: "BOT_ACQUIRING", dpm: "MANUAL_TRANSFER" };
+const VK_PAY_METHODS: Record<string, string> = { dps: "SITE", dpb: "BOT_ACQUIRING" };
 
 export interface VkPayload {
   command: string;
@@ -149,7 +148,7 @@ export interface VkPayload {
 
 /** Payload кнопки ВК для id сценария. */
 export function vkPayloadFor(id: string): VkPayload {
-  const pay = /^(dps|dpb|dpm):(.+)$/.exec(id);
+  const pay = /^(dps|dpb):(.+)$/.exec(id);
   if (pay) return { command: "direct_pay", method: VK_PAY_METHODS[pay[1]], intentId: pay[2] };
   if (id.startsWith("uci:")) return { command: "direct_cancel_intent", intentId: id.slice(4) };
   const pack = /^dp:(\d+)$/.exec(id);

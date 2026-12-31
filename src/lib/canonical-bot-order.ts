@@ -9,13 +9,13 @@ import { INTENT_TTL_MS, generateDirectCode } from "../../bots/shared/order-direc
 
 const BOT_ORDER_TERMS_VERSION = "2026-08-09";
 
-export type BotPaymentMethod = "SITE" | "BOT_ACQUIRING" | "MANUAL_TRANSFER";
+export type BotPaymentMethod = "SITE" | "BOT_ACQUIRING";
 type BotPlatform = "TG" | "VK";
 
 export class BotPaymentError extends Error {
   constructor(
     /** `PAYMENT_OPENING` — второе нажатие, пока первое ещё открывает оплату: ссылка вот-вот придёт. */
-    public readonly code: "NOT_FOUND" | "ALREADY_PROCESSED" | "EXPIRED" | "BENEFITS_CHANGED" | "CONFIGURATION" | "GAMEPASS_CHANGED" | "PAYMENT_OPENING",
+    public readonly code: "NOT_FOUND" | "ALREADY_PROCESSED" | "EXPIRED" | "BENEFITS_CHANGED" | "GAMEPASS_CHANGED" | "PAYMENT_OPENING",
     message: string,
   ) {
     super(message);
@@ -97,7 +97,6 @@ export async function createCanonicalBotOrder(input: {
   subject: string;
   receiptEmail: string;
   method: BotPaymentMethod;
-  manualConfigVersion?: string;
   now?: Date;
 }) {
   const now = input.now ?? new Date();
@@ -144,7 +143,7 @@ export async function createCanonicalBotOrder(input: {
         robloxUsername: intent.robloxUsername,
         probableNick: intent.robloxUsername,
         probableNickAt: now,
-        status: input.method === "MANUAL_TRANSFER" ? "PAYMENT_PENDING" : "AWAITING_PAYMENT",
+        status: "AWAITING_PAYMENT",
         platform: input.platform,
         userId: intent.userId,
         wbCode: generateDirectCode(),
@@ -161,9 +160,6 @@ export async function createCanonicalBotOrder(input: {
         isDirectOrder: true,
         orderSource: "DIRECT",
         saleAmountKopecks: intent.rublePrice * 100,
-        paymentDetails: input.method === "MANUAL_TRANSFER"
-          ? `MANUAL_TRANSFER:${input.manualConfigVersion ?? "unversioned"}`
-          : null,
       },
     });
 
@@ -197,16 +193,14 @@ export async function createCanonicalBotOrder(input: {
       if (discount.count !== 1) throw new BotPaymentError("BENEFITS_CHANGED", "Пока вы выбирали оплату, ваша скидка изменилась");
     }
 
-    const provider = input.method === "MANUAL_TRANSFER" ? "MANUAL_TRANSFER" : "TBANK";
     const attempt = await tx.paymentAttempt.create({
       data: {
         orderId: order.id,
-        provider,
-        publicOrderId: input.method === "MANUAL_TRANSFER" ? `${publicOrderId}-M1` : publicOrderId,
+        provider: "TBANK",
+        publicOrderId,
         amountKopecks: intent.rublePrice * 100,
-        idempotencyKey: `${provider.toLowerCase()}:intent:${intent.id}`,
-        status: input.method === "MANUAL_TRANSFER" ? "INITIATED" : "CREATED",
-        initiatedAt: input.method === "MANUAL_TRANSFER" ? now : null,
+        idempotencyKey: `tbank:intent:${intent.id}`,
+        status: "CREATED",
       },
     });
 
@@ -224,7 +218,7 @@ export async function createCanonicalBotOrder(input: {
         orderId: order.id,
         type: "BOT_ORDER_CREATED",
         idempotencyKey: `bot-order-created:${intent.id}`,
-        payload: { intentId: intent.id, platform: input.platform, method: input.method, provider },
+        payload: { intentId: intent.id, platform: input.platform, method: input.method, provider: "TBANK" },
       },
     });
     await tx.outboxMessage.create({

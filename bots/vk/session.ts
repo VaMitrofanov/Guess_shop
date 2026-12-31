@@ -7,7 +7,6 @@
  *  AWAITING_REVIEW          — user's order was COMPLETED; waiting for review screenshot
  *  AWAITING_DIRECT_AMOUNT   — user opened direct order flow; waiting for robux amount
  *  AWAITING_DIRECT_CONFIRM  — amount entered; waiting for confirm/cancel button
- *  AWAITING_DIRECT_PAYMENT  — payment details sent; waiting for payment screenshot
  *
  * Storage: in-memory Map (VK numeric user ID → state).
  * On process restart the bot re-derives state from the DB (see handlers.ts).
@@ -57,8 +56,7 @@ export type VKState =
   | { type: "AWAITING_DIRECT_NICK_INPUT"; } & DirectFlowData
   | { type: "AWAITING_DIRECT_GAMEPASS";   robloxUsername: string } & DirectFlowData
   | { type: "AWAITING_DIRECT_SUMMARY";    robloxUsername: string; gamepassId: string; gamepassUrl: string; gamepassName: string; gamepassRobux?: number } & DirectFlowData
-  | { type: "AWAITING_DIRECT_RECEIPT"; intentId: string; method: "SITE" | "BOT_ACQUIRING" | "MANUAL_TRANSFER" }
-  | { type: "AWAITING_DIRECT_PAYMENT"; orderId: string }
+  | { type: "AWAITING_DIRECT_RECEIPT"; intentId: string; method: "SITE" | "BOT_ACQUIRING" }
   | { type: "AWAITING_ROBLOX_NICK";    wbCode: string; denomination: number }
   // Ветка «сделаем за тебя»: следующий текст — Open Cloud ключ покупателя, а не
   // ник и не ссылка. Отдельный стейт, потому что ключ — длинная строка, и в

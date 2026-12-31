@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { http } from "./http";
 
-export type BotPaymentMethod = "SITE" | "BOT_ACQUIRING" | "MANUAL_TRANSFER";
+export type BotPaymentMethod = "SITE" | "BOT_ACQUIRING";
 type BotPaymentPlatform = "TG" | "VK";
 
 type BotPaymentResult = {
@@ -14,7 +14,6 @@ type BotPaymentResult = {
   method: BotPaymentMethod;
   paymentUrl?: string;
   statusUrl: string;
-  manual?: { bank: string; recipient: string; phone: string };
   alreadyExists: boolean;
 };
 
@@ -35,7 +34,7 @@ export class BotPaymentApiError extends Error {
 /* Какие отказы повтором того же способа не лечатся: заявка уже не та (пасс,
    бонус, срок) или уже ушла в оплату. Для них кнопки способов оплаты — петля:
    человек жмёт, вводит email, получает тот же отказ (VK, 05.11.2026). Им нужна
-   новая заявка. Сеть, 5xx и «реквизиты недоступны» — повторяемые. */
+   новая заявка. Сеть и 5xx — повторяемые. */
 const TERMINAL_CODES = new Set(["GAMEPASS_CHANGED", "EXPIRED", "BENEFITS_CHANGED", "NOT_FOUND", "ALREADY_PROCESSED"]);
 
 export function isTerminalBotPaymentError(error: unknown): boolean {

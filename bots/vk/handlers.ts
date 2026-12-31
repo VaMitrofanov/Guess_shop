@@ -16,7 +16,7 @@ import { sendClientScreen } from "../shared/client-screen";
 import { claimFailScreen, codeFoundScreen, codeOwnerDoneScreen } from "../shared/flows/second-account";
 import { orderPinText, recordOrderPin } from "../shared/order-pin";
 import { db, getCustomerStatus } from "../shared/db";
-import { orderCode, sendAdminOrderCard, sendAdminReviewCard, sendAdminPaymentCard, notifySupportShown, DIRECT_PACKS, directPrice, BONUS_MIN_PACK, CUSTOM_MIN, CUSTOM_MAX, ROBLOX_NICK_RE } from "../shared/admin";
+import { orderCode, sendAdminOrderCard, sendAdminReviewCard, notifySupportShown, DIRECT_PACKS, directPrice, BONUS_MIN_PACK, CUSTOM_MIN, CUSTOM_MAX, ROBLOX_NICK_RE } from "../shared/admin";
 import { sendAdminNotice } from "../shared/admin-notice";
 import { codeActivatedNotice, directCancelledNotice, intentCancelledNotice, intentNotice, reviewByHandNotice } from "../shared/order-notices";
 import { vkGetName, stripHtml, escapeHtml } from "../shared/notify";
@@ -108,7 +108,7 @@ import {
 import { passNotFoundScreen } from "../shared/flows/gamepass-answers";
 import {
   codeUsedScreen, directInputScreen, directPassChangedScreen, directRefundedScreen, keyOffScreen, nickFirstScreen, nickMissingScreen, nickSavedScreen,
-  nickTooLateScreen, orderClosedScreen, orderHereScreen, orderNotFoundScreen, photoNotFileScreen, receiptGotScreen, requoteFailScreen, searchingText, subThanksScreen,
+  nickTooLateScreen, orderClosedScreen, orderHereScreen, orderNotFoundScreen, requoteFailScreen, searchingText, subThanksScreen,
 } from "../shared/flows/replies";
 import {
   checkPendingScreen, notBoughtYetLine, pendingFineScreen, pendingPhotoScreen, robuxGotScreen, screenshotAgainScreen, screenshotFineScreen, screenshotScreen,
@@ -191,7 +191,7 @@ import {
   corridorHoldScreen, directBonusScreen, directCancelledScreen, directCustomScreen, directNickScreen, directPacksScreen, directStepLine, directSummaryScreen,
   leaveRow,
 } from "../shared/flows/direct-order";
-import { directPayScreen, paymentFailedScreen, paymentReadyScreen, receiptEmailScreen, unpaidOrderScreen } from "../shared/flows/direct-pay";
+import { directPayScreen, paymentFailedScreen, paymentReadyScreen, receiptEmailScreen, transferClosedScreen, unpaidOrderScreen } from "../shared/flows/direct-pay";
 import { codeNotFoundScreen, codeRevokedScreen, idleScreen, passBeforeCodeScreen, welcomeScreen, menuNickScreen } from "../shared/flows/welcome";
 import { FLOW, vkPayloadFor, vkRows, vkScreenText, type FlowBubble, type FlowButton, type FlowScreen } from "../shared/flows/screen";
 import { SUPPORT_METRIC_EVENT, isRobuxSupportContext, recordSupportMetric } from "../shared/support-metric";
@@ -496,14 +496,12 @@ async function completeVkBotPayment(ctx: MessageContext, vkUserId: number, inten
     platform: "VK",
     subject: String(vkUserId),
   });
-  // Перевод подтверждает менеджер по скриншоту: следующее фото — чек.
-  if (method === "MANUAL_TRANSFER" && result.manual) setState(vkUserId, { type: "AWAITING_DIRECT_PAYMENT", orderId: result.orderId });
-  else clearState(vkUserId);
+  clearState(vkUserId);
   await showVkFlow(ctx, paymentReadyScreen({ ...result, method }), "vk-pay");
 }
 
 /* Email, который человек уже прислал в этой сессии. Без него отказ после ввода
-   email (сеть, «реквизиты недоступны») снова просил email — и человек видел
+   email (сеть) снова просил email — и человек видел
    ответ про пасс прямо под своим адресом, будто бот принял email за пасс. */
 const vkReceiptEmails = new Map<number, string>();
 
@@ -1664,8 +1662,9 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
   if (msgPayload?.command === "direct_pay" && msgPayload?.intentId && msgPayload?.method) {
     const intentId = String(msgPayload.intentId);
     const method = String(msgPayload.method) as BotPaymentMethod;
-    if (!["SITE", "BOT_ACQUIRING", "MANUAL_TRANSFER"].includes(method)) {
-      await showVkFlow(ctx, paymentFailedScreen(new Error("неизвестный способ оплаты"), { intentId, afterEmail: false }), "vk-pay-method");
+    // «Переводом» из сообщений до 31.12.2026
+    if (!["SITE", "BOT_ACQUIRING"].includes(method)) {
+      await showVkFlow(ctx, transferClosedScreen({ intentId }), "vk-pay-method");
       return;
     }
     try {
@@ -1966,32 +1965,6 @@ export async function handleMessage(ctx: MessageContext): Promise<void> {
     await db.user.updateMany({ where: { vkId: String(vkUserId) }, data: { robloxUsername: nick } });
     await showVkFlow(ctx, nickSavedScreen(nick), "vk-nick-saved");
     return;
-  }
-
-  // ── Direct order payment screenshot (BEFORE review routing) ───────────────
-  if (messageHasPhoto(ctx) || state?.type === "AWAITING_DIRECT_PAYMENT") {
-    const photoUser = await db.user.findUnique({ where: { vkId: String(vkUserId) } });
-    if (photoUser) {
-      const payOrder = state?.type === "AWAITING_DIRECT_PAYMENT"
-        ? await db.wbOrder.findUnique({ where: { id: state.orderId } })
-        : await db.wbOrder.findFirst({
-            where: {
-              userId: photoUser.id,
-              status: "PAYMENT_PENDING",
-              isDirectOrder: true,
-              OR: [
-                { paymentAttempts: { some: { provider: "MANUAL_TRANSFER", status: "INITIATED" } } },
-                { paymentAttempts: { none: {} } },
-              ],
-            },
-            orderBy: { createdAt: "desc" },
-          });
-      if (payOrder?.status === "PAYMENT_PENDING") {
-        console.log(`[VK] payment screenshot routing: vkUserId=${vkUserId} orderId=${payOrder.id}`);
-        await handleDirectPaymentScreenshot(ctx, vkUserId, photoUser, payOrder.id);
-        return;
-      }
-    }
   }
 
   if (messageHasPhoto(ctx)) {
@@ -3799,36 +3772,6 @@ async function handleVkDirectSubmit(ctx: MessageContext, vkUserId: number): Prom
   }), "vk-pay");
 
   console.log(`[VK] DirectIntent created: ${intent.id} vkUserId=${vkUserId} amount=${state.totalAmount}`);
-}
-
-async function handleDirectPaymentScreenshot(
-  ctx: MessageContext,
-  vkUserId: number,
-  user: any,
-  orderId: string
-): Promise<void> {
-  const url = await extractPhotoUrl(ctx);
-
-  if (!url) {
-    await showVkFlow(ctx, photoNotFileScreen(), "vk-photo-not-file");
-    return;
-  }
-
-  clearState(vkUserId);
-
-  await showVkFlow(ctx, receiptGotScreen(), "vk-receipt-got");
-
-  try {
-    await sendAdminPaymentCard({
-      orderId,
-      userId:      user.id,
-      photoFileId: url,
-      userDisplay: vkUserDisplay(user.name ?? `VK #${vkUserId}`, vkUserId),
-      amount:      undefined,
-    });
-  } catch (err) {
-    console.error("[VK] sendAdminPaymentCard failed:", err);
-  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

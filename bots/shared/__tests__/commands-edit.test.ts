@@ -4,7 +4,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import type { OrderAdmin } from "../commands/command";
 import { editOrder, rebindOrder, splitNote, withHumanNote } from "../commands/edit";
-import { closeIntent, orderFromIntent } from "../commands/intent";
+import { closeIntent } from "../commands/intent";
 import { addOrderNote, dismissNag, raiseOrder, setOrderNote, toggleFavorite } from "../commands/marks";
 import { attachGamepass, clearSplit, splitOrder, type PassCard } from "../commands/passes";
 import { INTENT_TTL_MS, generateDirectCode } from "../order-direct";
@@ -221,60 +221,20 @@ describe("заявка на прямой заказ", () => {
       robloxUsername: "builder", gamepassId: "1110000", gamepassUrl: "https://www.roblox.com/game-pass/1110000", parts: null, createdAt: now, ...over,
     });
   };
-  const make = (at = now) => orderFromIntent(mem.db, { intentId: "i1", by, paymentDetails: "СБП QR", now: at });
+  const close = (at = now) => closeIntent(mem.db, { intentId: "i1", by, now: at });
   const intent = () => mem.rows("directIntent")[0];
 
-  it("заказ, бонус и скидка — одной записью", async () => {
+  it("два менеджера отклонили разом — закрыл один", async () => {
     ask();
-    expect(await make()).toMatchObject({ ok: true, order: { status: "PAYMENT_PENDING", amount: 1500, saleAmountKopecks: 120000, wbCode: expect.stringMatching(/^DIR-[A-Z0-9]{8}$/) } });
-    expect(mem.rows("wbOrder")[0]).toMatchObject({ isDirectOrder: true, orderSource: "DIRECT", bonusAppliedRobux: 100, discountAppliedKopecks: 5000, paymentDetails: "СБП QR" });
-    expect(mem.rows("user")[0]).toMatchObject({ balance: 0, rubleDiscount: 0, reviewBonusGrantedAt: null });
-    expect(mem.rows("bonusLedger")).toEqual([expect.objectContaining({ deltaRobux: -100, balanceAfter: 0, reason: "DIRECT_ORDER_REDEMPTION" })]);
-    expect(intent().status).toBe("CONSUMED");
-  });
-
-  it("набор из заявки ложится в заказ частями", async () => {
-    ask({ totalAmount: 2000, parts: [{ gamepassId: "1110000", amount: 1500 }, { gamepassId: "2220000", amount: 500 }] });
-    expect(await make()).toMatchObject({ ok: true });
-    expect(mem.rows("wbOrderGamepass").map((part) => part.amount)).toEqual([1500, 500]);
-  });
-
-  it.each([["с бонусом", {}], ["без бонуса", { bonus: 0, rubleDiscount: 0 }]])("два менеджера ответили разом, заявка %s: заказ один", async (_, over) => {
-    ask(over);
-    const done = await Promise.all([make(), make(), closeIntent(mem.db, { intentId: "i1", by, now })]);
-    expect(done.filter((r) => r.ok)).toHaveLength(1);
-    expect(mem.rows("wbOrder").length + (intent().status === "CANCELLED" ? 1 : 0)).toBe(1);
-    expect(mem.rows("bonusLedger").length).toBe("bonus" in over ? 0 : mem.rows("wbOrder").length);
+    expect((await Promise.all([close(), close()])).filter((r) => r.ok)).toHaveLength(1);
+    expect(intent().status).toBe("CANCELLED");
   });
 
   it("заявка старше суток просрочена", async () => {
     ask();
-    expect(await make(new Date(now.getTime() + INTENT_TTL_MS + 1))).toMatchObject({ ok: false, status: 409, error: expect.stringContaining("просрочена") });
+    expect(await close(new Date(now.getTime() + INTENT_TTL_MS + 1))).toMatchObject({ ok: false, status: 409, error: expect.stringContaining("просрочена") });
     expect(intent().status).toBe("EXPIRED");
-    expect(await make()).toMatchObject({ ok: false, status: 409, error: "Заявка уже обработана" });
-  });
-
-  it.each([
-    ["бонус потрачен", {}, { balance: 0 }, "потратил бонус"],
-    ["скидка потрачена", {}, { rubleDiscount: 0 }, "потратил бонус или скидку"],
-    ["больше 1500 одним геймпассом", { totalAmount: 2000 }, {}, "одним геймпассом не закрыть"],
-  ])("%s — заявка остаётся, её можно отклонить", async (_, over, user, words) => {
-    ask(over, user);
-    const refused = await make();
-    expect(refused).toMatchObject({ ok: false, status: 400, error: expect.stringContaining(words) });
-    expect(refused).toMatchObject({ error: expect.stringMatching(/[^.]\. Отклоните заявку, и клиент оформит её заново\.$/) });
-    expect(intent().status).toBe("PENDING");
-    expect(await closeIntent(mem.db, { intentId: "i1", by, now })).toMatchObject({ ok: true });
-    expect(intent().status).toBe("CANCELLED");
-  });
-
-  it("заказ не записался — заявка снова открыта, бонус на месте", async () => {
-    ask();
-    mem.breakNext("bonusLedger");
-    await expect(make()).rejects.toThrow("сорвалась");
-    expect(intent().status).toBe("PENDING");
-    expect(mem.rows("user")[0]).toMatchObject({ balance: 100, rubleDiscount: 50 });
-    expect(mem.rows("wbOrder")).toEqual([]);
+    expect(await close()).toMatchObject({ ok: false, status: 409, error: "Заявка уже обработана" });
   });
 
   it("коды прямых заказов не повторяются", () => {

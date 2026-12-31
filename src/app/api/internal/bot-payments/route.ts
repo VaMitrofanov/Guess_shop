@@ -25,7 +25,7 @@ const requestSchema = z.object({
   platform: z.enum(["TG", "VK"]),
   subject: z.string().trim().min(1).max(64),
   receiptEmail: z.email().max(254),
-  method: z.enum(["SITE", "BOT_ACQUIRING", "MANUAL_TRANSFER"]),
+  method: z.enum(["SITE", "BOT_ACQUIRING"]),
 });
 
 function appUrl() {
@@ -35,17 +35,6 @@ function appUrl() {
 function statusUrl(publicOrderId: string, statusToken: string) {
   const query = new URLSearchParams({ orderId: publicOrderId, token: statusToken, source: "bot" });
   return `${appUrl()}/payment/status?${query}`;
-}
-
-function manualDetails() {
-  const bank = process.env.MANUAL_TRANSFER_BANK?.trim();
-  const recipient = process.env.MANUAL_TRANSFER_RECIPIENT?.trim();
-  const phone = process.env.MANUAL_TRANSFER_PHONE?.trim();
-  const version = process.env.MANUAL_TRANSFER_CONFIG_VERSION?.trim();
-  if (!bank || !recipient || !phone || !version) {
-    throw new BotPaymentError("CONFIGURATION", "Перевод сейчас недоступен");
-  }
-  return { bank, recipient, phone, version };
 }
 
 async function initializeAcquiring(input: {
@@ -161,24 +150,14 @@ export async function POST(request: NextRequest) {
   if (!parsed.success) return NextResponse.json({ error: "Некорректные параметры оплаты" }, { status: 400 });
 
   try {
-    const manual = parsed.data.method === "MANUAL_TRANSFER" ? manualDetails() : null;
-    const created = await createCanonicalBotOrder({
-      ...parsed.data,
-      manualConfigVersion: manual?.version,
-    });
+    const created = await createCanonicalBotOrder(parsed.data);
     if (!created.attempt) throw new Error("payment attempt missing");
-    const expectedProvider = parsed.data.method === "MANUAL_TRANSFER" ? "MANUAL_TRANSFER" : "TBANK";
-    if (created.attempt.provider !== expectedProvider) {
-      // Способ уже выбран: бот предложит открыть именно его, а не те же кнопки по кругу.
-      return NextResponse.json(created.attempt.provider === "TBANK"
-        ? { error: "Оплата картой уже открыта", code: "TBANK_CHOSEN" }
-        : { error: "Уже выбран перевод", code: "MANUAL_CHOSEN" }, { status: 409 });
-    }
+    // Старый заказ, оплаченный переводом: вторую оплату к нему не открываем.
+    if (created.attempt.provider !== "TBANK") throw new BotPaymentError("ALREADY_PROCESSED", "Этот заказ уже закрыт");
 
     let currentAttempt = created.attempt;
     let currentStatusToken = created.statusToken;
     if (
-      expectedProvider === "TBANK" &&
       ["FAILED", "REJECTED", "CANCELED"].includes(currentAttempt.status)
     ) {
       const retry = await createPaymentRetry({
@@ -191,21 +170,6 @@ export async function POST(request: NextRequest) {
       currentStatusToken = retry.statusToken;
     }
     const checkoutUrl = statusUrl(created.order.publicOrderId!, currentStatusToken);
-    if (manual) {
-      return NextResponse.json({
-        ok: true,
-        orderId: created.order.id,
-        publicOrderId: created.order.publicOrderId,
-        wbCode: created.order.wbCode,
-        amountRobux: created.order.amount,
-        amountKopecks: created.order.paymentAmountKopecks,
-        method: parsed.data.method,
-        statusUrl: checkoutUrl,
-        manual: { bank: manual.bank, recipient: manual.recipient, phone: manual.phone },
-        alreadyExists: created.alreadyExists,
-      }, { status: created.alreadyExists ? 200 : 201 });
-    }
-
     let paymentUrl = currentAttempt.paymentUrl;
     if (!paymentUrl && currentAttempt.status === "CREATED") {
       paymentUrl = await initializeAcquiring({
@@ -243,7 +207,7 @@ export async function POST(request: NextRequest) {
           data: { status: "EXPIRED" },
         }).catch(() => undefined);
       }
-      const status = error.code === "NOT_FOUND" ? 404 : error.code === "EXPIRED" ? 410 : error.code === "CONFIGURATION" ? 503 : 409;
+      const status = error.code === "NOT_FOUND" ? 404 : error.code === "EXPIRED" ? 410 : 409;
       return NextResponse.json({ error: error.message, code: error.code }, { status });
     }
     console.error("[bot-payments] create failed", error);

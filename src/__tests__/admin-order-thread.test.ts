@@ -48,8 +48,7 @@ describe("Сообщения о заказе встают в его ветку",
     expect(read("bots/shared/admin-notice.ts")).toContain("orderThreadRoots(adminRouteDb(), opts.code)");
   });
 
-  it("скрины оплаты и отзыва — тоже шаги заказа, а не отдельная переписка", () => {
-    expect(admin).toContain('"скрин оплаты",\n    await orderThreadRoots(db, code),');
+  it("скрин отзыва — тоже шаг заказа, а не отдельная переписка", () => {
     expect(admin).toContain('"скрин отзыва",\n    await orderThreadRoots(db, code),');
     expect(admin).toContain("const thread = { ...replyToRootFor(roots, t), ...t.extra };");
   });

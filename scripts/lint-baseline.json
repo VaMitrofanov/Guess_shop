@@ -1,6 +1,6 @@
 {
   "bots/shared/__tests__/admin-digest.test.ts|@typescript-eslint/no-explicit-any": 1,
-  "bots/shared/__tests__/admin-photo-card-delivery.test.ts|@typescript-eslint/no-explicit-any": 2,
+  "bots/shared/__tests__/admin-photo-card-delivery.test.ts|@typescript-eslint/no-explicit-any": 1,
   "bots/shared/__tests__/buyer-menu.test.ts|@typescript-eslint/no-explicit-any": 3,
   "bots/shared/__tests__/gamepass-create.test.ts|@typescript-eslint/no-explicit-any": 7,
   "bots/shared/__tests__/gamepass-key-verify.test.ts|@typescript-eslint/no-explicit-any": 5,
@@ -35,7 +35,7 @@
   "bots/tg/handlers.ts|@typescript-eslint/no-unused-vars": 1,
   "bots/vk/__tests__/support-pause.test.ts|@typescript-eslint/no-explicit-any": 1,
   "bots/vk/bot.ts|@typescript-eslint/no-explicit-any": 9,
-  "bots/vk/handlers.ts|@typescript-eslint/no-explicit-any": 68,
+  "bots/vk/handlers.ts|@typescript-eslint/no-explicit-any": 67,
   "bots/vk/handlers.ts|@typescript-eslint/no-unused-vars": 2,
   "bots/vk/support-pause.ts|@typescript-eslint/no-explicit-any": 2,
   "scripts/hold-problem-orders.ts|@typescript-eslint/no-explicit-any": 3,
@@ -125,7 +125,6 @@
   "src/lib/order-slices.ts|@typescript-eslint/no-explicit-any": 4,
   "src/lib/roblox-gamepass-search.ts|@typescript-eslint/no-explicit-any": 1,
   "src/lib/roblox.ts|@typescript-eslint/no-explicit-any": 9,
-  "src/lib/twa-direct.ts|@typescript-eslint/no-explicit-any": 1,
   "src/lib/use-rbxruby-plan.ts|react-hooks/refs": 1,
   "src/lib/wb-api.ts|@typescript-eslint/no-explicit-any": 6,
   "src/types/vkid.d.ts|@typescript-eslint/no-explicit-any": 3

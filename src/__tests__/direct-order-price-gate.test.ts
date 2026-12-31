@@ -25,7 +25,6 @@ const vk = read("bots/vk/handlers.ts");
 const quest = read("bots/shared/gamepass-quest.ts");
 const screen = read("src/app/twa/_components/screens/OrdersScreen.tsx");
 const presentation = read("src/lib/order-presentation.ts");
-const adminCards = read("bots/shared/admin.ts");
 const crons = read("bots/tg/crons.ts");
 const directPlan = read("bots/shared/direct-plan.ts");
 
@@ -44,7 +43,6 @@ describe("Сервер перепроверяет пасс перед созда
   it("пасс из закрытого заказа не отказ — постоянные клиенты присылают свой прошлый пасс", () => {
     // С 21.10 выкуп с разных аккаунтов; запрет 08.09 терял повторные заявки.
     expect(botOrder).not.toContain("— создай новый и оформи заказ заново");
-    expect(adminCards).toContain("выкупать с ДРУГОГО аккаунта");
   });
 
   it("молчание Roblox не блокирует оплату — иначе наша недоступность станет отказом клиенту", () => {
@@ -112,11 +110,6 @@ describe("Расхождение видно человеку", () => {
     expect(presentation).toContain("options.packDupIn");
     expect(screen).toContain("Этот пасс раньше выкупали в {live.reusedIn}");
     expect(screen).toContain("пасс уже покупали в ${info.reusedIn}");
-  });
-
-  it("карточка оплаты называет цену пасса — это последний ручной шаг", () => {
-    expect(adminCards).toContain("async function paymentCardPassLine");
-    expect(adminCards).toContain("ПАСС НЕ СХОДИТСЯ");
   });
 
   it("цена принятого пасса сторожится, пока заказ ждёт выкупа", () => {

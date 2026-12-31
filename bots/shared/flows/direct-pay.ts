@@ -1,5 +1,6 @@
 /* ─────────────────────────────────────────────────────────────────────────────
-   Оплата прямого заказа в ботах: выбор способа, чек, реквизиты, отказы (27.12.2026).
+   Оплата прямого заказа в ботах: выбор способа, чек, отказы (27.12.2026). Деньги
+   принимает только Т‑Банк (решение 2026-12-31-acquiring-only).
 
    Один экран — один шаг. Слова «эквайринг», «заявка», «некорректный» остаются у
    нас, а клиент видит «картой или СБП», «заказ» и что сделать дальше. Чужая
@@ -10,7 +11,7 @@
 import { BotPaymentApiError, isTerminalBotPaymentError } from "../bot-payment-api";
 import { escapeHtml } from "../notify";
 import { fmtRub } from "../retail-pricing";
-import { nf, stepLines } from "../screen-look";
+import { nf } from "../screen-look";
 import { FLOW, urlButton, type FlowButton, type FlowScreen } from "./screen";
 
 const site = (): string => (process.env.NEXT_PUBLIC_APP_URL ?? "https://robloxbank.ru").replace(/\/$/, "");
@@ -21,13 +22,10 @@ const statusButton: FlowButton = { id: FLOW.status, label: "📊 Статус з
 const againButton: FlowButton = { id: FLOW.startDirect, label: "💎 Собрать заново", tone: "positive" };
 const paySupport = { label: "💬 Написать нам", reason: "payment" };
 
-/** Три способа. Сайт первым: там всё уже заполнено. */
+/** Два способа, оба через Т‑Банк. Сайт первым: там всё уже заполнено. */
 const methodRows = (intentId: string): FlowButton[][] => [
   [{ id: FLOW.directPaySite(intentId), label: "🌐 Оплатить на сайте", tone: "positive" }],
-  [
-    { id: FLOW.directPayCard(intentId), label: "💳 Картой или СБП", tone: "primary" },
-    { id: FLOW.directPayTransfer(intentId), label: "🏦 Переводом", tone: "secondary" },
-  ],
+  [{ id: FLOW.directPayCard(intentId), label: "💳 Картой или СБП", tone: "primary" }],
   [{ id: FLOW.directCancelIntent(intentId), label: "❌ Отменить заказ", tone: "secondary" }],
 ];
 
@@ -82,33 +80,12 @@ export const receiptEmailScreen = (o: { wrong?: boolean } = {}): FlowScreen => (
 
 /** Способ выбран — чем именно платить. */
 export function paymentReadyScreen(o: {
-  method: "SITE" | "BOT_ACQUIRING" | "MANUAL_TRANSFER";
+  method: "SITE" | "BOT_ACQUIRING";
   amountKopecks: number;
   statusUrl: string;
   paymentUrl?: string | null;
-  manual?: { bank: string; recipient: string; phone: string } | null;
 }): FlowScreen {
   const amount = fmtRub(o.amountKopecks / 100);
-  if (o.method === "MANUAL_TRANSFER" && o.manual) {
-    return {
-      text: [
-        `🏦 <b>Переведите ровно ${amount}</b>`,
-        "",
-        `Банк: <b>${escapeHtml(o.manual.bank)}</b>`,
-        `Получатель: <b>${escapeHtml(o.manual.recipient)}</b>`,
-        `Телефон: <code>${escapeHtml(o.manual.phone)}</code>`,
-        "",
-        "📸 Потом пришлите сюда скриншот чека. Менеджер увидит оплату — и заказ пойдёт в работу.",
-      ].join("\n"),
-      rows: [
-        [
-          { id: "copy", label: "📋 Телефон", copy: o.manual.phone },
-          { id: "copy", label: "📋 Сумма", copy: String(o.amountKopecks / 100) },
-        ],
-        [urlButton("📊 Статус заказа", o.statusUrl)],
-      ],
-    };
-  }
   if (o.method === "SITE") {
     return {
       text: `🌐 <b>Заказ ждёт вас на сайте</b>\n\nВсё уже заполнено: проверьте сумму <b>${amount}</b> и нажмите «Оплатить».`,
@@ -133,18 +110,6 @@ export function paymentFailedScreen(error: unknown, o: { intentId: string; after
   const code = error instanceof BotPaymentApiError ? error.code : null;
   const reason = code ? escapeHtml((error as BotPaymentApiError).message.trim().replace(/[.\s]+$/, "")) : null;
   const remembered = o.afterEmail ? " Почту запомнили, вводить её заново не нужно." : "";
-  if (code === "MANUAL_CHOSEN" || code === "TBANK_CHOSEN") {
-    const manual = code === "MANUAL_CHOSEN";
-    return {
-      text: manual
-        ? "🏦 <b>Этот заказ уже ждёт ваш перевод</b>\n\nРеквизиты покажем ещё раз. Хотите заплатить иначе — напишите нам, поменяем."
-        : "💳 <b>Оплата картой для этого заказа уже открыта</b>\n\nОткроем её ещё раз. Хотите заплатить иначе — напишите нам, поменяем.",
-      rows: [[manual
-        ? { id: FLOW.directPayTransfer(o.intentId), label: "🏦 Показать реквизиты", tone: "positive" }
-        : { id: FLOW.directPayCard(o.intentId), label: "💳 Открыть оплату", tone: "positive" }]],
-      support: paySupport,
-    };
-  }
   if (code === "PAYMENT_OPENING") {
     return {
       text: "⏳ <b>Оплата уже открывается</b>\n\nСсылка придёт сюда следующим сообщением. Не пришла — откройте статус заказа.",
@@ -160,39 +125,10 @@ export function paymentFailedScreen(error: unknown, o: { intentId: string; after
   };
 }
 
-const sendReceipt = "Пришлите сюда скриншот чека — фотографией";
-
-/** Менеджер прислал QR: подпись под ним. */
-export const payByQrScreen = (o: { amount: number; rublePrice: number }): FlowScreen => ({
-  text: [
-    `💳 <b>Оплата заказа на ${nf(o.amount)} R$</b>`,
-    "",
-    ...stepLines(["Отсканируйте QR в приложении банка", `Переведите ровно <b>${fmtRub(o.rublePrice)}</b>`, sendReceipt]),
-  ].join("\n"),
-  rows: [[statusButton]],
-});
-
-/** Менеджер прислал реквизиты своими словами. */
-export const payByDetailsScreen = (o: { amount: number; details: string }): FlowScreen => ({
-  text: [
-    `💳 <b>Оплата заказа на ${nf(o.amount)} R$</b>`,
-    "",
-    `<code>${escapeHtml(o.details.trim())}</code>`,
-    "",
-    "📸 После перевода пришлите сюда скриншот чека фотографией.",
-  ].join("\n"),
-  rows: [[statusButton]],
-});
-
-/** Менеджер не нашёл оплату по скриншоту. */
-export const payNotSeenScreen = (o: { details?: string | null } = {}): FlowScreen => ({
-  text: [
-    "🔎 <b>Пока не видим вашу оплату</b>",
-    "",
-    "Пришлите, пожалуйста, чек ещё раз — фотографией, чтобы были видны сумма и время.",
-    ...(o.details ? ["", "Реквизиты на всякий случай:", `<code>${escapeHtml(o.details.trim())}</code>`] : []),
-  ].join("\n"),
-  support: paySupport,
+/** Кнопка «Переводом» из старого сообщения: переводы больше не принимаем. */
+export const transferClosedScreen = (o: { intentId: string }): FlowScreen => ({
+  text: "🏦 <b>Переводом заплатить больше нельзя</b>\n\nЗаплатите на сайте, картой или по СБП. Оплату увидим сами, скриншот не нужен.",
+  rows: methodRows(o.intentId),
 });
 
 /** Прямой заказ или заявку закрыл менеджер. */

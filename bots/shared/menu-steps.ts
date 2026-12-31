@@ -83,8 +83,8 @@ export interface DirectKeyStep {
   targets: number[];
 }
 
-export type BotPaymentRoute = "SITE" | "BOT_ACQUIRING" | "MANUAL_TRANSFER";
-const PAYMENT_ROUTES = new Set<BotPaymentRoute>(["SITE", "BOT_ACQUIRING", "MANUAL_TRANSFER"]);
+export type BotPaymentRoute = "SITE" | "BOT_ACQUIRING";
+const PAYMENT_ROUTES = new Set<BotPaymentRoute>(["SITE", "BOT_ACQUIRING"]);
 
 /** Ждём почту для чека: платёж и выбранный способ оплаты. */
 export interface ReceiptEmailStep {
@@ -197,7 +197,6 @@ export const VK_MENU_STEP_TYPES = [
   "AWAITING_DIRECT_GAMEPASS",
   "AWAITING_DIRECT_SUMMARY",
   "AWAITING_DIRECT_RECEIPT",
-  "AWAITING_DIRECT_PAYMENT",
   "AWAITING_DIRECT_API_KEY",
   "AWAITING_NICK_EDIT",
 ] as const;
@@ -253,9 +252,6 @@ export function parseVkMenuStep(raw: unknown): ({ type: VkMenuStepType } & Obj) 
       break;
     case "AWAITING_DIRECT_RECEIPT":
       ok = parseReceiptEmailStep(raw) !== null;
-      break;
-    case "AWAITING_DIRECT_PAYMENT":
-      ok = isShortText(raw.orderId, 64);
       break;
     case "AWAITING_DIRECT_API_KEY":
       ok = isVkDirectData(raw) && isNick(raw.robloxUsername) && isTargets(raw.targets);

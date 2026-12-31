@@ -19,7 +19,7 @@ import type { InlineKeyboardButton, User as TGUser } from "telegraf/types";
 import { orderPinMarkupTg, orderPinText, recordOrderPin } from "../shared/order-pin";
 import { db, getCustomerStatus } from "../shared/db";
 import { escapeHtml } from "../shared/notify";
-import { sendAdminOrderCard, sendAdminReviewCard, notifySupportShown, notifyUserHurdle, sendAdminPaymentCard, CB, ADMIN_IDS, DIRECT_PACKS, directPrice, BONUS_MIN_PACK, CUSTOM_MIN, CUSTOM_MAX, ROBLOX_NICK_RE, formatUserHandleHtml, orderCode } from "../shared/admin";
+import { sendAdminOrderCard, sendAdminReviewCard, notifySupportShown, notifyUserHurdle, CB, ADMIN_IDS, DIRECT_PACKS, directPrice, BONUS_MIN_PACK, CUSTOM_MIN, CUSTOM_MAX, ROBLOX_NICK_RE, formatUserHandleHtml, orderCode } from "../shared/admin";
 import { sendAdminNotice } from "../shared/admin-notice";
 import { codeActivatedNotice, directCancelledNotice, intentCancelledNotice, intentNotice, reviewByHandNotice } from "../shared/order-notices";
 import {
@@ -34,7 +34,7 @@ import {
   type SupportIntakeDb,
 } from "../shared/support-intake";
 import { isRevokedCode } from "../shared/wb-code-revocation";
-import { pendingLink, pendingReview, explicitReviewAt, pendingPhotoKind, pendingRejectionReason, pendingReviewRejectReason, linkFailCounts, pendingDirectFlow, pendingDirectPaymentEmail, pendingNickEdit, pendingPaymentScreenshot, pendingRobloxNick, pendingApiKey, pendingDirectKey, heldGameKeys, keyOwnerSwitch, keyAsks, keyWaitMisses, questPlans, type LinkFailState, type DirectFlowState, type LinkState } from "./session";
+import { pendingLink, pendingReview, explicitReviewAt, pendingPhotoKind, pendingRejectionReason, pendingReviewRejectReason, linkFailCounts, pendingDirectFlow, pendingDirectPaymentEmail, pendingNickEdit, pendingRobloxNick, pendingApiKey, pendingDirectKey, heldGameKeys, keyOwnerSwitch, keyAsks, keyWaitMisses, questPlans, type LinkFailState, type DirectFlowState, type LinkState } from "./session";
 import { getGamepassDetails, getGamepassProductInfo, keyOwnerName } from "../shared/roblox";
 import { ownedFromSearch, searchGamepassesByNick, type GamepassSearchOutcome } from "../shared/gamepass-search";
 import { parseExperienceRef } from "../shared/roblox-owned-games";
@@ -74,7 +74,6 @@ import { createChangeNickWindow, nickChangeAllowedFor } from "../shared/change-n
 import { grantReviewBonusTx, processReviewClaim } from "../shared/review-claim";
 import { completeOrder } from "../shared/commands/buyout";
 import { cancelUnpaidOrder, rejectOrder, tellOrderRejected } from "../shared/commands/close";
-import { confirmManualPayment } from "../shared/commands/payment";
 import { deliverCompletion } from "../shared/order-completion";
 import { tgAdmin } from "./admin-gate";
 import { classifyBuyerInput, errText, recordBuyerDeadEnd, type BuyerStepClient } from "../shared/buyer-step";
@@ -101,7 +100,7 @@ import { reviewPitchDue } from "../shared/robux-got-card";
 import { faqAnswerScreen, faqMenuScreen, faqNextButtons } from "../shared/flows/faq";
 import { keyWaitScreen } from "../shared/flows/key-answers";
 import { askProblemScreen, orderHintScreen, problemAwaitedScreen, problemCancelledScreen, problemSentScreen } from "../shared/flows/support";
-import { orderStatusScreen, paymentDetailsLate } from "../shared/order-status-screen";
+import { orderStatusScreen } from "../shared/order-status-screen";
 import { CHANGE_NICK_LABEL, faqStage, stageNextLine, type FaqStage } from "../shared/smart-faq";
 import {
   EXPLICIT_REVIEW_TTL_MS, intakeNeedsScreenshot, isArrivalQuestion, isPendingScreenshotContext, isRepeatEtaQuestion, loadRobuxEtaOrders, NO_ROBUX_BUTTON,
@@ -110,7 +109,7 @@ import {
 } from "../shared/robux-eta";
 import {
   codeUsedScreen, directPassChangedScreen, directRefundedScreen, keyOffScreen, nickFirstScreen, nickMissingScreen, nickSavedScreen,
-  nickTooLateScreen, orderClosedScreen, orderHereScreen, orderNotFoundScreen, photoNotFileScreen, receiptGotScreen, requoteFailScreen, searchingText, subThanksScreen,
+  nickTooLateScreen, orderClosedScreen, orderHereScreen, orderNotFoundScreen, photoNotFileScreen, requoteFailScreen, searchingText, subThanksScreen,
 } from "../shared/flows/replies";
 import {
   checkPendingScreen, notBoughtYetLine, pendingFineScreen, pendingPhotoScreen, robuxGotScreen, screenshotAgainScreen, screenshotFineScreen, screenshotScreen,
@@ -179,7 +178,7 @@ import {
   leaveRow,
 } from "../shared/flows/direct-order";
 import {
-  directPayScreen, payNotSeenScreen, paymentFailedScreen, paymentReadyScreen, receiptEmailScreen, unpaidOrderScreen,
+  directPayScreen, paymentFailedScreen, paymentReadyScreen, receiptEmailScreen, transferClosedScreen, unpaidOrderScreen,
 } from "../shared/flows/direct-pay";
 import {
   REVIEW_CHECKING_TEXT, reviewAgainScreen, reviewAnswerScreen, reviewBonusScreen, reviewHintScreen, reviewNothingScreen, reviewRejectedScreen,
@@ -237,8 +236,6 @@ async function completeTelegramBotPayment(ctx: any, intentId: string, method: Bo
     platform: "TG",
     subject: String(ctx.from.id),
   });
-  // Перевод подтверждает менеджер по скриншоту: следующее фото — чек.
-  if (method === "MANUAL_TRANSFER" && result.manual) pendingPaymentScreenshot.set(ctx.from.id, result.orderId);
   await showFlow(ctx, paymentReadyScreen({ ...result, method }));
 }
 
@@ -1822,9 +1819,7 @@ async function buildStatusMessage(tgId: string, focusCode?: string): Promise<Sta
   // Keyboard varies by status
   let keyboard: ReturnType<typeof Markup.inlineKeyboard>;
   if (order.status === "AWAITING_PAYMENT" || order.status === "PAYMENT_PENDING") {
-    const helpRow = paymentDetailsLate(order)
-      ? [supportBtn("⏰ Написать менеджеру", "direct_wait")]
-      : [faqOrSupportBtn(order, "💬 Нужна помощь?", "direct_wait")];
+    const helpRow = [faqOrSupportBtn(order, "💬 Нужна помощь?", "direct_wait")];
     const cancelRow = order.status === "AWAITING_PAYMENT" && order.isDirectOrder
       ? [[Markup.button.callback("❌ Отменить заказ", CB.userCancelDirect(order.id))]]
       : [];
@@ -1978,7 +1973,6 @@ export function registerText(bot: Telegraf): void {
       pendingDirectFlow.delete(ctx.from.id);
       pendingDirectPaymentEmail.delete(ctx.from.id);
       pendingNickEdit.delete(ctx.from.id);
-      pendingPaymentScreenshot.delete(ctx.from.id);
       pendingReview.delete(ctx.from.id);
       // Нажал кнопку меню, не описав проблему, — ожидание поддержки снимаем:
       // иначе следующее сообщение по своему делу уехало бы менеджеру.
@@ -3627,50 +3621,6 @@ export function registerPhoto(bot: Telegraf): void {
     const user = await db.user.findUnique({ where: { tgId } });
     if (!user) return;
 
-    // 0a. Payment screenshot for direct orders — in-memory path (takes priority)
-    const paymentOrderId = pendingPaymentScreenshot.get(ctx.from.id);
-    if (paymentOrderId) {
-      pendingPaymentScreenshot.delete(ctx.from.id);
-      const fileId = ctx.message.photo.at(-1)!.file_id;
-      const payOrder = await db.wbOrder.findUnique({ where: { id: paymentOrderId }, select: { amount: true } });
-      await showFlow(ctx, receiptGotScreen());
-      await sendAdminPaymentCard({
-        orderId: paymentOrderId,
-        userId: user.id as string,
-        photoFileId: fileId,
-        userDisplay: userDisplay(ctx.from),
-        amount: payOrder?.amount,
-      });
-      return;
-    }
-
-    // 0b. DB recovery: bot restarted while user was in PAYMENT_PENDING state
-    {
-      const pendingPayOrder = await db.wbOrder.findFirst({
-        where: {
-          userId: user.id,
-          status: "PAYMENT_PENDING",
-          OR: [
-            { paymentAttempts: { some: { provider: "MANUAL_TRANSFER", status: "INITIATED" } } },
-            { paymentAttempts: { none: {} } },
-          ],
-        },
-        orderBy: { createdAt: "desc" },
-      });
-      if (pendingPayOrder) {
-        const fileId = ctx.message.photo.at(-1)!.file_id;
-        await showFlow(ctx, receiptGotScreen());
-        await sendAdminPaymentCard({
-          orderId: pendingPayOrder.id,
-          userId: user.id as string,
-          photoFileId: fileId,
-          userDisplay: userDisplay(ctx.from),
-          amount: pendingPayOrder.amount,
-        });
-        return;
-      }
-    }
-
     // 0c. Скриншот как ОПИСАНИЕ проблемы (решение владельца О3): половина
     //     обращений — «не вижу геймпасс», и это картинка. Ждёт ли флоу фото
     //     явно (отзыв/оплата) — выше и ниже; здесь только открытое ожидание
@@ -4666,12 +4616,14 @@ export function registerCallbacks(bot: Telegraf): void {
       return;
     }
 
-    // Customer chooses one of the three automated payment paths.
-    if (data.startsWith("dps:") || data.startsWith("dpb:") || data.startsWith("dpm:")) {
+    // «Переводом» из сообщений до 31.12.2026
+    if (data.startsWith("dpm:")) {
+      await showFlow(ctx, transferClosedScreen({ intentId: data.slice(4) }));
+      return;
+    }
+    if (data.startsWith("dps:") || data.startsWith("dpb:")) {
       const intentId = data.slice(4);
-      const method: BotPaymentMethod = data.startsWith("dps:")
-        ? "SITE"
-        : data.startsWith("dpb:") ? "BOT_ACQUIRING" : "MANUAL_TRANSFER";
+      const method: BotPaymentMethod = data.startsWith("dps:") ? "SITE" : "BOT_ACQUIRING";
       try {
         await startTelegramBotPayment(ctx, intentId, method);
       } catch (error) {
@@ -4890,39 +4842,6 @@ export function registerCallbacks(bot: Telegraf): void {
       const { order, refund } = closed;
       await showStep(ctx, directRefundedScreen({ amount: order.amount, bonusRobux: refund.bonusRobux, discountRub: refund.discountKopecks / 100 }));
       await sendAdminNotice(...directCancelledNotice({ channel: "TG", buyer: userDisplay(ctx.from), code: order.wbCode, amount: order.amount, refund }));
-      return;
-    }
-
-    // pay_ok: админ увидел перевод и подтверждает чек
-    if (data.startsWith("pay_ok:")) {
-      const by = tgAdmin(ctx.from);
-      if (!by) return;
-      const paid = await confirmManualPayment(db, { orderId: data.split(":")[1], by });
-      if (!paid.ok) { await ctx.reply(`⚠️ ${paid.error}`); return; }
-      const { order, needsPass } = paid;
-      // С геймпассом покупателю пишет очередь платежей, без него — просим геймпасс здесь.
-      if (needsPass) {
-        if (order.user.tgId) pendingLink.set(parseInt(order.user.tgId), { wbCode: order.wbCode, denomination: order.amount });
-        const start = orderStartScreen({ reason: "paid", code: order.wbCode, amount: order.amount, nick: knownNickOf(order, order.user) });
-        await sendClientScreen(order.user, start, { picture: screenPictureBytes });
-      }
-      await closeAdminCard(ctx, `✅ Оплата принята — ${adminTag}\nЗаказ <code>${order.wbCode}</code> · ${order.amount} R$`);
-      return;
-    }
-
-    // pay_no: admin rejects payment screenshot
-    if (data.startsWith("pay_no:")) {
-      if (!ADMIN_IDS.includes(adminId)) return ctx.answerCbQuery("⛔ Доступ запрещён").catch(() => {});
-      const [, payNoOrderId, payNoUserId] = data.split(":");
-      const payNoOrder = await db.wbOrder.findUnique({ where: { id: payNoOrderId }, select: { paymentDetails: true } });
-      const payNoUser = await db.user.findUnique({ where: { id: payNoUserId }, select: { tgId: true, vkId: true } });
-      if (payNoUser) {
-        if (payNoUser.tgId) pendingPaymentScreenshot.set(parseInt(payNoUser.tgId), payNoOrderId);
-        const details = payNoOrder?.paymentDetails;
-        await sendClientScreen(payNoUser, payNotSeenScreen({ details: details?.startsWith("MANUAL_TRANSFER:") ? null : details }));
-      }
-      await closeAdminCard(ctx, `❌ Оплата отклонена — ${adminTag}`);
-      await ctx.answerCbQuery("Отклонено").catch(() => {});
       return;
     }
 

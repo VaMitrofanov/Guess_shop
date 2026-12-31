@@ -934,8 +934,7 @@ model GlobalSettings {
   /// Who the watcher tells about a found gamepass: "admin" | "customer" | "both".
   /// "both" keeps the customer auto-ping AND gives managers full visibility.
   gpWatchNotify           String    @default("both")
-  /// СБП-QR прямых заказов: base64-картинка (приватно в БД — репо публичный).
-  /// Читают боты (bots/shared/sbp.ts) и TWA (/api/twa/intents → отправка, /api/sbp-qr).
+  /// Не читается с 31.12.2026: переводы по QR не принимаем.
   sbpQrBase64             String?
 }
 

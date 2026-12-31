@@ -394,11 +394,10 @@ Production acceptance 28.07: controlled stop заморозил heartbeat, по�
 `HEALTHY`, recovery доставлен, просроченный backlog остался 0.
 
 Hybrid checkout ботов требует отдельный `BOT_PAYMENT_API_SECRET` не короче 32 символов,
-одинаковый на Web, TG и VK. TG/VK вызывают `WEB_BASE_URL/api/internal/bot-payments`; Web
-единственный хранит `MANUAL_TRANSFER_BANK/RECIPIENT/PHONE/CONFIG_VERSION`. Значения
-реквизитов запрещено выводить через Coolify API в лог/отчёт. После изменения secret нужно
+одинаковый на Web, TG и VK. TG/VK вызывают `WEB_BASE_URL/api/internal/bot-payments`.
+После изменения secret нужно
 перезапустить все три сервиса: несовпадение fail-closed даёт 401 и не потребляет intent.
-Production smoke проверяет 401 без подписи и отсутствие реквизитов в публичных ответах;
+Production smoke проверяет 401 без подписи;
 живой create допускается только как неоплаченная сессия владельца и не включает списание.
 
 Конфигурация ставится без копирования значений в терминальный вывод:
@@ -407,8 +406,7 @@ Production smoke проверяет 401 без подписи и отсутст�
 npm run rollout:bot-payments
 ```
 
-Скрипт требует Coolify API URL/token и UUID Web/TG/VK, а также четыре
-`MANUAL_TRANSFER_*` значения в окружении оператора. Он повторно использует уже установленный
+Скрипт требует Coolify API URL/token и UUID Web/TG/VK. Он повторно использует уже установленный
 Web secret либо генерирует новый, атомарными bulk-upsert синхронизирует Web/TG/VK, копирует
 T‑Bank credentials только из Web в TG для reconciliation-worker и затем сравнивает значения
 read-after-write. В stdout попадают только названия ключей и короткий fingerprint secret.

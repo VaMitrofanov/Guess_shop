@@ -68,12 +68,6 @@ export const pendingDirectFlow = durableDirectFlows();
 export const pendingNickEdit = durableNickEdits();
 
 /**
- * User is expected to send a payment screenshot.
- * Key: user tgId (number) → WbOrder.id
- */
-export const pendingPaymentScreenshot = new Map<number, string>();
-
-/**
  * Customer is entering the fiscal-receipt email after choosing a bot payment route.
  * С 14.12.2026 — с копией в базе: почта, присланная после выката, создаёт оплату.
  */

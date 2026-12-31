@@ -1,13 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { asOrderAdmin, requireAdmin } from "@/lib/admin-access";
 import { prisma } from "@/lib/prisma";
-import { getSbpQrBuffer, notifyIntentRejected, sendPaymentDetailsToUser, sendSbpQrToUser } from "@/lib/twa-direct";
-import { closeIntent, orderFromIntent } from "../../../../../bots/shared/commands/intent";
-import type { Refusal } from "../../../../../bots/shared/commands/command";
+import { notifyIntentRejected } from "@/lib/twa-direct";
+import { closeIntent } from "../../../../../bots/shared/commands/intent";
 import { INTENT_TTL_MS } from "../../../../../bots/shared/order-direct";
 
 /**
- * Заявки на прямые заказы в админке: список и три ответа менеджера. Заявку меняет ядро
+ * Заявки на прямые заказы в админке: список и «отклонить». Заявку меняет ядро
  * (`bots/shared/commands/intent.ts`), здесь права, проверка запроса и письмо клиенту.
  */
 
@@ -39,8 +38,6 @@ export async function GET(req: NextRequest) {
     : [];
   const prevByUser = new Map<string, number>(prevRows.map((r: any) => [r.userId, r._count._all]));
 
-  const qrConfigured = !!(await getSbpQrBuffer());
-
   return NextResponse.json({
     intents: intents.map((i: any) => ({
       id: i.id,
@@ -58,40 +55,21 @@ export async function GET(req: NextRequest) {
       prevOrders: prevByUser.get(i.userId) ?? 0,
       user: i.user,
     })),
-    qrConfigured,
   });
 }
 
 const fail = (status: number, error: string) => NextResponse.json({ error }, { status });
-const refused = (r: Refusal) => fail(r.status, r.error);
 
 export async function POST(req: NextRequest) {
   const actor = await requireAdmin(req);
   if (!actor) return fail(401, "Unauthorized");
   const by = asOrderAdmin(actor);
-  const body: { action?: unknown; intentId?: unknown; details?: unknown } | null = await req.json().catch(() => null);
+  const body: { action?: unknown; intentId?: unknown } | null = await req.json().catch(() => null);
   const intentId = typeof body?.intentId === "string" ? body.intentId : "";
   if (!body?.action || !intentId) return fail(400, "action и intentId обязательны");
 
-  if (body.action === "reject") {
-    const closed = await closeIntent(prisma, { intentId, by });
-    if (!closed.ok) return refused(closed);
-    return NextResponse.json({ ok: true, notified: await notifyIntentRejected(closed.intent.user, closed.intent.totalAmount) });
-  }
-
-  // Чего отправить нельзя, выясняем до того, как заявка станет заказом.
-  const qr = body.action === "send-qr";
-  if (!qr && body.action !== "send-details") return fail(400, "Unknown action");
-  const details = qr ? "СБП QR" : String(body.details ?? "").trim().slice(0, 2000);
-  if (!details) return fail(400, "Текст реквизитов обязателен");
-  if (qr && !(await getSbpQrBuffer())) return fail(400, "QR для перевода не настроен");
-
-  const made = await orderFromIntent(prisma, { intentId, by, paymentDetails: details });
-  if (!made.ok) return refused(made);
-  const { intent, order } = made;
-  const notified = qr
-    ? await sendSbpQrToUser(intent.user, intent.totalAmount, intent.rublePrice)
-    : await sendPaymentDetailsToUser(intent.user, intent.totalAmount, details);
-  if (!notified) console.warn("[twa-intents] сообщение не дошло:", order.wbCode);
-  return NextResponse.json({ ok: true, code: order.wbCode, orderId: order.id, notified });
+  if (body.action !== "reject") return fail(400, "Unknown action");
+  const closed = await closeIntent(prisma, { intentId, by });
+  if (!closed.ok) return fail(closed.status, closed.error);
+  return NextResponse.json({ ok: true, notified: await notifyIntentRejected(closed.intent.user, closed.intent.totalAmount) });
 }

@@ -14,8 +14,8 @@ jest.mock("../db", () => ({ db: {} }));
 import { CB } from "../admin";
 import { BotPaymentApiError } from "../bot-payment-api";
 import { directBonusScreen, directNickScreen, directPacksScreen, directStepLine, directSummaryScreen } from "../flows/direct-order";
-import { paymentFailedScreen, paymentReadyScreen } from "../flows/direct-pay";
-import { FLOW, vkPayloadFor, vkRows, type FlowScreen } from "../flows/screen";
+import { directPayScreen, paymentFailedScreen, transferClosedScreen } from "../flows/direct-pay";
+import { FLOW, vkPayloadFor, type FlowScreen } from "../flows/screen";
 import { directPrice, fmtRub } from "../retail-pricing";
 import { plainText, screenPlain } from "../screen-look";
 
@@ -27,11 +27,11 @@ describe("кнопки ведут к своим обработчикам", () =>
     expect([
       FLOW.startDirect, FLOW.startDirectAnyway, FLOW.directPack(500), FLOW.directCatalog, FLOW.directCompact, FLOW.directCustom, FLOW.directBonus, FLOW.directNoBonus,
       FLOW.directNickOk, FLOW.directNickNew, FLOW.directSubmit, FLOW.directBack, FLOW.directCancel,
-      FLOW.directPaySite("i1"), FLOW.directPayCard("i1"), FLOW.directPayTransfer("i1"), FLOW.directCancelIntent("i1"),
+      FLOW.directPaySite("i1"), FLOW.directPayCard("i1"), FLOW.directCancelIntent("i1"),
     ]).toEqual([
       CB.startDirect, CB.startDirectAnyway, CB.directPack(500), CB.directCatalog, CB.directCompact, CB.customDirect, CB.confirmDirect, CB.confirmDirectNb,
       CB.directNickOk, CB.directNickNew, CB.directSubmit, CB.directBack, CB.directCancel,
-      CB.directPaySite("i1"), CB.directPayBank("i1"), CB.directPayManual("i1"), CB.userCancelIntent("i1"),
+      CB.directPaySite("i1"), CB.directPayBank("i1"), CB.userCancelIntent("i1"),
     ]);
   });
 
@@ -48,7 +48,6 @@ describe("кнопки ведут к своим обработчикам", () =>
     expect(vkPayloadFor("dp:1500")).toEqual({ command: "direct_pack", amount: 1500 });
     expect(vkPayloadFor("dps:abc")).toEqual({ command: "direct_pay", method: "SITE", intentId: "abc" });
     expect(vkPayloadFor("dpb:abc")).toEqual({ command: "direct_pay", method: "BOT_ACQUIRING", intentId: "abc" });
-    expect(vkPayloadFor("dpm:abc")).toEqual({ command: "direct_pay", method: "MANUAL_TRANSFER", intentId: "abc" });
     expect(vkPayloadFor("uci:abc")).toEqual({ command: "direct_cancel_intent", intentId: "abc" });
   });
 });
@@ -128,11 +127,6 @@ describe("оплата не открылась", () => {
     expect((screen.rows ?? []).flat().map((b) => b.id)).toEqual([FLOW.startDirect]);
   });
 
-  it("способ уже выбран: предлагаем открыть его, а не те же кнопки по кругу", () => {
-    expect((failed(new BotPaymentApiError("x", "MANUAL_CHOSEN")).rows ?? []).flat().map((b) => b.id)).toEqual([FLOW.directPayTransfer("i1")]);
-    expect((failed(new BotPaymentApiError("x", "TBANK_CHOSEN")).rows ?? []).flat().map((b) => b.id)).toEqual([FLOW.directPayCard("i1")]);
-  });
-
   it("оба бота показывают отказ через этот экран — и после почты, и по кнопке способа", () => {
     for (const file of ["bots/tg/handlers.ts", "bots/vk/handlers.ts"]) {
       expect(read(file).split("paymentFailedScreen(error, {").length - 1).toBe(2);
@@ -140,8 +134,17 @@ describe("оплата не открылась", () => {
   });
 });
 
-it("реквизиты: телефон и сумму в Telegram копируют кнопкой, в ВК таких кнопок нет", () => {
-  const screen = paymentReadyScreen({ method: "MANUAL_TRANSFER", amountKopecks: 44_050, statusUrl: "https://robloxbank.ru/s", manual: { bank: "Т‑Банк", recipient: "Иван И.", phone: "+79990000000" } });
-  expect((screen.rows ?? []).flat().map((b) => b.copy).filter(Boolean)).toEqual(["+79990000000", "440.5"]);
-  expect(vkRows(screen).flat().map((b) => b.label)).toEqual(["📊 Статус заказа"]);
+describe("деньги принимает только Т‑Банк (31.12.2026)", () => {
+  const PAY = [FLOW.directPaySite("i1"), FLOW.directPayCard("i1"), FLOW.directCancelIntent("i1")];
+  const ids = (screen: FlowScreen): string[] => (screen.rows ?? []).flat().map((b) => b.id);
+
+  it("перевода среди способов нет, старая кнопка ведёт к тем же двум", () => {
+    expect(ids(directPayScreen({ intentId: "i1", totalAmount: 500, rublePrice: 440, nick: "Lisa_2015" }))).toEqual(PAY);
+    expect(ids(transferClosedScreen({ intentId: "i1" }))).toEqual(PAY);
+  });
+
+  it("оба бота ловят старую кнопку, а не молчат", () => {
+    expect(read("bots/tg/handlers.ts")).toContain('data.startsWith("dpm:")');
+    for (const file of ["bots/tg/handlers.ts", "bots/vk/handlers.ts"]) expect(read(file)).toContain("transferClosedScreen({ intentId");
+  });
 });

@@ -100,7 +100,7 @@ export function humanAge(from: Date | string, now: Date | number = Date.now()): 
 
 /** Статус словами покупателя — ровно те же ярлыки, что были в обоих ботах. */
 const STATUS_WORD: Record<string, string> = {
-  AWAITING_PAYMENT: "⏳ Готовим реквизиты",
+  AWAITING_PAYMENT: "💳 Ждём оплату",
   PAYMENT_PENDING: "💳 Ждём оплату",
   AWAITING_GAMEPASS: "⌛ Ждём геймпасс",
   PENDING: "⏳ В очереди на выкуп",
@@ -126,9 +126,8 @@ export function nextStepLine(order: BuyerMenuOrder): string {
         : "👉 <b>От вас:</b> ник в Roblox — проверим аккаунт и подскажем, что дальше";
     }
     case "PAYMENT_PENDING":
-      return "👉 <b>От вас:</b> оплатить заказ по реквизитам из чата";
     case "AWAITING_PAYMENT":
-      return "⏳ <b>От вас:</b> ничего — пришлём реквизиты сюда";
+      return "👉 <b>От вас:</b> оплатить заказ — кнопка в сообщении выше";
     case "PENDING":
     case "IN_PROGRESS":
       return "✅ <b>От вас:</b> ничего — выкупаем и сразу напишем";
