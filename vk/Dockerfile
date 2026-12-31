@@ -1,3 +1,3 @@
-# ВКонтакте: образ собран и проверен на GitHub, отпечаток 024c25d79ef9104c9d8e.
+# ВКонтакте: образ собран и проверен на GitHub, отпечаток 101656bfa5e771b12997.
 # Файл пишет scripts/release/images.mjs. Руками не править: следующая выкатка перезапишет.
-FROM ghcr.io/vamitrofanov/guess_shop/vk@sha256:f896d53d8086c40afeeb875abfe95624b562598c879fe99255f62357ff0b5f08
+FROM ghcr.io/vamitrofanov/guess_shop/vk@sha256:0ddcaff63dfa94687f523f10aa16178a5e7a1aa39b160a8ab57366909d5e0b66
