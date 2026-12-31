@@ -72,7 +72,7 @@ const DBS_SKIP = new Set(["ORDER_SYNCED", "CHAT_MIRROR_FAILED"]);
 
 /** Отвечает и напоминает бот сам, хотя по имени события этого не видно. */
 const DBS_BOT = new Set([
-  "GATE_REMINDER_SENT", "GATE_RESENT", "WB_TO_BOT", "ROBUX_ETA_ANSWERED", "COURIER_QUESTION_ANSWERED", "PENDING_CHECKIN", "DELIVERY_CODE_ACKED",
+  "GATE_REMINDER_SENT", "GATE_RESENT", "WB_TO_BOT", "CHAT_PASS_RETRY", "CHAT_PASS_DECIDED", "ROBUX_ETA_ANSWERED", "COURIER_QUESTION_ANSWERED", "PENDING_CHECKIN", "DELIVERY_CODE_ACKED",
 ]);
 
 function actorOfDbs(type: string): OverviewFeedRow["actor"] {

@@ -162,6 +162,8 @@ const AUDIT_LABEL: Record<string, string> = {
   BUYER_SIGNED_IN: "Покупатель вошёл на сайт",
   BUYER_LINKED: "Покупатель привязан к заказу",
   WB_TO_BOT: "Бот позвал покупателя к себе",
+  CHAT_PASS_RETRY: "Воркер разбирает пасс из чата, заказа по которому нет",
+  CHAT_PASS_DECIDED: "Пасс из чата разобран",
   AI_CHAT_REPLIED: "ИИ ответил в чате WB",
   AI_CHAT_TO_BOT: "ИИ ответил в боте покупателя",
   AI_CHAT_ESCALATED: "ИИ передал вопрос человеку",
