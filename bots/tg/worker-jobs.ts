@@ -32,6 +32,7 @@ import { runRetention } from "../shared/retention";
 import { screenPictureBytes } from "../shared/screen-pictures";
 import { runSupportHarvest } from "../shared/support-ai-harvest";
 import { runWbChatAiSweep } from "../shared/wb-chat-ai";
+import { pickUpChatPasses } from "../shared/wb-chat-pass-pickup";
 import { sendBuyerAnywhere } from "../shared/wb-chat-key";
 import { notifyWbReconcile } from "../shared/wb-delivery-admin-notify";
 import { fetchGateFeedbacks } from "../shared/wb-delivery-api";
@@ -145,7 +146,12 @@ const buyerJobs = (bot: Telegraf): JobSpec[] => [
   {
     // Режим — `/support_mode wb on|dry|off`; выключен — проход сразу выходит.
     name: "wb-chat-ai", title: "ИИ в чатах WB", everyMs: MINUTE, firstMs: 150 * SECOND, limitMs: 20 * MINUTE,
-    run: async ({ signal }) => { const r = await runWbChatAiSweep(db, Date.now(), signal); return tally({ "ответил": r.replied, "передал": r.escalated, "тест": r.dry }); },
+    run: async ({ signal }) => {
+      // Сначала заказы из пропущенных пассов, потом ответы: ИИ видит уже созданный заказ. Сбой добора ответам не мешает.
+      const p = await pickUpChatPasses(db, Date.now(), signal).catch((e) => { console.warn("[wb-chat-pass-pickup]", e?.message ?? e); return { created: 0, refused: 0 }; });
+      const r = await runWbChatAiSweep(db, Date.now(), signal);
+      return tally({ "создал заказов": p.created, "пасс не подошёл": p.refused, "ответил": r.replied, "передал": r.escalated, "тест": r.dry });
+    },
   },
   ...(questionsAutoreplyEnabled() ? [{
     name: "wb-questions", title: "Вопросы к карточкам WB", everyMs: 10 * MINUTE, firstMs: 5 * MINUTE,

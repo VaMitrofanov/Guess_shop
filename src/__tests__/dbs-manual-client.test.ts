@@ -29,6 +29,14 @@ describe("ручной заказ DBS: клиент при создании", ()
     expect(body).toContain("orderSource,");
   });
 
+  it("форма «Новый заказ» в /admin даёт создать заказ без клиента (ESVPTWB, 01.01.2027)", () => {
+    // Сервер просил «отметьте „Только чат WB“», а отметить было нечем.
+    const dialog = read("src/components/admin/orders/new-order-dialog.tsx");
+    expect(dialog).toContain("data?.needClient");
+    expect(dialog).toContain('go: "Только чат WB — создать", next: { ...consent, noClient: true }');
+    expect(dialog).toContain("submit(conflict.next)");
+  });
+
   it("выбранный клиент становится владельцем кода, как после активации", () => {
     expect(record).toContain("...(input.wbCodeUserId ? { userId: input.wbCodeUserId } : {})");
   });

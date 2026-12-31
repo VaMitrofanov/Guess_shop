@@ -321,9 +321,11 @@ export function nickFromReply(history: { role: "user" | "assistant"; text: strin
  * и ИИ отвечал «не нашли ваш заказ» и сдавался. Это не «нет заказа», а
  * «не начал оформление»: ведём по ссылке из этого же чата.
  */
-export function notStartedFact(code: string | null | undefined, ordersFound: number): string | null {
+export function notStartedFact(code: string | null | undefined, ordersFound: number, amount?: number | null): string | null {
   if (!code || ordersFound > 0) return null;
-  return `ЗАКАЗ WB ЕСТЬ: это чат заказа с кодом ${code}. Код покупателю уже выдан (сообщение «Спасибо, код доставки получен» выше в этом чате, там ссылка с уже подставленным кодом), но оформление он ещё не начал — поэтому заказа робуксов в данных пока нет. НЕ пиши «не нашли заказ» и не передавай человеку только из-за этого. Отвечай сам: попроси открыть ссылку из того сообщения выше в этом чате — там по шагам указать ник Roblox и создать геймпасс. Саму ссылку и названия сайтов не пиши. Если пишет, что не получается — спроси, на каком шаге и что видит на экране (можно скриншот). Просьба вернуть деньги — как обычно, через Wildberries.`;
+  // Без Telegram и ВК сайт дальше не пускает — заказ собираем по пассу из этого чата (ESVPTWB, 01.01.2027).
+  const chatOnly = ` ИСКЛЮЧЕНИЕ: пишет, что у него нет ни Telegram, ни ВК, — по ссылке больше не отправляй. Попроси создать геймпасс${amount ? ` (нужно: ${neededPassesText(amount)})` : ""} на своём аккаунте Roblox и прислать ссылку на него прямо сюда: заказ система создаст сама и напишет здесь же.`;
+  return `ЗАКАЗ WB ЕСТЬ: это чат заказа с кодом ${code}. Код покупателю уже выдан (сообщение «Спасибо, код доставки получен» выше в этом чате, там ссылка с уже подставленным кодом), но оформление он ещё не начал — поэтому заказа робуксов в данных пока нет. НЕ пиши «не нашли заказ» и не передавай человеку только из-за этого. Отвечай сам: попроси открыть ссылку из того сообщения выше в этом чате — там по шагам указать ник Roblox и создать геймпасс. Саму ссылку и названия сайтов не пиши. Если пишет, что не получается — спроси, на каком шаге и что видит на экране (можно скриншот). Просьба вернуть деньги — как обычно, через Wildberries.${chatOnly}`;
 }
 
 export function nickFactLine(o: GamepassSearchOutcome, orderAmount: number): string {
@@ -436,7 +438,7 @@ export async function runWbChatAiSweep(db: Db, now = Date.now(), signal?: AbortS
       : { bot: null, note: null };
     const d = await askWorker({
       channel: place.bot ? BOT_LOG[place.bot.kind] : "wb_chat", customer, turns: history, text: asked, orderCode: ref.code,
-      notes: [notStartedFact(ref.code, orders.length), leadLine, hintLine, nickLine, place.note],
+      notes: [notStartedFact(ref.code, orders.length, ref.denomination), leadLine, hintLine, nickLine, place.note],
       writableCodes: mode === "on" && !lead.led ? [ref.code] : [],
       image: image ?? undefined, humanLeads: lead.led,
     });

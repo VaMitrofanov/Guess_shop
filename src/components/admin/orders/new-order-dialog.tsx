@@ -2,6 +2,7 @@
 
 import type { RebindUser } from "@/app/twa/_components/OrderSheet";
 type Pass = {gamepassId:number; price:number; name:string};
+type Consent = { force?: boolean; noClient?: boolean };
 const describe = (u:RebindUser) => [u.name, u.username && "@"+u.username, u.tgId && "TG "+u.tgId, u.vkId && "ВК "+u.vkId].filter(Boolean).join(" · ");
 
 import { useState } from "react";
@@ -44,12 +45,13 @@ export default function NewOrderDialog({
   const [gamepass, setGamepass] = useState("");
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
-  const [conflict, setConflict] = useState<string | null>(null);
+  /** Сервер просит решение человека: причина, кнопка и с чем повторить запрос. */
+  const [conflict, setConflict] = useState<{ text: string; go: string; next: Consent } | null>(null);
 
   const code = wbCode.trim().toUpperCase();
   const canSubmit = direct ? !!buyer && picked.length>0 && !single : /^[A-Z0-9]{7}$/.test(code) || /^\d{5,}$/.test(wbOrderId.trim());
 
-  async function submit(force = false) {
+  async function submit(consent: Consent = {}) {
     if (!canSubmit || saving) return;
     if (direct && buyer && !window.confirm([
       "Оплата получена? Прямой заказ сразу попадёт в выкуп.",
@@ -71,13 +73,18 @@ export default function NewOrderDialog({
           robloxUsername: nick.trim() || undefined,
           gamepassUrl: direct ? picked.map(gp=>`https://www.roblox.com/game-pass/${gp.gamepassId}`).join(" ") : gamepass.trim() || undefined,
           note: note.trim() || undefined,
-          force,
+          ...consent,
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         // 409 — заказ на этот пасс уже есть: даём осознанный выход, а не тупик.
-        if (res.status === 409 && data?.existing?.wbCode) setConflict(data.error);
+        if (res.status === 409 && data?.existing?.wbCode) setConflict({ text: data.error, go: "Всё равно создать", next: { ...consent, force: true } });
+        // Покупатель есть только в чате WB (ESVPTWB): ни Telegram, ни ВК, выбирать в поиске некого.
+        else if (data?.needClient) setConflict({
+          text: "Покупатель не выбран. Найдите его выше, а если у него нет ни Telegram, ни ВК — создайте заказ без него: отвечать будете в чате WB.",
+          go: "Только чат WB — создать", next: { ...consent, noClient: true },
+        });
         else onToast(data?.error ?? `Сервер ответил ${res.status}`, true);
         return;
       }
@@ -144,9 +151,9 @@ export default function NewOrderDialog({
 
         {conflict && (
           <p style={{ marginTop: 12, color: "#ffc0ba" }}>
-            {conflict}
-            <button type="button" className={styles.btn} style={{ marginLeft: 10 }} onClick={() => void submit(true)} disabled={saving}>
-              Всё равно создать
+            {conflict.text}
+            <button type="button" className={styles.btn} style={{ marginLeft: 10 }} onClick={() => void submit(conflict.next)} disabled={saving}>
+              {conflict.go}
             </button>
           </p>
         )}
@@ -157,7 +164,7 @@ export default function NewOrderDialog({
 
         <div className={styles.askActions}>
           <button type="button" className={styles.btn} onClick={onClose}>Отмена</button>
-          <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} onClick={() => void submit(false)} disabled={!canSubmit || saving}>
+          <button type="button" className={`${styles.btn} ${styles.btnPrimary}`} onClick={() => void submit()} disabled={!canSubmit || saving}>
             {saving ? "Создаём…" : "Создать заказ"}
           </button>
         </div>

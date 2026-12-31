@@ -19,6 +19,7 @@ import { collectManualChatAlerts } from "../wb-manual-chat-alert";
 import { codeCardName } from "../wb-question-templates";
 import { notifyDbsBuyerMessage, notifyDbsChatEventSkipped, notifyDbsManualChatWaiting } from "../wb-delivery-admin-notify";
 import { findGamepassRefsInChatText, tryAttachGamepassFromChat, type ChatGamepassDb } from "../wb-chat-gamepass";
+import { markChatPassDecided } from "../wb-chat-pass-pickup";
 import { supportChannelMode } from "../support-ai";
 import { handleWbChatKey, redirectWbBuyerToBot } from "../wb-chat-key";
 import { isDbUnavailable } from "../db-errors";
@@ -482,6 +483,8 @@ async function handleChatEvent(db: Db, event: WbChatEvent, out: WbDeliverySyncRe
           return { kind: "skipped" as const };
         });
       if (outcome.kind === "attached") out.attachedGamepasses += 1;
+      // Решено здесь — воркер (`pickUpChatPasses`) это сообщение второй раз не разбирает.
+      if (outcome.kind === "attached" || outcome.kind === "rejected") await markChatPassDecided(db, order.id, event.eventID, outcome.kind);
     }
   }
   // «Где робуксы?» по выкупленному заказу — таймер заморозки Roblox.

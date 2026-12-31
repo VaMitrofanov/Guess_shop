@@ -276,12 +276,24 @@ describe("заказа по коду нет — создаём из чата", (
     expect(mockCreate).not.toHaveBeenCalled();
   });
 
-  test("код погашен — заказ уже был, второй не создаём", async () => {
+  test("статус кода не важен: открыт на сайте, погашен, но заказа нет — создаём (ESVPTWB)", async () => {
     mockDetails.mockResolvedValue(pass);
-    const out = await tryAttachGamepassFromChat(asDb(noOrderDb({}, { wbCode: { userId: null, status: "CLAIMED", isUsed: true } })),
+    for (const wbCode of [{ userId: null, status: "RESERVED", isUsed: false }, { userId: "u7", status: "CLAIMED", isUsed: true }]) {
+      mockCreate.mockClear();
+      const out = await tryAttachGamepassFromChat(asDb(noOrderDb({}, { wbCode })), { ref: pxRef, wbCode: "PXGLH7F", text: "2060358355" });
+      expect(out.kind).toBe("attached");
+      // Владелец кода известен — заказ привязан к нему, иначе остаётся на служебной учётке.
+      expect(mockCreate).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ wbCodeUserId: wbCode.userId }));
+    }
+  });
+
+  test("код аннулирован — деньги вернулись: заказа нет, оператору причина", async () => {
+    mockDetails.mockResolvedValue(pass);
+    const out = await tryAttachGamepassFromChat(asDb(noOrderDb({}, { wbCode: { userId: null, status: "REVOKED", isUsed: false } })),
       { ref: pxRef, wbCode: "PXGLH7F", text: "2060358355" });
-    expect(out.kind).toBe("skipped");
+    expect(out.kind).toBe("rejected");
     expect(mockCreate).not.toHaveBeenCalled();
+    expect(String(mockRejected.mock.calls[0][1].reason)).toMatch(/аннулирован/);
   });
 
   test("код заморожен — не создаём, оператору причина", async () => {

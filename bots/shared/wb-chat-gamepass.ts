@@ -54,6 +54,7 @@ import { notifyBuyerViaWbChat } from "./wb-chat-notify";
 import { wbChatSafeText } from "./wb-gate-link";
 import { vkDialogLink } from "./vk-links";
 import { exactCode } from "./search-keys";
+import { isRevokedCode } from "./wb-code-revocation";
 
 /**
  * Ссылки на пасс: самый надёжный признак, ищем в любом месте строки.
@@ -360,8 +361,6 @@ async function createOrderFromChat(
   }).catch(() => null);
   // Отменён или покупатель просит деньги назад — заказ не открываем.
   if (!mp || mp.cancelledAt || mp.claimOpenedAt || !mp.wbCodeId || !mp.denominationSnapshot) return { kind: "skipped" };
-  // Код погашен или аннулирован — значит, заказ уже был или быть не должен.
-  if (mp.wbCode?.isUsed || (mp.wbCode?.status && mp.wbCode.status !== "AVAILABLE")) return { kind: "skipped" };
 
   const denomination = mp.denominationSnapshot;
   const wbCodeId = mp.wbCodeId;
@@ -369,6 +368,10 @@ async function createOrderFromChat(
     notifyDbsChatGamepassRejected(input.ref, { gamepassId, reason, prices: passPricesFor(denomination) });
     return { kind: "rejected", gamepassId, reason };
   };
+
+  // Любой другой статус кода годится (владелец, 01.01.2027): заказа по нему нет, а второй не даст создать
+  // уникальность `wbCode`. До этого код, открытый на сайте (RESERVED), молча терял пасс — ESVPTWB.
+  if (isRevokedCode(mp.wbCode)) return reject("код аннулирован: деньги за заказ вернулись покупателю");
 
   const hold = await db.orderHold
     .findUnique({ where: { wbCode: input.wbCode }, select: { releasedAt: true } })
