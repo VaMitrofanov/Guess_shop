@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { ImageResponse } from "next/og";
+import { codePrice } from "@/lib/codes-pricing";
 
 // Превью ссылки (og:image + twitter:image), 15.11.2026 — в языке витрины 2.0:
 // фиолетовый, чернила, мята, жёлтый «ХИТ». Только flex-разметка и встроенный
@@ -9,10 +10,13 @@ export const alt = "RobloxBank — Robux кодом, сразу на балан�
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
+/** Цена из прайса кодов при опорном курсе: картинка строится при сборке. */
+const packPrice = (robux: number) => `${codePrice(robux).toLocaleString("ru-RU").replace(/\s/g, " ")} ₽`;
+
 const PACKS: { amount: string; price: string; hit?: boolean; dark?: boolean; rotate: number; top: number; left: number }[] = [
-  { amount: "100", price: "229 ₽", rotate: -8, top: 40, left: 800 },
-  { amount: "10 000", price: "10 499 ₽", rotate: 5, top: 425, left: 870 },
-  { amount: "800", price: "999 ₽", hit: true, dark: true, rotate: -3, top: 238, left: 830 },
+  { amount: "100", price: packPrice(100), rotate: -8, top: 40, left: 800 },
+  { amount: "10 000", price: packPrice(10000), rotate: 5, top: 425, left: 870 },
+  { amount: "800", price: packPrice(800), hit: true, dark: true, rotate: -3, top: 238, left: 830 },
 ];
 
 /** Unbounded (OFL) — шрифт заголовков витрины; встроенный в next/og не умеет жирный и кириллицу красиво. */

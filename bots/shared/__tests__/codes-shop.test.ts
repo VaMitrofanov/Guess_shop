@@ -22,10 +22,10 @@ describe("коды в ботах", () => {
     const buttons = screen.rows.flat();
     expect(buttons.length).toBeLessThanOrEqual(10);
     expect(screen.rows.length).toBeLessThanOrEqual(6);
-    expect(buttons.find((b) => b.command === "codes_p:800")?.label).toBe("800 R$ · 989 ₽ 🔥");
+    expect(buttons.find((b) => b.command === "codes_p:800")?.label).toBe("800 R$ · 1 188 ₽ 🔥");
     expect(buttons.some((b) => b.label.includes("10 000 R$") && b.label.includes("💎"))).toBe(true);
     // Не влезшие в кнопки номиналы — строкой со ссылкой на сайт.
-    expect(screen.plain).toContain("10 R$ — 59 ₽");
+    expect(screen.plain).toContain("10 R$ — 69 ₽");
     expect(screen.plain).toContain("2 000 R$");
     expect(screen.plain).not.toMatch(/<[a-z/]/);
     expect(screen.html).toContain("1%");
@@ -39,7 +39,7 @@ describe("коды в ботах", () => {
     expect(picks.some((b) => b.command === "codes_p:200")).toBe(false);
     expect(CODES_PICK_RE.exec("codes_p:10")?.[1]).toBe("10");
     const pricier = codesStoreScreen({ ...viewer, discountPercent: 0, usdRub: 86 }, "https://robloxbank.ru");
-    expect(pricier.rows.flat().find((b) => b.command === "codes_p:1000")?.label).toContain("1 209 ₽");
+    expect(pricier.rows.flat().find((b) => b.command === "codes_p:1000")?.label).toContain("1 459 ₽");
   });
 
   test("callback_data короче 64 байт и разбирается обратно", () => {
@@ -63,7 +63,7 @@ describe("коды в ботах", () => {
 
   test("карточка заказа: цена со скидкой и одна главная кнопка оплаты", () => {
     const pick = codePickScreen({ denomination: 1000, discountPercent: 5, instant: true, payUrl: "https://robloxbank.ru/pay/t", shareUrl: "https://robloxbank.ru/pay/t", publicId: "CODE-AAAA2222" });
-    expect(pick.html).toContain("1 139 ₽");
+    expect(pick.html).toContain("1 368 ₽");
     expect(pick.rows[0]).toHaveLength(1);
     expect(pick.rows[0][0].url).toBe("https://robloxbank.ru/pay/t");
   });

@@ -23,18 +23,18 @@ import {
 describe("activation code pricing (v3, 20.11.2026)", () => {
   test("matches the owner-approved price list at 85 ₽/$ exactly", () => {
     expect(CODE_PRICES).toEqual({
-      10: 59,
-      50: 189,
-      100: 229,
-      199: 359,
-      500: 659,
-      800: 999,
-      1000: 1199,
-      2000: 2349,
-      2500: 2999,
-      4500: 5299,
-      5250: 5999,
-      10000: 10499,
+      10: 69,
+      50: 219,
+      100: 269,
+      199: 429,
+      500: 789,
+      800: 1199,
+      1000: 1439,
+      2000: 2819,
+      2500: 3599,
+      4500: 6359,
+      5250: 7199,
+      10000: 12599,
     });
     for (const denomination of CODE_DENOMINATIONS) {
       expect(codePrice(denomination, CODES_REFERENCE_USD_RUB)).toBe(CODE_PRICES[denomination]);
@@ -43,11 +43,11 @@ describe("activation code pricing (v3, 20.11.2026)", () => {
   });
 
   test("follows the dollar: small packs smoothly, packs from 1 000 R$ to the nearest …9", () => {
-    expect(codePrice(10, 86)).toBe(60); // 59,69
-    expect(codePrice(800, 86)).toBe(1011); // 1 010,75 — плавно, хоть и больше 1 000 ₽
-    expect(codePrice(1000, 86)).toBe(1209); // 1 213,1 → …9
-    expect(codePrice(10000, 80)).toBe(9879); // 9 881,4 → …9
-    expect(codePrice(2000, 90)).toBe(2489); // 2 487,2 → …9
+    expect(codePrice(10, 86)).toBe(70); // 69,81
+    expect(codePrice(800, 86)).toBe(1213); // 1 213,1 — плавно, хоть и больше 1 000 ₽
+    expect(codePrice(1000, 86)).toBe(1459); // 1 455,9 → …9
+    expect(codePrice(10000, 80)).toBe(11859); // 11 857,9 → …9
+    expect(codePrice(2000, 90)).toBe(2989); // 2 984,8 → …9
     for (const denomination of CODE_DENOMINATIONS.filter((d) => d >= 1000)) {
       for (const rate of [70, 81.93, 88, 99.5]) expect(codePrice(denomination, rate) % 10).toBe(9);
     }
@@ -69,24 +69,24 @@ describe("activation code pricing (v3, 20.11.2026)", () => {
     expect(sanitizeCodesUsdRub(null)).toBe(85);
     expect(sanitizeCodesUsdRub("abc")).toBe(85);
     expect(sanitizeCodesUsdRub(81.93)).toBe(81.93);
-    expect(codePrice(1000, 8.5)).toBe(1199);
+    expect(codePrice(1000, 8.5)).toBe(1439);
   });
 
   test("the quote carries the rate and the rate-scaled base price", () => {
     const quote = quoteCode(1000, 0, 86);
-    expect(quote).toMatchObject({ baseAmountKopecks: 120_900, finalAmountKopecks: 120_900, usdRub: 86 });
-    expect(quoteCode(800, 0).finalAmountKopecks).toBe(99_900);
+    expect(quote).toMatchObject({ baseAmountKopecks: 145_900, finalAmountKopecks: 145_900, usdRub: 86 });
+    expect(quoteCode(800, 0).finalAmountKopecks).toBe(119_900);
   });
 
   test("the maximum discount at the reference rate, rounded by the owner's rule", () => {
     const expected: Record<number, number> = {
-      10: 5_700, // 56,05 → 57
-      100: 21_800, // 217,55 → 218
-      199: 34_200, // 341,05 → 342
-      800: 94_900, // 949,05 → 949
-      1000: 113_900, // 1 139,05 → 1 139
-      2000: 223_200, // 2 231,55 → 2 232
-      10000: 997_500, // 9 974,05 → 9 975
+      10: 6_600, // 65,55 → 66
+      100: 25_600, // 255,55 → 256
+      199: 40_800, // 407,55 → 408
+      800: 113_900, // 1 139,05 → 1 139
+      1000: 136_800, // 1 367,05 → 1 368
+      2000: 267_900, // 2 678,05 → 2 679
+      10000: 1_196_900, // 11 969,05 → 11 969
     };
     for (const [denomination, kopecks] of Object.entries(expected)) {
       expect(quoteCode(Number(denomination), 5).finalAmountKopecks).toBe(kopecks);
@@ -116,8 +116,8 @@ describe("activation code pricing (v3, 20.11.2026)", () => {
         }
       }
     }
-    expect(formatRubKopecks(quoteCode(1000, 5).finalAmountKopecks).replace(/\s/g, " ")).toBe("1 139 ₽");
-    expect(formatRubKopecks(quoteCode(800, 0).finalAmountKopecks)).toBe("999 ₽");
+    expect(formatRubKopecks(quoteCode(1000, 5).finalAmountKopecks).replace(/\s/g, " ")).toBe("1 368 ₽");
+    expect(formatRubKopecks(quoteCode(800, 0).finalAmountKopecks).replace(/\s/g, " ")).toBe("1 199 ₽");
   });
 
   test("rejects discounts and denominations outside the policy", () => {

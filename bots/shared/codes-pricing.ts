@@ -44,20 +44,20 @@ export const CODES_USD_RUB_MAX = 150;
 /** From this pack up the price ends in 9; below it moves to the whole ruble. */
 export const CODES_SNAP_TO_NINE_FROM = 1000;
 
-/** Owner-approved 2026-11-20 at 85 ₽/$. Pack in R$ -> base price in whole ₽. */
+/** Owner-approved 2027-01-01 (+20 % to the 2026-11-20 list: supplier prices grew) at 85 ₽/$. Pack in R$ -> base price in whole ₽. */
 export const CODE_PRICES: Readonly<Record<number, number>> = Object.freeze({
-  10: 59,
-  50: 189,
-  100: 229,
-  199: 359,
-  500: 659,
-  800: 999,
-  1000: 1199,
-  2000: 2349,
-  2500: 2999,
-  4500: 5299,
-  5250: 5999,
-  10000: 10499,
+  10: 69,
+  50: 219,
+  100: 269,
+  199: 429,
+  500: 789,
+  800: 1199,
+  1000: 1439,
+  2000: 2819,
+  2500: 3599,
+  4500: 6359,
+  5250: 7199,
+  10000: 12599,
 });
 
 export const CODE_DENOMINATIONS: readonly number[] = Object.freeze(
