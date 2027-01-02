@@ -20,7 +20,7 @@
 | Набор пассов по ключу, след | `bots/shared/gamepass-autocreate.ts`; сайт — `src/lib/gamepass-key-create.ts` через мост |
 | Хранение ключа, состояние | `bots/shared/roblox-api-key-store.ts` (`keyStateOf`, `keyResultData`) |
 | Отложенный ключ, ежеминутная проверка прав | `bots/shared/parked-key.ts` (`applyKeyToOrder`, `runFreshKeyWatch`) |
-| Ключ в чате WB и в @RobloxBank_PA | `bots/shared/wb-chat-key.ts` (`applyKeyInChat`), `bots/tg/pa-key.ts` |
+| Ключ в чате WB и в @RobloxBank_PA | `bots/shared/wb-chat-key.ts` (`applyKeyInChat`; заказа по коду нет — `createOrderByKey`), `bots/tg/pa-key.ts` |
 | Исходы ключа (`/key_stats`) | `bots/shared/key-outcomes.ts` |
 | Как сделан ключ: по ссылке или вручную | `bots/shared/key-origin.ts` (`keyOriginOf`, `KEY_FORM_STAGE`) |
 | Чего бот ждёт на шаге ключа, повтор просьбы, промахи | `bots/shared/key-wait.ts` |

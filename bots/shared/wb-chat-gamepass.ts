@@ -155,7 +155,10 @@ interface ChatMarketplaceRow {
   finalPriceKopecks: number | null;
   priceKopecks: number | null;
   wbCodeId: string | null;
-  wbCode: { userId: string | null; status: string | null; isUsed: boolean } | null;
+  wbCode: {
+    userId: string | null; status: string | null; isUsed: boolean;
+    robloxNick?: string | null; user?: { tgId: string | null; vkId: string | null; robloxUsername: string | null } | null;
+  } | null;
 }
 
 interface ChatBuyerRow {
@@ -336,6 +339,76 @@ function checkChatPass(details: PassDetails, orderAmount: number): PassVerdict {
 /** Статусы, в которых пасс уже занят живым заказом. */
 const LIVE_ORDER_STATUSES = ["AWAITING_GAMEPASS", "PENDING", "IN_PROGRESS", "ERROR"];
 
+/** Почему по коду нельзя создать заказ: деньги вернулись, покупатель просит их назад, код заморожен. */
+export type ChatOrderStop = "cancelled" | "claim" | "revoked" | "held";
+
+export interface ChatOrderSource {
+  mp: ChatMarketplaceRow;
+  wbCodeId: string;
+  denomination: number;
+  stop: ChatOrderStop | null;
+}
+
+/**
+ * Заказ маркетплейса, по коду которого нашего заказа ещё нет, — для пасса и для
+ * ключа из чата WB. `null` — создавать не из чего.
+ *
+ * Любой статус кода, кроме аннулированного, годится (владелец, 01.01.2027): заказа по нему нет, а второй не
+ * даст создать уникальность `wbCode`. До этого код, открытый на сайте (RESERVED), молча терял пасс — ESVPTWB.
+ */
+export async function chatOrderSource(db: ChatGamepassDb, wbCode: string): Promise<ChatOrderSource | null> {
+  if (!db.wbMarketplaceOrder || !db.$transaction) return null;
+  const mp = await db.wbMarketplaceOrder.findFirst({
+    where: { wbCode: { code: wbCode }, isTest: false },
+    orderBy: { firstSeenAt: "desc" },
+    select: {
+      id: true, wbOrderId: true, cancelledAt: true, claimOpenedAt: true,
+      denominationSnapshot: true, finalPriceKopecks: true, priceKopecks: true, wbCodeId: true,
+      wbCode: { select: { userId: true, status: true, isUsed: true, robloxNick: true, user: { select: { tgId: true, vkId: true, robloxUsername: true } } } },
+    },
+  }).catch(() => null);
+  if (!mp?.wbCodeId || !mp.denominationSnapshot) return null;
+  const source = (stop: ChatOrderStop | null): ChatOrderSource =>
+    ({ mp, wbCodeId: mp.wbCodeId as string, denomination: mp.denominationSnapshot as number, stop });
+  if (mp.cancelledAt) return source("cancelled");
+  if (mp.claimOpenedAt) return source("claim");
+  if (isRevokedCode(mp.wbCode)) return source("revoked");
+  const hold = await db.orderHold
+    .findUnique({ where: { wbCode }, select: { releasedAt: true } })
+    .catch(() => null);
+  return source(hold && !hold.releasedAt ? "held" : null);
+}
+
+/** Заказ «К выкупу» из проверенных пассов. `null` — заказ по коду уже появился (гонка) или база не ответила. */
+export async function createChatOrder(
+  db: ChatGamepassDb,
+  input: { source: ChatOrderSource; wbCode: string; passes: SplitPart[]; nick: string; what: string },
+): Promise<ChatOrderRow | null> {
+  const { source: { mp, wbCodeId, denomination }, wbCode, passes, nick } = input;
+  const gamepassUrl = passUrl(passes[0].gamepassId);
+  const created = await createDbsBuyoutOrder(db, {
+    activationCode: wbCode,
+    wbCodeId,
+    wbCodeUserId: mp.wbCode?.userId ?? null,
+    denomination,
+    saleAmountKopecks: mp.finalPriceKopecks ?? mp.priceKopecks ?? null,
+    gamepassId: passes[0].gamepassId,
+    gamepassUrl,
+    parts: passes,
+    nick,
+    adminNote: `[DBS CHAT ${new Date().toISOString().slice(0, 10)}] заказ WB #${mp.wbOrderId}: покупатель прислал ${input.what} в чат WB, заказ создан автоматически`,
+  }).catch((err: unknown) => {
+    // Уникальность `wbCode` — защёлка от гонки двух сообщений подряд.
+    console.warn("[wb-chat-gamepass] заказ из чата не создан:", err instanceof Error ? err.message : err);
+    return null;
+  });
+  if (!created) return null;
+  return {
+    id: created.id, amount: created.amount, status: created.status, platform: created.platform, orderSource: created.orderSource,
+    wbCode: created.wbCode, robloxUsername: nick, gamepassUrl, userId: created.userId, createdAt: created.createdAt, heldAt: null,
+  };
+}
+
 /**
  * Заказа по коду нет — создать его из пасса, присланного в чат WB.
  *
@@ -349,74 +422,27 @@ async function createOrderFromChat(
   ids: string[],
 ): Promise<ChatGamepassOutcome> {
   const gamepassId = ids[0];
-  if (!db.wbMarketplaceOrder || !db.$transaction) return { kind: "skipped" };
-  const mp = await db.wbMarketplaceOrder.findFirst({
-    where: { wbCode: { code: input.wbCode }, isTest: false },
-    orderBy: { firstSeenAt: "desc" },
-    select: {
-      id: true, wbOrderId: true, cancelledAt: true, claimOpenedAt: true,
-      denominationSnapshot: true, finalPriceKopecks: true, priceKopecks: true, wbCodeId: true,
-      wbCode: { select: { userId: true, status: true, isUsed: true } },
-    },
-  }).catch(() => null);
+  const source = await chatOrderSource(db, input.wbCode);
   // Отменён или покупатель просит деньги назад — заказ не открываем.
-  if (!mp || mp.cancelledAt || mp.claimOpenedAt || !mp.wbCodeId || !mp.denominationSnapshot) return { kind: "skipped" };
-
-  const denomination = mp.denominationSnapshot;
-  const wbCodeId = mp.wbCodeId;
+  if (!source || source.stop === "cancelled" || source.stop === "claim") return { kind: "skipped" };
+  const { denomination } = source;
   const reject = (reason: string): ChatGamepassOutcome => {
     notifyDbsChatGamepassRejected(input.ref, { gamepassId, reason, prices: passPricesFor(denomination) });
     return { kind: "rejected", gamepassId, reason };
   };
-
-  // Любой другой статус кода годится (владелец, 01.01.2027): заказа по нему нет, а второй не даст создать
-  // уникальность `wbCode`. До этого код, открытый на сайте (RESERVED), молча терял пасс — ESVPTWB.
-  if (isRevokedCode(mp.wbCode)) return reject("код аннулирован: деньги за заказ вернулись покупателю");
-
-  const hold = await db.orderHold
-    .findUnique({ where: { wbCode: input.wbCode }, select: { releasedAt: true } })
-    .catch(() => null);
-  if (hold && !hold.releasedAt) return reject("код заморожен — заказ не создан, решает оператор");
+  if (source.stop === "revoked") return reject("код аннулирован: деньги за заказ вернулись покупателю");
+  if (source.stop === "held") return reject("код заморожен — заказ не создан, решает оператор");
 
   /** Заказ из проверенных пассов: запись, аудит, карточка выкупа. `null` — заказ уже появился (гонка). */
   const create = async (passes: SplitPart[], nick: string): Promise<{ gamepassUrl: string } | null> => {
+    const row = await createChatOrder(db, { source, wbCode: input.wbCode, passes, nick, what: passes.length > 1 ? "набор пассов" : "пасс" });
+    if (!row) return null;
     const gamepassUrl = passUrl(passes[0].gamepassId);
-    const stamp = new Date().toISOString().slice(0, 10);
-    const created = await createDbsBuyoutOrder(db, {
-      activationCode: input.wbCode,
-      wbCodeId,
-      wbCodeUserId: mp.wbCode?.userId ?? null,
-      denomination,
-      saleAmountKopecks: mp.finalPriceKopecks ?? mp.priceKopecks ?? null,
-      gamepassId: passes[0].gamepassId,
-      gamepassUrl,
-      parts: passes,
-      nick,
-      adminNote: `[DBS CHAT ${stamp}] заказ WB #${mp.wbOrderId}: покупатель прислал ${passes.length > 1 ? "набор пассов" : "пасс"} в чат WB, заказ создан автоматически`,
-    }).catch((err: unknown) => {
-      // Уникальность `wbCode` — защёлка от гонки двух сообщений подряд.
-      console.warn("[wb-chat-gamepass] заказ из чата не создан:", err instanceof Error ? err.message : err);
-      return null;
-    });
-    if (!created) return null;
     for (const pass of passes) {
       void auditGamepassSubmitted(db as unknown as OrderAuditClient, {
-        gamepassId: pass.gamepassId, via: "wb-chat", orderId: created.id, wbCode: input.wbCode, creatorName: nick, price: pass.price,
+        gamepassId: pass.gamepassId, via: "wb-chat", orderId: row.id, wbCode: input.wbCode, creatorName: nick, price: pass.price,
       });
     }
-    const row: ChatOrderRow = {
-      id: created.id,
-      amount: created.amount,
-      status: created.status,
-      platform: created.platform,
-      orderSource: created.orderSource,
-      wbCode: created.wbCode,
-      robloxUsername: nick,
-      gamepassUrl,
-      userId: created.userId,
-      createdAt: created.createdAt,
-      heldAt: null,
-    };
     await sendBuyoutCard(db, row, gamepassUrl, nick).catch((err: unknown) => {
       console.warn("[wb-chat-gamepass] карточка выкупа не ушла:", err instanceof Error ? err.message : err);
     });

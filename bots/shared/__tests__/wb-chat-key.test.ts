@@ -151,6 +151,119 @@ describe("ключ из чата WB", () => {
     });
   });
 
+  /* 02.01.2027: 18 ключей от пяти покупателей упёрлись в «заказ не оформлен»,
+     двое из них вернули деньги. Ключ создаёт и пассы, и заказ. */
+  describe("заказа по коду нет", () => {
+    const made = (...prices: number[]) => ({ created: prices.map((priceInRobux, i) => ({ gamePassId: 900 + i, priceInRobux })) });
+    const MP = {
+      id: "mp1", wbOrderId: "6631572702", cancelledAt: null, claimOpenedAt: null, denominationSnapshot: 1000,
+      finalPriceKopecks: 99900, priceKopecks: 99900, wbCodeId: "code1",
+      wbCode: { userId: null, status: "AVAILABLE", isUsed: false, robloxNick: null, user: null },
+    };
+    function setup(over: { mp?: Record<string, unknown> | null; held?: boolean; passes?: unknown; raw?: string; owner?: string | null; race?: boolean; deps?: Record<string, unknown> } = {}) {
+      const create = jest.fn(async ({ data }) => {
+        if (over.race) throw new Error("Unique constraint failed on the fields: (`wbCode`)");
+        return { ...data, id: "new1", userId: "svc", createdAt: new Date() };
+      });
+      const tx = { wbOrder: { create }, wbOrderGamepass: { createMany: jest.fn() }, wbCode: { update: jest.fn() } };
+      const db = {
+        ...fakeDb(null), ...{
+          wbMarketplaceOrder: { findFirst: jest.fn().mockResolvedValue(over.mp === null ? null : { ...MP, ...over.mp }) },
+          orderHold: { findUnique: jest.fn().mockResolvedValue(over.held ? { releasedAt: null } : null) },
+          $transaction: jest.fn(async (run: (t: unknown) => unknown) => run(tx)),
+        },
+      };
+      const sendWb = jest.fn().mockResolvedValue(true);
+      const alertAdmins = jest.fn().mockResolvedValue(undefined);
+      const orderCard = jest.fn().mockResolvedValue(undefined);
+      const createPasses = jest.fn().mockResolvedValue(over.passes ?? made(1429));
+      const run = () => handleWbChatKey(db, { eventId: "e1", marketplaceOrderId: "mp1", wbCode: "YMS2FSE", rawText: over.raw ?? KEY }, {
+        sendWb, alertAdmins, orderCard, createPasses, channel: async () => null,
+        ownerOfKey: async () => (over.owner === undefined ? "KeyOwner" : over.owner), ...over.deps,
+      });
+      return { run, db, tx, create, sendWb, alertAdmins, orderCard, createPasses, said: () => String(sendWb.mock.calls[0][1]) };
+    }
+
+    it("пасс и заказ создаём сами: «К выкупу», ник владельца ключа, код погашен, карточка админам", async () => {
+      const t = setup();
+      expect(await t.run()).toBe("applied");
+      expect(t.createPasses.mock.calls[0][0]).toMatchObject({ apiKey: KEY, nick: "KeyOwner", targets: [1429], wbCode: "YMS2FSE" });
+      expect(t.create.mock.calls[0][0].data).toMatchObject({ amount: 1000, status: "PENDING", wbCode: "YMS2FSE", robloxUsername: "KeyOwner", gamepassId: "900", orderSource: "WB_DBS", saleAmountKopecks: 99900 });
+      expect(t.tx.wbCode.update.mock.calls[0][0].data).toMatchObject({ isUsed: true, status: "CLAIMED" });
+      expect(t.orderCard.mock.calls[0][0]).toMatchObject({ id: "new1", gamepassUrl: "https://www.roblox.com/game-pass/900" });
+      expect(t.said()).toContain("геймпасс создали сами на аккаунте KeyOwner");
+      expect(t.said()).not.toContain("Откройте ссылку");
+      expect(t.alertAdmins).not.toHaveBeenCalled();
+    });
+
+    it("больше 1500 — набор частями одним заказом", async () => {
+      const t = setup({ mp: { denominationSnapshot: 2000 } });
+      t.createPasses.mockImplementation(async ({ targets }: { targets: number[] }) => made(...targets));
+      expect(await t.run()).toBe("applied");
+      const rows = t.tx.wbOrderGamepass.createMany.mock.calls[0][0].data as { amount: number }[];
+      expect(rows.length).toBeGreaterThan(1);
+      expect(rows.reduce((sum, row) => sum + row.amount, 0)).toBe(2000);
+    });
+
+    it("не хватает прав — говорим, что поправить; заказа нет, код цел, админов не зовём", async () => {
+      const t = setup({ passes: { created: [], error: "bad_scope", keyScopes: [] } });
+      expect(await t.run()).toBe("key_fault");
+      expect(t.said()).toContain("пришлите его сюда ещё раз");
+      expect(t.db.$transaction).not.toHaveBeenCalled();
+      expect(t.alertAdmins).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["аннулирован", { wbCode: { ...MP.wbCode, status: "REVOKED" } }],
+      ["отменён", { cancelledAt: new Date() }],
+    ])("код %s — деньги вернулись: ни пасса, ни заказа", async (_label, mp) => {
+      const t = setup({ mp });
+      expect(await t.run()).toBe("money_back");
+      expect(t.createPasses).not.toHaveBeenCalled();
+      expect(t.create).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["открыт возврат", { mp: { claimOpenedAt: new Date() } }, "claim_open"],
+      ["код заморожен", { held: true }, "code_held"],
+      ["владельца ключа не узнали", { owner: null }, "nick_not_found"],
+      ["Roblox отказал", { passes: { created: [], error: "roblox_error" } }, "roblox_error"],
+    ])("%s — заказ не создаём, решает человек", async (_label, over, error) => {
+      const t = setup(over);
+      expect(await t.run()).toBe("failed");
+      expect(t.create).not.toHaveBeenCalled();
+      expect(t.alertAdmins).toHaveBeenCalledTimes(1);
+      expect(t.said()).toContain("Передали коллеге");
+      expect(t.db.wbMarketplaceEvent.update.mock.calls[0][0].data.payload).toMatchObject({ outcome: "failed", error });
+    });
+
+    it.each([
+      ["набор не полный", { mp: { denominationSnapshot: 2000 }, passes: { ...made(1429), error: "network" } }],
+      ["заказ появился, пока создавали", { race: true }],
+    ])("%s — админам номера пассов", async (_label, over) => {
+      const t = setup(over);
+      expect(await t.run()).toBe("partial");
+      expect(t.alertAdmins.mock.calls[0][0]).toBe("partial");
+      expect(t.alertAdmins.mock.calls[0][1].lines.join()).toContain("900");
+      expect(t.orderCard).not.toHaveBeenCalled();
+    });
+
+    it("заказ появился раньше нас — идём обычным путём, второго набора нет", async () => {
+      const t = setup({ deps: { apply: jest.fn().mockResolvedValue({ kind: "skipped", why: "served" }) } });
+      t.db.wbOrder.findFirst.mockResolvedValueOnce(null).mockResolvedValue(order());
+      expect(await t.run()).toBe("has_pass");
+      expect(t.createPasses).not.toHaveBeenCalled();
+    });
+
+    it("обрезанный ключ — причина сразу; заказа WB нет — прежний ответ", async () => {
+      const cut = setup({ raw: `${fakeKey().slice(0, 255)}…` });
+      expect(await cut.run()).toBe("key_fault");
+      expect(cut.createPasses).not.toHaveBeenCalled();
+      const none = setup({ mp: null });
+      expect(await none.run()).toBe("not_started");
+    });
+  });
+
   it("одно ядро на чат WB и поддержку: не сработал и отложить нельзя — карточка с источником", async () => {
     const alertAdmins = jest.fn().mockResolvedValue(undefined);
     const res = await applyKeyInChat(fakeDb(null), { keys: [KEY], nick: "Acmvpo", order: order(), from: "из поддержки", noteTag: "КЛЮЧ-ПОДДЕРЖКА" }, {

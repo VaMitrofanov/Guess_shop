@@ -22,6 +22,7 @@ export const KEY_RESULT_LABEL: Record<string, string> = {
   not_authorized: "ключ не к этой игре", bad_game_link: "кривая ссылка на игру", nick_not_found: "ник не найден",
   roblox_error: "Roblox отказал", network: "сеть", rate_limited: "лимит Roblox", bad_price: "цена",
   other_account: "ключ от другого аккаунта — сменить ник заказа", no_order: "нет заказа",
+  claim_open: "открыт возврат на WB — заказ не создан", code_held: "код заморожен — заказ не создан",
   replaced: "заменён новым ключом", "stale:bad_key": "Roblox больше не узнаёт ключ", "stale:key_disabled": "ключ выключен",
 };
 

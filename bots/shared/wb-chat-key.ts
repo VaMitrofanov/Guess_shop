@@ -19,13 +19,17 @@
 import { sendAdminNotice, type NoticeArgs } from "./admin-notice";
 import { adminRouteDb } from "./admin-route";
 import { deliverOrderCard } from "./order-card-live";
-import { keyFailedNotice, keyPartialNotice } from "./key-notices";
+import { keyFailedNotice, keyNoOrderPassesNotice, keyPartialNotice } from "./key-notices";
 import { escapeHtml, tgDeliveryOutcome, tgSend, vkCanReceive, vkSend } from "./notify";
 import { sendClientScreen, type SendScreenOptions } from "./client-screen";
 import type { FlowScreen } from "./flows/screen";
 import { notifyBuyerViaWbChat } from "./wb-chat-notify";
 import { gamepassAutocreateEnabled } from "./gamepass-autocreate-flag";
-import { looksLikeApiKey } from "./gamepass-autocreate";
+import { createPassesByKey, looksLikeApiKey, recordAutocreateTrace } from "./gamepass-autocreate";
+import { createTargetsFor } from "./gamepass-plan";
+import { chatOrderSource, createChatOrder, type ChatOrderSource } from "./wb-chat-gamepass";
+import { passUrl } from "./flows/order-passes";
+import { withKeyClaim } from "./key-claim";
 import { isOrderHeld } from "./held-order-notice";
 import { brokenKeyOf, brokenKeyText, readPastedKey } from "./key-extract";
 import { showsPlaceHelp, showsScopeFix } from "./no-place";
@@ -277,6 +281,8 @@ export interface WbChatKeyDeps {
   park?: typeof parkRobloxKey;
   /** Ник владельца ключа — когда в заказе его нет. */
   ownerOfKey?: typeof keyOwnerName;
+  /** Создать пассы ключом, когда заказа ещё нет. */
+  createPasses?: typeof createPassesByKey;
 }
 
 async function defaultOrderCard(order: KeyOrder & { gamepassUrl: string }, opts: { heldReason: string | null; from: string }): Promise<void> {
@@ -369,6 +375,74 @@ export async function applyKeyInChat(
 }
 
 /**
+ * Ключ в чате WB, а заказа по коду нет (02.01.2027): покупатель без Telegram и
+ * ВК сайт не проходит. Раньше ему отвечали «откройте ссылку» — из пяти таких
+ * покупателей двое вернули деньги (YMS2FSE, WDMRQYS). Теперь создаём пассы на
+ * аккаунте владельца ключа и ими же заказ — той же записью, что по пассу из чата.
+ *
+ * Заказ появляется только с полным набором пассов: не сработал ключ — код
+ * остаётся нетронутым, и покупатель может пройти по ссылке сам.
+ * `null` — пока брали замок, заказ уже появился: дальше обычным путём.
+ */
+async function createOrderByKey(
+  db: Db,
+  input: { keys: string[]; wbCode: string; source: ChatOrderSource },
+  deps: WbChatKeyDeps,
+): Promise<ChatKeyResult | null> {
+  const { keys, wbCode, source } = input;
+  const amount = source.denomination;
+  const from = "из чата WB";
+  const alert = deps.alertAdmins ?? ((_about: string, ...notice: NoticeArgs) => sendAdminNotice(...notice));
+  /** Дальше решает человек: покупателю «передали коллеге», админам — причина. */
+  const toHuman = async (error: string | undefined, nick = ""): Promise<ChatKeyResult> => {
+    await alert("failed", ...keyFailedNotice({ order: { wbCode, amount }, nick, from, error })).catch(() => {});
+    return { outcome: "failed", text: wbKeyTexts.failed(), error: error ?? null };
+  };
+  if (source.stop === "claim") return toHuman("claim_open");
+  if (source.stop === "held") return toHuman("code_held");
+
+  const code = source.mp.wbCode;
+  const nick = await nickForKey({ probableNick: code?.robloxNick, user: code?.user }, keys[0], deps.ownerOfKey ?? keyOwnerName);
+  if (!nick) return toHuman("nick_not_found");
+
+  const claimed = await withKeyClaim(db, { wbCode }, async (): Promise<ChatKeyResult | null> => {
+    if (await db.wbOrder.findFirst({ where: { wbCode }, select: { id: true } })) return null;
+    const targets = createTargetsFor(amount);
+    const create = deps.createPasses ?? createPassesByKey;
+    let usedKey = keys[0];
+    let made = await create({ apiKey: usedKey, nick, targets: targets.map((t) => t.price), wbCode });
+    // Склейка могла захватить лишнее — запасной кандидат только при «ключ не тот».
+    if (!made.created.length && made.error === "bad_key" && keys[1]) {
+      usedKey = keys[1];
+      made = await create({ apiKey: usedKey, nick, targets: targets.map((t) => t.price), wbCode });
+    }
+    const { created, error, keyScopes: scopes } = made;
+    if (!created.length) {
+      if (!isKeyFault(error) && !showsPlaceHelp(error) && !showsScopeFix(error)) return toHuman(error, nick);
+      return { outcome: "key_fault", text: wbKeyFailText(error, nick, false, scopes), error: error ?? null, scopes };
+    }
+
+    const passes = created.map((pass, i) => ({ gamepassId: String(pass.gamePassId), amount: targets[i].amount, price: pass.priceInRobux, creator: nick }));
+    const complete = passes.length === targets.length;
+    const order = complete ? await createChatOrder(db, { source, wbCode, passes, nick, what: "ключ" }) : null;
+    // След — после заказа: ключ и пассы ложатся на него.
+    await recordAutocreateTrace(db, { wbCode, nick, apiKey: usedKey, created, partial: !complete, scopes }).catch(() => {});
+    if (!order) {
+      await alert("partial", ...keyNoOrderPassesNotice({ order: { wbCode, amount }, nick, passes: passes.map((p) => p.gamepassId), needed: targets.length })).catch(() => {});
+      return { outcome: "partial", text: wbKeyTexts.partial(), passes: passes.length };
+    }
+    const card = deps.orderCard ?? ((o: KeyOrder & { gamepassUrl: string }, opts: { heldReason: string | null; parts: number }) => defaultOrderCard(o, { heldReason: opts.heldReason, from }));
+    await card({
+      ...order, orderSource: order.orderSource ?? "WB_DBS", gamepassUrl: passUrl(passes[0].gamepassId),
+      isDirectOrder: false, paidAt: null, heldReason: null, heldBy: null, adminNote: null,
+    }, { heldReason: null, parts: passes.length }).catch(() => {});
+    return { outcome: "applied", text: wbKeyTexts.applied(passes.map((p) => p.price), nick), passes: passes.length };
+  });
+  if (claimed.kind === "done") return claimed.value;
+  return { outcome: "busy", text: `${WB_KEY_MARK}${KEY_BUSY_TEXT}` };
+}
+
+/**
  * Покупатель прислал ключ в чат WB. Вызывается синком на НОВОМ событии
  * покупателя, пока сырой текст ещё в памяти. Никогда не бросает.
  */
@@ -400,20 +474,37 @@ export async function handleWbChatKey(
   };
 
   if (!input.wbCode) return finish("not_started", null);
-  const order = await db.wbOrder.findFirst({
+  const loadOrder = () => db.wbOrder.findFirst({
     where: { wbCode: input.wbCode },
     select: { ...KEY_ORDER_SELECT, userId: true, probableNick: true, user: { select: { tgId: true, vkId: true, robloxUsername: true } } },
   });
-  if (!order) return finish("not_started", wbKeyTexts.notStarted());
+  let order = await loadOrder();
+  let source: ChatOrderSource | null = null;
+  if (!order) {
+    source = await chatOrderSource(db, input.wbCode);
+    if (!source) return finish("not_started", wbKeyTexts.notStarted());
+  }
   /* Ключ применяем ВСЕГДА, даже если у покупателя есть бот (владелец 29.11.2026:
      «сохраняй эти ключи… хватит руинить»): просить прислать его ещё раз в бот —
      значит потерять человека. Итог дублируем в бот, если он есть. */
-  const channel = await (deps.channel ?? buyerBotChannel)(order.user).catch(() => null);
+  const channel = await (deps.channel ?? buyerBotChannel)(order ? order.user : source?.mp.wbCode?.user).catch(() => null);
   const baseFinish = finish;
   const finishBoth = async (outcome: WbChatKeyOutcome, wbText: string | null, extra: Record<string, unknown> = {}) => {
     if (channel && wbText) await (deps.sendBot ?? sendToBotChannel)(channel, wbText.replace(/^🔑 /, "🔑 По ключу из чата Wildberries: ")).catch(() => false);
     return baseFinish(outcome, wbText, extra);
   };
+
+  if (!order && source) {
+    if (source.stop === "cancelled" || source.stop === "revoked") return finishBoth("money_back", wbKeyTexts.moneyBack());
+    if (broken) return finishBoth("key_fault", `${WB_KEY_MARK}${brokenKeyText(broken)}`, { error: broken });
+    const made = await createOrderByKey(db, { keys, wbCode: input.wbCode, source }, deps);
+    if (made) {
+      const { outcome, text, ...details } = made;
+      return finishBoth(outcome, text, { ...details, noOrder: true });
+    }
+    order = await loadOrder();
+    if (!order) return finishBoth("not_started", wbKeyTexts.notStarted());
+  }
 
   if (isMoneyBackHold(order)) return finishBoth("money_back", wbKeyTexts.moneyBack());
   if (!orderTakesParkedKey(order)) return finishBoth("has_pass", wbKeyTexts.alreadyHasPass());

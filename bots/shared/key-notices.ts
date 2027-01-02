@@ -93,6 +93,20 @@ export function keyPartialNotice(input: { order: KeyOrderRef; nick: string; from
   }, { code: input.order.wbCode }];
 }
 
+/** Ключ из чата WB создал пассы, а заказ по ним не записался: набор не полный или заказ появился раньше. */
+export function keyNoOrderPassesNotice(input: { order: KeyOrderRef; nick: string; passes: string[]; needed: number }): NoticeArgs {
+  return [{
+    marker: "action",
+    zone: "ВЫКУП",
+    title: "пассы по ключу есть, заказ не собран",
+    lines: [
+      orderRef({ code: input.order.wbCode, denomination: input.order.amount }, [nickPart(input.nick)]),
+      `🎫 Создано <b>${input.passes.length} из ${input.needed}</b>: ${input.passes.map((id) => `<code>${escapeHtml(id)}</code>`).join(", ")}`,
+      "Соберите заказ с этими пассами в /admin. Покупателю ответили «проверим и напишем»",
+    ],
+  }, { code: input.order.wbCode }];
+}
+
 /** Ключ не сработал, и отложить его нельзя: дальше только руками. */
 export function keyFailedNotice(input: { order: KeyOrderRef; nick: string; from: string; error?: string | null }): NoticeArgs {
   return [{
