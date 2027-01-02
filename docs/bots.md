@@ -2649,7 +2649,7 @@ TG-бот (`bots/tg/release-notes.ts`) через ~90 с после старта
 **Нарядный пост (14.11.2026):** у записи `public` — `tgHtml` (подпись к обложке: жирный, цитата,
 сворачиваемая цитата `<blockquote expandable>`, спойлер `<tg-spoiler>`; видимый текст ≤ 1024),
 `vkText` (стена ВК без разметки), `cover` (PNG в `bots/shared/assets/updates/`, рисуется
-`node scripts/render-update-cover.mjs <id> "<плашка>" "<строка|строка>" "<подзаголовок>" [violet|mint|night|party]`),
+`node scripts/render-update-cover.mjs <id> "<плашка>" "<строка|строка>" "<подзаголовок>" [violet|mint|night|party|frost] [рисунок]`),
 `buttons` (ряды кнопок-ссылок) и `link` (вложение в пост ВК — карточка сайта). Превью в теме
 «Апдейты» — ровно тот пост, что уйдёт в канал; кнопки решения — ответом под ним. Обложка
 шлётся файлом, а не ссылкой. Тест `release-notes.test.ts` проверяет разметку и лимиты.

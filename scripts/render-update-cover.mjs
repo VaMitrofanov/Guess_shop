@@ -2,8 +2,8 @@
  * Обложка поста-апдейта для канала (1280×720 PNG) из фирменного шаблона.
  *
  *   node scripts/render-update-cover.mjs <id> "<плашка>" "<заголовок, строки через |>" "<подзаголовок>" [тема] [рисунок]
- *   тема:    violet (по умолчанию) | mint | night | party
- *   рисунок: card (по умолчанию) | cabinet | gift | codes | profile | key | form
+ *   тема:    violet (по умолчанию) | mint | night | party | frost
+ *   рисунок: card (по умолчанию) | cabinet | gift | codes | profile | key | form | newyear
  *
  * Заголовок: слово в *звёздочках* красится акцентом (жёлтым).
  * Рисунок справа — под тему поста: пост в канал без картинки или с одинаковой
@@ -19,7 +19,7 @@ import puppeteer from "puppeteer-core";
 
 const [id, badge, titleRaw, subtitle, theme = "violet", art = "card"] = process.argv.slice(2);
 if (!id || !badge || !titleRaw || !subtitle) {
-  console.error('node scripts/render-update-cover.mjs <id> "<плашка>" "<заголовок|строки>" "<подзаголовок>" [violet|mint|night|party] [card|cabinet|gift|codes|profile|key|form]');
+  console.error('node scripts/render-update-cover.mjs <id> "<плашка>" "<заголовок|строки>" "<подзаголовок>" [violet|mint|night|party|frost] [card|cabinet|gift|codes|profile|key|form|newyear]');
   process.exit(2);
 }
 
@@ -27,6 +27,7 @@ const THEMES = {
   violet: "linear-gradient(150deg,#2e2052 0%,#7556e8 58%,#45d6aa 100%)",
   mint: "linear-gradient(150deg,#123b31 0%,#2fae88 55%,#7556e8 100%)",
   night: "linear-gradient(160deg,#0b1f3d 0%,#12396b 60%,#2fa36b 100%)",
+  frost: "radial-gradient(circle at 76% 40%,#4a5fc4 0%,#26307f 34%,#171a4d 66%,#1f1244 100%)",
   party: "linear-gradient(160deg,#ff6aa8 0%,#7556e8 70%)",
 };
 const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -41,7 +42,45 @@ const avatar = (scale = 1, shirt = "#7556e8") => `
   <div class="av-l l"></div><div class="av-l r"></div>
 </div>`;
 
+/* Новый год: гирлянда, снег, ёлка с подарками и два человечка в колпаках (пост 02.01.2027). */
+const LIGHTS = ["#ff5a5f", "#ffd36b", "#45d6aa", "#8ec5ff", "#ff8ad8"];
+const garlandY = (x) => 34 + 18 * Math.sin(x / 105);
+/** Псевдослучайно, но одинаково при каждом запуске; на текст слева снег не кладём. */
+const rnd = (n) => { const v = Math.sin(n * 127.1 + 11.7) * 43758.5453; return v - Math.floor(v); };
+const snow = Array.from({ length: 170 }, (_, i) => ({ x: rnd(i) * 1280, y: 70 + rnd(i + 500) * 560, r: 1.5 + rnd(i + 900) * 4.5, o: 0.35 + rnd(i + 1300) * 0.55 }))
+  .filter((f) => f.x > 640 || f.y > 565 || f.x < 76)
+  .map((f) => `<circle cx="${f.x.toFixed(1)}" cy="${f.y.toFixed(1)}" r="${f.r.toFixed(1)}" fill="#fff" opacity="${f.o.toFixed(2)}"/>`).join("");
+const burst = (x, y, r, color) => `<g stroke="${color}" stroke-width="7" stroke-linecap="round">${Array.from({ length: 12 }, (_, i) => {
+  const a = (i * Math.PI) / 6;
+  const to = i % 2 ? r * 0.72 : r;
+  return `<line x1="${x + Math.cos(a) * r * 0.36}" y1="${y + Math.sin(a) * r * 0.36}" x2="${x + Math.cos(a) * to}" y2="${y + Math.sin(a) * to}"/>`;
+}).join("")}</g>`;
+const santa = (x, scale, shirt, flip = false) => `<div class="ny-man" style="left:${x}px;transform:scale(${flip ? -scale : scale},${scale})">
+  <div class="av"><div class="av-h"><i></i><i></i><b></b></div><div class="av-t" style="background:${shirt}"><span style="transform:scaleX(${flip ? -1 : 1})">R$</span></div>
+  <div class="av-a l"></div><div class="av-a r"></div><div class="av-l l"></div><div class="av-l r"></div></div>
+  <svg class="hat" viewBox="0 0 100 70"><path d="M14 50 C22 14 48 2 84 22 L74 34 C66 26 62 30 82 50 Z" fill="#e8364f"/><circle cx="84" cy="27" r="11" fill="#fff"/><rect x="6" y="46" width="84" height="18" rx="9" fill="#fff"/></svg></div>`;
+const box = (x, y, w, h, color, ribbon) => `<g transform="translate(${x} ${y})"><rect x="8" y="8" width="${w}" height="${h}" rx="12" fill="#12143a"/><rect width="${w}" height="${h}" rx="12" fill="${color}"/>
+  <rect x="${w / 2 - 9}" width="18" height="${h}" fill="${ribbon}"/><rect y="${h * 0.3}" width="${w}" height="15" fill="${ribbon}"/>
+  <path d="M${w / 2} 0 C${w / 2 - 46} -42 ${w / 2 - 54} 6 ${w / 2} 0 C${w / 2 + 46} -42 ${w / 2 + 54} 6 ${w / 2} 0Z" fill="${ribbon}"/></g>`;
+const newYear = () => `<svg class="ny" viewBox="0 0 1280 720">
+  ${burst(700, 190, 62, "#ffd36b")}${burst(1190, 190, 74, "#ff8ad8")}${burst(820, 110, 38, "#45d6aa")}
+  ${snow}
+  <path d="M0 612 C220 566 420 640 640 606 S1060 560 1280 604 V720 H0Z" fill="#dfe6ff"/><path d="M0 650 C260 610 480 680 760 642 S1120 622 1280 648 V720 H0Z" fill="#fff"/>
+  <ellipse cx="985" cy="628" rx="170" ry="20" fill="#aab6ea" opacity=".6"/>
+  <rect x="963" y="560" width="44" height="66" rx="8" fill="#8b5a2b"/>
+  <g stroke-linejoin="round" stroke-width="22"><path d="M985 386 L1135 560 H835Z" fill="#1f9f6e" stroke="#1f9f6e"/><path d="M985 290 L1108 452 H862Z" fill="#2bb981" stroke="#2bb981"/><path d="M985 202 L1078 340 H892Z" fill="#3ed29a" stroke="#3ed29a"/></g>
+  <g fill="none" stroke="#ffe7a6" stroke-width="7" stroke-linecap="round" stroke-dasharray="1 18"><path d="M905 334 Q990 386 1070 330"/><path d="M872 448 Q990 512 1104 442"/><path d="M842 552 Q990 612 1132 548"/></g>
+  ${[[948, 318, 0], [1022, 300, 3], [920, 420, 1], [1000, 436, 4], [1058, 408, 0], [890, 530, 3], [968, 540, 1], [1046, 528, 0], [1098, 538, 4]].map(([x, y, c]) => `<circle cx="${x}" cy="${y}" r="14" fill="${LIGHTS[c]}"/><circle cx="${x - 4}" cy="${y - 5}" r="4" fill="#fff" opacity=".8"/>`).join("")}
+  <circle cx="985" cy="180" r="66" fill="#ffd36b" opacity=".22"/><path d="M985 128 L1000 164 L1039 167 L1009 192 L1019 230 L985 209 L951 230 L961 192 L931 167 L970 164Z" fill="#ffd36b" stroke="#fff3cf" stroke-width="5" stroke-linejoin="round"/>
+  ${box(880, 590, 88, 72, "#7556e8", "#ffd36b")}${box(992, 606, 104, 60, "#ff5a7a", "#fff")}
+  <path d="M0 ${garlandY(0)} ${Array.from({ length: 65 }, (_, i) => `L${i * 20} ${garlandY(i * 20).toFixed(1)}`).join(" ")}" fill="none" stroke="#0e7a55" stroke-width="5"/>
+  ${Array.from({ length: 22 }, (_, i) => { const x = 30 + i * 59; const y = garlandY(x); const c = LIGHTS[i % 5];
+    return `<circle cx="${x}" cy="${y + 20}" r="21" fill="${c}" opacity=".28"/><circle cx="${x}" cy="${y + 20}" r="12" fill="${c}"/><rect x="${x - 6}" y="${y + 1}" width="12" height="9" rx="2" fill="#0b2b22"/>`; }).join("")}
+</svg>${santa(752, 1.02, "#45d6aa")}${santa(1118, 1.02, "#ff6aa8", true)}`;
+
 const ART = {
+  newyear: newYear(),
+
   card: `<div class="ring"></div><div class="card"><span></span><span></span><span></span></div>`,
 
   cabinet: `<div class="ring"></div>
@@ -66,11 +105,11 @@ const ART = {
 
   codes: `<div class="ring"></div>
 <div class="tix">
-  <div class="tk t1"><small>КОД ROBUX</small><b>10</b><span>R$</span></div>
+  <div class="tk t1"><small>КОД ROBUX</small><b>50</b><span>R$</span></div>
   <div class="tk t2"><small>КОД ROBUX</small><b>500</b><span>R$</span></div>
   <div class="tk t3"><small>КОД ROBUX</small><b>5 250</b><span>R$</span></div>
 </div>
-<div class="pill-row"><span>10</span><span>50</span><span>100</span><span>199</span><span>500</span><span>800</span><span>1 000</span><span>…10 000</span></div>`,
+<div class="pill-row"><span>50</span><span>100</span><span>199</span><span>500</span><span>800</span><span>1 000</span><span>…10 000</span></div>`,
 
   /* Ключ Roblox: ровно две галочки прав (bots/shared/key-scopes.ts) — пост 13.12.2026. */
   key: `<div class="ring"></div>
@@ -197,6 +236,13 @@ p{position:relative;z-index:2;margin:0;font-size:36px;font-weight:600;color:#ece
 .ready{position:absolute;z-index:2;right:64px;top:446px;background:#ffd36b;color:#251b3f;font-size:26px;font-weight:800;padding:14px 22px;border-radius:999px;box-shadow:6px 6px 0 #251b3f;transform:rotate(-7deg)}
 .bolt{position:absolute;z-index:2;right:470px;top:58px;width:104px;height:104px;border-radius:50%;background:#ff6aa8;display:grid;place-items:center;font-size:56px;box-shadow:7px 7px 0 #251b3f;transform:rotate(-12deg)}
 
+/* Новый год */
+.ny{position:absolute;inset:0;width:1280px;height:720px}
+.ny-man{position:absolute;z-index:1;top:436px;width:120px;height:200px;transform-origin:bottom center}
+.hat{position:absolute;left:14px;top:-42px;width:98px;height:68px}
+.is-newyear .logo{bottom:38px;color:#251b3f}.is-newyear .logo i{background:#7556e8;color:#fff}.is-newyear .b{background:#ffd36b;color:#3d2a00;box-shadow:6px 6px 0 #e8364f;margin-top:10px}
+.is-newyear h1{font-size:96px}.is-newyear .s{display:none}.is-newyear p{max-width:560px}
+
 /* профиль */
 .hub{position:absolute;z-index:1;right:80px;top:150px;width:470px;height:420px}
 .src{position:absolute;left:0;width:150px;text-align:center;font-size:24px;font-weight:800;padding:16px 0;border-radius:18px;background:#fff;color:#251b3f;box-shadow:8px 8px 0 #251b3f}
@@ -204,7 +250,7 @@ p{position:relative;z-index:2;margin:0;font-size:36px;font-weight:600;color:#ece
 .lines{position:absolute;left:80px;top:0;width:460px;height:420px}.lines path{fill:none;stroke:#ffd36b;stroke-width:8;stroke-dasharray:4 16;stroke-linecap:round}
 .me{position:absolute;right:0;top:80px;width:200px;height:250px;border-radius:30px;background:#fff;color:#251b3f;box-shadow:14px 14px 0 #251b3f;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding-bottom:20px}
 .me .av{margin-bottom:6px}.me b{font:800 20px Unbounded,sans-serif;letter-spacing:-.03em}
-</style></head><body><div class="c">
+</style></head><body><div class="c is-${art}">
 ${ART[art] ?? ART.card}
 <div class="s" style="left:700px;top:80px">✦</div><div class="s" style="left:640px;top:520px;font-size:30px">✦</div>
 <div class="b">${esc(badge)}</div><h1>${title}</h1><p>${esc(subtitle)}</p>
