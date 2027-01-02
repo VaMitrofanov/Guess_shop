@@ -25,16 +25,18 @@ describe("коды в ботах", () => {
     expect(buttons.find((b) => b.command === "codes_p:800")?.label).toBe("800 R$ · 1 237 ₽ 🔥");
     expect(buttons.some((b) => b.label.includes("10 000 R$") && b.label.includes("💎"))).toBe(true);
     // Не влезшие в кнопки номиналы — строкой со ссылкой на сайт.
-    expect(screen.plain).toContain("10 R$ — 72 ₽");
+    expect(screen.plain).toContain("50 R$ — 227 ₽");
+    expect(screen.plain).not.toMatch(/(^|[^\d ])\s*10 R\$/);
     expect(screen.plain).toContain("2 000 R$");
     expect(screen.plain).not.toMatch(/<[a-z/]/);
     expect(screen.html).toContain("1%");
   });
 
-  test("в TG — все 12 номиналов кнопками, 199 вместо 200; цены идут за курсом", () => {
+  test("в TG — все 11 номиналов кнопками, 199 вместо 200, 10 снят с продажи; цены идут за курсом", () => {
     const screen = codesStoreScreen(viewer, "https://robloxbank.ru");
     const picks = screen.rows.flat().filter((b) => b.command?.startsWith("codes_p:"));
-    expect(picks).toHaveLength(12);
+    expect(picks).toHaveLength(11);
+    expect(picks.some((b) => b.command === "codes_p:10")).toBe(false);
     expect(picks.some((b) => b.command === "codes_p:199")).toBe(true);
     expect(picks.some((b) => b.command === "codes_p:200")).toBe(false);
     expect(CODES_PICK_RE.exec("codes_p:10")?.[1]).toBe("10");

@@ -68,8 +68,8 @@ export function gamepassHitAmount(env: Record<string, string | undefined> = proc
 
 /**
  * ВК: inline-клавиатура — не больше 10 кнопок (`project_vk_keyboard_limits`).
- * 12 номиналов + 2 действия туда не влезают — в ВК кнопками 8 ходовых, а
- * остальные (10, 50, 2 000, 5 250) перечислены текстом со ссылкой на сайт.
+ * 11 номиналов + 2 действия туда не влезают — в ВК кнопками 8 ходовых, а
+ * остальные (50, 2 000, 5 250) перечислены текстом со ссылкой на сайт.
  */
 export const CODES_VK_DENOMINATIONS: readonly number[] = Object.freeze([100, 199, 500, 800, 1000, 2500, 4500, 10000]);
 

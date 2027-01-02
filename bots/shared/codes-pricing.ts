@@ -11,7 +11,7 @@
  * denominations a supplier actually sells, so an arbitrary amount is not a
  * product we can deliver.
  *
- * v3 (20.11.2026, owner): twelve packs, and the price FOLLOWS THE DOLLAR. The
+ * v3 (20.11.2026, owner): the price FOLLOWS THE DOLLAR. The
  * owner's list is computed at 85 ₽/$ (`CODES_REFERENCE_USD_RUB`); the supplier
  * is paid in dollars, bank fee and tax are a percentage of the price, so a
  * price scaled by `rate / 85` keeps every pack's margin in percent exactly as
@@ -44,9 +44,8 @@ export const CODES_USD_RUB_MAX = 150;
 /** From this pack up the price ends in 9; below it moves to the whole ruble. */
 export const CODES_SNAP_TO_NINE_FROM = 1000;
 
-/** Owner-approved 2027-01-02 (+4 % on top of the +20 % of 2027-01-01) at 85 ₽/$. Pack in R$ -> base price in whole ₽. */
+/** Owner-approved 2027-01-02 (+4 % on top of the +20 % of 2027-01-01; the 10 R$ pack is gone) at 85 ₽/$. Pack in R$ -> base price in whole ₽. */
 export const CODE_PRICES: Readonly<Record<number, number>> = Object.freeze({
-  10: 72,
   50: 229,
   100: 279,
   199: 449,

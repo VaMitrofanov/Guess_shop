@@ -23,7 +23,6 @@ import {
 describe("activation code pricing (v3, 20.11.2026)", () => {
   test("matches the owner-approved price list at 85 ₽/$ exactly", () => {
     expect(CODE_PRICES).toEqual({
-      10: 72,
       50: 229,
       100: 279,
       199: 449,
@@ -43,7 +42,7 @@ describe("activation code pricing (v3, 20.11.2026)", () => {
   });
 
   test("follows the dollar: small packs smoothly, packs from 1 000 R$ to the nearest …9", () => {
-    expect(codePrice(10, 86)).toBe(73); // 72,85
+    expect(codePrice(50, 86)).toBe(232); // 231,7
     expect(codePrice(800, 86)).toBe(1264); // 1 263,7 — плавно, хоть и больше 1 000 ₽
     expect(codePrice(1000, 86)).toBe(1519); // 1 516,6 → …9
     expect(codePrice(10000, 80)).toBe(12329); // 12 328,5 → …9
@@ -80,7 +79,6 @@ describe("activation code pricing (v3, 20.11.2026)", () => {
 
   test("the maximum discount at the reference rate, rounded by the owner's rule", () => {
     const expected: Record<number, number> = {
-      10: 6_900, // 68,4 → 69
       100: 26_600, // 265,05 → 266
       199: 42_700, // 426,55 → 427
       800: 118_700, // 1 186,55 → 1 187
@@ -151,11 +149,12 @@ describe("activation code pricing (v3, 20.11.2026)", () => {
 
   test("prices an unsupported amount at zero so no UI can imply it is buyable", () => {
     expect(codePrice(1500)).toBe(0);
+    expect(codePrice(10)).toBe(0); // снят с продажи 02.01.2027
     expect(getCodePriceBreakdown(1500)).toEqual({ amountRobux: 0, rubles: 0, rubPerRobux: 0, policyVersion: "retail-codes-v3" });
   });
 
-  test("exposes all twelve packs sorted ascending", () => {
-    expect([...CODE_DENOMINATIONS]).toEqual([10, 50, 100, 199, 500, 800, 1000, 2000, 2500, 4500, 5250, 10000]);
+  test("exposes all eleven packs sorted ascending", () => {
+    expect([...CODE_DENOMINATIONS]).toEqual([50, 100, 199, 500, 800, 1000, 2000, 2500, 4500, 5250, 10000]);
   });
 
   test("cannot be mutated at runtime", () => {
@@ -179,7 +178,7 @@ describe("packs made of supplier codes", () => {
   });
 
   test("the stock holds supplier denominations only", () => {
-    expect([...CODE_SUPPLIER_DENOMINATIONS]).toEqual([10, 50, 100, 200, 500, 800, 1000, 2500, 4500, 5250, 10000]);
+    expect([...CODE_SUPPLIER_DENOMINATIONS]).toEqual([50, 100, 200, 500, 800, 1000, 2500, 4500, 5250, 10000]);
     expect(isSupplierCodeDenomination(200)).toBe(true);
     expect(isSupplierCodeDenomination(199)).toBe(false);
     expect(isSupplierCodeDenomination(2000)).toBe(false);
