@@ -1,3 +1,3 @@
-# Telegram: образ собран и проверен на GitHub, отпечаток b179d569cee36236867a.
+# Telegram: образ собран и проверен на GitHub, отпечаток 6d959cad525d452b519a.
 # Файл пишет scripts/release/images.mjs. Руками не править: следующая выкатка перезапишет.
-FROM ghcr.io/vamitrofanov/guess_shop/tg@sha256:488911256ba77caecad5f7ddc0098d28ee5f4c9a96a533007e919539ce78e1da
+FROM ghcr.io/vamitrofanov/guess_shop/tg@sha256:567db6933bf7547d1047c4fee19e67c820fd67c471d87cf4d999a7b68b8efad7
