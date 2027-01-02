@@ -7,70 +7,578 @@
  * by the TG bot).
  */
 
-import { tgSend, tgSendPhoto } from "./notify";
+import { tgSend, tgSendPhoto, tgEdit, tgDelete, escapeHtml } from "./notify";
+import { hiddenCount, noteBuyerMessage, type ConversationView } from "./buyer-conversation-notice";
+import { downloadPhoto } from "./telegram-photo";
+import { db } from "./db";
+import { openHandoff, type HandoffWhy } from "./handoff";
+import { deliverOrderCard, type OrderCard } from "./order-card-live";
+import { orderThreadRoots } from "./order-thread";
+import { heldCustomerFor } from "./order-hold";
+import { sendAdminNotice } from "./admin-notice";
+import { goButton, noticeMarkup, stopButton } from "./notice-buttons";
+import { formatAdminNotice, mskTime, orderRef, orderStatusWord } from "./notify-format";
+import { vkDialogLink } from "./vk-links";
+import { adminIds, adminTargets, adminTargetsForNotice, replyToRootFor, type AdminTopic } from "./admin-route";
+export {
+  BONUS_MIN_PACK,
+  CUSTOM_MAX,
+  CUSTOM_MIN,
+  DIRECT_PACKS,
+  DIRECT_PRICES,
+  RETAIL_PRICING_POLICY_VERSION,
+  customRate,
+  directPrice,
+  getRetailPriceBreakdown,
+} from "./retail-pricing";
+
+/**
+ * Идентификатор заказа в карточках = его код (ВБ / DIR- / AV-), не внутренний
+ * номер (#SHORTID убраны по решению владельца 2026-07-03, вариант C2).
+ * Резолвит код по id заказа для карточек, куда код не передаётся явно.
+ */
+export async function orderCode(orderId: string): Promise<string | null> {
+  try {
+    const o = await db.wbOrder.findUnique({ where: { id: orderId }, select: { wbCode: true } });
+    return o?.wbCode ?? null;
+  } catch {
+    return null;
+  }
+}
+
+// ── Direct order pricing ───────────────────────────────────────────────────────
+
+
+export const ROBLOX_NICK_RE = /^[A-Za-z0-9_]{3,20}$/;
 
 // ── Support alert ─────────────────────────────────────────────────────────────
 
-const SUPPORT_CONTEXT_LABELS: Record<string, string> = {
-  code_not_found: "Код не найден",
-  code_mine:      "Код уже активирован (повторный вход)",
-  code_claimed:   "Код активирован другим пользователем",
-  pass_format:    "Не распознан формат геймпасса",
-  pass_not_found: "Геймпасс не найден на Roblox",
-  pass_private:   "Геймпасс в закрытой игре",
-  pass_inactive:  "Геймпасс не выставлен на продажу",
-  pass_price:     "Неверная цена геймпасса",
-  roblox_down:    "Серверы Roblox недоступны",
-  order_dupe:     "Дублирующийся заказ",
-  order_lost:     "Заказ не найден",
-  rejected:       "Заказ отклонён",
-  resubmit:       "Исправление ссылки",
-  review_rej:     "Отзыв отклонён",
-  pending_long:   "Заказ долго в обработке",
-  general:        "Общий вопрос",
-};
+export { SUPPORT_CONTEXT_LABELS } from "./support-context-labels";
+import { SUPPORT_CONTEXT_LABELS } from "./support-context-labels";
+import { orderAgeMark } from "./order-age";
+import { spanShort } from "./span";
+import { AWAITING_SCHEDULE } from "./buyer-reminders";
 
 export interface SupportAlertPayload {
   platform:     "TG" | "VK";
   userDisplay:  string;
   tgId?:        string;
+  /** Нужен, чтобы опознать замороженного клиента, пишущего из VK. */
+  vkId?:        string;
   contextKey:   string;
   wbCode?:      string;
   denomination?: number;
+  /**
+   * Своими словами: что человек написал, нажав «Поддержка».
+   *
+   * До 18.10.2026 алерт уходил в момент нажатия, и в нём была только «📍
+   * Причина» — ЭТАП, с которого человек позвал помощь, а не его проблема.
+   * Менеджер начинал разговор с «расскажите, что у вас». Теперь кнопка ставит
+   * ожидание описания (`bots/shared/support-intake.ts`), и алерт собирается
+   * вокруг этой строки.
+   */
+  problemText?: string;
+  /** Ссылка на скриншот, если человек приложил его к описанию. */
+  problemPhotoUrl?: string;
+  /** Он же в Telegram — `file_id`: карточке не нужен (фото уходит следом), но ИИ его посмотрит. */
+  photoFileId?: string;
+  /** Что известно о вопросе сверх темы; `false` — бот уже ответил, человека не ждут. */
+  handoff?: HandoffWhy | false;
+}
+
+/**
+ * ❄️ Шапка алерта для замороженного клиента.
+ *
+ * Алерт в админ-чат приходил и раньше, но человек с заморозкой был в нём
+ * неотличим от обычного покупателя: менеджер начинал отвечать «сейчас выкупим»
+ * по заказу, который выкупать нельзя. Признак должен стоять ДО всех полей.
+ *
+ * Никогда не бросает и не пустая проверка не блокирует сам алерт: сообщение в
+ * поддержку важнее, чем пометка в нём (см. `heldCustomerFor`).
+ */
+/** ❄️ Строка заморозки для алертов поддержки: человек с заморозкой должен быть
+ *  отличим от обычного покупателя ДО того, как менеджер начнёт отвечать
+ *  «сейчас выкупим» по заказу, который выкупать нельзя. */
+async function heldFor(p: SupportAlertPayload): Promise<{ reason: string; codes: string[] } | null> {
+  return heldCustomerFor(db, { tgId: p.tgId, vkId: p.vkId });
+}
+
+/** Одна строка заморозки (16.11.2026): коды — только те, которых нет в шапке. */
+function heldLine(held: { reason: string; codes: string[] } | null, headCode: string | null | undefined): string | null {
+  if (!held) return null;
+  const others = held.codes.filter((c) => c !== headCode).map((c) => `<code>${escapeHtml(c)}</code>`);
+  return `❄️ <b>Заморожен:</b> ${escapeHtml(held.reason)}${others.length ? ` · ещё ${others.join(", ")}` : ""}`;
+}
+
+/** Возраст коротко для справки: «12 мин», «5 ч», «🔴 47 дн». Полный формат
+ *  (`formatOrderAge`, «🔴 47 дней 3 ч · старше 2 недель») растягивал увед на две строки. */
+function shortAge(from: Date | string, now = Date.now()): string {
+  return orderAgeMark(from, now) + spanShort(now - new Date(from).getTime());
+}
+
+/* ── Что за заказ у человека, который зовёт поддержку ────────────────────────
+   Алерт называл код, номинал и причину, по которой человек нажал кнопку, —
+   и на этом заканчивался. Дальше владелец шёл искать заказ руками: открыть
+   дашборд, найти код, посмотреть статус, посчитать, сколько он висит, и только
+   после этого понять, о чём вообще разговор. На «Заказ долго в обработке» это
+   три-четыре минуты до первого слова клиенту.
+
+   Поэтому алерт сам договаривает: в каком заказ статусе, сколько ждёт, что его
+   держит и какой это заказ по счёту у клиента. Ровно те факты, за которыми
+   пришлось бы идти, — не пересказ карточки.
+
+   Ничего не бросает: сообщение в поддержку важнее, чем справка внутри него
+   (то же правило, что и у `heldLinesFor`).
+   ────────────────────────────────────────────────────────────────────────── */
+
+const SUPPORT_ORDER_SELECT = {
+  id: true, wbCode: true, amount: true, status: true, platform: true, orderSource: true,
+  isDirectOrder: true, paidAt: true, gamepassId: true, gamepassUrl: true,
+  robloxUsername: true, probableNick: true, remindersSent: true,
+  rejectionReason: true, adminNote: true, userId: true,
+  createdAt: true, pendingAt: true, completedAt: true,
+  splitGamepasses: { select: { purchasedAt: true } },
+} as const;
+
+/** Последняя строка заметки: там лежит то, что делали с заказом последним.
+ *
+ *  С одной поправкой: `[НИК? …]` — маркер сомнения, который пишет `capture-nick`
+ *  и который никто не снимает (заметка — журнал, из неё не стирают). Когда ник
+ *  давно подтверждён, эта строка в справке читается как «ник не проверен» —
+ *  ровно так она и приехала в алерт по выкупленному 49ANALQ. Свежесть строки не
+ *  делает её уместной. */
+function lastNoteLine(note: string | null | undefined, nickConfirmed = false): string | null {
+  const lines = (note ?? "").split("\n").map((line) => line.trim()).filter(Boolean)
+    .filter((line) => !(nickConfirmed && line.startsWith("[НИК?")));
+  const last = lines[lines.length - 1];
+  if (!last) return null;
+  return last.length > 140 ? `${last.slice(0, 137)}…` : last;
+}
+
+/** Строка «что держит заказ» — по одной ветке на статус, без домыслов. */
+function blockerLine(order: any): string | null {
+  const parts: string[] = [];
+  switch (order.status) {
+    case "AWAITING_GAMEPASS": {
+      const nick = order.robloxUsername ?? order.probableNick;
+      parts.push("🧩 Пасса нет");
+      parts.push(nick
+        ? `ник ${order.robloxUsername ? "" : "под вопросом "}<code>${escapeHtml(String(nick))}</code>`
+        : "ник не назван");
+      const sent = Number(order.remindersSent ?? 0);
+      // Напоминаний 4 с 12.09.2026 — счёт из общего расписания (`buyer-reminders.ts`).
+      parts.push(sent >= AWAITING_SCHEDULE.length ? `напоминаний ${sent} — бот замолчал` : `напоминаний ${sent} из ${AWAITING_SCHEDULE.length}`);
+      break;
+    }
+    case "PENDING":
+    case "IN_PROGRESS": {
+      const split: { purchasedAt: Date | null }[] = order.splitGamepasses ?? [];
+      if (split.length > 0) {
+        const bought = split.filter((part) => part.purchasedAt).length;
+        parts.push(`🧩 Разбит: выкуплено ${bought} из ${split.length}`);
+      } else if (order.gamepassId) {
+        parts.push(`🧩 Пасс <code>${escapeHtml(String(order.gamepassId))}</code>`);
+      } else {
+        parts.push("🧩 Пасса нет — выкупать нечего");
+      }
+      if (order.pendingAt) parts.push(`в очереди ${shortAge(order.pendingAt)}`);
+      break;
+    }
+    case "ERROR":
+      parts.push("⛔ Выкуп встал");
+      break;
+    case "AWAITING_PAYMENT":
+    case "PAYMENT_PENDING":
+      parts.push("💳 Деньги за прямой заказ не подтверждены");
+      break;
+    case "COMPLETED": {
+      // Самый частый разговор «долго в обработке» — про уже выкупленный заказ:
+      // робуксы у Roblox лежат в Pending, и срок решает он, а не мы.
+      if (!order.completedAt) { parts.push("✅ Выкуплен"); break; }
+      parts.push(`✅ Выкуплен ${shortAge(order.completedAt)} назад`);
+      /* Админ говорит то же, что клиент слышал от бота (26.10.2026): срока нет,
+         робуксы в Pending, дальше решает Roblox. Проблема — только если в
+         Pending Robux нет суммы заказа (скриншот Transactions). */
+      parts.push(`💎 в Pending у Roblox — с нашей стороны всё (проблема, только если суммы нет в Pending Robux)`);
+      break;
+    }
+    case "REJECTED":
+      parts.push(`⛔ Отклонён${order.rejectionReason ? `: ${escapeHtml(String(order.rejectionReason))}` : ""}`);
+      break;
+    default:
+      break;
+  }
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
+interface SupportOrderBrief {
+  lines: string[];
+  /** Код найденного заказа — шапка алерта берёт его, если бот не передал свой. */
+  code: string | null;
+  denomination: number | null;
+}
+
+const NO_BRIEF: SupportOrderBrief = { lines: [], code: null, denomination: null };
+
+async function supportOrderBrief(p: SupportAlertPayload): Promise<SupportOrderBrief> {
+  try {
+    let order: any = p.wbCode
+      ? await db.wbOrder.findUnique({ where: { wbCode: p.wbCode }, select: SUPPORT_ORDER_SELECT })
+      : null;
+
+    // Бот шлёт код не всегда (общий вопрос, обращение из меню) — тогда берём
+    // последний тронутый заказ этого же человека: разговор почти всегда о нём.
+    if (!order) {
+      const userWhere = p.tgId ? { tgId: String(p.tgId) } : p.vkId ? { vkId: String(p.vkId) } : null;
+      if (!userWhere) return NO_BRIEF;
+      const user = await db.user.findUnique({ where: userWhere, select: { id: true } });
+      if (!user) return NO_BRIEF;
+      order = await db.wbOrder.findFirst({
+        where: { userId: user.id, isTest: false },
+        orderBy: { updatedAt: "desc" },
+        select: SUPPORT_ORDER_SELECT,
+      });
+    }
+    if (!order) return NO_BRIEF;
+
+    const ordersTotal: number = await db.wbOrder
+      .count({ where: { userId: order.userId, isTest: false } })
+      .catch(() => 0);
+
+    const status = orderStatusWord(String(order.status));
+    // Полосу называем только у DBS: там у разговора другие сроки и другой чат.
+    // У обычного WB-заказа источник совпал бы с платформой из шапки — шум.
+    const lane = order.orderSource === "WB_DBS" ? " · 🚚 WB DBS" : "";
+    // Всё о заказе — одной строкой (16.11.2026): статус, возраст, что держит,
+    // какой по счёту. Раньше это были 3–4 строки с «старше 2 недель» дважды.
+    const blocker = blockerLine(order);
+    const lines: string[] = [[
+      `📦 <b>${status}</b> · ${shortAge(order.createdAt)}${lane}`,
+      blocker,
+      ordersTotal > 1 ? `${ordersTotal}-й заказ клиента` : null,
+    ].filter(Boolean).join(" · ")];
+    const note = lastNoteLine(order.adminNote, Boolean(order.robloxUsername));
+    // Заметка о заморозке повторяет строку «❄️ Заморожен» — её не тащим.
+    if (note && !note.startsWith("[ЗАМОРОЗКА")) lines.push(`📝 ${escapeHtml(note)}`);
+
+    return { lines, code: order.wbCode ?? null, denomination: order.amount ?? null };
+  } catch (error) {
+    console.warn("[admin] supportOrderBrief failed:", (error as Error)?.message ?? error);
+    return NO_BRIEF;
+  }
 }
 
 export async function sendAdminSupportAlert(p: SupportAlertPayload): Promise<void> {
-  const label   = SUPPORT_CONTEXT_LABELS[p.contextKey] ?? p.contextKey;
-  const codeLine = p.wbCode
-    ? `🔑 Код: <code>${p.wbCode}</code>${p.denomination ? ` · ${p.denomination} R$` : ""}\n`
-    : "";
-  const linkLine = p.platform === "TG" && p.tgId
-    ? `\n<a href="tg://user?id=${p.tgId}">💬 Написать пользователю</a>`
-    : "";
-  const now = new Date().toLocaleString("ru-RU", {
-    timeZone: "Europe/Moscow", hour: "2-digit", minute: "2-digit",
+  const label = SUPPORT_CONTEXT_LABELS[p.contextKey] ?? p.contextKey;
+  const [held, brief] = await Promise.all([heldFor(p).catch(() => null), supportOrderBrief(p)]);
+  const frozen = held !== null;
+  // Код в шапке — тот, по которому собрана справка: иначе строка ссылалась бы
+  // на один заказ, а «📦 Заказ: …» под ней — на другой.
+  const code = p.wbCode ?? brief.code;
+  const denomination = p.denomination ?? brief.denomination;
+
+  const marker = frozen ? "urgent" as const : "action" as const;
+  const next = p.platform === "TG" && p.tgId
+    ? `<a href="tg://user?id=${p.tgId}">написать пользователю</a>`
+    : p.platform === "VK" && p.vkId
+      ? vkDialogLink(p.vkId, "ответить из сообщества")
+      : "ответить из чата платформы";
+  const ref = orderRef({ code, denomination }, [p.userDisplay, `${p.platform}`, mskTime(new Date())]);
+
+  // Один увед на обращение (16.11.2026, `buyer-conversation-notice.ts`): новые
+  // сообщения клиента дописываются строками «💬» в ту же карточку, после паузы
+  // она поднимается заново. Раньше каждое описание — новая полная карточка.
+  const render = (view: ConversationView) => {
+    const hidden = hiddenCount(view);
+    const count = view.total > 1 ? ` · ${view.total}` : "";
+    return formatAdminNotice({
+      // Замороженный в поддержке — не «человеку нужна помощь», а «сейчас пойдёт
+      // разговор по заказу, который выкупать нельзя»: это красный, не оранжевый.
+      marker: view.answered ? "done" : marker,
+      zone: "ПОДДЕРЖКА",
+      title: `${frozen ? "пишет ЗАМОРОЖЕННЫЙ клиент" : "обращение в поддержку"}${count}${view.answered ? " · ответили" : ""}`,
+      lines: [
+        ref,
+        heldLine(held, code),
+        // Слова человека — выше всего нашего: это то, с чем он пришёл. «📍» под
+        // ними — этап, с которого он позвал помощь.
+        hidden > 0 ? `<i>…ещё ${hidden} раньше</i>` : null,
+        ...view.lines
+          .filter((line) => !/^<i>[^<]*<\/i> $/.test(line)) // обращение без описания
+          .map((line) => (line.startsWith("↩️") ? line : `💬 ${line}`)),
+        `📍 <b>${label}</b>`,
+        // Справка по заказу — после слов: сначала «с чем пришли», потом «что на
+        // самом деле с заказом». В таком порядке их и читают.
+        brief.lines[0] ?? null,
+        brief.lines.length > 1 ? `<blockquote expandable>${brief.lines.slice(1).join("\n")}</blockquote>` : null,
+      ],
+      next,
+    });
+  };
+
+  // Обращение по заказу встаёт в ту же ветку, что и карточки этого заказа:
+  // «клиент пишет» и «вот его заказ» — одно дело, а не два.
+  const roots = await orderThreadRoots(db, code);
+  const targets = await adminTargetsForNotice({ marker, zone: "ПОДДЕРЖКА" });
+  const said = [p.problemText?.trim(), p.problemPhotoUrl ? `🖼 ${p.problemPhotoUrl}` : null].filter(Boolean).join(" ");
+
+  await noteBuyerMessage({
+    conversationKey: `sup:${p.platform}:${p.tgId ?? p.vkId ?? p.userDisplay}`,
+    head: ref,
+    text: said,
+    openOnTrivial: true,
+    render,
+    targets: targets.map((t) => ({
+      key: t.key,
+      chatId: t.chatId,
+      extra: { ...noticeMarkup(code), ...replyToRootFor(roots, t), ...t.extra },
+    })),
+    io: {
+      send: async (t, text) => {
+        const sent = await tgSend(t.chatId, text, { parse_mode: "HTML", ...t.extra }) as { result?: { message_id?: number } } | null;
+        return typeof sent?.result?.message_id === "number" ? sent.result.message_id : null;
+      },
+      edit: (t, id, text) => tgEdit(t.chatId, id, text, { parse_mode: "HTML", ...(t.extra.reply_markup ? { reply_markup: t.extra.reply_markup } : {}) }),
+      remove: (t, id) => tgDelete(t.chatId, id),
+    },
   });
+}
 
-  const text =
-    `🆘 <b>ОБРАЩЕНИЕ В ПОДДЕРЖКУ</b>\n` +
-    `━━━━━━━━━━━━━━━━\n` +
-    `${p.platform === "TG" ? "📱" : "📘"} Платформа: <b>${p.platform}</b>\n` +
-    `👤 Юзер: ${p.userDisplay}\n` +
-    codeLine +
-    `📍 Причина: <b>${label}</b>\n` +
-    `⏰ ${now} МСК` +
-    linkLine;
+/** Public support contact. Used as the final URL the bot hands the user after
+ *  they tap the in-bot support button — see TG `sup:<ctxKey>` callback. */
+export const SUPPORT_URL = "https://t.me/RobloxBank_PA";
 
-  await Promise.allSettled(ADMIN_IDS.map((id) => tgSend(id, text)));
+// In-memory dedup shared by the full SOS alert (real tap) and the lightweight
+// "user hurdle" heads-up (show-time on a dead-end). Different namespaces so
+// the two streams don't poison each other's TTL window.
+const SUPPORT_ALERT_TTL_MS = 30 * 60 * 1000;
+const supportAlertSeen = new Map<string, number>();
+
+function cleanupSupportAlertSeen(now: number): void {
+  if (supportAlertSeen.size <= 500) return;
+  for (const [k, t] of supportAlertSeen) if (now - t > SUPPORT_ALERT_TTL_MS) supportAlertSeen.delete(k);
+}
+
+/** Deduplicated wrapper around {@link sendAdminSupportAlert} for real button-tap
+ *  events (currently fired from the TG `sup:<ctxKey>` callback and from VK's
+ *  payload-driven support button). */
+export async function notifySupportShown(p: SupportAlertPayload): Promise<void> {
+  /* Описание входит в ключ дедупа.
+     Раньше дедуп защищал от двойного нажатия кнопки — само нажатие и слало
+     алерт. С 18.10.2026 алерт шлёт только ОПИСАННАЯ проблема, поэтому гасить
+     по этапу стало опасно: второе сообщение человека несёт новые сведения, а
+     не второй мисклик. Гасим только дословный повтор («помогите… помогите…»). */
+  const said = (p.problemText ?? "").trim().toLowerCase().slice(0, 64);
+  const key = `SOS:${p.platform}:${p.tgId ?? p.userDisplay}:${p.contextKey}:${said}`;
+  const now = Date.now();
+  const last = supportAlertSeen.get(key);
+  if (last && now - last < SUPPORT_ALERT_TTL_MS) return;
+  supportAlertSeen.set(key, now);
+  cleanupSupportAlertSeen(now);
+  // Сначала запись, потом карточка: не дойдёт карточка — через 20 минут всё равно напомним.
+  await expectHuman(p).catch((err) => console.warn("[handoff] запись не создана:", err instanceof Error ? err.message : err));
+  await sendAdminSupportAlert(p);
+}
+
+/** Клиенту обещали человека — с этой минуты он ждёт (`handoff.ts`). */
+async function expectHuman(p: SupportAlertPayload): Promise<void> {
+  const peer = p.platform === "TG" ? p.tgId : p.vkId;
+  if (p.handoff === false || !peer) return;
+  const topic = SUPPORT_CONTEXT_LABELS[p.contextKey] ?? p.contextKey;
+  await openHandoff(db, p.platform === "TG" ? "tg_bot" : "vk_bot", peer, {
+    question: p.problemText || topic, topic,
+    who: p.platform === "TG" ? `<a href="tg://user?id=${peer}">${p.userDisplay}</a>` : p.userDisplay,
+    code: p.wbCode, amount: p.denomination, photo: p.photoFileId ?? p.problemPhotoUrl,
+    ...p.handoff,
+  });
+}
+
+/** "User got stuck" heads-up — fires at show-time when the bot puts a support
+ *  button in front of the user after a UX dead-end (wrong nick, closed place,
+ *  wrong price, etc.). Distinct from the full SOS alert: one-liner, no 🆘
+ *  scream emoji, just a 👀 + stage + code so the admin can decide whether to
+ *  jump in proactively. Real SOS still fires *only* when the user actually
+ *  taps the support button (see {@link notifySupportShown}). */
+export async function notifyUserHurdle(p: SupportAlertPayload): Promise<void> {
+  const key = `HURDLE:${p.platform}:${p.tgId ?? p.userDisplay}:${p.contextKey}`;
+  const now = Date.now();
+  const last = supportAlertSeen.get(key);
+  if (last && now - last < SUPPORT_ALERT_TTL_MS) return;
+  supportAlertSeen.set(key, now);
+  cleanupSupportAlertSeen(now);
+
+  const label = SUPPORT_CONTEXT_LABELS[p.contextKey] ?? p.contextKey;
+  // ❄️ Тупик замороженного клиента — это не «человеку нужна помощь», а «сейчас
+  // он придёт в поддержку по заказу, который выкупать нельзя».
+  const held = await heldCustomerFor(db, { tgId: p.tgId, vkId: p.vkId });
+  await sendAdminNotice({
+    // Мяч на стороне клиента: он ещё не попросил помощи, мы только видим тупик.
+    marker: held ? "urgent" : "waiting",
+    zone: "ПОДДЕРЖКА",
+    title: held ? "ЗАМОРОЖЕННЫЙ застрял" : "клиент застрял",
+    lines: [
+      orderRef({ code: p.wbCode ?? null, denomination: p.denomination ?? null }, [
+        p.userDisplay,
+        `${p.platform}`,
+        mskTime(new Date()),
+      ]),
+      held ? `❄️ ${escapeHtml(held.reason)}` : null,
+      `📍 Этап: <b>${label}</b>`,
+    ],
+    next: held ? "не обещать выкуп — заказ заморожен" : null,
+  }, { code: p.wbCode });
+}
+
+/**
+ * «Бот упал на сообщении юзера» — алерт админам из глобального catch
+ * (VK `message_new` / TG `bot.catch`). Юзер в этот момент получил
+ * «⚠️ Произошла ошибка» — админ должен узнать сразу, а не из жалоб
+ * (P0 2026-07-06: три юзера VK молча получали ошибку на прямых заказах).
+ * Дедуп: одна связка юзер+тип ошибки — не чаще раза в 10 минут.
+ */
+const botErrorSeen = new Map<string, number>();
+const BOT_ERROR_TTL_MS = 10 * 60 * 1000;
+
+/**
+ * Где именно упало — первый кадр НАШЕГО стека.
+ *
+ * 02.09.2026 покупательница получила «Произошла ошибка», а алерт сказал ровно
+ * `Code №10 — Internal server error`: это слова VK, а не наш вызов. Логи
+ * контейнера к моменту разбора уже уехали вместе с раскаткой, и починить стало
+ * нечего — не потому, что баг сложный, а потому что алерт не назвал место.
+ *
+ * Берём первый кадр из `bots/` или `src/`: библиотечные кадры (vk-io, node)
+ * пропускаем — они одинаковы у всех падений и ничего не различают.
+ */
+function ourStackFrame(err: unknown): string | null {
+  const stack = (err as { stack?: unknown } | null)?.stack;
+  if (typeof stack !== "string") return null;
+  for (const raw of stack.split("\n").slice(1)) {
+    const line = raw.trim();
+    if (!/[/\\](bots|src)[/\\]/.test(line)) continue;
+    if (/node_modules/.test(line)) continue;
+    // «at handleMessage (/app/bots/vk/handlers.ts:1904:11)» → «handlers.ts:1904 · handleMessage»
+    const m = line.match(/at\s+(?:async\s+)?([^\s(]+)?\s*\(?.*[/\\]([\w.-]+):(\d+):\d+\)?/);
+    if (!m) continue;
+    const [, fn, file, lineNo] = m;
+    return fn && fn !== "<anonymous>" ? `${file}:${lineNo} · ${fn}` : `${file}:${lineNo}`;
+  }
+  return null;
+}
+
+/** Метод внешнего API, если ошибка пришла от него (vk-io кладёт его в `method`). */
+function apiMethodOf(err: unknown): string | null {
+  const method = (err as { method?: unknown } | null)?.method;
+  return typeof method === "string" && method ? method : null;
+}
+
+export async function notifyBotError(p: {
+  platform: "TG" | "VK";
+  userId: string | number;
+  err: unknown;
+  /** Что юзер прислал, когда упало, — без этого ветку не воспроизвести. */
+  input?: string | null;
+}): Promise<void> {
+  try {
+    const firstLine = String((p.err as any)?.message ?? p.err).split("\n")[0].slice(0, 200);
+    const key = `ERR:${p.platform}:${p.userId}:${firstLine}`;
+    const now = Date.now();
+    const last = botErrorSeen.get(key);
+    if (last && now - last < BOT_ERROR_TTL_MS) return;
+    botErrorSeen.set(key, now);
+    if (botErrorSeen.size > 500) {
+      for (const [k, t] of botErrorSeen) if (now - t > BOT_ERROR_TTL_MS) botErrorSeen.delete(k);
+    }
+    const userRef = p.platform === "VK"
+      ? vkDialogLink(p.userId, `диалог VK ${p.userId}`)
+      : `<a href="tg://user?id=${p.userId}">tg://${p.userId}</a>`;
+    const time = new Date().toLocaleString("ru-RU", {
+      timeZone: "Europe/Moscow", hour: "2-digit", minute: "2-digit",
+    });
+    // ❄️ Тот же признак, что и в алертах поддержки: упавший бот у замороженного
+    // клиента — это ещё и «сейчас он напишет менеджеру».
+    const held = await heldCustomerFor(db, {
+      tgId: p.platform === "TG" ? String(p.userId) : null,
+      vkId: p.platform === "VK" ? String(p.userId) : null,
+    });
+    const where = ourStackFrame(p.err);
+    const method = apiMethodOf(p.err);
+    const input = p.input?.trim()
+      ? `💬 Прислал: <i>${escapeHtml(p.input.trim().slice(0, 120))}</i>`
+      : null;
+    await sendAdminNotice({
+      marker: "urgent",
+      zone: "СИСТЕМА",
+      title: `${p.platform}-бот упал на сообщении`,
+      lines: [
+        `${userRef} · ${time} МСК`,
+        held ? `❄️ <b>ЗАМОРОЖЕН:</b> ${escapeHtml(held.reason)}` : null,
+        input,
+        `<code>${escapeHtml(firstLine)}</code>`,
+        // Место падения важнее текста ошибки: текст обычно чужой, место — наше.
+        where ? `📍 ${escapeHtml(where)}` : null,
+        method ? `🛰 API: <code>${escapeHtml(method)}</code>` : null,
+      ],
+      next: "юзер получил «Произошла ошибка» — написать ему и проверить ветку",
+    });
+  } catch (alertErr) {
+    console.error("[admin] notifyBotError failed:", alertErr);
+  }
 }
 
 /** Comma-separated list of Telegram admin chat IDs from env. */
-export const ADMIN_IDS: string[] = (
-  process.env.ADMIN_IDS ?? process.env.TG_CHAT_ID ?? ""
-)
-  .split(",")
-  .map((s) => s.trim())
-  .filter(Boolean);
+export const ADMIN_IDS: string[] = adminIds();
+
+// ── Unified user-handle formatting ─────────────────────────────────────────────
+
+/** Minimal shape needed by {@link formatUserHandle}. */
+interface UserHandleSource {
+  tgId?:     string | null;
+  vkId?:     string | null;
+  username?: string | null;
+  name?:     string | null;
+}
+
+/**
+ * Build the canonical user label for admin cards.
+ *
+ * TG priority:  `@username` (clickable) → display name → `tg:<id>`
+ * VK priority:  display name → `vk:<id>`
+ *
+ * Returns plain text — caller wraps in HTML link as needed.
+ */
+function formatUserHandle(u: UserHandleSource): string {
+  // Display names are user-controlled and every current call site embeds the
+  // result into an HTML message — escape here so a name like "<Вадим>" can't
+  // break the Telegram card. @usernames are [A-Za-z0-9_] and need no escaping.
+  if (u.tgId) {
+    if (u.username) return `@${u.username}`;
+    return u.name ? escapeHtml(u.name) : `tg:${u.tgId}`;
+  }
+  if (u.vkId) {
+    return u.name ? escapeHtml(u.name) : `vk:${u.vkId}`;
+  }
+  return u.name ? escapeHtml(u.name) : "Неизвестен";
+}
+
+/**
+ * Same as {@link formatUserHandle} but wrapped in an HTML link to the user's profile.
+ * Suitable for HTML-formatted admin messages.
+ */
+export function formatUserHandleHtml(u: UserHandleSource): string {
+  const label = formatUserHandle(u);
+  if (u.tgId) {
+    // @username links work natively in Telegram even without an explicit <a>,
+    // but wrapping in tg://user?id=... gives a deterministic profile link
+    // that works even if the handle is unavailable.
+    if (u.username) return `<a href="https://t.me/${u.username}">${label}</a>`;
+    return `<a href="tg://user?id=${u.tgId}">${label}</a>`;
+  }
+  if (u.vkId) {
+    return vkDialogLink(u.vkId, label);
+  }
+  return label;
+}
 
 // ── callback_data constants (≤ 64 bytes guaranteed with CUID ~25 chars) ────────
 export const CB = {
@@ -80,8 +588,6 @@ export const CB = {
   reviewNo:   (orderId: string, userId: string) => `review_no:${orderId}:${userId}`, // 61 b
 
   // Safety confirmation steps
-  confirmRejectOrder:  (orderId: string) => `confirm_reject:${orderId}`,
-  cancelRejectOrder:   (orderId: string) => `cancel_reject:${orderId}`,
   // Shortened to fit Telegram's 64-byte callback_data limit (CUID×2 = 50 bytes used).
   // confirm_rev_no: was 66 b, cancel_rev_no: was 65 b — both exceeded the limit.
   confirmReviewReject: (orderId: string, userId: string) => `crn:${orderId}:${userId}`,
@@ -91,6 +597,8 @@ export const CB = {
   // rev_reason: was 69 b max — shortened to rr: (61 b max with "notpub" key).
   reviewRejectReason: (orderId: string, userId: string, key: string) =>
     `rr:${orderId}:${userId}:${key}`,
+  // «✏️ Своя причина»: следующее сообщение админа уходит покупателю (≤ 55 b).
+  reviewRejectCustom: (orderId: string, userId: string) => `rrt:${orderId}:${userId}`,
 
   // Preset order rejection reasons — ord_rr:{orderId}:{key} (≤ 43 b with CUID + 8-char key)
   orderRejectReason:  (orderId: string, key: string) => `ord_rr:${orderId}:${key}`,
@@ -98,7 +606,6 @@ export const CB = {
   orderRejectCustom:  (orderId: string) => `ord_rr_txt:${orderId}`,
 
   // ── Hub navigation ─────────────────────────────────────────────────────────
-  hubOrders:       "hub_orders",
   hubStats:        "hub_stats",
   hubWildberries:  "hub_wb",
   hubSystem:       "hub_sys",
@@ -111,9 +618,7 @@ export const CB = {
   ordersBatch:     "ord_batch",
   ordersBatchConfirm: "ord_batch_ok",
   orderTakeWork:   (id: string) => `ord_work:${id}`,
-  orderComplete:   (id: string) => `ord_done:${id}`,
   orderView:       (id: string) => `admin_view:${id}`,
-  orderContact:    (id: string, p: string) => `ord_ct:${id}:${p}`,
   ordersBack:      "ord_back",
 
   // ── Stats hub ──────────────────────────────────────────────────────────────
@@ -128,22 +633,19 @@ export const CB = {
   wbProducts:      "wb_prods",
   wbRecentOrders:  "wb_recent",
   wbEditPrice:     (nmID: number) => `wb_edit_p:${nmID}`,
-  wbUpdatePrice:   (nmID: number, price: number) => `wb_upd_p:${nmID}:${price}`,
   wbDownload:      "wb_download",
   wbRefresh:       "wb_refresh",
   wbStocks:        "wb_stocks",
   wbDynamics:      "wb_dynamics",
   wbUnitEcon:      "wb_unit_econ",
-  wbUnitEconItem:  (nmID: number) => `wb_ue:${nmID}`,
   wbReviews:       "wb_reviews",
   wbAnswerReview:  (id: string) => `wb_ans_r:${id}`,
   wbAnswerQuestion: (id: string) => `wb_ans_q:${id}`,
   wbFbs:           "wb_fbs",
-  wbEditCost:      (nmID: number) => `wb_cost:${nmID}`,
-  wbEditLogistics: (nmID: number) => `wb_log:${nmID}`,
   wbEditAd:        (nmID: number) => `wb_ad:${nmID}`,
   wbEditDenom:     (nmID: number) => `wb_denom_ue:${nmID}`,
   wbUeSettings:    "wb_ue_settings",
+  wbCalcWhatIf:    "wb_calc_whatif",
   wbUeKursRb:      "wb_ue_kurs_rb",
   wbUeKursUsd:     "wb_ue_kurs_usd",
   wbUeFixedCost:   "wb_ue_fixed",
@@ -156,7 +658,6 @@ export const CB = {
   sysLogs:            (name: string) => `sys_log:${name}`,
   sysRestart:         (name: string) => `sys_rst:${name}`,
   sysConfirmRestart:  (name: string) => `sys_crst:${name}`,
-  sysCancelRestart:   (name: string) => `sys_xrst:${name}`,
   sysRefresh:         "sys_refresh",
 
   // ── Rates hub ──────────────────────────────────────────────────────────────
@@ -170,111 +671,221 @@ export const CB = {
   autoBuySetRate:  "ab_set_rate",
   autoBuyRefresh:  "ab_refresh",
 
-  // ── Legacy (kept for backwards compatibility) ──────────────────────────────
-  adminStats: "admin_stats",
-  adminQueue: "admin_queue",
-  adminCodes: "admin_codes",
+  // ── Boss Robux (inside AutoBuy hub) ────────────────────────────────────────
+  bossrobuxSearch:  "br_search",
+  bossrobuxBuy:     (i: number) => `br_buy:${i}`,    // ≤ 10 b
+  bossrobuxConfirm: (i: number) => `br_ok:${i}`,     // ≤ 9 b
+
+  // ── Direct order ──────────────────────────────────────────────────────────
+  startDirect:         "start_direct",
+  /** «Всё равно куплю напрямую» — обход экрана «сначала закончим оплаченный заказ». */
+  startDirectAnyway:   "start_direct_any",
+  confirmDirect:       "confirm_direct",
+  confirmDirectNb:     "confirm_direct_nb",
+  cancelDirect:        "cancel_direct",
+  customDirect:        "dp:custom",
+  directCatalog:       "dp:all",   // «📋 Все паки» — раскрыть полный каталог (PLAN +5.C)
+  directCompact:       "dp:back",  // «◀️ Назад» из каталога к компактному шагу 1
+  directPack:          (amount: number) => `dp:${amount}`,                                // 8 b max
+  userCancelDirect:    (orderId: string) => `ucd:${orderId}`,                             // 29 b
+
+  // ── Direct intent (new pre-order flow) ─────────────────────────────────
+  userCancelIntent:   (id: string) => `uci:${id}`,              // ≤29 b
+  directNickOk:       "dir_nick_ok",                             // 11 b
+  directNickNew:      "dir_nick_new",                            // 12 b
+  directGpPick:       (passId: string) => `dgp:${passId}`,      // ≤16 b
+  directSubmit:       "dir_submit",                              // 10 b
+  /** Пересчитать заказ под цену уже созданного пасса (не отказывать, а назвать
+   *  честную цену — разбор DIR-39544969). */
+  directRequote:      "dir_requote",                             // 11 b
+  /** Ключ Roblox для прямого заказа: «сделаем пасс за тебя». */
+  directKey:          "dir_key",                                 // 7 b
+  /** Создать недостающие пассы СОХРАНЁННЫМ ключом — без повторного ввода. */
+  directKeyStored:    "dir_key_saved",                           // 13 b
+  directPaySite:     (id: string) => `dps:${id}`,
+  directPayBank:      (id: string) => `dpb:${id}`,
+  directCancel:       "dir_cancel",                              // 10 b
+  directBack:         "dir_back",                                // 8 b
+  editNick:           "edit_nick",                               // 9 b
 
   // User actions
   refreshStatus: "refresh_status",
+  /** Владелец кода подтверждает, что вторая площадка — тоже он (Б1).
+   *  `xlink:CODE:userId` — 7 + 25 символов id, ≤ 40 b из 64 допустимых. */
+  crossLink:     (code: string, claimantUserId: string) => `xlink:${code}:${claimantUserId}`,
+  /** Покупатель с несколькими активными заказами выбирает, с каким работает.
+   * Код 7 символов → ≤11 b. */
+  orderPick:     (wbCode: string) => `ord:${wbCode}`,
+  /** Вернуться к списку своих активных заказов. */
+  ordersList:    "orders_list",
   reviewHint:    "review_hint",
+  buyerMenu:     "menu",                                     // buyer mini-profile hub
+
+  // ── Gamepass search by Roblox nick (item 7) ──────────────────────────────
+  // Client flow: user clicks "find by nick" → bot asks for nick → user types
+  // it → bot lists matches as inline buttons. Pass IDs are numeric strings
+  // up to ~12 digits, well under the 64-byte callback limit.
+  findGpStart:   "find_gp",                                  // 7 b
+  findGpRetry:   "find_gp_retry",                            // 13 b
+  findGpSaved:   "find_gp_saved",                            // 13 b
+  // Запасной вход, когда поиск по нику ничего не нашёл: покупатель присылает
+  // ссылку (или ID) самого геймпасса. Ставит pendingLink и ждёт текст.
+  sendGpLink:    "send_gp_link",                             // 12 b
+  // Гейт подписки: «✅ Я подписался — продолжить» (фолбэк, если chat_member
+  // не пришёл или юзер подписался раньше, чем нажал ссылку) — PLAN +5.D.
+  subRecheck:    "sub_recheck",                              // 11 b
+  gpPick:        (passId: string) => `gp_pick:${passId}`,    // ≤ 22 b
+  // "change my Roblox nick / gamepass" on an already-placed order (передумал)
+  changeNick:    "change_nick",                              // 11 b
+
+  // ── Support button tap (replaces the prior URL button so we can detect
+  // *real* taps and fire the full SOS only then; show-time fires a much
+  // smaller "user hurdle" heads-up instead). Suffix is the context key —
+  // ctxKey alphabet is `[a-z_]+`, never close to the 64-byte limit. ──
+  supTap:        (ctxKey: string) => `sup:${ctxKey}`,        // ≤ 30 b
+
+  // ── FAQ / self-service (replaces support in the first 24h) ──
+  faq:           "faq",                                       // 3 b
+  faqItem:       (key: string) => `fq:${key}`,               // ≤ 20 b
 } as const;
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
-export interface OrderCardPayload {
-  id:                  string;
-  amount:              number;
-  gamepassUrl:         string;
-  platform:            "TG" | "VK";
-  wbCode:              string;
-  userDisplay:         string; // e.g. "@username" or "VK: https://vk.com/id123"
-  createdAt?:          Date;
-  bonusApplied?:       number;
-  /** Number of WbOrders placed BEFORE this one. Used to render loyalty badge. */
-  previousOrderCount?: number;
-}
-
-export interface ReviewCardPayload {
+interface ReviewCardPayload {
   orderId:     string;
   userId:      string;   // DB User.id
   photoSource: string;   // Telegram file_id OR public HTTPS URL (VK photo)
   userDisplay: string;
+  /** Сверка с WB (`review-claim.ts`, 29.11.2026): что нашли в отзывах WB. */
+  wbLine?:     string;
+  /** Бонус уже начислен автоматически — карточка-факт, без кнопок. */
+  granted?:    boolean;
 }
+
 
 // ── Senders ───────────────────────────────────────────────────────────────────
 
+/** Карточка «ждёт выкупа» из ботов — та же отправка, что у сайта. Возвращает, сколько получателей её приняли. */
+export function sendAdminOrderCard(order: OrderCard): Promise<number> {
+  return deliverOrderCard(db, order);
+}
+
 /**
- * Broadcast a new-order card to all Telegram admins.
- * Each admin gets an independent message with [✅ ВЫКУПЛЕНО] / [❌ ОШИБКА] buttons.
+ * Разослать админам карточку со скриншотом — и знать, дошла ли она.
+ *
+ * Общий отправитель для карточек отзыва и оплаты: обе рассылались через
+ * `Promise.allSettled` без разбора результатов, то есть «успешно» при любом
+ * исходе, включая полный провал. Скриншот оплаты потерять дороже, чем отзыв:
+ * человек уже заплатил, и его заказ просто зависает.
+ *
+ * Фолбэк текстом обязателен: Telegram не всегда может забрать фото по ссылке
+ * (истёкший URL VK CDN), и тогда карточка уходит текстом **с теми же
+ * кнопками** — решение принимается нажатием на них.
+ *
+ * Возвращает число админов, до которых дошло.
  */
-export async function sendAdminOrderCard(order: OrderCardPayload): Promise<void> {
-  const passPrice = Math.ceil(order.amount / 0.7);
-  const shortId   = order.id.slice(-6).toUpperCase();
-
-  const dateStr = order.createdAt 
-    ? new Date(order.createdAt).toLocaleString("ru-RU", { timeZone: "Europe/Moscow", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) + " МСК" 
-    : new Date().toLocaleString("ru-RU", { timeZone: "Europe/Moscow", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) + " МСК";
-
-  const platformEmojis: Record<string, string> = { TG: "📱", VK: "📘", WEB: "🌐" };
-  const platformEmoji = platformEmojis[order.platform] || "📦";
-
-  const bonusLine = order.bonusApplied && order.bonusApplied > 0
-    ? `🎁 Использован бонус: <b>${order.bonusApplied} R$</b>\n`
-    : "";
-
-  const prev = order.previousOrderCount ?? 0;
-  const loyaltyLine =
-    prev >= 5 ? `👑 <b>VIP КЛИЕНТ (${prev} заказов)</b>\n` :
-    prev >= 1 ? `🔄 <b>ПОВТОРНЫЙ КЛИЕНТ</b>\n`              :
-    "";
-
-  const text =
-    `📦 <b>ЗАКАЗ #${shortId}</b>\n` +
-    `━━━━━━━━━━━━━━━━\n` +
-    loyaltyLine +
-    `${platformEmoji} Источник: <b>${order.platform}</b>\n` +
-    `📅 Время: <b>${dateStr}</b>\n` +
-    `👤 Юзер: ${order.userDisplay}\n` +
-    bonusLine +
-    `💎 Сумма: <b>${order.amount} R$</b> (Геймпасс: ${passPrice} R$)\n` +
-    `🔑 Код ВБ: <code>${order.wbCode}</code>\n` +
-    `📊 Статус: ⏳ В обработке\n\n` +
-    `🔗 <a href="${order.gamepassUrl}">Открыть Gamepass</a>`;
-
-  const reply_markup = {
-    inline_keyboard: [[
-      { text: "✅ ВЫКУПЛЕНО", callback_data: CB.adminOk(order.id)  },
-      { text: "❌ ОШИБКА",    callback_data: CB.adminErr(order.id) },
-    ]],
-  };
-
-  await Promise.allSettled(
-    ADMIN_IDS.map((id) => tgSend(id, text, { reply_markup }))
+async function broadcastPhotoCard(
+  photo: string,
+  caption: string,
+  reply_markup: unknown,
+  what: string,
+  /** Корень ветки заказа: скрин оплаты и скрин отзыва — тоже шаги ОДНОГО
+   *  заказа, а не отдельные дела с собственной перепиской. */
+  roots?: Record<string, number> | null,
+  /** Тема беседы (14.11.2026): оплата — прямые заказы, отзыв — отзывы. */
+  topic: AdminTopic = "action",
+): Promise<number> {
+  // Качаем здесь, рядом с источником: Telegram за рубежом не может забрать фото
+  // с CDN VK (разбор 27.09, `telegram-photo.ts`). Не вышло — шлём ссылку.
+  const bytes = await downloadPhoto(photo);
+  const targets = await adminTargets(topic, { loud: true });
+  const results = await Promise.all(
+    targets.map(async (t) => {
+      const id = t.chatId;
+      const thread = { ...replyToRootFor(roots, t), ...t.extra };
+      if (await tgSendPhoto(id, bytes ?? photo, caption, { reply_markup, ...thread })) return true;
+      try {
+        // URL экранируем: в ссылках VK CDN есть `&`, и на нём Telegram роняет
+        // разбор HTML целиком — фолбэк молча повторил бы исходную поломку.
+        const sent = await tgSend(
+          id,
+          `${caption}\n\n⚠️ Фото не удалось приложить — открой по ссылке:\n${escapeHtml(photo)}`,
+          { reply_markup, ...thread },
+        );
+        return sent?.ok === true;
+      } catch (err) {
+        console.warn(`[admin] текстовый фолбэк (${what}) не ушёл:`, err instanceof Error ? err.message : err);
+        return false;
+      }
+    }),
   );
+  const delivered = results.filter(Boolean).length;
+  if (delivered < targets.length) {
+    console.warn(`[admin] карточка «${what}» дошла до ${delivered}/${targets.length} получателей`);
+  }
+  return delivered;
 }
 
 /**
  * Broadcast a review-screenshot card to all Telegram admins.
- * Admin chooses [🎁 Начислить +50 R$] or [❌ Отклонить].
+ * Admin chooses [🎁 Начислить +100 R$] or [❌ Отклонить].
  */
+/**
+ * Карточка отзыва админам. Бросает, если не дошла НИ ДО КОГО.
+ *
+ * Раньше здесь стоял `Promise.allSettled` без разбора результатов — он не
+ * отклоняется никогда, поэтому `catch` у вызывающего был мёртвым кодом, а
+ * `tgSendPhoto` вдобавок не смотрел на ответ Telegram. Разбор 28.08:
+ * покупательница получила «✅ Отзыв получен», админам не ушло ничего, в логах
+ * пусто, бонус +100 R$ ей никто не начислил. Отзыв — это деньги клиенту, и
+ * потерять его молча нельзя.
+ *
+ * Фолбэк встроен здесь, а не у вызывающего: Telegram регулярно не может забрать
+ * фото по чужой ссылке (истёкший URL VK CDN), и тогда карточка обязана уйти
+ * текстом — **с теми же кнопками**, потому что начисление бонуса делается
+ * нажатием на них. Голое текстовое предупреждение без кнопок превращает
+ * начисление в ручную работу.
+ */
+/** След в заказе о непойманном отзыве — читается глазами в карточке TWA. */
+async function stampUndeliveredReview(payload: ReviewCardPayload): Promise<void> {
+  const stamp = new Date().toISOString().slice(0, 16).replace("T", " ");
+  const line = `[ОТЗЫВ-НЕ-ДОШЁЛ ${stamp}] ${payload.userDisplay} прислал скрин, карточка админам не ушла. Фото: ${payload.photoSource}`;
+  const order = await db.wbOrder.findUnique({
+    where: { id: payload.orderId },
+    select: { adminNote: true },
+  });
+  if (!order) return;
+  await db.wbOrder.update({
+    where: { id: payload.orderId },
+    data: { adminNote: ((order.adminNote ? order.adminNote + "\n" : "") + line).slice(0, 2000) },
+  });
+}
+
 export async function sendAdminReviewCard(payload: ReviewCardPayload): Promise<void> {
-  const shortId = payload.orderId.slice(-6).toUpperCase();
-  const caption =
-    `📸 <b>Скриншот отзыва</b>\n` +
-    `Заказ #${shortId}\n` +
-    `Юзер: ${payload.userDisplay}`;
+  const code = await orderCode(payload.orderId);
+  const caption = formatAdminNotice({
+    marker: payload.granted ? "done" : "action",
+    zone: "ОТЗЫВ",
+    title: payload.granted ? "отзыв подтверждён WB — бонус начислен" : "скриншот отзыва",
+    lines: [orderRef({ code }, [payload.userDisplay]), ...(payload.wbLine ? [escapeHtml(payload.wbLine)] : [])],
+  });
 
-  const reply_markup = {
-    inline_keyboard: [[
-      { text: "🎁 Начислить +100 R$", callback_data: CB.reviewOk(payload.orderId, payload.userId) },
-      { text: "❌ Отклонить",         callback_data: CB.reviewNo(payload.orderId, payload.userId) },
-    ]],
-  };
+  const { reply_markup } = noticeMarkup(code, payload.granted ? [] : [[
+    goButton({ text: "🎁 Начислить +100 R$", callback_data: CB.reviewOk(payload.orderId, payload.userId) }),
+    stopButton({ text: "❌ Отклонить", callback_data: CB.reviewNo(payload.orderId, payload.userId) }),
+  ]]);
 
-  await Promise.allSettled(
-    ADMIN_IDS.map((id) =>
-      tgSendPhoto(id, payload.photoSource, caption, { reply_markup })
-    )
+  const delivered = await broadcastPhotoCard(
+    payload.photoSource, caption, reply_markup, "скрин отзыва",
+    await orderThreadRoots(db, code),
+    "reviews",
   );
+  if (delivered === 0) {
+    // Последний рубеж: Telegram может быть недоступен целиком, и тогда любое
+    // уведомление бессмысленно. След в заказе переживёт это — по нему отзыв
+    // найдут и начислят бонус вручную (`scripts/credit-review-bonus.mjs`).
+    await stampUndeliveredReview(payload).catch((err) =>
+      console.error("[admin] не удалось записать след о потерянном отзыве:", err));
+    throw new Error(`review card undelivered: 0/${ADMIN_IDS.length} admins`);
+  }
 }

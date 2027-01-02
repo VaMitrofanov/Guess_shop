@@ -16,31 +16,25 @@
  *   ok: boolean,
  *   env: { [name]: { present: boolean, hint?: string } },
  *   db?: { ok: boolean, error?: string, wbCodeCount?: number },
- *   tg?: { token: boolean, chatIds: string[], sendResults?: { chatId: string, ok: boolean, status?: number, body?: string }[] }
+ *   tg?: { token: boolean, chatIds: string[], sendResults?: { chatId: string, ok: boolean, body?: string }[] }
  * }
  */
 
 import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { isDelivered, telegramCall } from "../../../../../bots/shared/telegram-api";
 
 function envFlag(name: string, hint?: string) {
   const v = process.env[name];
   return { present: Boolean(v && v.length > 0), hint };
 }
 
+/** Тем же путём, каким уходят уведы: через мост, если он настроен. */
 async function probeTg(token: string, chatId: string) {
   try {
-    const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        chat_id: chatId,
-        text: "✅ /api/admin/diag probe — TG notify path works.",
-      }),
-    });
-    const body = await res.text();
-    return { chatId, ok: res.ok, status: res.status, body: body.slice(0, 240) };
+    const reply = await telegramCall("sendMessage", { chat_id: chatId, text: "✅ /api/admin/diag probe — TG notify path works." }, { token });
+    return { chatId, ok: isDelivered(reply), body: JSON.stringify(reply).slice(0, 240) };
   } catch (err) {
     return { chatId, ok: false, body: String(err).slice(0, 240) };
   }

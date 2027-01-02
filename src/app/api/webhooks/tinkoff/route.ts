@@ -1,103 +1,52 @@
+import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
+import { notificationStatus, type BankNews } from "@/lib/payment-notification";
+import { applyOrderPayment } from "@/lib/payment-apply";
+import { applyCodePayment, CODE_PROVIDER_ORDER_PREFIX } from "@/lib/codes/webhook";
 import { verifyTinkoffSignature } from "@/lib/tinkoff";
 
 export const dynamic = "force-dynamic";
 
+/**
+ * Уведомление Т-Банка. Здесь — только подпись, терминал и разбор полей; что записать, решают
+ * `applyOrderPayment` (геймпассы) и `applyCodePayment` (коды активации).
+ */
 export async function POST(req: NextRequest) {
+  const reply = (body: string, status: number) => new NextResponse(body, { status });
+  const rawBody = await req.text();
+  let body: Record<string, unknown>;
   try {
-    const body = await req.json();
-
-    // 1. Verify Tinkoff SHA-256 signature
-    const isValid = verifyTinkoffSignature(body);
-    if (!isValid) {
-      console.warn("[Tinkoff] Invalid webhook signature from", req.headers.get("x-forwarded-for"));
-      return new NextResponse("OK", { status: 200 }); // Always return OK to Tinkoff
-    }
-
-    const { OrderId, Status } = body;
-
-    if (Status === "CONFIRMED") {
-      // Mark as PAID and record that fulfillment has not yet been triggered.
-      // botStatus="AWAITING_FULFILLMENT" is the durable signal that lets an
-      // admin (or a future retry job) identify orders where payment succeeded
-      // but the automation call failed. Without this, a failed fetch() leaves
-      // the order stuck in PAID with no indication that fulfillment is missing.
-      const order = await prisma.order.update({
-        where: { id: OrderId },
-        data:  { status: "PAID", botStatus: "AWAITING_FULFILLMENT" },
-      });
-
-      console.log(
-        `[Tinkoff Webhook] Order ${OrderId} marked as PAID/AWAITING_FULFILLMENT.`,
-        {
-          orderId:   order.id,
-          paymentId: body.PaymentId,
-          amount:    body.Amount,
-          ip:        req.headers.get("x-forwarded-for"),
-          timestamp: new Date().toISOString(),
-        }
-      );
-
-      // Trigger fulfillment — separated from the status update so that a
-      // failure here does NOT prevent Tinkoff from receiving "OK" (which would
-      // cause Tinkoff to retry the whole webhook, potentially double-updating).
-      const internalSecret = process.env.INTERNAL_WEBHOOK_SECRET;
-      const appUrl         = process.env.NEXT_PUBLIC_APP_URL ?? "https://robloxbank.ru";
-
-      if (internalSecret) {
-        try {
-          const fulfillRes = await fetch(
-            `${appUrl}/api/orders/webhook-to-automation`,
-            {
-              method:  "POST",
-              headers: {
-                "Content-Type":  "application/json",
-                "Authorization": `Bearer ${internalSecret}`,
-              },
-              body: JSON.stringify({
-                orderId:            order.id,
-                customerRobloxUser: order.customerRobloxUser,
-                amountRobux:        order.amountRobux,
-                method:             order.method,
-              }),
-              signal: AbortSignal.timeout(10_000),
-            }
-          );
-
-          if (fulfillRes.ok) {
-            // Fulfillment service accepted the job — update botStatus so we
-            // know the handoff happened. The service itself is responsible for
-            // transitioning status → FULFILLED when done.
-            await prisma.order.update({
-              where: { id: order.id },
-              data:  { botStatus: "FULFILLMENT_TRIGGERED" },
-            });
-            console.log(`[Tinkoff Webhook] Fulfillment triggered for order ${OrderId}.`);
-          } else {
-            const errBody = await fulfillRes.text().catch(() => "(unreadable)");
-            console.error(
-              `[Tinkoff Webhook] Fulfillment returned HTTP ${fulfillRes.status} for order ${OrderId}: ${errBody}. ` +
-              `Order stays in PAID/AWAITING_FULFILLMENT — manual retry required.`
-            );
-            // botStatus intentionally left as "AWAITING_FULFILLMENT"
-          }
-        } catch (fulfillErr) {
-          console.error(
-            `[Tinkoff Webhook] Fulfillment fetch threw for order ${OrderId}:`,
-            fulfillErr,
-            `— Order is PAID but fulfillment was NOT triggered. ` +
-            `Search botStatus=AWAITING_FULFILLMENT to find retryable orders.`
-          );
-          // botStatus intentionally left as "AWAITING_FULFILLMENT"
-        }
-      }
-    }
-
-    // Tinkoff requires "OK" response
-    return new NextResponse("OK", { status: 200 });
-  } catch (error) {
-    console.error("[Tinkoff Webhook] Error:", error);
-    return new NextResponse("OK", { status: 200 }); // Still return OK to avoid Tinkoff retries
+    body = JSON.parse(rawBody);
+  } catch {
+    return reply("invalid json", 400);
   }
+
+  if (!verifyTinkoffSignature(body)) return reply("invalid signature", 401);
+
+  const terminalKey = process.env.TINKOFF_TERMINAL_KEY;
+  if (!terminalKey) return reply("terminal is not configured", 503);
+  if (body.TerminalKey !== terminalKey) return reply("terminal mismatch", 409);
+  // Т-Банк работает только в рублях; валюта, если пришла, обязана быть 643.
+  if (body.Currency !== undefined && String(body.Currency) !== "643") return reply("currency mismatch", 409);
+
+  const providerOrderId = String(body.OrderId ?? "");
+  const paymentId = String(body.PaymentId ?? "");
+  const amountKopecks = Number(body.Amount);
+  const status = notificationStatus(body.Status);
+  if (!providerOrderId || !paymentId || !Number.isSafeInteger(amountKopecks) || !status) {
+    return reply("unsupported notification", 422);
+  }
+
+  const news: BankNews = {
+    providerOrderId, paymentId, amountKopecks, status,
+    providerStatus: String(body.Status),
+    eventHash: crypto.createHash("sha256").update(rawBody, "utf8").digest("hex"),
+    source: "WEBHOOK",
+  };
+  // 🎟 Коды активации — свой контур заказа и платежа, терминал и подпись общие. Префикс `CODE-` у
+  // платежей за геймпасс не встречается (у них `WEB-…`/`DIR-…`).
+  const outcome = providerOrderId.startsWith(CODE_PROVIDER_ORDER_PREFIX)
+    ? await applyCodePayment(news)
+    : await applyOrderPayment(news);
+  return reply(outcome.body, outcome.status);
 }

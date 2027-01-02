@@ -26,8 +26,30 @@
 
 import "dotenv/config";
 import { VK } from "vk-io";
-import { handleMessage, initVkHandlers } from "./handlers";
+import { handleMessage, handleOutboxMessage, handleVkGroupJoin, initVkHandlers } from "./handlers";
+import { vkJobs } from "./jobs";
+import { vkOutageAlarm } from "./outage-vk";
+import { ensureLongPoll } from "./long-poll-settings";
+import { InFlight, PollingLease, lastEventOf, listen, stopListening } from "./polling-lease";
+import { flushVkAi } from "./vk-ai";
+import { backfillVkExamples } from "./vk-ai-learn";
+import { notifyBotError } from "../shared/admin";
 import { startBridgeServer } from "../shared/bridge";
+import { botErrorScreen } from "../shared/flows/replies";
+import { vkScreenText } from "../shared/flows/screen";
+import { syncVkActor } from "../shared/user-profile-sync";
+import { db } from "../shared/db";
+import { JobRunner, prismaJobStore } from "../shared/jobs";
+import { recordKeyOutcomesIn } from "../shared/key-outcome-sink";
+import { flushNoticeStats } from "../shared/notice-stats";
+import { prismaCreatedUniverseStore, setCreatedUniverseStore } from "../shared/roblox";
+import { flushServiceStats } from "../shared/service-stats";
+import { onShutdown, settle } from "../shared/shutdown";
+import { restoreSteps, saveSteps } from "./session";
+
+recordKeyOutcomesIn(db, "vk-bot");
+// Игра, созданная ключом, — в базе: если мост недоступен, ВК создаёт игру сам.
+setCreatedUniverseStore(prismaCreatedUniverseStore(db as never));
 
 console.log("🚀 DEPLOY_VERSION: 4.0 - LOYALTY_HARD_SYNC");
 
@@ -40,20 +62,64 @@ if (!groupId) throw new Error("[VK] VK_GROUP_ID is not set");
 export const vk = new VK({ token, apiVersion: "5.131" });
 initVkHandlers(vk);
 
+// Что сейчас в работе: vk-io запускает обработчики и не ждёт их, а при остановке начатое нужно закончить.
+const inFlight = new InFlight();
+vk.updates.use(inFlight.track as never);
+
 // Register message_new handler
 vk.updates.on("message_new", async (ctx) => {
   try {
     await handleMessage(ctx as any);
+    if (!ctx.isOutbox && ctx.senderId > 0) void syncVkActor(ctx.senderId);
   } catch (err) {
     console.error("[VK] Unhandled error in message_new:", err);
+    if (!ctx.isOutbox) {
+      // Юзер получает «Произошла ошибка» → админы должны узнать сразу.
+      // Текст сообщения — часть улики: без него ветку, на которой упало, не
+      // воспроизвести (разбор 02.09.2026 встал ровно на этом).
+      notifyBotError({
+        platform: "VK",
+        userId: ctx.senderId,
+        err,
+        input: (ctx as any)?.text ?? (ctx as any)?.messagePayload
+          ? String((ctx as any)?.text ?? JSON.stringify((ctx as any)?.messagePayload))
+          : null,
+      }).catch(() => {});
+      try {
+        await ctx.reply(vkScreenText(botErrorScreen()));
+      } catch {}
+    }
+  }
+});
+
+// message_reply — исходящие сообщения сообщества (живой менеджер из интерфейса VK
+// или сам бот). Нужно для support-pause: менеджерское сообщение (admin_author_id)
+// ставит паузу, «+бот» от менеджера возвращает бота. Без этой подписки outbox-ветка
+// не получала событий вовсе (бот был подписан только на message_new).
+vk.updates.on("message_reply", async (ctx) => {
+  try {
+    await handleOutboxMessage(ctx as any);
+  } catch (err) {
+    console.error("[VK] Unhandled error in message_reply:", err);
+  }
+});
+
+// group_join — бесшовный гейт подписки (PLAN +5.D): юзер вступил в сообщество
+// сам, без кнопки «Я подписался» — продолжаем его флоу сразу.
+vk.updates.on("group_join" as any, async (ctx: any) => {
+  try {
+    const uid = ctx.userId ?? ctx.user_id ?? ctx?.wrapped?.user_id;
+    if (typeof uid === "number" && uid > 0) await handleVkGroupJoin(uid);
+  } catch (err) {
+    console.error("[VK] Unhandled error in group_join:", err);
   }
 });
 
 // ── Bridge server ────────────────────────────────────────────────────────────
-// Start when VALIDATOR_KEY is set.
-if (process.env.VALIDATOR_KEY) {
-  startBridgeServer();
-} else {
+// Start when VALIDATOR_KEY is set. Поднимается сразу: по нему Coolify видит, что
+// новая копия жива, и только тогда останавливает старую.
+const bridge = process.env.VALIDATOR_KEY ? startBridgeServer() : null;
+if (!bridge) {
   console.log(
     "[VK] VALIDATOR_KEY not set — bridge server not started. " +
     "Add VALIDATOR_KEY in Coolify to enable the validation bridge."
@@ -61,15 +127,53 @@ if (process.env.VALIDATOR_KEY) {
 }
 
 // ── Start long polling ───────────────────────────────────────────────────────
-vk.updates
-  .startPolling()
-  .then(() => {
-    console.log(`[VK] Bot started ✅ (group ${groupId})`);
-  })
-  .catch((err: Error) => {
-    console.error("[VK] Failed to start:", err);
-    process.exit(1);
-  });
+// vk-io сам настройки Long Poll не включает (только `groups.getLongPollServer`).
+ensureLongPoll(vk.api.groups, groupId)
+  .then((state) => console.log(`[VK] Long Poll: ${state}`))
+  .catch((err: any) => console.warn("[VK] Long Poll: настройки не проверить (нужны manage-права токена):", err?.message ?? err));
 
-process.once("SIGINT",  () => { console.log("[VK] Stopping…"); vk.updates.stop(); });
-process.once("SIGTERM", () => { console.log("[VK] Stopping…"); vk.updates.stop(); });
+// Слушает ВК одна копия бота: новая ждёт, пока старая закончит (`polling-lease.ts`).
+const lease = new PollingLease(db as never);
+const outage = vkOutageAlarm(vk, groupId!);
+const jobs = new JobRunner(prismaJobStore(db), { host: "vk", onStore: (silentMs) => void outage.tick(silentMs) });
+const leaving = new AbortController();
+let listening = false;
+
+async function start(): Promise<void> {
+  jobs.add(vkJobs(vk, groupId!)).start();
+  const ts = await lease.take(leaving.signal);
+  if (leaving.signal.aborted) return;
+  // Шаги клиентов — после права слушать: старая копия только что дописала последние.
+  await settle("шаги из базы", restoreSteps(db as never).then((r) => {
+    console.log(`[VK] шаги из базы: ключ ${r.steps}, просьб ${r.asks}, ник ${r.nicks}, план ${r.plans}, меню ${r.menu}`);
+  }), 10_000);
+  await listen(vk, ts);
+  listening = true;
+  lease.hold(() => lastEventOf(vk), () => stop("сообщения слушает другая копия бота"));
+  console.log(`[VK] Bot started ✅ (group ${groupId}${ts ? `, с события ${ts}` : ""})`);
+  // 🧠 История ответов менеджеров → примеры для ИИ (однократно, в фоне; 28.11.2026).
+  setTimeout(() => { void backfillVkExamples(vk.api); }, 120_000);
+}
+
+const stop = onShutdown("VK", async () => {
+  leaving.abort();
+  const ts = listening ? stopListening(vk) : 0;
+  // Вопросы, на которые ИИ ждал продолжения, после рестарта пропадут — отвечаем сейчас.
+  const answers = settle("ответы ИИ", flushVkAi(), 18_000);
+  const background = settle("фоновые задачи", jobs.stop(15_000), 16_000);
+  await settle("сообщения в работе", inFlight.done(), 12_000);
+  await saveSteps();
+  // Дальше сообщения берёт следующая копия — клиенты нас не ждут.
+  if (listening) await settle("право слушать ВК", lease.release(ts), 3_000);
+  await answers;
+  await saveSteps();
+  await background;
+  await settle("счётчики", Promise.all([flushNoticeStats(db as never), flushServiceStats()]), 2_000);
+  bridge?.close();
+  await settle("база", db.$disconnect(), 1_000);
+});
+
+start().catch((err: Error) => {
+  console.error("[VK] Failed to start:", err);
+  process.exit(1);
+});

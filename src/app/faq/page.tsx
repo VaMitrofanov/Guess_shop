@@ -1,66 +1,85 @@
 import Navbar from "@/components/navbar";
 import Footer from "@/components/footer";
-import { prisma } from "@/lib/prisma";
 import Link from "next/link";
 import FAQClient from "@/components/faq-client";
+import { ArrowRight, Headphones } from "lucide-react";
+import styles from "../public-sections.module.css";
+import type { Metadata } from "next";
+import { LEGAL_DETAILS } from "@/lib/legal-details";
 
-// Force dynamic rendering — the FAQ list lives in DB, so we don't want
-// `next build` to try and prerender this page (Coolify build env may not
-// have network access to Neon DB, which caused the previous build to fail).
-export const dynamic = "force-dynamic";
-export const revalidate = 0;
+export const metadata: Metadata = {
+  title: "Помощь и частые вопросы — RobloxBank",
+  description: "Ответы о покупке Robux через геймпасс, цене, сроках, статусе заказа и поддержке RobloxBank.",
+  alternates: { canonical: "/faq" },
+};
 
-export default async function FAQPage() {
-  // Wrap DB call in try/catch so a transient DB outage during SSR
-  // (or a build-time prerender attempt) doesn't 500 the whole page.
-  let faqs: Awaited<ReturnType<typeof prisma.fAQ.findMany>> = [];
-  try {
-    faqs = await prisma.fAQ.findMany({ orderBy: { order: "asc" } });
-  } catch (err) {
-    console.error("[faq] failed to load FAQs from DB:", err);
-    faqs = [];
-  }
+// Вопросы и ответы живут здесь, в коде: таблица в базе с формой в админке за всё
+// время осталась пустой и убрана 28.12.2026. Поменялось правило — правим этот
+// список в той же задаче. Только то, что работает на самом деле.
+const FAQS = [
+  {
+    id: "faq-1",
+    question: "Как купить Robux?",
+    answer:
+      "Укажите сумму в калькуляторе на главной, создайте в своей игре Roblox геймпасс на нужную цену, оформите заказ с игровым ником и оплатите. Пошаговая инструкция — на странице «Инструкция».",
+  },
+  {
+    id: "faq-2",
+    question: "Нужен ли пароль от аккаунта Roblox?",
+    answer:
+      "Нет. Мы никогда не запрашиваем пароль или доступ к аккаунту. Доставка идёт через геймпасс: вы создаёте геймпасс в своей игре, а наш бот его покупает — Robux зачисляются вам.",
+  },
+  {
+    id: "faq-3",
+    question: "Почему Robux приходят не сразу?",
+    answer:
+      "По правилам Roblox средства от продажи геймпасса зачисляются в статусе Pending. Если робуксы в Pending — с нашей стороны всё сделано, а когда перевести их на баланс, решает сам Roblox. Подробно, со схемой и проверкой за минуту — на странице robloxbank.ru/pending.",
+  },
+  {
+    id: "faq-4",
+    question: "Можно ли оплатить заказ на сайте?",
+    answer:
+      "Да. Платите картой или через СБП на странице банка: данные карты видит только он, нам они не передаются. Чек придёт на почту, которую вы укажете.",
+  },
+  {
+    id: "faq-5",
+    question: "Учтён ли налог Roblox в цене?",
+    answer:
+      "Да. Roblox удерживает комиссию с продажи геймпасса (30%). Цена в калькуляторе — финальная: комиссия платформы уже заложена в расчёт, скрытых доплат нет.",
+  },
+  {
+    id: "faq-6",
+    question: "Что если заказ не будет выполнен?",
+    answer:
+      "Обратитесь в поддержку с номером заказа. Условия отмены, замены и возврата уже опубликованы в публичной оферте на странице /legal/offer; заявление можно направить на email из раздела «Реквизиты и контакты».",
+  },
+  {
+    id: "faq-7",
+    question: "Как отследить статус заказа?",
+    answer:
+      "Сразу после оплаты открывается страница статуса заказа. Зачисление Robux можно проверить на странице транзакций в самом Roblox — сначала они появляются в статусе Pending, и дальше срок решает Roblox.",
+  },
+  {
+    id: "faq-8",
+    question: "Как связаться с поддержкой?",
+    answer:
+      `Напишите в Telegram @RobloxBank_PA или в сообщество VK. Поддержка работает ${LEGAL_DETAILS.supportHours}; ${LEGAL_DETAILS.supportSla.toLowerCase()}. Телефон и email опубликованы в разделе «Реквизиты и контакты».`,
+  },
+];
 
+export default function FAQPage() {
   return (
-    <main className="min-h-screen">
+    <main className={styles.page}>
       <Navbar />
-
-      <section className="container mx-auto px-4 pt-16 pb-24 max-w-3xl">
-
-        {/* Header */}
-        <div className="mb-14 space-y-4">
-          <div className="font-pixel text-[9px] text-[#00b06f]/60 tracking-wider">HELP CENTER</div>
-          <h1 className="text-4xl md:text-6xl font-black uppercase tracking-[-0.03em] leading-none">
-            Частые<br />
-            <span className="gold-text">вопросы</span>
-          </h1>
-          <p className="text-zinc-400 font-medium max-w-lg">
-            Ответы на самые популярные вопросы о покупке Robux через Roblox Bank.
-          </p>
-        </div>
-
-        {/* Accent line */}
-        <div className="accent-line mb-10" />
-
-        {/* FAQ list */}
-        <FAQClient initialFaqs={JSON.parse(JSON.stringify(faqs))} />
-
-        {/* Still have questions */}
-        <div className="mt-16 pixel-card border-2 border-[#1e2a45] p-8 space-y-5">
-          <div className="font-pixel text-[9px] text-[#00b06f]/60 tracking-wider">SUPPORT</div>
-          <h2 className="text-2xl font-black uppercase tracking-tight">Остались вопросы?</h2>
-          <p className="text-zinc-400 font-medium text-sm leading-relaxed">
-            Наша поддержка работает круглосуточно. Отвечаем в течение 10 минут.
-          </p>
-          <Link
-            href="https://t.me/RobloxBank_PA"
-            className="inline-flex h-12 px-8 gold-gradient font-black text-[10px] uppercase tracking-widest text-white hover:opacity-90 transition-all rounded-none items-center gap-2"
-          >
-            Написать в Telegram →
-          </Link>
-        </div>
-      </section>
-      
+      <div className={styles.shell}>
+        <header className={styles.hero}>
+          <div className={styles.heroCopy}><span className={styles.kicker}>Центр помощи RobloxBank</span><h1>Ответ рядом.<br /><span>Без мелкого шрифта.</span></h1><p>Собрали понятные ответы о цене, геймпассе, оплате, сроках и возврате. Самый частый вопрос уже открыт.</p></div>
+          <div className={styles.seal}>?</div>
+        </header>
+        <div className={styles.sectionTop}><h2>Популярные вопросы</h2><p>Нажмите на вопрос, чтобы открыть ответ. Всё читается нормально даже с телефона.</p></div>
+        <FAQClient initialFaqs={FAQS} />
+        <section className={styles.cta}><div className={styles.ctaText}><Headphones size={30} /><h2>Нужен человек?</h2><p>Напишите менеджеру и приложите номер заказа или скрин проблемы.</p></div><Link href="https://t.me/RobloxBank_PA" className={styles.button}>Написать в Telegram <ArrowRight size={19} /></Link></section>
+      </div>
       <Footer />
     </main>
   );

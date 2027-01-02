@@ -1,0 +1,404 @@
+/**
+ * Напоминания покупателям и сторожа очереди: бонус за отзыв, «создайте пасс»,
+ * цена принятого пасса. Здесь только сами проходы — расписание и замки в
+ * `worker-jobs.ts`.
+ */
+
+import { queueAdminDigest } from "../shared/admin-digest";
+import { reminderHelp } from "../shared/support-autonomy";
+import { type Telegraf } from "telegraf";
+import { db } from "../shared/db";
+import { sendAdminNotice } from "../shared/admin-notice";
+import { escapeHtml } from "../shared/notify";
+import { REVIEW_BONUS_AMOUNT, REVIEW_BONUS_EXPIRY_DAYS } from "../shared/review-eligibility";
+import { expireReviewBonus } from "../shared/order-benefits";
+import { NOT_HELD } from "../shared/order-hold";
+import { getGamepassDetails } from "../shared/roblox";
+import { expectedGamepassPrice } from "../shared/gamepass-plan";
+import { orderRef, passRef } from "../shared/notify-format";
+import { priceWatchFlagged, priceWatchTargets, type PriceWatchPart } from "../shared/queued-price-watch";
+import { healPassByKey, type HealOutcome } from "../shared/pass-self-heal";
+import { sendClientScreen, tgScreenMarkup } from "../shared/client-screen";
+import { passBrokenScreen } from "../shared/client-notices";
+import { bonusExpiredScreen, bonusReminderScreen, gamepassReminderScreen } from "../shared/flows/reminders";
+import { FLOW } from "../shared/flows/screen";
+import { screenHtml } from "../shared/screen-look";
+import { notifyBuyerViaWbChat, wbChatGamepassNudgeMessage } from "../shared/wb-chat-notify";
+import { isBuyerQuietHourMsk } from "../shared/quiet-hours";
+import { AWAITING_MAX_AGE_DAYS, AWAITING_SCHEDULE, dueReminderFilters } from "../shared/buyer-reminders";
+
+// Одно место правды о бонусе — review-eligibility.ts (Ф3, 2026-07-12).
+const BONUS_AMOUNT = REVIEW_BONUS_AMOUNT;
+const EXPIRY_DAYS = REVIEW_BONUS_EXPIRY_DAYS;
+// reviewReminderLevel is incremented each time we send a reminder (1–4)
+const REMINDER_SCHEDULE: Array<{ level: number; dayThreshold: number }> = [
+  { level: 1, dayThreshold: 7  },
+  { level: 2, dayThreshold: 14 },
+  { level: 3, dayThreshold: 21 },
+  { level: 4, dayThreshold: 27 },
+];
+
+export async function processReviewReminders(): Promise<string | null> {
+  const now = Date.now();
+  let expired = 0;
+  let reminded = 0;
+
+  const users = await db.user.findMany({
+    where: { reviewBonusGrantedAt: { not: null } },
+    select: {
+      id:                  true,
+      tgId:                true,
+      vkId:                true,
+      reviewBonusGrantedAt: true,
+      reviewReminderLevel: true,
+    },
+  });
+
+  for (const user of users) {
+    const grantedMs  = new Date(user.reviewBonusGrantedAt!).getTime();
+    const daysSince  = (now - grantedMs) / 86_400_000;
+    const expiryDate = new Date(grantedMs + EXPIRY_DAYS * 86_400_000);
+
+    // ── Expire after 30 days ──────────────────────────────────────────────
+    if (daysSince >= EXPIRY_DAYS) {
+      // Уже потратил — сгорать нечему, и писать «бонус сгорел» незачем.
+      if (await expireReviewBonus(user.id, user.reviewBonusGrantedAt!, BONUS_AMOUNT) === 0) continue;
+      expired += 1;
+
+      await sendClientScreen(user, bonusExpiredScreen({ amount: BONUS_AMOUNT, days: EXPIRY_DAYS }));
+      continue;
+    }
+
+    // ── Send scheduled reminders ──────────────────────────────────────────
+    const scheduledLevel = REMINDER_SCHEDULE.filter(r => daysSince >= r.dayThreshold).at(-1);
+    if (!scheduledLevel || scheduledLevel.level <= user.reviewReminderLevel) continue;
+
+    const newLevel  = scheduledLevel.level;
+    const daysLeft  = Math.ceil((expiryDate.getTime() - now) / 86_400_000);
+    const expiryStr = expiryDate.toLocaleDateString("ru-RU", {
+      day: "numeric", month: "long", timeZone: "Europe/Moscow",
+    });
+
+    await db.user.update({
+      where: { id: user.id },
+      data:  { reviewReminderLevel: newLevel },
+    });
+    reminded += 1;
+
+    await sendClientScreen(user, bonusReminderScreen({ amount: BONUS_AMOUNT, daysLeft, until: expiryStr, last: newLevel === 4 }));
+  }
+  return expired || reminded ? `напомнили о бонусе ${reminded}, сгорело ${expired}` : null;
+}
+
+/* ── AWAITING_GAMEPASS reminders ──────────────────────────────────────────────
+   Users who activated a code but haven't created a gamepass yet. Progressive
+   nudges at 3h, 24h, 72h and — с 12.09.2026 — на седьмые сутки. No order
+   deletion — just reminders.
+
+   Четвёртое касание появилось потому, что после 72 часов бот замолкал
+   НАВСЕГДА: 119 оплаченных заказов на 96 000 R$ ждут геймпасс, 105 из них
+   старше недели. Это не брошенные корзины — деньги за них получены, и обе
+   заявки на возврат, которые мы видели, пришли из этого хвоста.
+
+   Два предохранителя. `AWAITING_MAX_AGE_DAYS`: писать человеку через месяц
+   «ваш заказ ждёт» — не забота, а неожиданность, поэтому седьмое напоминание
+   не догоняет то, что успело состариться. `AWAITING_BATCH`: в момент выкатки
+   под условие подпадает весь накопленный хвост разом, а сотня сообщений в
+   минуту — это не рассылка, это инцидент.
+   ───────────────────────────────────────────────────────────────────────── */
+
+// Расписание (3 ч, 24 ч, 72 ч, 7 сут) и предел 30 дней — `bots/shared/buyer-reminders.ts`:
+// по ним же карточка заказа показывает «бот сам напомнит через …» (14.12.2026).
+const AWAITING_BATCH = 10;
+
+const REMINDER_MSG_EVENT = "REMINDER_MSG";
+
+/**
+ * 🧹 Бот убирает свои устаревшие напоминания (15.11.2026): пасс пришёл, а в чате
+ * висят «создай геймпасс». Заказ ушёл из AWAITING_GAMEPASS — удаляем их.
+ * Telegram даёт удалять только 48 ч, старше — просто помечаем, что разобрали.
+ */
+export async function cleanupStaleReminders(bot: Telegraf): Promise<string | null> {
+  const since = new Date(Date.now() - 48 * 3600_000);
+  const orders = await db.wbOrder.findMany({
+    where: { remindersSent: { gt: 0 }, status: { not: "AWAITING_GAMEPASS" }, updatedAt: { gte: since } },
+    select: { id: true },
+    take: 100,
+  });
+  if (!orders.length) return null;
+  const events = await db.orderEvent.findMany({
+    where: { orderId: { in: orders.map((o) => o.id) }, type: REMINDER_MSG_EVENT, createdAt: { gte: since } },
+    select: { id: true, payload: true },
+  });
+  let cleaned = 0;
+  for (const e of events) {
+    const p = (e.payload ?? {}) as { chatId?: string; messageId?: number; cleaned?: boolean };
+    if (p.cleaned || !p.chatId || !p.messageId) continue;
+    await bot.telegram.deleteMessage(p.chatId, p.messageId).catch(() => undefined);
+    await db.orderEvent.update({ where: { id: e.id }, data: { payload: { ...p, cleaned: true } } }).catch(() => undefined);
+    cleaned += 1;
+  }
+  return cleaned ? `убрано напоминаний ${cleaned}` : null;
+}
+
+// 🌙 Тихие часы — `bots/shared/quiet-hours.ts`.
+export async function processAwaitingReminders(bot: Telegraf): Promise<string | null> {
+  const now = Date.now();
+  if (isBuyerQuietHourMsk(now)) return null;
+  let sent = 0;
+
+  const orders = await db.wbOrder.findMany({
+    where: {
+      status: "AWAITING_GAMEPASS",
+      remindersSent: { lt: AWAITING_SCHEDULE.length },
+      isTest: false,
+      createdAt: { gte: new Date(now - AWAITING_MAX_AGE_DAYS * 86_400_000) },
+      // ❄️ Замороженный заказ мы решили НЕ выполнять: «создай геймпасс» ему —
+      // обещание того, чего не будет. Тот же предикат, что у всех очередей.
+      ...NOT_HELD,
+      // Только те, кому пора (14.12.2026): раньше пачку из 10 старейших целиком
+      // занимали ждущие седьмых суток и недоставляемые, свежие не получали ничего.
+      AND: [{ OR: dueReminderFilters(now) }],
+    },
+    include: {
+      user: { select: { tgId: true, vkId: true } },
+    },
+    // Свежие — первыми: первое напоминание через 3 ч важнее всего, а старый
+    // недоставляемый (уровень откатывается) не держит пачку каждый проход.
+    orderBy: { createdAt: "desc" },
+    take: AWAITING_BATCH,
+  });
+
+  for (const order of orders) {
+    const ageHours = (now - new Date(order.createdAt).getTime()) / 3_600_000;
+    const scheduled = AWAITING_SCHEDULE.find(
+      s => s.sent === order.remindersSent && ageHours >= s.hoursThreshold
+    );
+    if (!scheduled) continue;
+
+    const recent = await db.aiSupportLog.findMany({
+      where: { orderCode: order.wbCode, mode: "on", createdAt: { gte: new Date(now - 86400000) } },
+      orderBy: { createdAt: "desc" }, take: 6,
+      select: { action: true, question: true, answer: true, createdAt: true, category: true, channel: true },
+    }).catch(() => []);
+    if (recent.some(r => now - +r.createdAt < 2 * 3600000) || recent[0]?.action === "escalate") continue;
+    const newLevel = order.remindersSent + 1;
+    const help = reminderHelp({ recent, nick: order.robloxUsername, level: newLevel });
+    const guideUrl = `https://robloxbank.ru/guide?source=wb&skip=1&code=${order.wbCode}`;
+
+    // Клейм уровня атомарно И со статус-гардом: пока цикл шёл (последовательные
+    // await), заказ мог уехать в PENDING через one-tap сайта — «создай геймпасс»
+    // после оформленного заказа выглядит как бред бота (кейс 3K1X0AB 06.07).
+    const claimed = await db.wbOrder.updateMany({
+      where: { id: order.id, status: "AWAITING_GAMEPASS", remindersSent: order.remindersSent, ...NOT_HELD },
+      data: { remindersSent: newLevel },
+    });
+    if (claimed.count === 0) continue;
+
+    // Доставка. delivered=false (VK 901 «юзер не писал сообществу» и т.п.) —
+    // возвращаем уровень: иначе все 3 напоминания молча сгорают в никуда, и
+    // юзер, так и не открывший диалог, не получит ни одного.
+    const screen = gamepassReminderScreen({
+      level: newLevel, code: order.wbCode, amount: order.amount, nick: order.probableNick ?? order.robloxUsername, hint: help,
+    });
+    let delivered = false;
+    if (order.user.tgId) {
+      try {
+        const sentMsg = await bot.telegram.sendMessage(order.user.tgId, screenHtml(screen), {
+          parse_mode: "HTML", link_preview_options: { is_disabled: true }, ...tgScreenMarkup(screen) as object,
+        });
+        delivered = true;
+        // Запомнить, чтобы убрать, когда заказ уйдёт дальше (`cleanupStaleReminders`).
+        await db.orderEvent.create({
+          data: {
+            orderId: order.id,
+            type: REMINDER_MSG_EVENT,
+            idempotencyKey: `${REMINDER_MSG_EVENT}:${order.id}:${newLevel}:${sentMsg.message_id}`,
+            payload: { chatId: String(order.user.tgId), messageId: sentMsg.message_id, level: newLevel },
+          },
+        }).catch(() => undefined);
+      } catch { }
+    }
+    // Telegram не взял (или его нет) — запасной канал, ВК.
+    if (!delivered && order.user.vkId) delivered = await sendClientScreen({ vkId: order.user.vkId }, screen) !== null;
+
+    /* Ни TG, ни VK не взяли — последняя дверь к покупателю DBS: чат WB, тот
+       самый, которым ему пришла ссылка на гейт. Без этого откат уровня ниже
+       превращался в вечный цикл: 18 из 20 застрявших заказов на 11.09.2026
+       стояли с `remindersSent = 0`, старейший — 26 дней, и не видел их никто. */
+    if (!delivered && order.orderSource === "WB_DBS") {
+      const viaChat = await notifyBuyerViaWbChat(
+        db as never,
+        order.wbCode,
+        help ? help + "\nОткройте инструкцию из сообщения о заказе." : wbChatGamepassNudgeMessage(order.amount, guideUrl, newLevel),
+        { skipIfClaimOpen: true },
+      ).catch(() => ({ sent: false as const, reason: "send_failed" as const }));
+      if (viaChat.sent) {
+        delivered = true;
+        console.log(`[reminders] ${order.wbCode}: напоминание ${newLevel} ушло в чат WB (TG/VK отказали)`);
+      }
+    }
+
+    if (!delivered) {
+      await db.wbOrder.updateMany({
+        where: { id: order.id, remindersSent: newLevel },
+        data: { remindersSent: order.remindersSent },
+      }).catch(() => {});
+    } else sent += 1;
+  }
+  return sent ? `напомнили про пасс ${sent}` : null;
+}
+
+/* ── Robux unlock pushes — СНЯТЫ 23.10.2026 ─────────────────────────────────
+   Пуши дня 5 («уже могли разблокироваться») и дня 7 («точно разблокированы»)
+   обещали то, чего мы не знаем: срок Pending решает Roblox. Люди не видели
+   робуксов и шли в поддержку. Теперь бот отвечает таймером на вопрос «где
+   робуксы?» (`bots/shared/robux-eta.ts`). Колонка `robuxUnlockRemindLevel`
+   в базе осталась, но больше не пишется.
+   ───────────────────────────────────────────────────────────────────────── */
+
+/**
+ * Сторож цены уже принятого пасса.
+ *
+ * Заявка проверяет пасс на входе, прайс-гард — в момент покупки, но между ними
+ * стоит очередь выкупа, и в ней заказ живёт часами. Цену пасса можно поднять в
+ * любую минуту: заказ на 200 R$ так и превратился бы в списание 715 R$, если бы
+ * админ не заметил глазами (DIR-39544969, 08.09.2026). Выкуп сейчас ручной,
+ * значит между приёмом и покупкой нет ни одной автоматической проверки — этот
+ * проход её и добавляет.
+ *
+ * Помечаем ОДИН раз на пасс: строка в заметке одновременно и след для админа,
+ * и защита от повторного алерта каждые пятнадцать минут.
+ *
+ * С чем сверять цену — решает `queued-price-watch.ts`: у разбитого заказа
+ * эталон это номинал ЧАСТИ, а не заказа.
+ */
+export async function watchQueuedGamepassPrices(signal?: AbortSignal): Promise<string | null> {
+  let healed = 0;
+  let broken = 0;
+  const orders = await db.wbOrder.findMany({
+    where: {
+      isTest: false,
+      status: { in: ["PENDING", "IN_PROGRESS"] },
+      heldAt: null,
+      OR: [{ gamepassId: { not: null } }, { splitGamepasses: { some: {} } }],
+    },
+    select: {
+      id: true, wbCode: true, amount: true, gamepassId: true, adminNote: true, robloxUsername: true, userId: true,
+      pendingAt: true,
+      user: { select: { tgId: true, vkId: true } },
+      splitGamepasses: {
+        select: { gamepassId: true, amount: true, purchasedAt: true, position: true },
+        orderBy: { position: "asc" },
+      },
+    },
+    orderBy: { pendingAt: "asc" },
+    take: 60,
+  });
+
+  type Watched = {
+    id: string; wbCode: string; amount: number; gamepassId: string | null; adminNote: string | null;
+    robloxUsername: string | null; userId: string | null; user: { tgId: string | null; vkId: string | null } | null;
+    pendingAt: Date | null;
+    splitGamepasses: PriceWatchPart[];
+  };
+  for (const order of orders as Watched[]) {
+    // Починка пасса занимает до минуты на заказ: останавливают — остаток возьмёт следующий проход.
+    if (signal?.aborted) break;
+    let note = order.adminNote ?? "";
+    // Всё проверили и всё в порядке — повод для «12 часов, всё в порядке».
+    // Проверять нечего (все части уже выкуплены) — тоже не повод: пасса «на месте» нет.
+    const targets = priceWatchTargets(order);
+    let allOk = targets.length > 0;
+
+    for (const target of targets) {
+      if (priceWatchFlagged(note, target.gamepassId)) { allOk = false; continue; }
+
+      const pass = await getGamepassDetails(target.gamepassId).catch(() => null);
+      // Roblox молчит — это не повод обвинять покупателя.
+      if (!pass || pass.validationSkipped) { allOk = false; continue; }
+
+      const expected = expectedGamepassPrice(target.amount);
+      const priceBad = Math.abs(pass.price - expected) > 2;
+      if (pass.isActive && !priceBad) continue;
+      allOk = false;
+
+      const stamp = new Date().toISOString().slice(0, 16).replace("T", " ");
+      const scope = target.partLabel ? ` (${target.partLabel}, номинал ${target.amount} R$)` : "";
+      const kind = pass.isActive ? "price" as const : "off_sale" as const;
+
+      // Ключ от аккаунта у нас — чиним сами (13.12.2026), и пасс, который
+      // делали мы, и пасс клиента: ключ даёт право на геймпассы всего аккаунта.
+      const heal: HealOutcome = await healPassByKey(db as unknown as Parameters<typeof healPassByKey>[0], {
+        orderId: order.id, userId: order.userId, nick: order.robloxUsername, gamepassId: target.gamepassId, price: expected,
+      }).catch(() => "failed" as const);
+      if (heal === "healed") {
+        healed += 1;
+        const healedLine = `[ПАСС-ПОЧИНЕН ${stamp}] пасс ${target.gamepassId}${scope}: ${kind === "off_sale" ? "снова в продаже" : `цена ${pass.price} → ${expected} R$`} — ключом клиента, сами`;
+        note = (note ? `${note}\n${healedLine}` : healedLine).slice(-2000);
+        await db.wbOrder.update({ where: { id: order.id }, data: { adminNote: note } }).catch(() => {});
+        // Клиенту — ничего (владелец, 13.12.2026: «уведомляем по готовности,
+        // не каждый шаг — это путает»). Он узнает о выкупе, а не о починке.
+        await queueAdminDigest(db, `<code>${order.wbCode}</code> · ${kind === "off_sale" ? "вернули в продажу" : "восстановили цену"} · ${expected} R$`);
+        continue;
+      }
+
+      broken += 1;
+      const line = !pass.isActive
+        ? `[ПАСС-СНЯТ ${stamp}] пасс ${target.gamepassId}${scope} снят с продажи после приёма заказа`
+        : `[ЦЕНА-ИЗМЕНИЛАСЬ ${stamp}] пасс ${target.gamepassId}${scope}: ${pass.price} R$ вместо ${expected} R$ — выкупать нельзя`;
+      // Ключа нет (или не вышло) — клиенту одно сообщение, что поправить.
+      const told = await sendClientScreen(order.user ?? {}, passBrokenScreen({ kind, code: order.wbCode, price: expected, was: pass.price || null })) !== null;
+
+      note = (note ? `${note}\n${line}` : line).slice(-2000);
+      await db.wbOrder.update({
+        where: { id: order.id },
+        data: { adminNote: note },
+      }).catch(() => {});
+
+      const partLine = target.partLabel
+        ? `🧩 Разбивка: ${target.partLabel} · номинал <b>${target.amount} R$</b>`
+        : null;
+      await sendAdminNotice({
+        marker: "urgent",
+        zone: "ВЫКУП",
+        title: pass.isActive ? "цену пасса подменили ПОСЛЕ приёма" : "пасс сняли с продажи после приёма",
+        lines: [
+          orderRef({ code: order.wbCode, denomination: order.amount }, [order.robloxUsername ? `ник <code>${escapeHtml(order.robloxUsername)}</code>` : null]),
+          partLine,
+          pass.isActive
+            ? `${passRef(target.gamepassId)}: <b>${pass.price} R$</b> вместо <b>${expected} R$</b>`
+            : `${passRef(target.gamepassId)} больше не продаётся`,
+        ],
+        next: told
+          ? `не выкупать — клиенту написали, что поправить${heal === "failed" ? " (ключом починить не вышло)" : ""}`
+          : "не выкупать — написать покупателю или отклонить заказ",
+      }, { code: order.wbCode });
+    }
+
+    // 12 часов в очереди, пасс проверен и в порядке — одно спокойное сообщение
+    // (13.12.2026, стр. 3 ревью). Один раз на заказ: событие в журнале заказа.
+    // Окно 12–36 ч: после выката не пишем разом всем, кто стоит в очереди давно.
+    const queuedMs = order.pendingAt ? Date.now() - new Date(order.pendingAt).getTime() : 0;
+    if (allOk && queuedMs >= 12 * 3600_000 && queuedMs < 36 * 3600_000 && order.user && !isBuyerQuietHourMsk()) {
+      await reassureOnce(order);
+    }
+  }
+  return healed || broken ? `починено пассов ${healed}, сломанных ${broken}` : null;
+}
+
+/** «Заказ в работе, всё в порядке» — ровно один раз на заказ. */
+async function reassureOnce(order: { id: string; robloxUsername: string | null; user: { tgId: string | null; vkId: string | null } | null }): Promise<void> {
+  try {
+    await db.orderEvent.create({
+      data: { orderId: order.id, type: "BUYER_REASSURED_12H", idempotencyKey: `buyer-reassured-12h:${order.id}`, payload: { at: new Date().toISOString() } },
+    });
+  } catch {
+    return; // уже писали (уникальный ключ) или база не ответила — молчим
+  }
+  const nick = order.robloxUsername ? ` на <b>${escapeHtml(order.robloxUsername)}</b>` : "";
+  await sendClientScreen(order.user ?? {}, {
+    text: `✅ <b>Заказ в работе, всё в порядке</b>\n\nГеймпасс${nick} на месте и в продаже. Выкупим — сразу напишем.`,
+    rows: [[{ id: FLOW.status, label: "📊 Статус заказа", tone: "primary" }]],
+  });
+}

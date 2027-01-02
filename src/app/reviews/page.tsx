@@ -1,81 +1,54 @@
+import Link from "next/link";
+import { ArrowRight, MessageCircleMore } from "lucide-react";
 import Navbar from "@/components/navbar";
 import Footer from "@/components/footer";
-import { prisma } from "@/lib/prisma";
-import ReviewsClient from "@/components/reviews-client";
-import Link from "next/link";
+import ReviewCards from "@/components/review-cards";
+import { floorTens } from "@/lib/floor-tens";
+import { storefrontPulse } from "@/lib/storefront-pulse";
+import styles from "../public-sections.module.css";
+import type { Metadata } from "next";
 
-// Public reviews list lives in DB. Force dynamic so `next build` doesn't try
-// to prerender it (Coolify build container may have no DB access).
+export const metadata: Metadata = {
+  title: "Отзывы клиентов — RobloxBank",
+  description: "Свежие отзывы покупателей RobloxBank с Wildberries.",
+  alternates: { canonical: "/reviews" },
+};
+
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
+const VK_COMMUNITY = "https://vk.ru/bankroblox";
 
-function StarRow({ count = 5 }: { count?: number }) {
-  return (
-    <div className="flex gap-1">
-      {Array.from({ length: 5 }).map((_, i) => (
-        <svg key={i} className={`w-4 h-4 ${i < count ? "text-[#00b06f]" : "text-zinc-700"}`} viewBox="0 0 24 24" fill="currentColor">
-          <polygon points="12,2 15.09,8.26 22,9.27 17,14.14 18.18,21.02 12,17.77 5.82,21.02 7,14.14 2,9.27 8.91,8.26" />
-        </svg>
-      ))}
-    </div>
-  );
-}
-
+/**
+ * Отзывы те же, что на главной: настоящие, с Wildberries (`WbReview`, их раз в
+ * час обновляет бот). До 28.12.2026 страница читала отдельную таблицу, которую
+ * никто не заполнял, и месяцами обещала «отзывы скоро появятся».
+ *
+ * Правило витрины: среднего балла не показываем, на странице — отобранные 5★,
+ * и об этом сказано прямо, со ссылкой на все отзывы.
+ */
 export default async function ReviewsPage() {
-  let reviews: Awaited<ReturnType<typeof prisma.review.findMany>> = [];
-  try {
-    reviews = await prisma.review.findMany({ orderBy: { createdAt: "desc" } });
-  } catch (err) {
-    console.error("[reviews] failed to load reviews from DB:", err);
-    reviews = [];
-  }
+  const pulse = await storefrontPulse().catch((error) => {
+    console.error("[reviews] отзывы WB не прочитались:", error);
+    return null;
+  });
+  const reviews = pulse?.reviews ?? [];
+  const total = floorTens(pulse?.reviewsTotal ?? 0);
+  const allReviewsUrl = pulse?.wbReviewsUrl ?? VK_COMMUNITY;
 
   return (
-    <main className="min-h-screen">
+    <main className={styles.page}>
       <Navbar />
+      <div className={styles.shell}>
+        <header className={styles.hero}>
+          <div className={styles.heroCopy}><span className={styles.kicker}>Отзывы клиентов</span><h1>Люди открыли сейф.<br /><span>Вот что они говорят.</span></h1><p>Здесь свежие отзывы на 5★ с Wildberries. Все остальные, и хорошие, и плохие, — на странице товара.</p></div>
+          {total >= 20 ? <div className={styles.rating}><span>Больше</span><strong>{total.toLocaleString("ru-RU")}</strong><span>отзывов на Wildberries</span></div> : <div className={styles.seal}>R$</div>}
+        </header>
 
-      <section className="container mx-auto px-4 pt-16 pb-24 max-w-5xl">
+        <div className={styles.sectionTop}><h2>Без рекламного шума</h2><p>Короткие реальные истории — о скорости, понятной инструкции и результате.</p></div>
+        {reviews.length > 0 ? <ReviewCards reviews={reviews} /> : <div className={styles.empty}><MessageCircleMore size={42} /><h2>Отзывы сейчас не загрузились</h2><p>Обновите страницу через минуту или посмотрите их в сообществе VK.</p><Link href={VK_COMMUNITY} target="_blank" rel="noopener noreferrer" className={styles.button}>Открыть отзывы в VK <ArrowRight size={19} /></Link></div>}
 
-        {/* Header */}
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-10 mb-14">
-          <div className="space-y-4">
-            <div className="font-pixel text-[9px] text-[#00b06f]/60 tracking-wider">REVIEWS</div>
-            <h1 className="text-4xl md:text-6xl font-black uppercase tracking-[-0.03em] leading-none">
-              Что говорят<br />
-              <span className="gold-text">покупатели</span>
-            </h1>
-            <p className="text-zinc-400 font-medium max-w-md">
-              Более 5 000 выполненных заказов. Реальные отзывы реальных покупателей.
-            </p>
-          </div>
-
-          {/* Rating card */}
-          <div className="pixel-card border-2 border-[#1e2a45] p-6 space-y-3 min-w-[200px]">
-            <StarRow count={5} />
-            <div className="font-pixel text-2xl text-[#00b06f]">4.9</div>
-            <p className="text-[9px] font-black text-zinc-500 uppercase tracking-widest">Средний рейтинг</p>
-            <div className="accent-line" />
-            <p className="font-pixel text-[8px] text-zinc-600">{reviews.length}+ отзывов</p>
-          </div>
-        </div>
-
-        <div className="accent-line mb-10" />
-
-        {/* Reviews grid */}
-        <ReviewsClient initialReviews={JSON.parse(JSON.stringify(reviews))} />
-
-        {/* CTA */}
-        <div className="mt-16 pixel-card border-2 border-[#1e2a45] p-8 flex flex-col sm:flex-row items-center justify-between gap-6">
-          <div className="space-y-2">
-            <div className="font-pixel text-[9px] text-[#00b06f]/60 tracking-wider">YOUR TURN</div>
-            <h2 className="text-xl font-black uppercase">Оставь свой отзыв</h2>
-            <p className="text-zinc-500 text-sm font-medium">Отзывы проходят модерацию перед публикацией</p>
-          </div>
-          <button className="h-12 px-8 gold-gradient font-black text-[10px] uppercase tracking-widest text-white hover:opacity-90 transition-all rounded-none flex-shrink-0">
-            Написать отзыв →
-          </button>
-        </div>
-      </section>
+        <section className={styles.cta}><div className={styles.ctaText}><h2>Хотите увидеть все?</h2><p>Там же можно оставить свой: честный отзыв помогает другим.</p></div><Link href={allReviewsUrl} target="_blank" rel="noopener noreferrer" className={styles.button}>Все отзывы <ArrowRight size={19} /></Link></section>
+      </div>
       <Footer />
     </main>
   );
