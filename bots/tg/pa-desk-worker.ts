@@ -19,6 +19,7 @@
    `PA_DESK=off` — выключить, `PA_DESK=dry` — только писать в лог, что сделал бы.
    ───────────────────────────────────────────────────────────────────────── */
 
+import { channelBoosts, tidyChannelReactions } from "./channel-reactions";
 import { paExportPairs } from "../shared/support-ai-harvest";
 import { recordOperatorExamples } from "../shared/support-ai-learn";
 import { redactWbChatText } from "../shared/wb-delivery-crypto";
@@ -189,6 +190,7 @@ export async function runPaDeskSweep(mode: Mode = paDeskMode()): Promise<PaDeskR
   if (!profileAudited) {
     profileAudited = true;
     if (mode === "on") await tidyPaProfile().catch((e) => console.warn("[pa-profile] порядок/био:", e instanceof Error ? e.message : e));
+    if (mode === "on") await tidyChannel().catch((e) => console.warn("[channel]", e instanceof Error ? e.message : e));
     await auditPaProfile().catch((e) => console.warn("[pa-profile]", e instanceof Error ? e.message : e));
     await registerPaDm().catch((e) => console.warn("[pa-dm]", e instanceof Error ? e.message : e));
   }
@@ -979,6 +981,14 @@ async function tidyPaProfile(): Promise<void> {
     console.log(`[pa-profile] био заполнено: «${PA_BIO}»`);
   }
   await dropStaleQuickReplies(tg, full.fullUser);
+}
+
+/** Канал принадлежит этому аккаунту: реакции без факов и клоунов, уровень — в лог. */
+async function tidyChannel(): Promise<void> {
+  const channel = process.env.TG_CHANNEL_ID;
+  const tg = await getClient();
+  console.log(`[channel] реакции: ${await tidyChannelReactions(tg, channel)}`);
+  if (channel) console.log(`[channel] бусты: ${await channelBoosts(tg, channel)}`);
 }
 
 /**
