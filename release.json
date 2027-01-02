@@ -1,17 +1,17 @@
 {
-  "commit": "66482c3db093b7d9bd38cc487b8d28bfb3d8d2c6",
+  "commit": "c89554ff8b40db4f9075d1fca778d8f5b4d8efd2",
   "services": {
     "web": {
-      "digest": "sha256:56362b26027ae3f0943a363c45e309376631b30c6ec15c44386af180425c9e2c",
-      "source": "7b3cec8447d11ebdec60"
+      "digest": "sha256:481dd2f46189a0a8dd6953913764ec34dc36f85127450d1e0739c12e5a074d8f",
+      "source": "2cb55c4fd54d27aa10d4"
     },
     "tg": {
-      "digest": "sha256:217f3ece577cc864aa323261f2c6012d2a75267971a41f0f98951626e25dab0c",
-      "source": "9fad897103636b5b1a3a"
+      "digest": "sha256:488911256ba77caecad5f7ddc0098d28ee5f4c9a96a533007e919539ce78e1da",
+      "source": "b179d569cee36236867a"
     },
     "vk": {
-      "digest": "sha256:4d7cd0b5c5af013577f668a5244b323c8fe6f6123b704a55b6a4339360a7dc1d",
-      "source": "e160ee29654819a8f760"
+      "digest": "sha256:5ba0fa8b09ff05cff15b79369b87f477cc5c07e6653754a4cb58fbcd669808aa",
+      "source": "8b8aaa24ec415bc5a0b8"
     }
   }
 }
